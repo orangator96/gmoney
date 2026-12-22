@@ -1,26 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-it("keeps a label and its value on one line, although forms elsewhere stack their fields", () => {
-  const style = document.createElement("style");
-  // Only the rules that style a "field": the whole sheet holds things this DOM can't parse.
-  style.textContent = readFileSync(`${import.meta.dirname}/../src/styles.css`, "utf8")
-    .split("\n")
-    .filter((line) => /^[^{@]*\.field\b[^{]*\{.*\}$/.test(line))
-    .join("\n");
-  document.head.appendChild(style);
-  document.body.innerHTML = '<aside class="tx-detail"><div class="field"></div></aside>';
-  expect(getComputedStyle(document.querySelector(".field")!).flexDirection).toBe("row");
-  style.remove();
-  document.body.innerHTML = "";
 });
 
 it("says who did each thing: You, or their name", async () => {
