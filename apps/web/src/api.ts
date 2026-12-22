@@ -505,6 +505,17 @@ export interface State {
   reviewCounts: Record<string, number>;
 }
 
+/** What arrived in one tracking-only investment account since the person's last visit. */
+export interface InvestmentNews {
+  accountId: string;
+  name: string;
+  count: number;
+  /** Null when any row's kind isn't clear. */
+  kinds: { kind: "dividend" | "interest" | "contribution" | "purchase" | "sale" | "fee"; count: number }[] | null;
+  moneyIn: number;
+  transactionIds: string[];
+}
+
 export interface MigrationIssue {
   kind: "unreleased" | "newer" | "diverged";
   versions: number[];
@@ -732,6 +743,8 @@ export const api = {
   aiModels: (id: string) => call<{ models: string[]; info: AiModelInfo[] }>(`/ai/providers/${id}/models`),
   aiProviderSpeed: (id: string, model: string) => call<AiSpeed>(`/ai/providers/${id}/speed`, { method: "POST", body: JSON.stringify({ model }) }),
   state: () => call<State>("/state"),
+  /** Records that Today is being looked at, and gives what is new since the visit before. */
+  todayVisit: () => call<{ accounts: InvestmentNews[] }>("/today/visit", { method: "POST" }),
   /** A page of the list, or with `through` everything from the top down to that row's cursor. */
   transactions: (query: TxQuery, page: { cursor?: string; through?: string; limit?: number } = {}) => {
     const qs = txQueryParams(query);

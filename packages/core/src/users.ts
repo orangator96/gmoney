@@ -187,6 +187,9 @@ export function makeInviteCode(): string {
   return raw.match(/.{4}/g)!.join("-");
 }
 
+/** A look at Today this long after the last one starts a new visit. */
+export const VISIT_GAP_MS = 4 * 3_600_000;
+
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const iso = (d: Date) => d.toISOString();
 
@@ -461,11 +464,32 @@ export class Users {
   private markKnown(householdId: string, ts: string) {
     this.run("INSERT OR IGNORE INTO known_households (household_id, first_seen_at) VALUES (?, ?)", householdId, ts);
   }
+  /**
+   * Records that a person, signed in through the browser, is looking at a household's Today. Returns when the visit
+   * before this one was last seen, or null on their first visit. Reloading within a visit doesn't move it.
+   */
+  recordVisit(userId: string, householdId: string, now = new Date()): { previous: string | null } {
+    return this.tx(() => {
+      const row = this.get("SELECT current_visit_at, previous_visit_at, last_seen_at FROM visits WHERE user_id = ? AND household_id = ?", userId, householdId);
+      const fresh = !row || now.getTime() - Date.parse(row.last_seen_at as string) > VISIT_GAP_MS;
+      const previous = (row ? (fresh ? row.last_seen_at : row.previous_visit_at) : null) as string | null;
+      const current = fresh ? iso(now) : (row!.current_visit_at as string);
+      this.run(
+        `INSERT INTO visits (user_id, household_id, current_visit_at, previous_visit_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, household_id) DO UPDATE SET current_visit_at = excluded.current_visit_at,
+           previous_visit_at = excluded.previous_visit_at, last_seen_at = excluded.last_seen_at`,
+        userId, householdId, current, previous, iso(now),
+      );
+      return { previous };
+    });
+  }
+
   forgetHousehold(householdId: string, now = new Date()) {
     this.tx(() => {
       this.run("DELETE FROM memberships WHERE household_id = ?", householdId);
       this.run("DELETE FROM invites WHERE household_id = ?", householdId);
       this.run("DELETE FROM known_households WHERE household_id = ?", householdId);
+      this.run("DELETE FROM visits WHERE household_id = ?", householdId);
       this.revokeTokensForHousehold(householdId, now);
     });
   }
@@ -840,6 +864,7 @@ export class Users {
       this.membership(householdId, userId);
       if (this.lastOwner(householdId, userId)) throw new UsersError("A household needs an owner. Make someone else one first.", "last_owner");
       this.run("DELETE FROM memberships WHERE household_id = ? AND user_id = ?", householdId, userId);
+      this.run("DELETE FROM visits WHERE household_id = ? AND user_id = ?", householdId, userId);
       this.revokeTokensForHousehold(householdId, now, userId);
       this.log(leaving ? "member_left" : "member_removed", by, { householdId, subject: userId }, now);
     });
@@ -879,7 +904,7 @@ export class Users {
       }
 
       for (const p of promote) this.writeRole(by, p.householdId, p.member, "owner", now);
-      for (const table of ["passkeys", "passwords", "sessions", "reset_codes", "recovery_codes", "api_tokens", "memberships"]) this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+      for (const table of ["passkeys", "passwords", "sessions", "reset_codes", "recovery_codes", "api_tokens", "memberships", "visits"]) this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
       this.run("DELETE FROM invites WHERE created_by = ? AND used_at IS NULL", userId);
       // Their AI models hold their own keys, which must not go on being used.
       this.run("DELETE FROM ai_provider_usage WHERE provider_id IN (SELECT id FROM ai_providers WHERE owner_user_id = ?)", userId);
