@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, q, similarBuilds, similarModel, importRetailOrders, type Command, type ImportTx, type WayResult } from "../src/index.ts";
+import { Ledger, openDb, q, similarBuilds, similarModel, importRetailOrders, descriptionKey, type Command, type ImportTx, type WayResult } from "../src/index.ts";
 
 let L: Ledger;
 let chk: string;
@@ -101,6 +101,9 @@ describe("compareGuesses", () => {
     const two = bank("ZEBRA 9", -460);
     expect(way(two, "similar")).toMatchObject({ why: "too_few_similar", detail: { have: 2, need: 3 } });
 
+    approved("ZEBRA TAILOR 3", "Coffee", -462);
+    expect(way(two, "similar")).toMatchObject({ categoryId: cat("Coffee"), similarCount: 3 });
+
     const vague = bank("MARKET COFFEE", -2000);
     expect(way(vague, "similar")).toMatchObject({ why: "not_sure", detail: { categoryId: expect.any(String), need: 0.8 } });
     expect(way(vague, "similar")!.detail!.confidence).toBeLessThan(0.8);
@@ -126,6 +129,11 @@ describe("compareGuesses", () => {
     expect(way(id, "model")).toEqual({ way: "model", used: true, categoryId: cat("Groceries") });
     choose(id, "Coffee");
     expect(way(id, "model")).toEqual({ way: "model", used: false, categoryId: cat("Groceries") });
+    const accepted = bank("THIRD SHOP", -902);
+    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "category", transactionId: accepted, categoryId: cat("Groceries") }] }, "user:u1/token:t1");
+    approve(accepted);
+    expect(L.listProposals({ status: "accepted" }).some((x) => x.transactionId === accepted)).toBe(true);
+    expect(way(accepted, "model")).toEqual({ way: "model", used: true, categoryId: cat("Groceries") });
     const second = bank("OTHER SHOP", -901);
     run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "category", transactionId: second, categoryId: cat("Groceries") }] }, "user:u1/token:t1");
     const p = L.listProposals().find((x) => x.transactionId === second)!;
@@ -146,6 +154,19 @@ describe("compareGuesses", () => {
     expect(way(id, "model")).toEqual({ way: "model", used: false, categoryId: null, why: "no_suggestion" });
   });
 
+  it("marks only one of the two when an assistant and an order suggested the same category", () => {
+    const id = bank("AMAZON MKTPL*AB12CD34", -1500, { date: "2026-03-04" });
+    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "category", transactionId: id, categoryId: cat("Groceries") }] }, "user:u1/token:t1");
+    q.run(L.db, "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, charge_id, taught_at) VALUES ('p', 'amazon', 'pen', ?, 'earlier', '2026-01-01')", cat("Groceries"));
+    importRetailOrders(L, {
+      retailer: "amazon",
+      refunds: [],
+      orders: [{ orderRef: "112-1", date: "2026-03-02", total: 1500, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false, raw: [{ "order id": "112-1" }], items: [{ name: "Pen", quantity: 1, amount: 1500, total: null }] }],
+    });
+    expect(way(id, "order")).toEqual({ way: "order", used: true, categoryId: cat("Groceries") });
+    expect(way(id, "model")).toEqual({ way: "model", used: false, categoryId: cat("Groceries") });
+  });
+
   it("never picks a hidden category", () => {
     history();
     run({ type: "createRule", pattern: "BEAN THERE", categoryId: cat("Coffee") });
@@ -153,6 +174,27 @@ describe("compareGuesses", () => {
     const coffee = L.listCategories().find((c) => c.name === "Coffee")!;
     run({ type: "setCategoryHidden", id: coffee.id, version: coffee.version, hidden: true });
     expect(guesses(id).map((g) => g.categoryId)).not.toContain(coffee.id);
+  });
+
+  it("never shows a suggestion for a category hidden since", () => {
+    const id = bank("CORNER SHOP", -900);
+    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "category", transactionId: id, categoryId: cat("Coffee") }] }, "user:u1/token:t1");
+    const coffee = L.listCategories().find((c) => c.name === "Coffee")!;
+    run({ type: "setCategoryHidden", id: coffee.id, version: coffee.version, hidden: true });
+    expect(way(id, "model")).toMatchObject({ categoryId: null, why: "no_suggestion" });
+  });
+
+  it("calls a rule that only renames the payee no match", () => {
+    run({ type: "createRule", pattern: "HILLTOP", payee: "Hilltop" });
+    expect(way(bank("HILLTOP 1"), "rule")).toEqual({ way: "rule", used: false, categoryId: null, why: "no_match" });
+  });
+
+  it("reads the alias's history before the row's own payee", () => {
+    const known = approved("LUNA 1", "Dining Out");
+    const id = bank("SQ LUNA CANTINA", -950);
+    expect(way(id, "history")!.categoryId).toBeNull();
+    q.run(L.db, "INSERT INTO payee_aliases (key, payee_id) VALUES (?, ?)", descriptionKey("SQ LUNA CANTINA"), L.getTransaction(known)!.payee_id!);
+    expect(way(id, "history")!.categoryId).toBe(cat("Dining Out"));
   });
 
   it("is empty for rows with nothing to guess, and undefined for no row", () => {

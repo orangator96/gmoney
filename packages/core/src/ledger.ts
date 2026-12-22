@@ -567,12 +567,12 @@ export class Ledger {
     return out;
   }
 
-  /** How many transactions each list holds, for the tabs and the sidebar's count. */
   /** What each way of guessing would pick for the row now (compare-guesses.ts). Read only. */
   compareGuesses(id: string): WayResult[] | undefined {
     return compareGuesses(this, id);
   }
 
+  /** How many transactions each list holds, for the tabs and the sidebar's count. */
   transactionCounts(accountId?: string): { review: number; uncategorized: number } {
     const acct = accountId ? " AND t.account_id = ?" : "";
     const args = accountId ? [accountId] : [];
