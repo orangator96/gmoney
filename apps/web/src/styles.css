@@ -320,7 +320,6 @@ button.funnel.on { background: var(--accent); color: var(--panel); }
 
 @media (max-width: 639px) {
   .tx-detail { width: 100vw; left: 0; border-left-width: 0; }
-  .tx-detail header { flex-direction: row-reverse; }
   .tx-detail button.close .x { display: none; }
   .tx-detail button.close .back { display: block; }
 }
@@ -391,8 +390,8 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .register tr.add-row input, .register tr.add-row select, .register tr.add-foot input, .add-form input, .add-form select { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; border: 1px solid var(--field); border-radius: 6px; padding: 0 8px; }
 /* Every field in the row and the small form is one height, so the two lines of the row read straight across. */
 /* The date box reuses the column of an in-place edit, whose border and overhang don't belong here. */
-.register tr.add-row td.d .date-field input:not(.date-native) { min-width: 0; padding-right: 24px; }
-.register tr.add-row input:focus, .register tr.add-row select:focus, .register tr.add-foot input:focus, .payee-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); outline: 0; }
+.register tr.add-row td.d .date-field input:not(.date-native) { min-width: 0; border: 1px solid var(--field); padding-right: 24px; }
+.register tr.add-row input:focus, .register tr.add-row td.d .date-field input:not(.date-native):focus, .register tr.add-row select:focus, .register tr.add-foot input:focus, .payee-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); outline: 0; }
 .register:has(td.d .date-field) { --date-width: 136px; }
 .payee-box { position: relative; }
 .payee-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 28px rgba(28, 38, 34, 0.16); padding: 4px; }
