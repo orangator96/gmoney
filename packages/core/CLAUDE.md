@@ -80,6 +80,7 @@ interface change.
 - A file knows only part of an order (the extension splits totals and items across two files), so a value a file lacks
   never replaces a stored one, and items that carry totals are never replaced by items that don't.
 - Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
+- `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
