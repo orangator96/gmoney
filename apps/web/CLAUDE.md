@@ -17,7 +17,7 @@ Small helpers are easy, well-tested work. Screens are harder. Put a new shared p
 
 ## Styles: two systems while screens move over
 
-The sidebar uses Tailwind with shadcn/ui components; every other screen still uses `styles.css`. Don't convert another screen unless asked.
+The sidebar and the Transactions table and header use Tailwind with shadcn/ui components; everything else still uses `styles.css`. Don't convert another screen unless asked.
 
 - `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
   `styles.css` sits in a layer below them, so a utility beats an old rule. There's no preflight (base reset): an element keeps the browser's and

@@ -75,6 +75,8 @@ it.each([
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  // The Account column, and its filter, need a wide window.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
   history.replaceState(null, "", filtered ? "/transactions" : "/");
   // The conversation is read when its module loads, so the app is loaded after it is in place.
   const { App } = await import("../src/App.tsx");
