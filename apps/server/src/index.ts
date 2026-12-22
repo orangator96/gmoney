@@ -3,8 +3,8 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { BUILD, MigrationGuardError, ProviderStore, type Users } from "@gmoney/core";
-import { openHouseholdsFromEnv, openUsersFromEnv, snapshotWriter } from "@gmoney/core/config";
+import { BUILD, MigrationGuardError, ProviderStore, type Backups, type Users } from "@gmoney/core";
+import { openBackupsFromEnv, openHouseholdsFromEnv, openUsersFromEnv, snapshotWriter } from "@gmoney/core/config";
 import { Claim } from "./auth/claim.ts";
 import { createLimits } from "./auth/ratelimit.ts";
 import { checkDefaultHousehold, createHouseholdApp } from "./households.ts";
@@ -15,10 +15,14 @@ console.log(`gmoney ${BUILD.channel} build ${BUILD.commit}`);
 checkDefaultHousehold(households);
 // Open each auto-sync household now, so a household that needs a decision shows in the log rather than at 6am.
 for (const h of households.list().filter((x) => x.autoSync)) {
-  const r = households.open(h.id);
-  if ("issues" in r) {
-    console.warn(`[migration] household "${h.name}" is blocked until someone decides (open the app):`);
-    for (const i of r.issues) console.warn(`  - ${i.kind}: ${i.message} (headless override: ${i.env}=1)`);
+  try {
+    const r = households.open(h.id);
+    if ("issues" in r) {
+      console.warn(`[migration] household "${h.name}" is blocked until someone decides (open the app):`);
+      for (const i of r.issues) console.warn(`  - ${i.kind}: ${i.message} (headless override: ${i.env}=1)`);
+    }
+  } catch (e) {
+    console.error(`[households] couldn't open "${h.name}":`, (e as Error).message);
   }
 }
 const port = Number(process.env.PORT ?? 3000);
@@ -37,6 +41,7 @@ try {
 // One set of rate limits for /api and /mcp, so failed tokens count together.
 const limits = createLimits();
 let syncDue: () => Promise<any[]> = async () => [];
+let backups: Backups | undefined;
 const app = new Hono();
 if (users) {
   const claim = new Claim(users);
@@ -53,7 +58,9 @@ if (users) {
   }
   users.deleteExpired();
   setInterval(() => users!.deleteExpired(), 60 * 60 * 1000).unref();
-  const made = createHouseholdApp(households, secrets, users, { onRaw: snapshotWriter(dataDir), claim, limits });
+  backups = openBackupsFromEnv(households, users);
+  backups.cleanup();
+  const made = createHouseholdApp(households, secrets, users, { onRaw: snapshotWriter(dataDir), claim, limits, backups });
   syncDue = made.syncDue;
   app.route("/api", made.app);
 } else {
@@ -75,17 +82,18 @@ if (existsSync(webDist)) {
   app.get("*", serveStatic({ path: join(root, "index.html") }));
 }
 
-// Daily sync: check hourly and run any source not yet synced today, after SYNC_HOUR (default 6).
+// Every hour: the backup if one is due, then the daily sync of any source not yet synced today, both after SYNC_HOUR
+// (default 6). The backup goes first, so there is always a copy from before the day's bank rows.
 const syncHour = Number(process.env.SYNC_HOUR ?? 6);
-if (process.env.AUTO_SYNC !== "0") {
-  const tick = async () => {
-    if (new Date().getHours() < syncHour) return;
-    const results = await syncDue();
-    for (const r of results) console.log(`[sync] ${r.household} ${r.id}: ${"error" in r ? `failed: ${r.error}` : `${r.summary?.created ?? 0} new, ${r.summary?.autoMatched ?? 0} matched`}`);
-  };
-  setInterval(tick, 60 * 60 * 1000);
-  setTimeout(tick, 5_000);
-}
+const tick = async () => {
+  if (new Date().getHours() < syncHour) return;
+  await backups?.runDue(syncHour);
+  if (process.env.AUTO_SYNC === "0") return;
+  const results = await syncDue();
+  for (const r of results) console.log(`[sync] ${r.household} ${r.id}: ${"error" in r ? `failed: ${r.error}` : `${r.summary?.created ?? 0} new, ${r.summary?.autoMatched ?? 0} matched`}`);
+};
+setInterval(tick, 60 * 60 * 1000);
+setTimeout(tick, 5_000);
 
 serve({ fetch: app.fetch, port }, () => {
   console.log(`gmoney running on http://localhost:${port}`);

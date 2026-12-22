@@ -1,0 +1,311 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
+import * as tar from "tar-stream";
+import { Backups, Households, Users, openDb, q, type BackupOptions, type Ledger } from "../src/index.ts";
+
+let root: string;
+let data: string;
+let households: Households;
+let users: Users;
+let now: Date;
+
+const make = (opts: Partial<BackupOptions> = {}) => new Backups(households, users, { dir: join(data, "backups"), now: () => now, ...opts });
+const names = (l: Ledger) => l.listAccounts().map((a) => a.name).sort();
+const addAccount = (l: Ledger, name: string) => l.execute({ type: "createAccount", name, accountType: "checking" } as any, "user");
+
+beforeEach(() => {
+  delete process.env.GMONEY_SECRET_KEY;
+  root = mkdtempSync(join(tmpdir(), "gmoney-backup-"));
+  data = join(root, "data");
+  households = new Households(data);
+  users = Users.open(data);
+  writeFileSync(join(data, "secret.key"), "a".repeat(44));
+  now = new Date("2026-03-10T12:00:00");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+/** Unpacks a backup into an empty folder, as the README says to. */
+async function unpackAll(path: string, to: string) {
+  const extract = tar.extract();
+  const done = pipeline(createReadStream(path), createGunzip(), extract);
+  for await (const entry of extract) {
+    const out = join(to, entry.header.name);
+    mkdirSync(join(out, ".."), { recursive: true });
+    await pipeline(entry, createWriteStream(out));
+  }
+  await done;
+}
+
+describe("making a backup", () => {
+  it("holds every database as it was at one moment, and starts a server when unpacked", async () => {
+    addAccount(households.ledger("home"), "Checking");
+    const other = households.create("Cabin");
+    addAccount(households.ledger(other.id), "Jar");
+    const backups = make();
+    const running = backups.make();
+    addAccount(households.ledger("home"), "Added while it ran");
+    const made = await running;
+    expect(made.households.sort()).toEqual(["home", other.id].sort());
+    expect(statSync((await backups.file(made.id)).path).mode & 0o777).toBe(0o600);
+    expect(readdirSync(backups.dir).filter((f) => f.startsWith(".tmp"))).toEqual([]);
+
+    const fresh = join(root, "fresh");
+    mkdirSync(fresh);
+    await unpackAll((await backups.file(made.id)).path, fresh);
+    expect(existsSync(join(fresh, "secret.key"))).toBe(true);
+    const restored = new Households(fresh);
+    expect(names(restored.ledger("home"))).toContain("Checking");
+    expect(names(restored.ledger(other.id))).toEqual(["Jar"]);
+    Users.open(fresh);
+  });
+
+  it("includes a household waiting on a migration decision without migrating it", async () => {
+    const other = households.create("Old");
+    households.hold(other.id)(); // close it
+    const path = join(data, other.file);
+    const db = openDb(path);
+    db.prepare("INSERT INTO schema_migrations (version, applied_at, checksum, channel) VALUES (999, 'x', 'x', 'release')").run();
+    db.close();
+    const made = await make().make();
+    expect(made.households).toContain(other.id);
+    expect("issues" in households.open(other.id)).toBe(true);
+  });
+
+  it("leaves no backup after a full disk or a damaged database, records why, and clears it on success", async () => {
+    let free = 0;
+    const backups = make({ freeBytes: () => free });
+    await expect(backups.make()).rejects.toMatchObject({ code: "failed" });
+    expect(backups.lastError()?.message).toBe("the disk is full");
+    expect(await backups.list()).toEqual([]);
+    free = Number.MAX_SAFE_INTEGER;
+    await backups.make();
+    expect(backups.lastError()).toBeNull();
+
+    const other = households.create("Broken");
+    households.hold(other.id)();
+    const path = join(data, other.file);
+    const bytes = readFileSync(path);
+    bytes.fill(0x5a, 4096, 4096 * 6);
+    writeFileSync(path, bytes);
+    now = new Date(now.getTime() + 60_000);
+    await expect(backups.make()).rejects.toMatchObject({ code: "failed" });
+    expect(await backups.list()).toHaveLength(1);
+    expect(backups.lastError()?.message).toMatch(/damaged|failed its check/);
+    expect(readdirSync(backups.dir).filter((f) => f.startsWith(".tmp"))).toEqual([]);
+  });
+
+  it("records a backup folder that can't be written", async () => {
+    writeFileSync(join(root, "not-a-folder"), "");
+    const backups = make({ dir: join(root, "not-a-folder") });
+    await expect(backups.make()).rejects.toMatchObject({ code: "failed" });
+    expect(backups.lastError()?.message).toBe("the backup folder can't be written");
+  });
+
+  it("refuses a second one while one runs", async () => {
+    const backups = make();
+    const first = backups.make();
+    await expect(backups.make()).rejects.toMatchObject({ code: "busy" });
+    await first;
+  });
+
+  it("answers 'not found' to an id that isn't a backup, whatever it looks like", async () => {
+    const backups = make();
+    await expect(backups.file("../users")).rejects.toMatchObject({ code: "not_found" });
+    await expect(backups.remove("../users")).rejects.toMatchObject({ code: "not_found" });
+    expect(existsSync(join(data, "users.db"))).toBe(true);
+  });
+});
+
+describe("the schedule", () => {
+  const day = (d: number, h = 12) => new Date(2026, 2, d, h);
+
+  it("is due once a day after the sync hour, and not again after a restart", async () => {
+    now = day(10, 5);
+    expect(await make().runDue(6)).toBe(false);
+    now = day(10, 7);
+    expect(await make().runDue(6)).toBe(true);
+    now = day(10, 23);
+    expect(await make().runDue(6)).toBe(false); // a new Backups stands for a restarted server
+    now = day(11, 7);
+    expect(await make().runDue(6)).toBe(true);
+  });
+
+  it("waits a week when weekly and never runs when off", async () => {
+    const backups = make();
+    backups.setSettings({ every: "week" });
+    now = day(10);
+    expect(await backups.runDue(6)).toBe(true);
+    now = day(16);
+    expect(backups.due(6)).toBe(false);
+    now = day(17);
+    expect(backups.due(6)).toBe(true);
+    backups.setSettings({ every: "off" });
+    expect(backups.due(6)).toBe(false);
+    expect(() => backups.setSettings({ keep: 5 })).toThrow(/Keep/);
+  });
+
+  it("deletes only the oldest scheduled ones beyond the number kept", async () => {
+    const backups = make();
+    backups.setSettings({ keep: 3 });
+    now = day(1);
+    const byHand = await backups.make();
+    for (let d = 2; d <= 6; d++) {
+      now = day(d);
+      await backups.runDue(6);
+    }
+    const list = await backups.list();
+    expect(list.filter((b) => b.kind === "daily").map((b) => b.at.slice(8, 10))).toEqual(["06", "05", "04"]);
+    expect(list.some((b) => b.id === byHand.id)).toBe(true);
+  });
+
+  it("keeps a deleted backup listed for 30 days when it had been downloaded", async () => {
+    const backups = make();
+    const kept = await backups.make();
+    now = day(11);
+    const gone = await backups.make();
+    users.logBackupDownload("u1", kept.id, day(11));
+    await backups.remove(kept.id);
+    await backups.remove(gone.id);
+    expect(await backups.list()).toEqual([expect.objectContaining({ id: kept.id, deleted: true, downloadedAt: expect.any(String) })]);
+    now = new Date(2026, 3, 12);
+    expect(await backups.list()).toEqual([]);
+  });
+});
+
+describe("restoring a household", () => {
+  it("brings back the earlier rows, leaves everything else alone and makes a backup first", async () => {
+    addAccount(households.ledger("home"), "Before");
+    const other = households.create("Cabin");
+    addAccount(households.ledger(other.id), "Jar");
+    const backups = make();
+    const made = await backups.make();
+    addAccount(households.ledger("home"), "After");
+    households.hold(other.id)();
+    const untouched = [readFileSync(join(data, other.file)), readFileSync(join(data, "households.json"))];
+    const usersRows = () => q.all(users.db, "SELECT * FROM known_households");
+    const before = usersRows();
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, "home");
+    expect(names(households.ledger("home"))).toEqual(["Before"]);
+    expect(readFileSync(join(data, other.file))).toEqual(untouched[0]);
+    expect(readFileSync(join(data, "households.json"))).toEqual(untouched[1]);
+    expect(usersRows()).toEqual(before);
+    const restoreBackup = (await backups.list()).find((b) => b.kind === "restore")!;
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(restoreBackup.id, "home");
+    expect(names(households.ledger("home"))).toEqual(["After", "Before"]);
+  });
+
+  it("refuses a household the backup doesn't hold", async () => {
+    const backups = make();
+    const made = await backups.make();
+    const later = households.create("Later");
+    await expect(backups.restore(made.id, later.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("keeps only the newest five backups made before a restore", async () => {
+    addAccount(households.ledger("home"), "Checking");
+    const backups = make();
+    const made = await backups.make();
+    for (let i = 1; i <= 7; i++) {
+      now = new Date(now.getTime() + 60_000);
+      await backups.restore(made.id, "home");
+    }
+    expect((await backups.list()).filter((b) => b.kind === "restore")).toHaveLength(5);
+  });
+
+  for (const step of ["checkpointed", "linked", "renamed", "opened"] as const) {
+    it(`leaves the household as it was when the swap fails after "${step}"`, async () => {
+      addAccount(households.ledger("home"), "Before");
+      const made = await make().make();
+      addAccount(households.ledger("home"), "After");
+      now = new Date(now.getTime() + 60_000);
+      const backups = make({ onSwapStep: (s) => { if (s === step) throw new Error("boom"); } });
+      await expect(backups.restore(made.id, "home")).rejects.toThrow();
+      expect(names(households.ledger("home"))).toEqual(["After", "Before"]);
+      expect(readdirSync(data).filter((f) => /restor/.test(f))).toEqual([]);
+    });
+
+    it(`starts with the whole old or new file when the process dies after "${step}"`, async () => {
+      addAccount(households.ledger("home"), "Before");
+      const made = await make().make();
+      addAccount(households.ledger("home"), "After");
+      now = new Date(now.getTime() + 60_000);
+      const dead = join(root, `dead-${step}`);
+      // The folder as it is at that moment is what a restarted server would find.
+      await make({ onSwapStep: (s) => { if (s === step) cpSync(data, dead, { recursive: true }); } }).restore(made.id, "home");
+      const again = new Households(dead);
+      new Backups(again, users, { dir: join(dead, "backups") }).cleanup();
+      expect(readdirSync(dead).filter((f) => /restor/.test(f))).toEqual([]);
+      expect(names(again.ledger("home"))).toEqual(step === "checkpointed" || step === "linked" ? ["After", "Before"] : ["Before"]);
+    });
+  }
+
+  it("keeps the household offline while it runs, and restores one whose file went missing", async () => {
+    addAccount(households.ledger("home"), "Before");
+    const backups = make();
+    const made = await backups.make();
+    now = new Date(now.getTime() + 60_000);
+    const running = backups.restore(made.id, "home");
+    expect(() => households.ledger("home")).toThrow(/being restored/);
+    await running;
+
+    households.hold("home")();
+    rmSync(join(data, "ledger.db"));
+    expect(() => households.ledger("home")).toThrow(/missing/);
+    expect(existsSync(join(data, "ledger.db"))).toBe(false);
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, "home");
+    expect(names(households.ledger("home"))).toEqual(["Before"]);
+  });
+
+  it("changes nothing when the backup is from a newer version", async () => {
+    addAccount(households.ledger("home"), "Before");
+    households.ledger("home").db.prepare("INSERT INTO schema_migrations (version, applied_at, checksum, channel) VALUES (999, 'x', 'x', 'dev')").run();
+    const backups = make();
+    const made = await backups.make();
+    households.ledger("home").db.exec("DELETE FROM schema_migrations WHERE version = 999");
+    addAccount(households.ledger("home"), "After");
+    now = new Date(now.getTime() + 60_000);
+    await expect(backups.restore(made.id, "home")).rejects.toThrow(/newer/);
+    expect(names(households.ledger("home"))).toEqual(["After", "Before"]);
+  });
+
+  it("never turns on what was turned off or reconnects what was removed", async () => {
+    const L = households.ledger("home");
+    const kept = L.createDataSource("simplefin", "Kept", "old-secret");
+    const dropped = L.createDataSource("simplefin", "Dropped", "dropped-secret");
+    const account = addAccount(L, "Checking").result as { id: string };
+    q.run(L.db, "INSERT INTO source_accounts (data_source_id, external_account_id, account_id) VALUES (?, 'x', ?)", dropped, account.id);
+    const feature = (name: string, enabled: number, provider: string) =>
+      q.run(L.db, "INSERT OR REPLACE INTO ai_features (feature, enabled, provider_id, model, consent_provider_id, consent_provider_epoch, consent_manifest_version, consented_at, created_at, updated_at, version) VALUES (?, ?, ?, 'old-model', ?, 1, 1, 'then', 'then', 'then', 1)", name, enabled, provider, provider);
+    feature("same", 1, "p1");
+    feature("off_now", 1, "p1");
+    feature("moved", 1, "p1");
+    const backups = make();
+    const made = await backups.make();
+
+    const now2 = households.ledger("home");
+    q.run(now2.db, "UPDATE data_sources SET credentials = 'new-secret' WHERE id = ?", kept);
+    q.run(now2.db, "DELETE FROM source_accounts");
+    q.run(now2.db, "DELETE FROM data_sources WHERE id = ?", dropped);
+    q.run(now2.db, "UPDATE ai_features SET model = 'new-model' WHERE feature = 'same'");
+    q.run(now2.db, "UPDATE ai_features SET enabled = 0 WHERE feature = 'off_now'");
+    q.run(now2.db, "UPDATE ai_features SET provider_id = 'p2' WHERE feature = 'moved'");
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, "home");
+
+    const db = households.ledger("home").db;
+    expect(q.all(db, "SELECT name, credentials FROM data_sources")).toEqual([{ name: "Kept", credentials: "new-secret" }]);
+    expect(q.all(db, "SELECT * FROM source_accounts")).toEqual([]);
+    const rows = Object.fromEntries(q.all(db, "SELECT * FROM ai_features").map((r) => [r.feature, r]));
+    expect(rows.same).toMatchObject({ enabled: 1, model: "new-model" });
+    expect(rows.off_now).toMatchObject({ enabled: 0, consented_at: null });
+    expect(rows.moved).toMatchObject({ enabled: 0, consent_provider_id: null });
+  });
+});

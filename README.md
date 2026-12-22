@@ -127,9 +127,7 @@ turn it on, and you only need it for a model at home (see [Run a model at home](
 **Updating.** Every push to `main` publishes a new image. In Portainer open the stack → **Editor → Update the stack**
 with **Re-pull image and redeploy** switched on. Your data stays in the `gmoney-data` volume.
 
-**Backups.** Back up the whole `gmoney-data` volume: it holds the database and, unless you set `GMONEY_SECRET_KEY`,
-the key that encrypts your SimpleFIN access URL. Without that key gmoney can't read its saved SimpleFIN
-connection, and you'd have to connect SimpleFIN again (your bank logins are never stored here; they stay with SimpleFIN).
+**Backups.** gmoney backs itself up daily into the data volume. Put those copies on another disk too: see [Backups](#backups).
 
 **If it doesn't start:**
 
@@ -437,7 +435,56 @@ a passkey or password, and get their own recovery codes. Make the invite at the 
 
 Removing someone there signs them out everywhere. Households only they were in are moved aside with them, and a shared one
 they alone owned gets a new owner from its members. A household you aren't in stays closed to you in the app, but whoever
-runs the server can still read its files on disk, and could get in with a reset link (which the person whose sign-in it is would be told about).
+runs the server can still read its files on disk, can download a backup, which holds every household (each household's
+owner sees when that happened), and could get in with a reset link (which the person whose sign-in it is would be told about).
+
+## Backups
+
+gmoney backs itself up every day, before the daily bank sync, and keeps the last 7. Under **Settings → Backups and data**
+whoever runs the server can change that (daily, weekly or off; keep 3, 7, 14 or 30), press **Back up now**, and download or
+delete a backup. Backups made by hand stay until deleted, and the 5 newest made before a restore are kept. A failed backup
+shows there and on Today.
+
+A backup is one `gmoney-backup-<date>-<time>-<kind>.tar.gz` file (time in UTC) with every household, the sign-in database and
+`secret.key`, so it opens the bank links. Keep it as private as the server. With `GMONEY_SECRET_KEY` set there is no key
+file, so keep that value somewhere safe: a restored server needs it. A backup keeps the data of people and households
+removed since it was made, until it is deleted or ages out.
+
+**Restoring one household.** Its owner presses **Restore** on a backup. Only that household goes back: people, roles and
+sign-ins stay as they are, and no other household changes. gmoney makes a backup first. It never reconnects a bank that was
+removed or turns an AI feature back on. Bank rows from the time in between come back at the next sync, to review again;
+files imported since need importing again.
+
+### Keep backups on another disk
+
+Backups go to `backups` inside the data folder unless `GMONEY_BACKUPS` names another folder. On the same disk, losing the disk
+loses both. In the stack, mount a folder on another disk and point gmoney at it. The folder must be writable by user 1000:
+
+```yaml
+    environment:
+      GMONEY_BACKUPS: /backups
+    volumes:
+      - gmoney-data:/data
+      - /mnt/other-disk/gmoney:/backups
+```
+
+### Recover a whole server
+
+Stop gmoney, unpack a backup into an **empty** data volume, and start it again. Replace the file name with yours, run this
+from the folder that holds it, and use `podman` in place of `docker` if that is what you run:
+
+```bash
+docker stop gmoney
+docker volume rm gmoney-data
+docker volume create gmoney-data
+docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data && chown -R 1000:1000 /data'
+docker start gmoney
+```
+
+`docker volume rm` deletes what is in the volume now, so copy it elsewhere first if any of it might be wanted. A stopped
+container still holds its volume: if Docker refuses, remove the container (in Portainer, the stack) and deploy it again
+after unpacking. Use your own container and volume names (`docker ps -a` and `docker volume ls` show them). Running from
+source, unpack into an empty folder and start with `GMONEY_DATA` set to it.
 
 ## Households and clones
 

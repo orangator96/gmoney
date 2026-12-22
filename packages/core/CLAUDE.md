@@ -125,6 +125,19 @@ agree on another category. `similar` is local (naive Bayes over approved rows, i
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Backups** (`backups.ts`, `docs/specs/2026-12-22-backups-and-downloads`)
+- Each database is copied by `copyDatabase` on its own connection holding a read snapshot, so writes made meanwhile don't
+  restart it. Don't copy through a household's live connection, which may be closed under it.
+- Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
+  throws `restoring`. Anything cached around that ledger must be dropped afterwards.
+- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+  permission to share needs its rule there.
+- The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
+  file must never meet the new one.
+- A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
+  makes the household.
+- Errors stored for the screen (`lastError`) never name a household or a path.
+
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a
   released migration is never edited.

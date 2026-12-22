@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { Backups } from "./backups.ts";
 import { Households } from "./households.ts";
 import { Secrets } from "./secrets.ts";
 import { Users } from "./users.ts";
@@ -28,6 +29,12 @@ export function openHouseholdsFromEnv() {
 /** The users database (<data>/users.db). Separate so ledger CLI commands never open it. Throws MigrationGuardError like a household does. */
 export function openUsersFromEnv(dataDir = resolve(process.env.GMONEY_DATA ?? "data")) {
   return Users.open(dataDir);
+}
+
+/** Backups of the data folder, in GMONEY_BACKUPS (default <data>/backups). */
+export function openBackupsFromEnv(households: Households, users: Users) {
+  const dir = resolve(process.env.GMONEY_BACKUPS || join(households.dataDir, "backups"));
+  return new Backups(households, users, { dir });
 }
 
 /** For the CLI: the above plus the default household's ledger. Throws MigrationGuardError if its data needs a decision. */

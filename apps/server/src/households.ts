@@ -1,10 +1,13 @@
+import { createReadStream } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
-import { BUILD, HouseholdError, ProviderStore, scopeAtLeast, roleAtLeast, UsersError, type Role, MigrationGuardError, type MigrationIssue, type Households, type Secrets, type Users } from "@gmoney/core";
+import { Backups, BackupError, BUILD, HouseholdError, ProviderStore, scopeAtLeast, roleAtLeast, UsersError, type Role, MigrationGuardError, type MigrationIssue, type Households, type Secrets, type Users } from "@gmoney/core";
 import { createApi } from "./app.ts";
 import { Claim } from "./auth/claim.ts";
-import { BAD_ORIGIN_MESSAGE, checkOrigin } from "./auth/origin.ts";
+import { BAD_ORIGIN_MESSAGE, checkOrigin, insecureRefused } from "./auth/origin.ts";
 import { bearerOf } from "./auth/bearer.ts";
 import { createLimits, type Limits } from "./auth/ratelimit.ts";
 import { createAuthRoutes } from "./auth/routes.ts";
@@ -46,7 +49,8 @@ export function named<T extends { id: string; name: string }>(list: T[], want: s
  * picks its household with a cookie, but only among the households the signed-in user is a member of; every other
  * /api route is the normal ledger API for that household's database.
  */
-export function createHouseholdApp(households: Households, secrets: Secrets, users: Users, opts: { onRaw?: (raw: unknown) => void; claim?: Claim; limits?: Limits } = {}) {
+export function createHouseholdApp(households: Households, secrets: Secrets, users: Users, opts: { onRaw?: (raw: unknown) => void; claim?: Claim; limits?: Limits; backups?: Backups } = {}) {
+  const backups = opts.backups ?? new Backups(households, users, { dir: join(households.dataDir, "backups") });
   const claim = opts.claim ?? new Claim(users);
   const limits = opts.limits ?? createLimits();
   const providers = new ProviderStore(users.db);
@@ -201,8 +205,9 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     await next();
   });
   app.onError((err, c) => {
+    if (err instanceof BackupError) return c.json({ error: err.message, code: err.code === "failed" ? "backup_failed" : err.code }, err.code === "busy" ? 409 : err.code === "not_found" ? 404 : err.code === "invalid" ? 400 : 500);
     if (err instanceof MigrationGuardError) return c.json({ code: "migration_blocked", error: err.message, ...blockedBody(err.issues) }, 409);
-    if (err instanceof HouseholdError) return c.json({ error: err.message, code: err.code }, err.code === "not_found" || err.code === "no_household" ? 404 : err.code === "owner_only" ? 403 : 400);
+    if (err instanceof HouseholdError) return c.json({ error: err.message, code: err.code }, err.code === "not_found" || err.code === "no_household" ? 404 : err.code === "owner_only" ? 403 : err.code === "restoring" ? 503 : err.code === "missing" ? 500 : 400);
     if (err instanceof UsersError) return c.json({ error: err.message, code: err.code, ...(err.details as object | undefined) }, usersStatus(err.code));
     console.error(err);
     return c.json({ error: "Something went wrong on the server." }, 500);
@@ -319,6 +324,73 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     return c.json({ ok: true });
   });
 
+  // ---------- backups ----------
+  // They cross households, so they are here. No answer names a household: they speak of backups.
+
+  const runsServer = (userId: string) => users.owner()?.id === userId;
+  const serverOnly: MiddlewareHandler = async (c, next) =>
+    runsServer(userOf(c).userId) ? next() : c.json({ error: "Only whoever runs this server can do that.", code: "forbidden" }, 403);
+
+  app.get("/backups", sessionOnly, async (c) => {
+    const me = userOf(c).userId;
+    const server = runsServer(me);
+    let open: string | undefined;
+    try {
+      open = pick(c);
+    } catch (e) {
+      if (!server) throw e; // the server owner may run a server without being in any household
+    }
+    const owns = !!open && roleAtLeast(users.roleIn(me, open), "owner");
+    if (!server && !owns) throw new HouseholdError("Only an owner of this household can do that.", "owner_only");
+    const list = (await backups.list())
+      .filter((b) => server || b.households.includes(open!))
+      .map((b) => ({ id: b.id, at: b.at, kind: b.kind, canRestore: owns && !b.deleted && b.households.includes(open!), downloadedAt: b.downloadedAt, deleted: b.deleted, ...(server && !b.deleted ? { bytes: b.bytes } : {}) }));
+    return c.json({ backups: list, ...(server ? { server: { ...backups.settings(), sameDisk: backups.sameDisk(), keyFile: backups.keyFile(), running: backups.running, lastError: backups.lastError() } } : {}) });
+  });
+  app.post("/backups", sessionOnly, serverOnly, async (c) => {
+    const b = await backups.make("manual");
+    return c.json({ id: b.id, at: b.at });
+  });
+  app.patch("/backups/settings", sessionOnly, serverOnly, async (c) => c.json(backups.setSettings(await body(c))));
+  app.get("/backups/:id/download", sessionOnly, serverOnly, async (c) => {
+    if (insecureRefused(c)) return c.json({ error: "This is plain HTTP to a public address, so gmoney won't send a backup over it. Use HTTPS (see how to secure it), or continue without HTTPS on purpose.", code: "insecure" }, 403);
+    const id = c.req.param("id");
+    const f = await backups.file(id);
+    // Noted before the first byte goes out, where every household owner sees it.
+    users.logBackupDownload(userOf(c).userId, id);
+    return c.body(Readable.toWeb(createReadStream(f.path)) as ReadableStream, 200, {
+      "Content-Type": "application/gzip",
+      "Content-Length": String(f.bytes),
+      "Content-Disposition": `attachment; filename="${f.name}"`,
+      "Cache-Control": "no-store",
+    });
+  });
+  app.delete("/backups/:id", sessionOnly, serverOnly, async (c) => {
+    await backups.remove(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  // The household's owner, not the server's: the server owner can't roll back a household they couldn't open.
+  app.post("/backups/:id/restore", sessionOnly, async (c) => {
+    const me = userOf(c).userId;
+    const id = owned(me, pick(c));
+    const b = await body(c);
+    // The dialog named a household: if another tab has switched since, don't restore the wrong one.
+    if (b.household !== id) return c.json({ error: "You've switched households since this page loaded. Reload and try again.", code: "stale" }, 409);
+    const api = apis.get(id);
+    if (api?.busy()) return c.json({ error: "This household is syncing with the bank. Try again when it's done.", code: "busy" }, 409);
+    let restored = false;
+    try {
+      // Takes the household offline before it first waits, so no sync or change can start after the check above.
+      await backups.restore(c.req.param("id"), id);
+      restored = true;
+    } finally {
+      // Its ledger was closed: the API and its streams go with it.
+      apis.delete(id);
+      await api?.end(restored);
+    }
+    return c.json({ ok: true });
+  });
+
   // Everything else goes to the chosen household's ledger API.
   app.all("*", (c) => {
     const a = userOf(c);
@@ -337,7 +409,14 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   const syncDue = async () => {
     const out: { household: string; id: string; error?: string; summary?: any }[] = [];
     for (const h of households.list().filter((x) => x.autoSync && !users.isAbandoned(x.id))) {
-      const r = households.open(h.id);
+      if (households.held(h.id)) continue;
+      let r: ReturnType<typeof households.open>;
+      try {
+        r = households.open(h.id);
+      } catch (e) {
+        console.error(`[sync] skipping "${h.name}":`, (e as Error).message);
+        continue;
+      }
       if ("issues" in r) {
         if (!warned.has(h.id)) {
           warned.add(h.id);
@@ -350,5 +429,5 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     }
     return out;
   };
-  return { app, syncDue };
+  return { app, syncDue, backups };
 }

@@ -70,6 +70,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return [];
+  if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
   if (path === "/import/profiles") return [];
   if (path === "/import/categories") return [];
   if (path === "/ai") return ai;

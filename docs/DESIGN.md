@@ -441,7 +441,9 @@ choice.
 
 | Choice | Why |
 |---|---|
-| The server owner can make a one-time reset link for someone who can't sign in (Settings → People) | A lost password is far likelier than misuse. It's the one way the server owner can get into a private household through the app, so it can't happen unnoticed: a link replaces every way in and all API tokens, the person sees a banner while it's waiting, and Settings lists every use. |
+| The server owner can make a one-time reset link for someone who can't sign in (Settings → People) | A lost password is far likelier than misuse. It is one of two ways the server owner can reach a private household through the app (the other is a backup), so it can't happen unnoticed: a link replaces every way in and all API tokens, the person sees a banner while it's waiting, and Settings lists every use. |
+| A backup holds every household and the key, and only the server owner can download it; each download is logged first and shown to every household owner, even after the backup is deleted | A backup that left private households out would fail the people in them, and the server owner can already copy the files from disk. Making it visible keeps the app's promise honest. |
+| Restore is per household, by that household's owner, and never turns on anything that shares data or reconnects a removed bank | Rolling back someone else's money isn't the server owner's to do, and an old file must not undo a later choice to share less. `users.db` is never restored, so removed people and old passwords don't come back. |
 | Licensed AGPL-3.0-only, not MIT | gmoney is self-hosted. Anyone can run and change it, but nobody can offer a changed version as a service and keep the changes closed. |
 | SQLite through Node's built-in `node:sqlite`, one file per household | Nothing to run beside the app, and backing up, cloning or moving a household between editions is copying one file. |
 | One app of separate modules, not separate services | One thing to install and one transaction per change, while each module can still be understood and changed on its own. |

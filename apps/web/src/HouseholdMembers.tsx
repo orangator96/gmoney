@@ -9,7 +9,7 @@ import { restartAtHome } from "./route.ts";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble") => void;
 
-export const PRIVACY_LINE = "Only people you add can see this household in gmoney. Whoever runs this server can still read its files outside the app.";
+export const PRIVACY_LINE = "You choose who joins this household. Whoever runs this server can still read its files and backups.";
 const CHANGED_FIRST = "Someone else changed this list. Here's how it looks now.";
 
 type Asking = { kind: "add" } | { kind: "leave" } | { kind: "remove"; member: Member } | { kind: "step-down"; member: Member; role: MemberRole };

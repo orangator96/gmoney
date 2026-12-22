@@ -46,5 +46,10 @@ people's scripts depend on it.
 - A household whose migration needs a decision answers 503 `migration_blocked`; the others keep working.
 - `/api/ai` is the only way to change AI settings. Its provider routes act for the signed-in user.
 
+**Backups** routes are in `households.ts`, before the catch-all, because they cross households: making, settings, download
+and delete are the server owner's, restore is the open household's owner's, and none answers a token. A download is written to
+`auth_log` before the first byte. After a restore the household's cached API is dropped and its streams get a `restored`
+event. The hourly tick (`index.ts`) backs up before it syncs, also with `AUTO_SYNC=0`.
+
 **`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.
