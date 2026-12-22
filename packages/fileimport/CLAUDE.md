@@ -14,6 +14,19 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 
 **`FileImports`** (`service.ts`): preview with a dry run, import, and applying a corrected mapping again. Throws `ImportError`.
 
+**`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports.
+- **In:** one file's bytes and the user's time zone. **Out:** orders with their items, refunds and skipped rows, in cents
+  and local days; null when it isn't an order file, so it can be read as a bank file. **Errors:** a plain `Error` for a zip
+  that can't be read, has no order files, holds two of one kind or lost a column amounts depend on, and for a file past
+  the size limits. **Changes:** nothing.
+- It reports what one file says. The extension's two files are halves of the same orders (totals in one, items in the
+  other); joining them belongs to whoever stores them.
+- `raw` keeps only the columns read: the exports also hold names and addresses, which must never be stored.
+- An order with a row that can't be read is left out whole and listed in `skipped`: a partial total would be matched as
+  if it were the charge.
+- A zip is untrusted: only the three named files are unpacked, one of each, within one size limit (`zip.ts`).
+- `giftCard: null` means the amount isn't known, which is different from 0.
+
 **`makeDebugBundle`** (`bundle.ts`): a scrubbed, gzipped copy of a household's database. Throws `BundleError`.
 
 ## Rules and traps

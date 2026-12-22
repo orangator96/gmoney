@@ -305,3 +305,29 @@ it("moves an account's budget choice with its type until one is picked", async (
   fireEvent.change(type, { target: { value: "loan" } });
   expect(tracking()).toBe("false");
 });
+
+it("lists the shortcuts behind the keyboard icon, which ? opens", async () => {
+  const toggled = vi.fn();
+  HTMLElement.prototype.togglePopover = toggled;
+  await open();
+  const list = screen.getByRole("dialog", { name: "Keyboard shortcuts", hidden: true });
+  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Pick and approve", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
+  expect(screen.getByRole("button", { name: "Keyboard shortcuts" }).getAttribute("popovertarget")).toBe(list.id);
+  press("?");
+  expect(toggled).toHaveBeenCalledTimes(1);
+});
+
+it("puts a transfer match and the waiting note on a line under the row, with their answers", async () => {
+  review.suggestions = [{ id: "s2", kind: "transfer", transaction: rows[0]!, other: { ...rows[1]!, account: "Rainy Day" }, score: 0.9, reasons: ["same amount"] }] as Review["suggestions"];
+  rows[1] = { ...rows[1]!, transfer_state: "awaiting" };
+  await open();
+  const main = screen.getByText("Corner Grocer", { selector: "button" }).closest("tr")!;
+  // The category can't be edited while the question is open; it shows as text.
+  expect(within(main).queryByRole("button", { name: "Groceries" })).toBeNull();
+  const line = main.nextElementSibling as HTMLTableRowElement;
+  expect(line.textContent).toContain("Matches −$6.50 in Rainy Day");
+  fireEvent.click(within(line).getByRole("button", { name: "Confirm" }));
+  await sent({ type: "acceptSuggestion", suggestionId: "s2" });
+  fireEvent.click(within(screen.getByText("Transfer? waiting").closest("div")!).getByRole("button", { name: "Not a transfer" }));
+  await sent({ type: "acceptSuggestion" }, { type: "notTransfer", id: "t2" });
+});

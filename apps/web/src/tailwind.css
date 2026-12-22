@@ -25,6 +25,8 @@
   --color-warning: var(--warn);
   --color-success: var(--pos);
   --color-border: var(--line);
+  --color-input: var(--field);
+  --color-warning-soft: var(--warn-soft);
   --color-ring: var(--accent);
   --color-sidebar: var(--side);
   --color-sidebar-foreground: var(--ink);
@@ -40,10 +42,13 @@
   --text-xs--line-height: 16px;
   --text-sm: 14px;
   --text-sm--line-height: 20px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
   --radius-*: initial;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
+  --radius-2xl: 12px;
 
   /* One unit is 4px. The app spaces with six steps only: 1, 2, 3, 4, 6 and 8 (4, 8, 12, 16, 24, 32px). */
   --spacing: 4px;
