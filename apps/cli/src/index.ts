@@ -6,6 +6,7 @@ import { createMcpServer } from "@gmoney/mcp";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { AiRunner, FEATURES } from "@gmoney/ai";
 import { MODEL_CLASSES, categorizeRows, householdCategorizeRows, rateModel, replayCategorize, runBenchmark, runSuite, SHIPPED_BENCHMARKS, type ModelClass } from "@gmoney/eval/ai";
+import { resetOwner } from "./reset-owner.ts";
 import { openFromEnv, openUsersFromEnv, snapshotWriter } from "@gmoney/core/config";
 import { FileImports, makeDebugBundle, scrubFile, type Choices } from "@gmoney/fileimport";
 import { claim, compareSnapshots, connectSimplefin, formatReport, probe, syncSimplefin, type SfAccountSet } from "@gmoney/simplefin";
@@ -59,8 +60,11 @@ AI assistants
 Users
   users                                           who can sign in: households and roles, passkeys, password,
                                                   last sign-in
-  users reset-owner                               a one-time code (valid an hour) for the owner to get back
-                                                  in; on the sign-in screen choose "Use a reset code"
+  users reset-owner                               type a new password for the owner (hidden), which signs
+                                                  them out everywhere
+  users reset-owner --code                        a one-time code (valid an hour) instead, to add a passkey or
+                                                  where nothing can be typed; on the sign-in screen choose
+                                                  "Use a recovery or reset code"
 
 Troubleshooting
   debug-bundle [--out FILE] [--keep-amounts]      a scrubbed copy of the whole database for reproducing a
@@ -82,11 +86,9 @@ if (args[0] === "users") {
   try {
     const users = openUsersFromEnv();
     const owner = users.owner();
-    if (args[1] === "reset-owner") {
-      if (!owner) console.log("This server has no owner yet. Use the claim code from the server log (or GMONEY_CLAIM_CODE) on the sign-in screen.");
-      else {
-        console.log(`Reset code for ${owner.name} (works once, valid for an hour, replaces any earlier one):\n\n  ${users.createResetCode(owner.id)}\n\nOn the sign-in screen, choose "Use a recovery or reset code".`);
-      }
+    // Anything after `reset-owner` but `--code` is refused: a password is never taken as an argument.
+    if (args[1] === "reset-owner" && args.slice(2).every((a) => a === "--code")) {
+      process.exitCode = await resetOwner(users, { codeOnly: has("code"), input: process.stdin, output: process.stdout });
     } else if (args[1]) {
       console.log(HELP);
     } else {
@@ -103,7 +105,7 @@ if (args[0] === "users") {
     console.error(e.message);
     process.exit(1);
   }
-  process.exit(0);
+  process.exit();
 }
 
 // stdout carries the protocol for `mcp`, so anything else that prints goes to stderr, before anything opens.

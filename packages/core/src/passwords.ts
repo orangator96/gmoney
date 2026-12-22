@@ -3,7 +3,6 @@ import { promisify } from "node:util";
 
 // Argon2id through Node's built-in crypto.argon2 (Node 24.7+; the project runs on 26). Always the async form:
 // the sync one would block the server for the length of a hash.
-const argon2 = promisify(argon2Cb);
 
 export const ARGON = { m: 19456, t: 2, p: 1, saltBytes: 16, tagBytes: 32 };
 export const MAX_LENGTH = 256;
@@ -11,7 +10,8 @@ export const MAX_LENGTH = 256;
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64").replace(/=+$/, "");
 
 async function derive(password: string, salt: Buffer, m: number, t: number, p: number, tagLength: number) {
-  return argon2("argon2id", { message: Buffer.from(password, "utf8"), nonce: salt, parallelism: p, tagLength, memory: m, passes: t });
+  // Wrapped here, not at load, so an older Node can still import core for everything that hashes nothing.
+  return promisify(argon2Cb)("argon2id", { message: Buffer.from(password, "utf8"), nonce: salt, parallelism: p, tagLength, memory: m, passes: t });
 }
 
 /** A PHC string: $argon2id$v=19$m=…,t=…,p=…$salt$hash, so stronger parameters can come later with a rehash at sign-in. */

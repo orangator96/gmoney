@@ -20,6 +20,8 @@ interface change.
 - **Read helpers** (`txquery`, `summary`, `balances`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
+- **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
+  `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.
   Sessions, tokens and codes are stored as hashes only. Errors: `UsersError`; providers use the two above.
 
@@ -101,6 +103,8 @@ agree on another category. `similar` is local (naive Bayes over approved rows, i
   `removeUser` take who is asking as `by` and check the right themselves. A household keeps an owner. Removing a person
   promotes only someone already in the household, and returns the households only they were in for the caller to remove
   (`Households.remove`, then `forgetHousehold`). The `invites.kind` column is unused (always `account`).
+- `resetOwnerPassword` (the CLI's prompt) takes a hash, ends the owner's sessions and unused reset codes, and keeps every
+  other way in.
 - **Reset codes**: from the shell (`createResetCode`) or by the server owner for someone else (`createResetLink`,
   `reset_codes.created_by`). Only the second makes `useResetCode` remove passkeys, passwords, recovery codes and tokens.
   The person is told through `pendingResetLink` and `resets` (read from `auth_log`, which must stay).

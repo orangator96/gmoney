@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "../src/auth/passwords.ts";
+import { checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "../src/passwords.ts";
 
 describe("passwords", () => {
   it("hashes to a PHC argon2id string and verifies", async () => {
@@ -18,5 +18,11 @@ describe("passwords", () => {
     expect(checkPassword("")).toMatch(/Enter a password/);
     expect(checkPassword("a".repeat(257))).toMatch(/at most 256/);
     for (const pw of ["a", "short", "password", "123qweasdzxc", "Alex", "x".repeat(256)]) expect(checkPassword(pw), pw).toBeNull();
+  });
+});
+
+describe("stored hashes", () => {
+  it("still verify: this one was made before hashing moved into core", async () => {
+    expect(await verifyPassword("made-up password", "$argon2id$v=19$m=19456,t=2,p=1$lYZV4feslunfmvAKyQDxhQ$YfXUXPhi2eRnlpZuLn/owCPNj/SNlD2aw9cVkBs2h+Q")).toBe(true);
   });
 });
