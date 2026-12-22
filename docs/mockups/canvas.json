@@ -240,11 +240,18 @@
       "x": 32846,
       "y": 0
     },
+    "YnabImport.dc.html": {
+      "h": 1780,
+      "title": "Import from YNAB",
+      "w": 1880,
+      "x": 37566,
+      "y": 0
+    },
     "PayeeQuestion.dc.html": {
       "h": 700,
       "title": "Transactions: one bank name, two payees",
       "w": 1400,
-      "x": 34566,
+      "x": 39456,
       "y": 0
     }
   },
@@ -333,6 +340,7 @@
     "TransactionsNewAddDark.dc.html",
     "TransactionsNewPhone.dc.html",
     "GuessCompare.dc.html",
+    "YnabImport.dc.html",
     "PayeeQuestion.dc.html"
   ],
   "pages": [],

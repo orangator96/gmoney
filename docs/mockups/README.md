@@ -21,6 +21,7 @@ canvas without changing the files here.
 | `TransactionDetail.dc.html` | *Replaced by `TransactionsNew`.* One transaction: the user's version next to what the bank sent, and its history |
 | `FindMatch.dc.html` | Finding the other side of a transfer that didn't pair on its own |
 | `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
+| `YnabImport.dc.html` | Importing history from YNAB: pairing accounts, what is added and matched, leftovers, categories, on a phone (`docs/specs/2026-12-22-ynab-import/`) |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
 | `People.dc.html` | Settings, People (only whoever runs the server): who can sign in, inviting someone, handing the invite over by QR code, link or code, removing someone, resetting someone's sign-in |
