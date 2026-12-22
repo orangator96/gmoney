@@ -159,5 +159,5 @@ The new section uses `docs/agents/ui.md`; the rest of Settings keeps its old loo
 ## Out of scope
 
 - **Restore from a backup on the first-run screen** of a new server: the natural next step, but it changes sign-in, so it gets its own spec.
-- Copying backups to cloud storage, and locking a backup with a password (comes with encryption at rest).
+- Copying backups to S3-compatible storage, locked with a password first: the next item after this one in `BACKLOG.md`.
 - Excel and QIF files, choosing dates for a CSV, and restoring a household that has been removed.
