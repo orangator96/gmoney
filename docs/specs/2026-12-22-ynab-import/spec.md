@@ -155,9 +155,9 @@ side arrives later. Until then it counts as uncategorized, as an unlinked transf
 - One an earlier history import made: apply the rule below again.
 
 **The rule for an opening balance from YNAB**, a new function in `starting-balance.ts`: its amount is the one in its event, minus every posted, undeleted row in the account dated before
-`starting_balance_from` that has no `history:` record. YNAB lists what it knows, so a row it doesn't list from before it began must be inside its opening balance. Its date is the day before the account's
-oldest row. The rule only looks at the rows as they are, so it's always safe to apply again. `recomputeStartingBalance` and `adjustStartingBalance` both hand over to it for
-such a balance (its `created_batch_id` is a `history:` batch), and none of their own arithmetic runs, `countedCopies` included. `starting_balance_from` never moves.
+`starting_balance_from` that has no `history:` record and wasn't typed by hand (`manual = 0`, or a side `markTransfer` added, as in today's recompute). YNAB lists what it knows, so a row it doesn't list from before it began must be inside its opening balance. Its date is the day before the account's
+oldest row. Hand-typed rows count on their own, as they do beside a bank's starting balance, so adding, editing or deleting one never moves the opening balance. The rule only looks at the rows as they are, so it's always safe to apply again. `recomputeStartingBalance` and `adjustStartingBalance` both hand over to it for
+such a balance (its `created_batch_id` is a `history:` batch), and none of their own arithmetic or early returns run, `countedCopies` included. `starting_balance_from` never moves.
 
 **Learning the names.** For each cleaned bank description (`descriptionKey`) with at least two matched rows that all got the same YNAB payee and no alias yet,
 write the alias directly (`insertRow` into `payee_aliases`, `{ pk: "key" }`). Then call `reguessWaiting` once. Never use `setPayeeOn` here: it marks
@@ -256,7 +256,8 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 | The newer export also has a row before the first one | Added; the total is YNAB's |
 | YNAB from 11/20 opening at 1,000; a bank brings a −100 row on 11/12; a newer export has a row on 09/15; then anything recomputes | The bank's row never moves the total, YNAB's 09/15 row does, and the recompute changes nothing |
 | Split whose amount changed in YNAB, merged into the earlier one | `split_mismatch`, not approved |
-| Bank rows but no starting balance, YNAB opening at 1,000: bank −100 on 11/25, leftover −100 on 11/26 added to review, then merged | 800 before the merge, 900 after; the opening balance stays 1,000 |
+| Bank rows but no starting balance, YNAB from 11/20 opening at 1,000: two bank rows of −100 on 11/25 and one YNAB −100 on 11/26, no names alike, added to review, then merged into one of them | 700 before the merge, 800 after; the opening balance stays 1,000 |
+| A hand-typed row from before YNAB's first is added, edited, deleted, undone | The total moves by that row only, and a recompute after each step changes nothing |
 | Bank changes the amount of an added row | The total moves by the difference; a recompute changes nothing |
 | Leftover added to review, then merged into a bank row | The bank row's date, amount, description and total unchanged |
 | Amount changed in YNAB on a row the bank has | A leftover; total and bank fields unchanged |
@@ -265,7 +266,7 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 | Two at the bank, one in YNAB, neither name alike | No pair; one leftover |
 | YNAB dated 2 days before the bank's first row, the bank's copy 1 day after it | Matched, not added as older |
 | Bank account with a starting balance | Total unchanged to the cent |
-| gmoney rows older than YNAB's first, no starting balance | The total is YNAB's opening balance plus every row since it |
+| gmoney rows older than YNAB's first, no starting balance | Bank rows: the total is YNAB's opening balance plus every row since it. Hand-typed ones count on top |
 | Coverage starts 10/01, first bank row 10/10, YNAB row 10/05 | A leftover; total unchanged |
 | One early hand-entered row, no starting balance | It isn't the boundary |
 | Amount changed in YNAB between exports, on a row the bank doesn't have | One new row with a duplicate suggestion |
