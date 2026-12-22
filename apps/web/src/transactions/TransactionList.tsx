@@ -124,7 +124,7 @@ export function TransactionList(p: {
             {p.tab === "review" ? <span className="sr-only">Status</span> : funnel("status", "status", !!p.filters.status)}
             {p.open === "status" && <StatusFilter value={p.filters.status} onApply={(status) => setFilter({ status })} onClose={() => p.setOpen(null)} />}
           </th>
-          <th className={cn(th, "d")} style={{ width: width.date }}>
+          <th className={cn(th, "d")} style={{ width: `var(--date-width, ${width.date}px)` }}>
             Date
             {funnel("date", "date", !!p.filters.date)}
             {p.open === "date" && <DateFilter value={p.filters.date} onApply={(date) => setFilter({ date })} onClose={() => p.setOpen(null)} />}
@@ -240,7 +240,7 @@ export function TransactionList(p: {
                     : p.tab === "transfers"
                       ? "No transfers between your accounts yet."
                       : canEdit
-                        ? "No transactions yet. Add one with Add transaction, connect a bank under Settings, or drop in a file from your bank."
+                        ? "No transactions yet. Add one with the Add button, connect a bank under Settings, or drop in a file from your bank."
                         : "No transactions yet."}
               </p>
             </td>
