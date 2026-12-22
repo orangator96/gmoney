@@ -11,7 +11,7 @@ const input = (orders: RetailOrder[], refunds: RetailInput["refunds"] = []): Ret
 /** The extension's two files, then the zip's. */
 const totals = order({ total: 3000, tax: 200, shipping: 0, giftCard: 500, raw: [{ total: "$25.00" }] });
 const items = order({ items: [item("Lamp", 2000), item("Ruler", 800)], raw: [{ description: "Lamp" }] });
-const zip = order({ total: 3000, tax: 200, shipping: 0, giftCard: null, items: [item("Lamp", 2000, 2150), item("Ruler", 800, 850)], raw: [{ "Product Name": "Lamp" }] });
+const zip = order({ total: 2900, tax: 200, shipping: 0, giftCard: null, items: [item("Lamp", 2000, 2150), item("Ruler", 800, 850)], raw: [{ "Product Name": "Lamp" }] });
 
 const stored = (l: Ledger) => q.get(l.db, "SELECT * FROM retail_orders") as Record<string, unknown>;
 const names = (l: Ledger) => q.all(l.db, "SELECT name, total FROM retail_items ORDER BY name");
@@ -46,7 +46,7 @@ describe("importing store orders", () => {
     const l = open();
     importRetailOrders(l, input([zip]));
     importRetailOrders(l, input([totals, items]));
-    expect(stored(l)).toMatchObject({ total: 3000, gift_card: 500 });
+    expect(stored(l)).toMatchObject({ total: 2900, gift_card: 500 });
     expect(names(l).map((i) => i.total)).toEqual([2150, 850]);
 
     const other = open();
@@ -56,12 +56,37 @@ describe("importing store orders", () => {
     expect(names(other).map((i) => i.total)).toEqual([2150, 850]);
   });
 
-  it("skips a cancelled order it never saw, and clears the total of one it has", () => {
+  it("keeps a cancellation, in whatever order the files come", () => {
+    const cancelled = order({ cancelled: true });
+    for (const files of [[[cancelled], [items], [zip]], [[items, cancelled]], [[cancelled, items]], [[zip], [cancelled], [zip]]]) {
+      const l = open();
+      for (const file of files) importRetailOrders(l, input(file));
+      expect(stored(l)).toMatchObject({ cancelled: 1, total: null, gift_card: 0 });
+    }
+  });
+
+  it("keeps the items of an order a charge is matched to", () => {
     const l = open();
-    expect(importRetailOrders(l, input([order({ cancelled: true })]))).toMatchObject({ batchId: null, skipped: [{ orderRef: "112-1", reason: "Cancelled" }] });
-    importRetailOrders(l, input([totals]));
-    importRetailOrders(l, input([order({ cancelled: true })]));
-    expect(stored(l)).toMatchObject({ total: null });
+    importRetailOrders(l, input([items]));
+    const { id: accountId } = l.execute({ type: "createAccount", name: "Card", accountType: "credit" }).result as { id: string };
+    l.importBatch({ source: "test", accounts: [{ accountId, transactions: [{ externalId: "1", date: "2026-03-04", amount: -3000, description: "AMAZON", pending: false }] }] });
+    const tx = q.get(l.db, "SELECT id FROM transactions") as { id: string };
+    q.run(
+      l.db,
+      "INSERT INTO retail_charges (id, retailer, order_id, date, amount, kind, transaction_id, state, created_at, updated_at) VALUES ('c', 'amazon', ?, '2026-03-04', -3000, 'inferred', ?, 'suggested', '', '')",
+      stored(l).id as string,
+      tx.id,
+    );
+    importRetailOrders(l, input([zip]));
+    expect(names(l).map((i) => i.total)).toEqual([null, null]);
+  });
+
+  it("keeps a repeated row twice, and once more adds nothing", () => {
+    const l = open();
+    const twice = order({ items: [item("Pen", 100), item("Pen", 100)], raw: [{ description: "Pen" }, { description: "Pen" }] });
+    importRetailOrders(l, input([twice]));
+    expect(importRetailOrders(l, input([twice])).batchId).toBeNull();
+    expect(JSON.parse(stored(l).source_rows as string)).toHaveLength(2);
   });
 
   it("skips what isn't whole cents or a real date", () => {

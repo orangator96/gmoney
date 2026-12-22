@@ -12,7 +12,9 @@ import-loop build (`docs/specs/2026-12-22-core-import-loop`), which moves the fi
 - [x] `previewRetailOrders` and `importRetailOrders`, with their types; undoing an import, newest first.
 - [ ] Migration: `retail_charge_items`, `retail_product_categories`; add the last to `CATEGORY_REFS` and decide what
       deleting a category does to what it taught.
-- [ ] Unlink charges before a transaction they point at is deleted (account deletion, import undo).
+- [ ] Unlink charges before a transaction or proposal they point at is deleted (account deletion, import undo).
+- [ ] A matched order keeps its items, but a later zip can still change its total and tax: decide what the match does then.
+- [ ] Skip cancelled orders; telling a refund to a gift card from one to a card needs the zip's disbursement type stored.
 - [ ] Undoing an order import is refused once a charge from it was accepted, and removes open links and suggestions.
 - [ ] Matcher as a ledger subscriber: candidates, reported charges, inferred charges (order, shipment, subset),
       refunds, digital and gift-card-only orders; scores and reasons.
@@ -22,7 +24,7 @@ import-loop build (`docs/specs/2026-12-22-core-import-loop`), which moves the fi
 - [ ] Mock Amazon orders in the scorecard corpus; zero wrong links at every interval.
 
 ## Server
-- [ ] "Recent imports" describes an order import (its summary isn't a bank import's).
+- [ ] "Recent imports", in the web and the CLI, describes an order import (its summary isn't a bank import's).
 - [ ] `POST /api/retail/import`, `GET /api/retail/orders`, `order` in the transaction detail response. The import
       route takes a larger file than a bank export: the Amazon zip can pass 20 MB.
 

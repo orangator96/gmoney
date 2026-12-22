@@ -567,6 +567,7 @@ CREATE TABLE import_category_maps (
   gift_card INTEGER,
   refunded INTEGER NOT NULL DEFAULT 0,
   digital INTEGER NOT NULL DEFAULT 0,
+  cancelled INTEGER NOT NULL DEFAULT 0,
   last4 TEXT,
   status TEXT NOT NULL DEFAULT 'open',
   source_rows TEXT,

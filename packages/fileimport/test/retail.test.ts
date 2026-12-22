@@ -172,5 +172,12 @@ it("leaves nothing from an order in a debug bundle", () => {
   writeFileSync(path, gunzipSync(bundle.bytes));
   const db = openDbRaw(path);
   const dump = ["retail_orders", "retail_items", "retail_charges", "events"].map((t) => JSON.stringify(q.all(db, `SELECT * FROM ${t}`))).join();
+  // A bank's record that happens to use the same words is still scrubbed.
+  const other = new Ledger(openDb(":memory:"));
+  other.appendEvent("record.updated", "imported_records", "r", { retailer: "Corner Shop", quantity: "1234.5678" });
+  const path2 = join(mkdtempSync(join(tmpdir(), "bundle-")), "bundle.db");
+  writeFileSync(path2, gunzipSync(makeDebugBundle(other, { seed: "test" }).bytes));
+  const events = JSON.stringify(q.all(openDbRaw(path2), "SELECT data FROM events"));
+  for (const secret of ["Corner Shop", "1234.5678"]) expect(events).not.toContain(secret);
   for (const secret of ["0000006", "0000001", "B000000006", "B000000001", "Notebook", "Eraser", "4321", "38.11"]) expect(dump).not.toContain(secret);
 });

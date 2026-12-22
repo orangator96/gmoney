@@ -104,6 +104,13 @@ const itemColumns = (i: RetailItem) => ({
 const itemKey = (i: Row) => JSON.stringify([i.product_ref, i.name, i.quantity, i.amount, i.total, i.ship_date, i.shipment_ref]);
 const sameItems = (a: Row[], b: Row[]) => a.map(itemKey).sort().join("\n") === b.map(itemKey).sort().join("\n");
 
+/** The stored rows and any new ones. A file that repeats a row keeps it twice; importing it again adds nothing. */
+function withRows(stored: string[], incoming: string[]) {
+  const left = new Map<string, number>();
+  for (const r of stored) left.set(r, (left.get(r) ?? 0) + 1);
+  return [...stored, ...incoming.filter((r) => !(left.get(r)! > 0 && left.set(r, left.get(r)! - 1)))];
+}
+
 /** The order's columns once `o` is added to what's stored (`cur`, with its items). */
 function merged(cur: Row | undefined, curItems: Row[], o: RetailOrder): Row {
   const fuller = detailed(o.items);
@@ -111,18 +118,20 @@ function merged(cur: Row | undefined, curItems: Row[], o: RetailOrder): Row {
   const pick = (stored: unknown, incoming: unknown) => (keepFuller ? (stored ?? incoming ?? null) : (incoming ?? stored ?? null));
   // The zip can't tell how much a gift card paid, so its "none" never replaces an amount that is known.
   const giftCard = o.giftCard == null || (fuller && o.giftCard === 0 && cur?.gift_card != null) ? (cur?.gift_card ?? null) : o.giftCard;
-  const raw: string[] = JSON.parse(cur?.source_rows ?? "[]").map((r: unknown) => JSON.stringify(r));
-  const rows = new Set([...raw, ...o.raw.map((r) => JSON.stringify(r))]);
+  // A cancellation stays: the other files don't mention it, and nothing was charged.
+  const cancelled = !!cur?.cancelled || o.cancelled;
+  const stored: string[] = JSON.parse(cur?.source_rows ?? "[]").map((r: unknown) => JSON.stringify(r));
   return {
     date: keepFuller ? cur!.date : o.date,
-    total: o.cancelled ? null : pick(cur?.total, o.total),
+    total: cancelled ? null : pick(cur?.total, o.total),
     tax: pick(cur?.tax, o.tax),
     shipping: pick(cur?.shipping, o.shipping),
-    gift_card: o.cancelled ? 0 : giftCard,
+    gift_card: cancelled ? 0 : giftCard,
+    cancelled: cancelled ? 1 : 0,
     refunded: Math.max(cur?.refunded ?? 0, o.refunded),
     digital: cur?.digital || o.digital ? 1 : 0,
     last4: o.last4 ?? cur?.last4 ?? null,
-    source_rows: `[${[...rows].join(",")}]`,
+    source_rows: `[${withRows(stored, o.raw.map((r) => JSON.stringify(r))).join(",")}]`,
   };
 }
 
@@ -159,10 +168,6 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
         if (!result.from || o.date < result.from) result.from = o.date;
         if (!result.to || o.date > result.to) result.to = o.date;
         const cur = orderByRef(db, retailer, o.orderRef);
-        if (!cur && o.cancelled) {
-          result.skipped.push({ orderRef: o.orderRef, reason: "Cancelled" });
-          continue;
-        }
         const curItems = cur ? itemsOf(db, cur.id) : [];
         const next = merged(cur, curItems, o);
         const now = ledger.now();

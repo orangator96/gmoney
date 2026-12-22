@@ -73,6 +73,7 @@ CREATE TABLE retail_orders (
   gift_card INTEGER,                   -- gift card part; 0 = none; NULL = used but amount unknown (zip only)
   refunded INTEGER NOT NULL DEFAULT 0,
   digital INTEGER NOT NULL DEFAULT 0,
+  cancelled INTEGER NOT NULL DEFAULT 0, -- stays set; nothing was charged
   status TEXT NOT NULL DEFAULT 'open', -- open | matched (every item covered by an accepted charge) | ignored
   last4 TEXT,                          -- the card, when the source names one
   source_rows TEXT,                    -- the row(s) as received, never edited

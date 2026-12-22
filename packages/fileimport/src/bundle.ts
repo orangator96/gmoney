@@ -109,7 +109,7 @@ const RULES: Record<string, Record<string, Rule>> = {
   import_category_maps: { id: "keep", key: "keep", source_category: "text", category_id: "keep", created_at: "stamp", updated_at: "stamp", version: "keep" },
   retail_orders: {
     id: "keep", retailer: "keep", order_ref: "id", date: "date", total: "amount", tax: "amount", shipping: "amount", gift_card: "amount",
-    refunded: "amount", digital: "keep", last4: "id", status: "keep", source_rows: "null", batch_id: "keep", created_at: "stamp",
+    refunded: "amount", digital: "keep", cancelled: "keep", last4: "id", status: "keep", source_rows: "null", batch_id: "keep", created_at: "stamp",
     updated_at: "stamp", version: "keep",
   },
   retail_items: {
@@ -125,7 +125,7 @@ const RULES: Record<string, Record<string, Rule>> = {
 
 /** Keys inside JSON whose values are structure, not personal: kept as they are. */
 const SAFE_KEYS = new Set(
-  `type kind status retailer digital returned quantity cleared source transfer_state needs_review match_kind category_source format layout actor currency
+  `type kind status cleared source transfer_state needs_review match_kind category_source format layout actor currency
    mode delimiter decimal institution download_url entity reasons on_budget closed pending approved deleted manual
    user_touched transfer_like changed_by_bank is_starting_balance invert version sort sort_order hidden category_confidence
    match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by`.split(/\s+/).filter(Boolean),
