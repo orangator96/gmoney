@@ -26,6 +26,9 @@ The boards have plain inline styles. Copy their sizes and layout, never their he
 | 12/16px | The bank's description, table headers and field labels (semibold), counts and keys. Nothing smaller, except the glyph inside a 16px `SourceMark` |
 
 Inputs are 16px on a phone, or iOS zooms in. Dates are mm/dd/yyyy; dates and amounts use tabular figures. Headers are in sentence case.
+Today's approved board (`TodayInvestments`) is larger on purpose: a 32px heading and 40px figures in Nunito (`font-display`), uppercase 13px
+labels on its two top cards, 16px card titles, list rows of a 20px line with 5px above and below, and paragraphs at line height 1.35.
+
 Leave out any line a person can do without: no explanation under a title, no label that repeats what a mark or a place already says. Details that
 help once go in a `title`.
 
@@ -50,6 +53,7 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 | Need | Use |
 | --- | --- |
 | The main action, one per area | `Button` `primary` |
+| The action on Today's dark green card | `Button` `gold` |
 | Another action | `Button` `outline` |
 | A quiet action such as Cancel | `Button` `ghost` (a sidebar row is `nav`, the default) |
 | A picture-only action | `Button` `icon`, always with `aria-label` and `title` |
@@ -57,6 +61,7 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 | Text, date or amount | `Input`, `Textarea`, `Select` (the native one) |
 | A count in the sidebar | `Badge` |
 | A state in words (Pending, Uncleared) | `StatusWord`: 12px semibold, 6px corners, outlined, or filled when pending |
+| A boxed part of a page | `Card` |
 | A keyboard key | `Kbd` |
 | A label with its value | `Field`: an 88px label, then the value, both left-aligned. Stacked with the label on top in a phone form |
 | A small floating panel | the browser's `popover` attribute |
@@ -68,7 +73,7 @@ The category picker and the column filters keep their own code and get this page
 
 ## Patterns
 
-- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Uncategorized".
+- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Uncategorized", on every screen.
   A settled value is plain text that shows its outline on hover and keyboard focus. The same goes for approve: a ringed green check waits, a bare gray one is done.
 - **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`. When the line
   needs a decision (the bank changed something), the row and its line are both tinted `warning-soft`, so it can't be read as the next row's.

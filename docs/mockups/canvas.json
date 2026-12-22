@@ -239,6 +239,62 @@
       "w": 1600,
       "x": 32846,
       "y": 0
+    },
+    "TodayInvestments.dc.html": {
+      "h": 1360,
+      "title": "Today: new in your investment accounts",
+      "w": 1440,
+      "x": 34526,
+      "y": 0
+    },
+    "YnabImport.dc.html": {
+      "h": 1780,
+      "title": "Import from YNAB",
+      "w": 1880,
+      "x": 37566,
+      "y": 0
+    },
+    "AmazonImport.dc.html": {
+      "h": 720,
+      "title": "Amazon orders: import preview",
+      "w": 1280,
+      "x": 39526,
+      "y": 0
+    },
+    "AmazonReview.dc.html": {
+      "h": 1000,
+      "title": "Amazon orders in To review",
+      "w": 1440,
+      "x": 40886,
+      "y": 0
+    },
+    "AmazonSplit.dc.html": {
+      "h": 1000,
+      "title": "Amazon orders: the split, filled in",
+      "w": 1440,
+      "x": 42406,
+      "y": 0
+    },
+    "AmazonDetails.dc.html": {
+      "h": 1120,
+      "title": "Amazon orders: order in details",
+      "w": 1440,
+      "x": 43926,
+      "y": 0
+    },
+    "AmazonPhone.dc.html": {
+      "h": 956,
+      "title": "Amazon orders on a phone",
+      "w": 1330,
+      "x": 45446,
+      "y": 0
+    },
+    "PayeeQuestion.dc.html": {
+      "h": 700,
+      "title": "Transactions: one bank name, two payees",
+      "w": 1400,
+      "x": 46786,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -325,7 +381,15 @@
     "TransactionsNewDark.dc.html",
     "TransactionsNewAddDark.dc.html",
     "TransactionsNewPhone.dc.html",
-    "GuessCompare.dc.html"
+    "GuessCompare.dc.html",
+    "TodayInvestments.dc.html",
+    "YnabImport.dc.html",
+    "AmazonImport.dc.html",
+    "AmazonReview.dc.html",
+    "AmazonSplit.dc.html",
+    "AmazonDetails.dc.html",
+    "AmazonPhone.dc.html",
+    "PayeeQuestion.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

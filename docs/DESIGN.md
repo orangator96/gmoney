@@ -214,7 +214,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 
 ### Retail orders (planned)
 
-Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (Amazon first) keeps orders, items and card charges in its own tables linked to transactions. Amazon charges per shipment, so the unit matched to a bank row is a charge, not an order: charges are reported (later, by the download robot reading Amazon's own Transactions page) or inferred from orders and items (whole order, one shipment, or a subset of items). A matched charge suggests a split by item, scaled to the cent, with categories remembered per product. The suggestion is a proposal, like an assistant's, so review, approval and undo work the same way; it always waits for review and never overwrites the user's category, split or memo. A gift card balance is its own account, so orders paid partly by gift card add up. Order data comes from files the user exports or from their own browser, never from gmoney signing in to the retailer.
+Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (Amazon first) keeps orders, items and card charges in its own tables linked to transactions. Amazon charges per shipment, so the unit matched to a bank row is a charge, not an order: charges are reported (later, by the download robot reading Amazon's own Transactions page) or inferred from orders and items (whole order, one shipment, or a subset of items). A matched charge suggests a split by item, scaled to the cent, with categories remembered per product. The suggestion is a proposal, like an assistant's, so review, approval and undo work the same way; it always waits for review and never overwrites the user's category, split or memo. A gift card balance is its own account, so orders paid partly by gift card add up. Order data comes from files the user exports or from their own browser, never from gmoney signing in to the retailer. When several orders or transactions fit, the first version suggests nothing: a guess would put items and a split on the wrong charge, and letting the user pick needs its own screen and command, which wait. The split editor keeps each part's item names as its memo, so a saved split still says what was bought.
 
 ### AI features (foundation and Ask Glen built Dec 2026)
 
@@ -465,6 +465,8 @@ choice.
 | While adding by hand, details float over the table instead of sitting beside it, and adding again closes them | The add row needs the table's full width. One value in the code decides beside or over; three separate style rules had drifted apart. |
 | In the category picker, Tab first completes the highlighted category, and a second Tab picks and moves on | A subcategory can be typed straight after its parent. Enter stays the one-key pick. |
 | Tracking-only rows are left out of categories, review and totals by reading the account's setting, and nothing is written to them | No migration, rows already waiting leave the queue as soon as the account is switched, nothing they held becomes approved history, and switching back restores it all. A routine review of dividends and fees teaches nothing and hides what does need a decision. |
+| History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
+| Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
 
 ## Decided against
 
@@ -474,6 +476,8 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
+| Renaming every row with the same bank description without asking | One description can mean two payees, so naming one odd row renamed all the usual ones (`docs/specs/2026-12-22-payee-learning/`). |
+| A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |

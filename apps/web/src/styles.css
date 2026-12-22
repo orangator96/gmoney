@@ -17,6 +17,13 @@
   --warn-soft: #fbefd9;
   --info-soft: #e7edf6;
   --info: #2d4e7e;
+  /* Today's "Needs your review" card and its button: the same in both themes. */
+  --hero: #1f4d3f;
+  --hero-ink: #f3ead2;
+  --hero-label: #d9cfae;
+  --hero-text: #e8e0c6;
+  --gold: #e3b341;
+  --gold-ink: #1c2622;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   color: var(--ink);
@@ -310,32 +317,6 @@ button.funnel.on { background: var(--accent); color: var(--panel); }
 .crashed details { margin-top: 28px; text-align: left; font-size: 12px; color: var(--muted); }
 .crashed pre { white-space: pre-wrap; word-break: break-word; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 280px; overflow: auto; }
 
-/* Today, the home screen (docs/mockups/Main.dc.html). */
-.today { max-width: 1120px; display: flex; flex-direction: column; gap: 24px; }
-.today-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
-.today-head .grow { flex: 1 1 320px; }
-.today-date { color: var(--muted); }
-.today-head h1 { margin: 4px 0 0; font-family: Nunito, Inter, sans-serif; font-weight: 800; font-size: 32px; }
-.today-glen { width: 84px; height: 106px; object-fit: contain; margin: -24px 0 -12px; }
-.today-row { display: flex; flex-wrap: wrap; gap: 16px; }
-.today-card { flex: 1 1 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px; }
-.today-card.wide { flex: 1 1 100%; }
-.today-card h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.today-card p { margin: 0; line-height: 1.5; color: var(--ink-soft); }
-.today-card .label { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.today-card .big { font-family: Nunito, Inter, sans-serif; font-weight: 800; font-size: 40px; line-height: 1; }
-.today-card.review { background: #1f4d3f; border-color: #1f4d3f; color: #f3ead2; }
-.today-card.review .label { color: #d9cfae; }
-.today-card.review p { color: #e8e0c6; }
-.today-card button.gold { align-self: flex-start; margin-top: 4px; background: #e3b341; border-color: #e3b341; color: #1c2622; font-weight: 600; font-size: 15px; border-radius: 10px; padding: 10px 18px; }
-.today-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.today-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.today-list li:last-child { border-bottom: 0; }
-.today-list .good { color: var(--pos); }
-.today-list .warn { color: var(--warn); font-weight: 600; }
-.today-list .muted { color: var(--muted); }
-.today-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-weight: 600; }
-.today-actions a { color: var(--accent); }
 
 /* Add account */
 .modal.add-account { width: min(480px, 100%); }

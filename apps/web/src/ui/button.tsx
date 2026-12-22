@@ -17,6 +17,8 @@ const buttonVariants = cva(
         link: "tw:text-xs tw:font-semibold tw:text-primary tw:pointer-coarse:min-h-11",
         /** The one main action of an area. */
         primary: "tw:justify-center tw:rounded-lg tw:bg-primary tw:text-sm tw:font-semibold tw:text-primary-foreground tw:enabled:hover:opacity-90 tw:disabled:opacity-50",
+        /** The one action on the dark green card. */
+        gold: "tw:min-h-10 tw:justify-center tw:rounded-lg tw:bg-gold tw:px-4 tw:text-[15px] tw:font-semibold tw:text-gold-foreground tw:hover:opacity-90 tw:pointer-coarse:min-h-11",
         /** Any other action. */
         outline: "tw:justify-center tw:rounded-lg tw:border tw:border-border tw:bg-card tw:text-sm tw:text-foreground tw:enabled:hover:bg-accent tw:disabled:opacity-35",
         /** A quiet action, such as Cancel. */

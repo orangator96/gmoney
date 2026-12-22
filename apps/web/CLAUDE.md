@@ -17,7 +17,7 @@ Small helpers are easy, well-tested work. Screens are harder. Put a new shared p
 
 ## Styles: two systems while screens move over
 
-The sidebar, the phone's bar and the Transactions screen use Tailwind with shadcn/ui components; everything else still uses `styles.css`. The
+The sidebar, the phone's bar, Today and the Transactions screen use Tailwind with shadcn/ui components; everything else still uses `styles.css`. The
 Transactions add row, add form, filter popovers and picker still take their look from `styles.css` too. Don't convert another screen unless asked.
 
 - `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
