@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32, deflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync, gunzipSync } from "node:zlib";
+import { importRetailOrders, Ledger, openDb, openDbRaw, q } from "@gmoney/core";
 import { describe, expect, it } from "vitest";
-import { parseRetailFile } from "../src/index.ts";
+import { makeDebugBundle, parseRetailFile } from "../src/index.ts";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "retail", name)));
 const opts = { timeZone: "America/Chicago" };
@@ -158,4 +160,24 @@ it("marks an order on the digital list, and keeps only the columns it reads", ()
 
 it("leaves a bank's file alone", () => {
   expect(parseRetailFile(new TextEncoder().encode("Date,Description,Amount\n2026-01-02,Shop,-1.00\n"), opts)).toBeNull();
+});
+
+it("leaves nothing from an order in a debug bundle", () => {
+  const ledger = new Ledger(openDb(":memory:"));
+  const file = read("zip-order-history.csv");
+  importRetailOrders(ledger, { retailer: "amazon", orders: file.orders, refunds: [{ orderRef: file.orders[0].orderRef, date: "2026-04-20", amount: 1080 }] });
+  importRetailOrders(ledger, { retailer: "amazon", orders: read("extension-orders.csv").orders, refunds: [] });
+  const bundle = makeDebugBundle(ledger, { seed: "test", now: new Date("2026-05-01T12:00:00Z") });
+  const path = join(mkdtempSync(join(tmpdir(), "bundle-")), "bundle.db");
+  writeFileSync(path, gunzipSync(bundle.bytes));
+  const db = openDbRaw(path);
+  const dump = ["retail_orders", "retail_items", "retail_charges", "events"].map((t) => JSON.stringify(q.all(db, `SELECT * FROM ${t}`))).join();
+  // A bank's record that happens to use the same words is still scrubbed.
+  const other = new Ledger(openDb(":memory:"));
+  other.appendEvent("record.updated", "imported_records", "r", { retailer: "Corner Shop", quantity: "1234.5678" });
+  const path2 = join(mkdtempSync(join(tmpdir(), "bundle-")), "bundle.db");
+  writeFileSync(path2, gunzipSync(makeDebugBundle(other, { seed: "test" }).bytes));
+  const events = JSON.stringify(q.all(openDbRaw(path2), "SELECT data FROM events"));
+  for (const secret of ["Corner Shop", "1234.5678"]) expect(events).not.toContain(secret);
+  for (const secret of ["0000006", "0000001", "B000000006", "B000000001", "Notebook", "Eraser", "4321", "38.11"]) expect(dump).not.toContain(secret);
 });
