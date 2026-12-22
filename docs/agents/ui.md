@@ -68,7 +68,8 @@ The category picker and the column filters keep their own code and get this page
 
 ## Patterns
 
-- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Choose".
+- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Uncategorized", on every screen
+  (the app and the older boards still say "Choose").
   A settled value is plain text that shows its outline on hover and keyboard focus. The same goes for approve: a ringed green check waits, a bare gray one is done.
 - **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`.
 - **Page header:** title and count at the left; search and the one main button at the right. Tabs go below, with the list's own tools at the right end.

@@ -217,8 +217,9 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
 
 - The To review row shows the order and the suggested parts (`AmazonReview`). Under the payee, the item names with a
   small box mark take the place of the bank's description, which stays in the details panel and as the line's `title`.
-  A suggestion from an order is a dashed box with its own round `SourceMark` (the same box mark). A category nothing is
-  known about reads "Uncategorized" in a solid box; in a split it comes first ("Uncategorized · Household · Pets"), so
+  A suggestion from an order with every category known is a dashed box with its own round `SourceMark` (the same box
+  mark). With any part unknown it is a solid box with no mark, like any empty one; that category reads "Uncategorized",
+  and in a split it comes first ("Uncategorized · Household · Pets"), so
   cutting the label short never hides it.
 - Approving accepts, the split editor opens pre-filled, and dismissing works as for any proposal. There are no retail
   accept or dismiss commands. While a part has no category, approving opens the editor instead.
