@@ -32,7 +32,7 @@ canvas without changing the files here.
 | `Households.dc.html` | Settings, Households: members and roles, adding people, leaving and removing, and the privacy line |
 | `Join.dc.html` | Opening an invite: a new person, opened while signed in, an invite that no longer works, typing a code, and "Start your own household" |
 | `SharingPhone.dc.html` | Handing over an invite, joining, members and starting a household at phone width |
-| `Backups.dc.html`, `BackupsStates.dc.html` | **Proposed** (`docs/specs/2026-12-22-backups-and-downloads/`). Settings, Backups and data: the list of backups, the schedule, downloading a household; the dialogs, a failed backup, what other people see, and the phone |
+| `Backups.dc.html`, `BackupsStates.dc.html` | **Approved, not built yet** (`docs/specs/2026-12-22-backups-and-downloads/`). Settings, Backups and data: the list of backups, the schedule, downloading a household; the dialogs, a failed backup, what other people see, and the phone |
 | `ApiTokens.dc.html` | Settings, API tokens: the list, making a token (access, households, expiry) and the copy-it-now dialog |
 | `Categories.dc.html` | Settings, Categories: the category tree, any depth, rename, hide, move and delete with a merge |
 | `AISettings.dc.html` | Settings, AI: connect a model (on your network or cloud), this computer and a local model download, a switch per feature with what it shares, the cloud consent dialog, the call log |

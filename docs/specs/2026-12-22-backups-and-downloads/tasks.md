@@ -1,6 +1,6 @@
 # Tasks
 
-Waits for the boards to be approved. Each phase is its own thread and pull request.
+The boards are approved. Each phase is its own thread and pull request.
 
 ## Phase A: backups
 
