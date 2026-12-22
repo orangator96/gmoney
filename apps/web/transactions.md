@@ -12,6 +12,8 @@
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
+  | `PhoneList.tsx`, `PhoneHead.tsx` | the list on a phone, and the search and filters it puts in the phone's bar |
+  | `ColumnFilter.tsx`, `EmptyText.tsx` | one column's filter and the empty list's words, shared by the table and the phone |
   | `rowState.ts`, `transfers.ts`, `types.ts` | what a row's state allows and how its payee reads; transfer wording; command types |
 
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, approve in the same motion, only visible rows drawn. A row
@@ -28,6 +30,9 @@
   the details panel sits beside the table (`.with-panel`) or floats. Don't restate it as a media query or `:has()`: the two drift apart.
   Docked, the table drops the Account column and the details button. A column that goes away is not rendered, never hidden with CSS, or
   `colSpan` leaves a gap; `Row.tsx` counts the columns the same way for its lines.
+- Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and
+  Split closes them to show the editor under the row. What goes under a row comes from `rowAsks` (`RowQuestions.tsx`) in both, so a new
+  question reaches both.
 - A row is one `<tbody>`: the row, then a `<tr>` for each kind of line under it. The virtualizer measures the whole `<tbody>`, and a row's
   height estimate in `useRowWindow` is for a row with no line. While a transfer or duplicate question is open, the category is plain text.
 - The `?` and Escape keys ask `Shortcuts` through a ref: an open popover closes itself on Escape, so nothing behind it may act on that key.

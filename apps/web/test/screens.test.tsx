@@ -552,24 +552,73 @@ describe("main screens", () => {
   });
 
   it("adds in a form where the row has no room", async () => {
-    windowWidth(900);
+    windowWidth(1100);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
     await screen.findByText("Corner Grocer");
     fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
-    expect(screen.getByRole("dialog", { name: "Add a transaction" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Add transaction" })).toBeTruthy();
     expect(document.querySelector("tr.add-row")).toBeNull();
   });
-
-  it("leaves out the account column on a phone, in the header and the rows alike", async () => {
-    windowWidth(600);
-    await open();
-    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
-    const row = (await screen.findByText("Corner Grocer")).closest("tr")!;
-    expect(accountColumn()).toBe(false);
-    expect(row.cells.length).toBe(document.querySelectorAll("table.register thead th").length);
-  });
 });
+
+describe("on a phone", () => {
+  const menu = () => within(screen.getByRole("dialog", { name: "Menu" }));
+  const bar = () => within(document.querySelector<HTMLElement>(".phone-bar")!);
+  const toTransactions = async () => {
+    windowWidth(390);
+    await open();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+  };
+
+  it("has a bar and a menu for the sidebar, which choosing a place closes", async () => {
+    windowWidth(390);
+    await open();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    expect(menu().getByRole("button", { name: /Ask Glen/ })).toBeTruthy();
+    fireEvent.click(menu().getByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(bar().getByRole("heading", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("lists the rows without a table or checkboxes, and approves all from a line of its own", async () => {
+    await toTransactions();
+    expect(document.querySelector("table")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve all 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    expect(commands).toEqual([{ type: "approve", id: "t1", version: 1 }]);
+    expect(screen.queryByRole("dialog", { name: "Transaction details" })).toBeNull();
+  });
+
+  it("opens a row's details over the whole screen, and goes back", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const details = within(screen.getByRole("dialog", { name: "Transaction details" }));
+    fireEvent.click(details.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog", { name: "Transaction details" })).toBeNull();
+  });
+
+  it("has search, filter and Add in the bar", async () => {
+    await toTransactions();
+    fireEvent.click(bar().getByRole("button", { name: "Search" }));
+    expect(document.activeElement).toBe(bar().getByRole("textbox", { name: "Search transactions" }));
+    fireEvent.click(bar().getByRole("button", { name: "Close search" }));
+    expect(bar().queryByRole("textbox")).toBeNull();
+    fireEvent.click(bar().getByRole("button", { name: "Filter" }));
+    const filters = within(screen.getByRole("dialog", { name: "Filter" }));
+    fireEvent.click(filters.getByRole("button", { name: "Filter by amount" }));
+    expect(filters.getByRole("dialog", { name: "Filter by amount" })).toBeTruthy();
+    fireEvent.click(filters.getByRole("button", { name: "Close" }));
+    fireEvent.click(bar().getByRole("button", { name: "Add transaction" }));
+    expect(screen.getByRole("dialog", { name: "Add transaction" })).toBeTruthy();
+  });
+
+});
+
 
 /** Back or Forward: the browser changes the address, then says so. */
 const browserGoes = async (move: () => void) => {

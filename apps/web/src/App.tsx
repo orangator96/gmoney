@@ -1,7 +1,7 @@
 import { HouseholdSwitcher, HouseholdsCard } from "./Households.tsx";
 import { ApiTokensSettings } from "./ApiTokensSettings.tsx";
 import { SignInSettings } from "./SignInSettings.tsx";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery } from "./api.ts";
 import { TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
@@ -10,12 +10,15 @@ import { AiSettings } from "./AISettings.tsx";
 import { ImportDialog, ImportSettings, ImportWorking, describeImport } from "./ImportDialog.tsx";
 import { ImportCategoriesSettings } from "./ImportCategories.tsx";
 import { accountLabel } from "./accountLabel.ts";
-import { Sidebar, placeRoute } from "./Sidebar.tsx";
+import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
 import { formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
 import { AskGlen } from "./AskGlen.tsx";
 import { RoleContext, useCanEdit, useIsOwner } from "./access.ts";
 import { setConversationHousehold } from "./askConversation.ts";
-import { TopBar } from "./TopBar.tsx";
+import { MenuTools, TopBar } from "./TopBar.tsx";
+import { PhoneBar } from "./PhoneBar.tsx";
+import { PhoneBarContext } from "./phoneBar.ts";
+import { PHONE, useMedia } from "./layout.ts";
 import { HttpBanner } from "./SecureFirst.tsx";
 import { SIGNED_IN_EVENT, UserContext } from "./auth.ts";
 import { PeopleSettings } from "./PeopleSettings.tsx";
@@ -73,6 +76,12 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // Ask Glen's panel, and a transaction one of its answers cited, to open on Transactions.
   const [askOpen, setAskOpen] = useState(false);
   const [openTx, setOpenTx] = useState<{ tx: Tx; n: number } | null>(null);
+  // On a phone: the menu, and where a screen puts its own things in the bar.
+  const phone = useMedia(PHONE);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [barTitle, setBarTitle] = useState<HTMLElement | null>(null);
+  const [barActions, setBarActions] = useState<HTMLElement | null>(null);
+  const barSlots = useMemo(() => ({ title: barTitle, actions: barActions }), [barTitle, barActions]);
   const seqRef = useRef(0);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -507,41 +516,69 @@ export function App({ joined }: { /** The household just joined by invite, said 
     );
   if (!state) return <div className="splash"><img src="/loading.svg" alt="gmoney" /></div>;
 
+  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.accountId ? { account: view.accountId } : "transactions";
+  const openSignIn = () => {
+    setMenuOpen(false);
+    navigate({ kind: "settings", section: "access" });
+    window.setTimeout(() => document.getElementById("sign-in")?.scrollIntoView({ block: "start" }), 80);
+  };
+  /** Choosing anything in the phone's menu closes it first; on a wider window there is no menu to close. */
+  const fromMenu = <A extends unknown[]>(act: (...args: A) => void) => (...args: A) => {
+    setMenuOpen(false);
+    act(...args);
+  };
+  const sidebar = {
+    place,
+    accounts: state.accounts,
+    reviewCount: state.reviewCounts.toReview ?? 0,
+    live,
+    go: fromMenu((pl: Place) => navigate(placeRoute(pl))),
+    pickFile: fromMenu(pickFile),
+    onAddAccount: fromMenu(() => setAddingAccount(true)),
+    onAccountDetails: fromMenu(setAccountDetails),
+    run,
+  } as const;
+  const bar = {
+    sources: state.sources,
+    redo: () => redo(),
+    reload,
+    notify,
+    openSignIn,
+    askOpen,
+    viewOnly: canEdit ? undefined : open?.name,
+    onAsk: fromMenu(() => setAskOpen((o) => !o)),
+  };
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const hidden = (
+    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.txt,text/csv" onChange={(e) => {
+        addFiles(e.target.files);
+        e.target.value = "";
+      }} />
+  );
+
   return (
     <RoleContext.Provider value={role}>
-    <div className="shell">
-      <Sidebar
-        place={view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.accountId ? { account: view.accountId } : "transactions"}
-        accounts={state.accounts}
-        reviewCount={state.reviewCounts.toReview ?? 0}
-        live={live}
-        go={(pl) => navigate(placeRoute(pl))}
-        pickFile={pickFile}
-        onAddAccount={() => setAddingAccount(true)}
-        onAccountDetails={setAccountDetails}
-        run={run}
-      />
-      <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.txt,text/csv" onChange={(e) => {
-          addFiles(e.target.files);
-          e.target.value = "";
-        }} />
+    <PhoneBarContext.Provider value={barSlots}>
+    <div className={phone ? "shell phone" : "shell"}>
+      {!phone && <Sidebar {...sidebar} />}
+      {hidden}
 
       <div className="content">
       <HttpBanner />
-      <TopBar
-        sources={state.sources}
-        undo={() => undo()}
-        redo={() => redo()}
-        reload={reload}
-        notify={notify}
-        openSignIn={() => {
-          navigate({ kind: "settings", section: "access" });
-          window.setTimeout(() => document.getElementById("sign-in")?.scrollIntoView({ block: "start" }), 80);
-        }}
-        askOpen={askOpen}
-        viewOnly={canEdit ? undefined : open?.name}
-        onAsk={() => setAskOpen((o) => !o)}
-      />
+      {phone ? (
+        <PhoneBar
+          title={barName}
+          open={menuOpen}
+          setOpen={setMenuOpen}
+          undo={() => undo()}
+          viewOnly={bar.viewOnly}
+          titleSlot={setBarTitle}
+          actionsSlot={setBarActions}
+          menu={<Sidebar {...sidebar} menu={{ onClose: () => setMenuOpen(false), extra: <MenuTools {...bar} /> }} />}
+        />
+      ) : (
+        <TopBar {...bar} undo={() => undo()} />
+      )}
       <ResetBanner page={formatRoute(view)} />
       {askOpen && (
         <AskGlen
@@ -670,7 +707,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
       )}
 
       {toast && (
-        <div className={`toast ${toast.kind}`}>
+        // In the browser's top layer, so an open dialog can't cover it.
+        <div className={`toast ${toast.kind}`} popover="manual" ref={raise} key={toast.text}>
           <span>{toast.text}</span>
           {toast.undo && (
             <button
@@ -687,9 +725,12 @@ export function App({ joined }: { /** The household just joined by invite, said 
         </div>
       )}
     </div>
+    </PhoneBarContext.Provider>
     </RoleContext.Provider>
   );
 }
+
+const raise = (el: HTMLDivElement | null) => el?.showPopover?.();
 
 /** The message after a command: fixed, or built from the command's result. */
 type Done = string | ((result: any) => string);
@@ -722,7 +763,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
 
   return (
     <section>
-      <header className="page">
+      <header className="page settings-head">
         <h1>Settings</h1>
       </header>
       <nav className="tabs settings-tabs" aria-label="Settings sections">

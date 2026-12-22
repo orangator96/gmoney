@@ -67,6 +67,17 @@ const PATHS = {
       <path d="M20 21v-5h-5" />
     </>
   ),
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </>
+  ),
+  filter: <path d="M3 5h18l-7 8v6l-4-2v-4z" />,
+  add: <path d="M12 5v14M5 12h14" />,
+  back: <path d="M19 12H5M11 6l-6 6 6 6" />,
   undo: (
     <>
       <path d="M9 14L4 9l5-5" />

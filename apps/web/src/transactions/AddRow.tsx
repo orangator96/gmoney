@@ -10,6 +10,8 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Kbd } from "../ui/kbd.tsx";
 import { StatusWord } from "../ui/status-word.tsx";
+import { Modal } from "../ui/modal.tsx";
+import { Icon } from "../Icons.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 
@@ -357,20 +359,6 @@ function rowKeys(f: Fields, onClose: () => void) {
   };
 }
 
-const HINTS = (
-  <>
-    <span>
-      <kbd>Tab</kbd> next field
-    </span>
-    <span>
-      <kbd>Enter</kbd> save and add another
-    </span>
-    <span>
-      <kbd>Esc</kbd> cancel
-    </span>
-  </>
-);
-
 /**
  * Tab goes through the add row as it reads: along the first line, with Memo straight after the category although it sits
  * on the second, then the buttons. Past either end the browser carries on.
@@ -472,27 +460,39 @@ export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean;
   );
 }
 
-/** Under 1100px wide the row has no room: the same fields, stacked in a small form. */
-export function AddForm(p: AddFieldsInput & { showAccount: boolean }) {
+/** Where the row has no room: the same fields, stacked in a form. On a phone it fills the screen. */
+export function AddForm(p: AddFieldsInput & { showAccount: boolean; full: boolean }) {
   const f = useAddFields(p);
   useEffect(() => {
     f.payeeRef.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onKey = rowKeys(f, p.onClose);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
-      <div className="modal add-form" role="dialog" aria-label="Add a transaction" onKeyDown={onKey}>
+    <Modal label="Add transaction" className={p.full ? "phone-full" : undefined} onClose={p.onClose} onKeyDown={rowKeys(f, p.onClose)}>
+      <div className="modal add-form">
         <header>
-          <h1>Add a transaction</h1>
+          <Button variant="icon" size="icon" className="tw:size-11" aria-label="Cancel" title="Cancel (Esc)" onClick={p.onClose}>
+            <Icon name="close" size={20} />
+          </Button>
+          <h1>Add transaction</h1>
         </header>
         <div className="stack">
-          <label>
-            Date
-            <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
-          </label>
+          <div className="field">
+            <span className="label">Amount</span>
+            <AmountBox f={f} />
+          </div>
           <label>
             Payee
             <PayeeBox f={f} listId="add-form-payees" />
+          </label>
+          {!f.tracking && (
+            <div className="field">
+              <span className="label">Category</span>
+              <CategoryBox f={f} />
+            </div>
+          )}
+          <label>
+            Date
+            <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
           </label>
           {p.showAccount && (
             <label>
@@ -506,35 +506,29 @@ export function AddForm(p: AddFieldsInput & { showAccount: boolean }) {
               </select>
             </label>
           )}
-          <div className="field">
-            <span className="label">{f.tracking ? "Memo" : "Category and memo"}</span>
-            <CategoryBox f={f} />
+          <label>
+            Memo
             <MemoBox f={f} />
-          </div>
-          <div className="field">
-            <span className="label">Amount</span>
-            <AmountBox f={f} />
-          </div>
+          </label>
           <div className="field inline">
             <span className="label">Bank</span>
             <ClearedToggle f={f} />
           </div>
+          {f.error && (
+            <p className="error-text" role="alert">
+              {f.error}
+            </p>
+          )}
         </div>
-        {f.error && (
-          <p className="error-text" role="alert">
-            {f.error}
-          </p>
-        )}
-        <div className="add-hints">{HINTS}</div>
         <footer>
-          <button type="button" onClick={p.onClose}>
-            Cancel
-          </button>
-          <button type="button" className="primary" disabled={f.busy} onClick={() => f.save(true)}>
+          <Button variant="outline" size="control" className="tw:h-11 tw:flex-1" disabled={f.busy} onClick={() => f.save(false)}>
+            Save, add another
+          </Button>
+          <Button variant="primary" size="control" className="tw:h-11 tw:flex-1" disabled={f.busy} onClick={() => f.save(true)}>
             Save
-          </button>
+          </Button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
