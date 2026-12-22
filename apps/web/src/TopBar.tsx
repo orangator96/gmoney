@@ -12,12 +12,14 @@ const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 const UNDO_KEYS = MAC ? "⌘Z" : "Ctrl+Z";
 const REDO_KEYS = MAC ? "⇧⌘Z" : "Ctrl+Shift+Z";
 
+type Props = { sources: Source[]; undo: () => void; redo: () => void; reload: () => Promise<unknown>; notify: Notify; openSignIn: () => void; askOpen: boolean; onAsk: () => void; /** The household's name, when you can only look at it. */ viewOnly?: string };
+
 /**
  * The bar above every screen (docs/mockups/TopBar.dc.html): Ask Glen, sync status, undo and redo, the household, and the
  * signed-in user (name with initial; Sign-in settings and Sign out) at the right. Search (left) joins it when it's
  * built; until then that space stays empty. Anything that belongs to one screen stays in that screen's header.
  */
-export function TopBar(p: { sources: Source[]; undo: () => void; redo: () => void; reload: () => Promise<unknown>; notify: Notify; openSignIn: () => void; askOpen: boolean; onAsk: () => void; /** The household's name, when you can only look at it. */ viewOnly?: string }) {
+export function TopBar(p: Props) {
   useSyncExternalStore(subscribeStacks, stacksVersion);
   const next = peekStacks();
   return (
@@ -45,6 +47,31 @@ export function TopBar(p: { sources: Source[]; undo: () => void; redo: () => voi
           View only
         </span>
       )}
+      <UserMenu openSettings={p.openSignIn} />
+    </div>
+  );
+}
+
+/**
+ * What the top bar holds, at the end of the phone's menu: Ask Glen, sync, redo, the household and the user. Undo stays
+ * in the phone's bar (PhoneBar.tsx).
+ */
+export function MenuTools(p: Omit<Props, "undo">) {
+  useSyncExternalStore(subscribeStacks, stacksVersion);
+  const { redo } = peekStacks();
+  return (
+    <div className="menu-tools tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:pt-2 tw:mt-2">
+      <button className={`topbar-pill ${p.askOpen ? "on" : ""}`} onClick={p.onAsk} aria-pressed={p.askOpen}>
+        <span className="label">Ask Glen</span>
+      </button>
+      <SyncStatus sources={p.sources} reload={p.reload} notify={p.notify} readOnly={p.viewOnly !== undefined} />
+      {p.viewOnly === undefined && (
+        <button className="topbar-pill" disabled={!redo} onClick={p.redo} aria-label={redo ? `Redo: ${redo.label}` : "Nothing to redo"}>
+          <Icon name="redo" size={16} />
+          <span className="label">Redo</span>
+        </button>
+      )}
+      <HouseholdSwitcher />
       <UserMenu openSettings={p.openSignIn} />
     </div>
   );

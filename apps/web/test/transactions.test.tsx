@@ -236,7 +236,7 @@ it("shows a tracking account's new rows with no category and nothing to approve,
   press("d");
   const panel = await screen.findByRole("complementary", { name: "Transaction details" });
   expect(within(panel).queryByText("Category")).toBeNull();
-  expect(panel.textContent).toContain("Nothing to review");
+  expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Remove split" }));
   await sent({ type: "categorize", id: "t2", categoryId: null });
 });
@@ -257,14 +257,12 @@ it("adds a row to a tracking account with no category field, and sends none", as
   }
 });
 
-it("says a tracking row with an open question is to review, without offering Approve", async () => {
+it("offers no Approve in the details of a tracking row with an open question", async () => {
   rows = [tx("t1", "Corner Grocer", -4512, { tracking: true, to_review: true })];
   await open();
   press("j");
   press("d");
   const panel = await screen.findByRole("complementary", { name: "Transaction details" });
-  expect(panel.textContent).toContain("To review");
-  expect(panel.textContent).not.toContain("Nothing to review");
   expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
 });
 
@@ -304,4 +302,60 @@ it("moves an account's budget choice with its type until one is picked", async (
   fireEvent.click(screen.getByRole("radio", { name: "On budget" }));
   fireEvent.change(type, { target: { value: "loan" } });
   expect(tracking()).toBe("false");
+});
+
+it("lists the shortcuts behind the keyboard icon, which ? opens", async () => {
+  const toggled = vi.fn();
+  HTMLElement.prototype.togglePopover = toggled;
+  await open();
+  const list = screen.getByRole("dialog", { name: "Keyboard shortcuts", hidden: true });
+  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Pick and approve", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
+  expect(screen.getByRole("button", { name: "Keyboard shortcuts" }).getAttribute("popovertarget")).toBe(list.id);
+  press("?");
+  expect(toggled).toHaveBeenCalledTimes(1);
+});
+
+it("puts a transfer match and the waiting note on a line under the row, with their answers", async () => {
+  review.suggestions = [{ id: "s2", kind: "transfer", transaction: rows[0]!, other: { ...rows[1]!, account: "Rainy Day" }, score: 0.9, reasons: ["same amount"] }] as Review["suggestions"];
+  rows[1] = { ...rows[1]!, transfer_state: "awaiting" };
+  await open();
+  const main = screen.getByText("Corner Grocer", { selector: "button" }).closest("tr")!;
+  // The category can't be edited while the question is open; it shows as text.
+  expect(within(main).queryByRole("button", { name: "Groceries" })).toBeNull();
+  const line = main.nextElementSibling as HTMLTableRowElement;
+  expect(line.textContent).toContain("Matches −$6.50 in Rainy Day");
+  fireEvent.click(within(line).getByRole("button", { name: "Confirm" }));
+  await sent({ type: "acceptSuggestion", suggestionId: "s2" });
+  fireEvent.click(within(screen.getByText("Transfer? waiting").closest("div")!).getByRole("button", { name: "Not a transfer" }));
+  await sent({ type: "acceptSuggestion" }, { type: "notTransfer", id: "t2" });
+});
+
+it("offers Approve in the details only while the row needs it, and shows the bank's mark there", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { approved: true, cleared: "reconciled" })];
+  await open();
+  press("j");
+  press("d");
+  const panel = within(await screen.findByRole("complementary", { name: "Transaction details" }));
+  expect(panel.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(panel.getByRole("button", { name: "Split" })).toBeTruthy();
+  expect(panel.getByRole("img", { name: "Reconciled" })).toBeTruthy();
+});
+
+it("tabs through the add row as it reads, with Memo after the category, and saves and keeps adding from its button", async () => {
+  // Wide enough for the add row: narrower, adding takes a form.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+  await open();
+  press("n");
+  const category = screen.getByRole("button", { name: "Category" });
+  const memo = screen.getByRole("textbox", { name: "Memo" });
+  category.focus();
+  fireEvent.keyDown(category, { key: "Tab" });
+  expect(document.activeElement).toBe(memo);
+  fireEvent.keyDown(memo, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(category);
+  fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "3.00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save, add another" }));
+  await sent({ type: "addTransaction", amount: -300 });
+  expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
 });

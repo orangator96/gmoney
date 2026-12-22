@@ -15,5 +15,5 @@ Waits for the boards to be approved. Each phase is its own thread and pull reque
 - [ ] Core: CSV, JSON and the gmoney file (tests 10, 11)
 - [ ] Core: open a gmoney file as a new household (tests 11, 12)
 - [ ] Server: export routes and roles (test 7)
-- [ ] Web: the Download part, and "Open a file" in Households
+- [ ] Web: the Download part, "Open a file" in Households, and the download button on Transactions
 - [ ] README: the formats; module `CLAUDE.md` files; `not-built-yet.md`

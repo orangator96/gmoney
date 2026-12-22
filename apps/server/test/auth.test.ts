@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hashPassword } from "../src/auth/passwords.ts";
+import { hashPassword } from "@gmoney/core";
 import { Claim } from "../src/auth/claim.ts";
 import { SESSION_COOKIE } from "../src/auth/session.ts";
 import { freshApp, signedInApp, ORIGIN } from "./helpers/auth.ts";

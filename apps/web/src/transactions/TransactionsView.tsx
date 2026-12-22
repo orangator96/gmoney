@@ -1,42 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { api, num, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { Icon } from "../Icons.tsx";
 import { FilterChips, buildQuery, filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { keepInPlace } from "../keepInPlace.ts";
+import { MID, PHONE, WIDE, useMedia } from "../layout.ts";
+import { PhoneBarContext } from "../phoneBar.ts";
+import { Button } from "../ui/button.tsx";
+import { Modal } from "../ui/modal.tsx";
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { AddForm, AddRow } from "./AddRow.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { Header, TabsRow } from "./Header.tsx";
+import { PhoneFilters, PhoneSearch } from "./PhoneHead.tsx";
+import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
+import type { ShortcutsHandle } from "./Shortcuts.tsx";
 import { blocked, canCategorize, needsApprove, pickable, ruleRow } from "./rowState.ts";
 import { RuleIdeas } from "./RuleIdeas.tsx";
 import { useCanEdit } from "../access.ts";
 import { TransactionDetail } from "./TransactionDetail.tsx";
-import { TransactionList, useRowWindow, type FilterColumn } from "./TransactionList.tsx";
+import type { FilterColumn } from "./ColumnFilter.tsx";
+import { TransactionList, useRowWindow, type TableLayout } from "./TransactionList.tsx";
 import { transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
 const DENSITY_KEY = "gmoney.transactions.density";
 /** Fetch the next page when the rendered rows come this close to the end of what's loaded. */
 const LOAD_AHEAD = 50;
-
-/** Where the add row has no room (the table beside the sidebar gets too narrow), a form takes its place. */
-const NARROW = "(max-width: 1099px)";
-/** Where the details panel fits beside the table; below this it floats over the list. */
-const WIDE = "(min-width: 1280px)";
-/** Where the table has no room for an account column. */
-const SMALL = "(max-width: 760px)";
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = () => setMatches(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, [query]);
-  return matches;
-}
 
 /**
  * The Transactions screen (docs/mockups/Transactions.dc.html): every account's transactions in one table, with
@@ -75,6 +67,8 @@ export function TransactionsView(p: {
   onOpened: () => void;
 }) {
   const canEdit = useCanEdit();
+  const phone = useMedia(PHONE);
+  const bar = useContext(PhoneBarContext);
   const serverRows = p.list.rows;
   const total = p.list.total;
   // Rows the user just approved or categorized here stay where they were, even once the list's filter no longer
@@ -121,6 +115,8 @@ export function TransactionsView(p: {
     localStorage.setItem(DENSITY_KEY, c ? "compact" : "comfortable");
   };
   const searching = p.search !== "";
+  // On a phone the search box takes the title's place, only while it's asked for.
+  const [searchOpen, setSearchOpen] = useState(searching);
   const filtered = filtersOn(p.filters);
   const [open, setOpen] = useState<FilterColumn | null>(null);
   const setFilter = (patch: Partial<ColumnFilters>) => {
@@ -138,12 +134,12 @@ export function TransactionsView(p: {
   const savedRef = useRef<Tx[]>([]);
   savedRef.current = saved;
   const savedQuery = useRef<TxQuery | null>(null);
-  const narrow = useMedia(NARROW);
   const wide = useMedia(WIDE);
-  const small = useMedia(SMALL);
+  const mid = useMedia(MID);
   const loadPayees = () => {
     api.payees().then(setPayees).catch(() => {});
   };
+  const shortcuts = useRef<ShortcutsHandle>(null);
   const openAdd = () => {
     // The add row needs the table's full width. Details opened while adding float over it instead (`docked`).
     setDetailOpen(false);
@@ -405,7 +401,7 @@ export function TransactionsView(p: {
   );
 
   // ---- the window onto the list
-  const rowWindow = useRowWindow(rows, compact);
+  const rowWindow = useRowWindow<HTMLTableSectionElement & HTMLDivElement>(rows, phone ? 64 : compact ? 32 : 45);
   const { virt, items } = rowWindow;
   const lastShown = items.length ? items[items.length - 1].index : -1;
   const more = serverRows.length < total;
@@ -428,6 +424,11 @@ export function TransactionsView(p: {
     } else if (!p.loadingMore && !more) wantNext.current = false;
   }, [rows, p.loadingMore, more]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The phone's list has no checkboxes, so nothing stays checked when a window narrows to it.
+  useEffect(() => {
+    if (phone) setSel(NO_SELECTION);
+  }, [phone]);
+
   // Keyboard, while no field has focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
@@ -442,7 +443,13 @@ export function TransactionsView(p: {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // View only: moving, searching and details still work; nothing that changes a row.
     if (!canEdit && ["n", "a", "Enter", "c", "s", "x", "e"].includes(k)) return;
-    if (k === "/") searchBox.current?.focus();
+    // An open list of shortcuts closes itself on Escape, so nothing behind it should.
+    if (k === "Escape" && shortcuts.current?.isOpen()) return;
+    if (k === "?") shortcuts.current?.toggle();
+    else if (k === "/") {
+      setSearchOpen(true);
+      searchBox.current?.focus();
+    }
     else if (k === "n") {
       openAdd();
     } else if (adding) {
@@ -471,7 +478,7 @@ export function TransactionsView(p: {
     else if (k === "a" || k === "Enter") approveOne(t);
     else if (k === "c" && pickableTx(t)) setPicking(t.id);
     else if (k === "s" && canCategorize(ruleOf(t))) setSplitting(splitting === t.id ? null : t.id);
-    else if (k === "x") toggleCheck(t.id);
+    else if (k === "x" && !phone) toggleCheck(t.id);
     else if (k === "d") setDetailOpen(!detailOpen);
     else if (k === "e" && t.hand_entered && t.cleared !== "reconciled") setEditReq({ id: t.id, n: (editReq?.n ?? 0) + 1 });
     else return;
@@ -491,41 +498,94 @@ export function TransactionsView(p: {
   const cursorRow = rows.find((t) => t.id === cursor) ?? pinnedRows.find((t) => t.id === cursor) ?? null;
   // The one place that decides whether the details panel sits beside the table or floats over it.
   const docked = wide && detailOpen && !!cursorRow && !adding;
-  // The docked panel names the account, so the table drops the column (and `cols` with it, or a gap is left in its place).
-  const accountColumn = !p.account && !docked && !small;
-  const cols = (accountColumn ? 7 : 6) + 2;
+  const layout: TableLayout = docked ? "docked" : wide ? "full" : mid ? "mid" : "narrow";
+  // The docked panel names the account, so the table drops that column, and the details button with it. `cols` counts
+  // them, or a gap is left in their place; Row.tsx counts the same way.
+  const accountColumn = !p.account && (layout === "full" || layout === "mid");
+  const cols = 7 + (accountColumn ? 1 : 0) + (docked ? 0 : 1);
   // No row under the cursor (an empty list, a new search): nothing to show details for.
   useEffect(() => {
     if (detailOpen && !cursorRow) setDetailOpen(false);
   }, [detailOpen, cursorRow]);
   const accountLabel = (id: string) => p.accounts.find((a) => a.id === id)?.name ?? p.closedAccounts?.find((a) => a.id === id)?.name ?? "(removed)";
-  const renderRow = (t: Tx) => (
-    <Row
-      key={t.id}
-      t={t}
-      showAccount={accountColumn}
+  const rowProps = (t: Tx) => ({
+    t,
+    categories: p.categories,
+    accounts: p.accounts,
+    suggestion: suggestionFor.get(t.id) ?? pointedAt.get(t.id),
+    pointedAt: pointedAt.get(t.id),
+    splitProposal: splitProposals.get(t.id),
+    lookalike: lookalikes.get(t.id),
+    picking: picking === t.id,
+    splitting: splitting === t.id,
+    h: handlers,
+    run: p.run,
+    batch: p.batch,
+  });
+  const renderRow = (t: Tx) =>
+    phone ? (
+      <PhoneRow key={t.id} {...rowProps(t)} />
+    ) : (
+      <Row
+        key={t.id}
+        {...rowProps(t)}
+        showAccount={accountColumn}
+        showDetails={!docked}
+        compact={compact}
+        cursor={cursor === t.id}
+        checked={isChecked(t.id)}
+        detailing={detailOpen && cursor === t.id}
+        editReq={editReq?.id === t.id ? editReq.n : 0}
+        notify={p.notify}
+      />
+    );
+  const details = detailOpen && cursorRow && (
+    <TransactionDetail
+      t={cursorRow}
+      full={phone}
       categories={p.categories}
       accounts={p.accounts}
-      suggestion={suggestionFor.get(t.id) ?? pointedAt.get(t.id)}
-      pointedAt={pointedAt.get(t.id)}
-      splitProposal={splitProposals.get(t.id)}
-      lookalike={lookalikes.get(t.id)}
-      cursor={cursor === t.id}
-      checked={isChecked(t.id)}
-      picking={picking === t.id}
-      splitting={splitting === t.id}
-      detailing={detailOpen && cursor === t.id}
-      editReq={editReq?.id === t.id ? editReq.n : 0}
-      notify={p.notify}
-      h={handlers}
       run={p.run}
       batch={p.batch}
+      onClose={() => setDetailOpen(false)}
+      onApprove={() => approveOne(cursorRow)}
+      onSplit={
+        canCategorize(ruleOf(cursorRow))
+          ? () => {
+              // The split editor is under the row, which the phone's full-screen details cover.
+              if (phone) setDetailOpen(false);
+              setSplitting(cursorRow.id);
+            }
+          : null
+      }
+      onGoto={(id) => setCursor(id)}
+      isLoaded={(id) => rows.some((r) => r.id === id)}
     />
   );
+  const phoneSearch = { searchBox, open: searchOpen || searching, setOpen: setSearchOpen, text, setText, onSearch: p.onSearch };
+  const filterColumns: FilterColumn[] = [...(p.tab === "review" ? [] : ["status" as const]), "date", "payee", "category", ...(p.account ? [] : ["account" as const]), "amount"];
+  const emptyProps = { tab: p.tab, onFilters: p.onFilters, filtered, searching, search: p.search };
 
   return (
-    <section className="transactions">
+    <section className="transactions tw:flex tw:flex-col tw:gap-4">
+      {phone && bar.title && createPortal(<PhoneSearch into="title" {...phoneSearch} />, bar.title)}
+      {phone &&
+        bar.actions &&
+        createPortal(
+          <>
+            <PhoneSearch into="actions" {...phoneSearch} />
+            <PhoneFilters columns={filterColumns} filters={p.filters} onFilters={p.onFilters} query={query} accounts={p.accounts} categories={p.categories} accountLabel={accountLabel} />
+            {canEdit && (
+              <Button variant="icon" size="icon" className="tw:size-11 tw:text-primary" aria-label="Add transaction" onClick={openAdd}>
+                <Icon name="add" size={20} />
+              </Button>
+            )}
+          </>,
+          bar.actions,
+        )}
+
       <Header
+        phone={phone}
         account={p.account}
         onAccountDetails={p.onAccountDetails}
         searchBox={searchBox}
@@ -534,9 +594,11 @@ export function TransactionsView(p: {
         onSearch={p.onSearch}
         total={total}
         matching={searching || filtered}
+        onAdd={openAdd}
       />
 
       <TabsRow
+        phone={phone}
         tracking={p.account?.on_budget === 0}
         tab={p.tab}
         onTab={p.onTab}
@@ -549,7 +611,7 @@ export function TransactionsView(p: {
         busy={!!progress}
         compact={compact}
         onDensity={density}
-        onAdd={openAdd}
+        shortcuts={shortcuts}
       />
       <FilterChips
         filters={p.filters}
@@ -560,8 +622,16 @@ export function TransactionsView(p: {
         showAccount={!p.account}
         disabled={!!progress}
         onChange={p.onFilters}
-        onSelectAll={canEdit ? () => setSel({ kind: "matching", except: new Set() }) : undefined}
+        onSelectAll={canEdit && !phone ? () => setSel({ kind: "matching", except: new Set() }) : undefined}
       />
+
+      {phone && canEdit && p.tab === "review" && p.list.approvable > 0 && (
+        <div className="tw:flex tw:justify-end">
+          <Button variant="outline" size="control" disabled={!!progress} onClick={approveAll}>
+            Approve all {num(p.list.approvable)}
+          </Button>
+        </div>
+      )}
 
       {canEdit && <RuleIdeas ideas={glenRules} run={p.run} />}
 
@@ -572,11 +642,14 @@ export function TransactionsView(p: {
           <img src="/glen-doze.svg" alt="Glen the gator dozing over his ledger" width={180} />
           <p>All caught up. New transactions show up here as they arrive.</p>
         </div>
+      ) : phone ? (
+        <PhoneList {...emptyProps} rows={rows} window={rowWindow} pinned={pinnedRows} renderRow={renderRow} loadingMore={p.loadingMore} />
       ) : (
         <TransactionList
           rows={rows}
           window={rowWindow}
           compact={compact}
+          layout={layout}
           cols={cols}
           accountColumn={accountColumn}
           tab={p.tab}
@@ -593,7 +666,7 @@ export function TransactionsView(p: {
           allChecked={allLoadedChecked}
           onCheckAll={() => setSel(allLoadedChecked ? NO_SELECTION : { kind: "ids", ids: new Set(rows.map((t) => t.id)) })}
           addRow={
-            adding ? !narrow && <AddRow accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} cols={cols} showAccount={accountColumn} focusTick={focusTick} onSaved={onSaved} onClose={closeAdd} /> : null
+            adding ? mid && <AddRow accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} cols={cols} showAccount={accountColumn} focusTick={focusTick} onSaved={onSaved} onClose={closeAdd} /> : null
           }
           pinned={pinnedRows}
           renderRow={renderRow}
@@ -604,27 +677,20 @@ export function TransactionsView(p: {
         />
       )}
       </div>
-      {detailOpen && cursorRow && (
-        <TransactionDetail
-          t={cursorRow}
-          categories={p.categories}
-          accounts={p.accounts}
-          run={p.run}
-          batch={p.batch}
-          onClose={() => setDetailOpen(false)}
-          onApprove={() => approveOne(cursorRow)}
-          onSplit={canCategorize(ruleOf(cursorRow)) ? () => setSplitting(cursorRow.id) : null}
-          onGoto={(id) => setCursor(id)}
-          isLoaded={(id) => rows.some((r) => r.id === id)}
-        />
+      {phone && details ? (
+        <Modal label="Transaction details" className="phone-full" onClose={() => setDetailOpen(false)}>
+          {details}
+        </Modal>
+      ) : (
+        details
       )}
       </div>
 
-      {adding && narrow && (
-        <AddForm accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} showAccount={!p.account} onSaved={onSaved} onClose={closeAdd} />
+      {adding && !mid && (
+        <AddForm full={phone} accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} showAccount={!p.account} onSaved={onSaved} onClose={closeAdd} />
       )}
 
-      {canEdit && checkedCount > 0 && (
+      {canEdit && !phone && checkedCount > 0 && (
         <BulkBar
           checkedCount={checkedCount}
           progress={progress}

@@ -3,5 +3,6 @@ export { decodeText, parseAmount, parseDateAs, dateFormatsFor, DATE_FORMATS, DAT
 export { parseOfx, parseOfxTree, looksLikeOfx } from "./ofx.ts";
 export { detectCsv, applyCsvMapping, parseCsvRows, outflowSign, csvRowToTx, type CsvMapping, type CsvDetection, type AmountMapping } from "./csv.ts";
 export { FileImports, ImportError, sourceFor, type Preview, type CategoriesPreview, type StatementPreview, type Choices, type StatementChoice, type ImportProfile } from "./service.ts";
+export { parseRetailFile, type RetailFile, type RetailOrder, type RetailItem, type RetailRefund, type RetailOptions } from "./retail.ts";
 export { scrubFile, isGenericWord, Scrubber, type ScrubResult } from "./scrub.ts";
 export { makeDebugBundle, BundleError, type DebugBundle } from "./bundle.ts";

@@ -13,13 +13,15 @@ interface change.
 
 - **Commands** (`ledger.execute(command, actor, actionId)`) are how a user or an assistant changes a household's data. Bad input
   throws `CommandError`, a stale version `ConflictError` (HTTP 409). A new kind of user change is a new command.
-- **Not commands,** and already there: imports and syncs (`importBatch`, `createDataSource`, `ensureSourceAccount`,
+- **Not commands,** and already there: imports and syncs (`importBatch`, `importRetailOrders`, `createDataSource`, `ensureSourceAccount`,
   `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
   themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
   results (`ai.ts`).
 - **Read helpers** (`txquery`, `summary`, `balances`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
+- **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
+  `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.
   Sessions, tokens and codes are stored as hashes only. Errors: `UsersError`; providers use the two above.
 
@@ -58,12 +60,27 @@ interface change.
   guesses the waiting rows in the same action.
 - `ensureSourceAccount` and `createAccount` share `onBudgetByDefault`: investments and loans start tracking only.
 
+**Imports between files**
+- The core has no import loop, and `test/boundaries.test.ts` keeps it that way. Files import `Ledger` as a type only.
+- Code that runs another command inside its own takes a `run` function (`acceptProposal`, `applyChanges`) instead of
+  importing `commands.ts`.
+
 **Importing** (`importer.ts`)
+- `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and
+  `starting-balance.ts` creates, adjusts and recomputes starting balances.
 - Keep per-row work free of table scans: a large file imports in about 25 seconds because payees are read once per batch, there is
   an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
+
+**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`)
+- Kept beside the ledger: importing changes no transaction. `previewRetailOrders` is `importRetailOrders` rolled back, so
+  they can't disagree.
+- A file knows only part of an order (the extension splits totals and items across two files), so a value a file lacks
+  never replaces a stored one, and items that carry totals are never replaced by items that don't.
+- Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
+- `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
@@ -101,6 +118,8 @@ agree on another category. `similar` is local (naive Bayes over approved rows, i
   `removeUser` take who is asking as `by` and check the right themselves. A household keeps an owner. Removing a person
   promotes only someone already in the household, and returns the households only they were in for the caller to remove
   (`Households.remove`, then `forgetHousehold`). The `invites.kind` column is unused (always `account`).
+- `resetOwnerPassword` (the CLI's prompt) takes a hash, ends the owner's sessions and unused reset codes, and keeps every
+  other way in.
 - **Reset codes**: from the shell (`createResetCode`) or by the server owner for someone else (`createResetLink`,
   `reset_codes.created_by`). Only the second makes `useResetCode` remove passkeys, passwords, recovery codes and tokens.
   The person is told through `pendingResetLink` and `resets` (read from `auth_log`, which must stay).

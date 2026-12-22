@@ -97,7 +97,8 @@ describe("an invite link", () => {
     open("");
     await screen.findByText(/app for Alex/);
     act(() => notifySignedOut());
-    await screen.findByRole("heading", { name: "You were signed out" });
+    // A locked dialog, so it's over any other that was open.
+    expect((await screen.findByRole("heading", { name: "You were signed out" })).closest("dialog")?.open).toBe(true);
     history.replaceState(null, "", "/#join=abc");
     act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out and use it" }));

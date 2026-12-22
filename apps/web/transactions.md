@@ -6,12 +6,14 @@
   | File | Holds |
   | --- | --- |
   | `TransactionsView.tsx` | the screen: cursor, selection, keyboard, adding, which rows show |
-  | `Header.tsx` | title, account line, search; tabs, row height, shortcut keys |
-  | `TransactionList.tsx` | the table, its column filters, and `useRowWindow` (only visible rows are drawn) |
-  | `Row.tsx` | one row: in-place editing, the Bank mark, what needs deciding under it |
-  | `CategoryCell.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask |
+  | `Header.tsx`, `Shortcuts.tsx` | title, count, search, Add; tabs, review actions, row height; the shortcuts popover |
+  | `TransactionList.tsx` | the table, its column widths and filters, and `useRowWindow` (only visible rows are drawn) |
+  | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
+  | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
+  | `PhoneList.tsx`, `PhoneHead.tsx` | the list on a phone, and the search and filters it puts in the phone's bar |
+  | `ColumnFilter.tsx`, `EmptyText.tsx` | one column's filter and the empty list's words, shared by the table and the phone |
   | `rowState.ts`, `transfers.ts`, `types.ts` | what a row's state allows and how its payee reads; transfer wording; command types |
 
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, approve in the same motion, only visible rows drawn. A row
@@ -20,7 +22,17 @@
   a second Tab picks and moves to the next row. Enter stays the one-key pick.
 - Guesses are shown with where they came from: ↺ last time, § a rule, ↧ imported, gold ✦ Glen (a model or similar rows). There is no separate suggestions
   screen; they wait in To review.
-- Under 1100px the add row becomes a small form: narrower than that, its fields are too small to read. Opening it closes the
+- Under 1280px the add row becomes a small form: narrower than that, its fields are too small to read. Opening it closes the
   details panel, and details opened while adding float over the table, which keeps its width.
-- `docked` in `TransactionsView.tsx` alone decides whether the details panel sits beside the table (`.with-panel`) or floats. Don't restate
-  it as a media query or `:has()`: the two drift apart. A column that goes away is not rendered, never hidden with CSS, or `colSpan` leaves a gap.
+- The add row is two `<tr>`s, Memo on the second. Tab is handled so it still reaches Memo straight after the category (`tabThrough` in
+  `AddRow.tsx`): a new control in either line has to be an `input`, `select` or `button` to be in that order.
+- `TransactionsView.tsx` alone decides the table's layout (`docked`, `full` from 1400px, `mid` from 1280px, else `narrow`), and so whether
+  the details panel sits beside the table (`.with-panel`) or floats. Don't restate it as a media query or `:has()`: the two drift apart.
+  Docked, the table drops the Account column and the details button. A column that goes away is not rendered, never hidden with CSS, or
+  `colSpan` leaves a gap; `Row.tsx` counts the columns the same way for its lines.
+- Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and
+  Split closes them to show the editor under the row. What goes under a row comes from `rowAsks` (`RowQuestions.tsx`) in both, so a new
+  question reaches both.
+- A row is one `<tbody>`: the row, then a `<tr>` for each kind of line under it. The virtualizer measures the whole `<tbody>`, and a row's
+  height estimate in `useRowWindow` is for a row with no line. While a transfer or duplicate question is open, the category is plain text.
+- The `?` and Escape keys ask `Shortcuts` through a ref: an open popover closes itself on Escape, so nothing behind it may act on that key.

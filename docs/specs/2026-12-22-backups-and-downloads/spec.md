@@ -121,6 +121,11 @@ All are of the open household, made when asked for and streamed. Names: `gmoney-
   deleted rows are out. Pending rows have the status Pending. Tracking-only rows have no category.
 - A text cell starting with `=`, `+`, `-`, `@`, a tab or a return gets a leading `'`, because a bank description can come from a stranger and Excel would run it. Amounts are never changed.
 
+**From the Transactions screen**: a download button beside the row-height buttons (`title` "Download these transactions (CSV)", hidden on a phone and while the list is empty)
+gives the same CSV for exactly the rows the list shows: the open account, tab, search and column filters. `GET /export/csv` takes the same query as the list
+(`normalizeTransactionQuery`), and `account` above is part of it. Selected rows don't matter. A split that matches a category filter comes with all its parts, so its
+amounts still add up. In an account the name of the file carries the account.
+
 **JSON**: `{ format: "gmoney", version: 1, exportedAt, household, accounts, categories, payees, rules, transactions }`. Amounts in cents, ids kept, splits
 inside their transaction. The README documents it. Adding a field keeps the version; changing or removing one raises it.
 
@@ -135,7 +140,7 @@ file comes from outside: refuse it if `quick_check` fails or `sqlite_master` hol
 
 - A: `packages/core/src/backups.ts` (new), `households.ts` (swap a file), `config.ts`, `index.ts`; `apps/server/src/households.ts`, `app.ts` (busy, close streams), `index.ts` (schedule);
   `apps/web/src/Backups.tsx` (new), `api.ts`, `App.tsx` (section, reload), `Today.tsx`.
-- B: `packages/core/src/export.ts` (new), `households.ts`, `index.ts`; `apps/server/src/app.ts`, `households.ts`; `apps/web/src/Backups.tsx`, `Households.tsx`, `api.ts`.
+- B: `packages/core/src/export.ts` (new), `households.ts`, `index.ts`; `apps/server/src/app.ts`, `households.ts`; `apps/web/src/Backups.tsx`, `Households.tsx`, `transactions/` (the header button), `api.ts`.
 - Docs in the same pull requests: each module's `CLAUDE.md`, README (Backups, `GMONEY_BACKUPS`, recovering, the formats), DESIGN ("Why it's built this way"),
   `docs/agents/not-built-yet.md` (exports).
 
@@ -152,7 +157,7 @@ The new section uses `docs/agents/ui.md`; the rest of Settings keeps its old loo
 7. Every route by role, by token and for a server owner outside the household; nothing answers with another household's name or id.
 8. An id such as `../users` is 404.
 9. Web: a `restored` event and a lower sequence number both reload; the four views on the boards.
-10. CSV totals equal the account balances, with splits, transfers and a starting balance; one account's file holds only its rows; formula cells, quotes, line breaks and accents survive.
+10. CSV totals equal the account balances, with splits, transfers and a starting balance; one account's file holds only its rows, and a filtered list's file exactly the rows that list counts; formula cells, quotes, line breaks and accents survive.
 11. JSON holds no credential, and a gmoney file opened as a new household has the same rows, balances and history.
 12. A file with a trigger, a damaged file and a file of another kind are refused with nothing left behind.
 

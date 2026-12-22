@@ -214,7 +214,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 
 ### Retail orders (planned)
 
-Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (Amazon first) keeps orders, items and card charges in its own tables linked to transactions. Amazon charges per shipment, so the unit matched to a bank row is a charge, not an order: charges are reported (later, by the download robot reading Amazon's own Transactions page) or inferred from orders and items (whole order, one shipment, or a subset of items). A matched charge suggests a split by item, scaled to the cent, with categories remembered per product; it always waits for review and never overwrites the user's category, split or memo. A gift card balance is its own account, so orders paid partly by gift card add up. Order data comes from files the user exports or from their own browser, never from gmoney signing in to the retailer.
+Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (Amazon first) keeps orders, items and card charges in its own tables linked to transactions. Amazon charges per shipment, so the unit matched to a bank row is a charge, not an order: charges are reported (later, by the download robot reading Amazon's own Transactions page) or inferred from orders and items (whole order, one shipment, or a subset of items). A matched charge suggests a split by item, scaled to the cent, with categories remembered per product. The suggestion is a proposal, like an assistant's, so review, approval and undo work the same way; it always waits for review and never overwrites the user's category, split or memo. A gift card balance is its own account, so orders paid partly by gift card add up. Order data comes from files the user exports or from their own browser, never from gmoney signing in to the retailer. When several orders or transactions fit, the first version suggests nothing: a guess would put items and a split on the wrong charge, and letting the user pick needs its own screen and command, which wait. The split editor keeps each part's item names as its memo, so a saved split still says what was bought.
 
 ### AI features (foundation and Ask Glen built Dec 2026)
 
@@ -318,7 +318,12 @@ stored yet.
     the RP ID is the page's hostname, so one per address) and an optional Argon2id password (1 to 256 characters; no strength rule, the owner, Dec 2026: it's
     the user's own data, so the app advises a long one under the field and never refuses one; stored as a PHC string), sessions (random 32-byte token in an HttpOnly cookie, only
     its SHA-256 stored; "Remember this device" is 90 days extended with use, otherwise 12 hours after last use), per-IP
-    and per-name rate limits in memory, and `gmoney users reset-owner` for a one-time reset code. Event actor is now
+    and per-name rate limits in memory, and `gmoney users reset-owner` for the owner who is locked out. Since Dec 2026 it
+    asks for the new password at the terminal (hidden, twice; never an argument or environment variable, which other
+    processes and shell history would see), ends every session and unused reset code, and keeps passkeys, recovery
+    codes and API tokens. With `--code`, or without a terminal, it prints the one-time reset code it always did, which
+    is the way to add a passkey. So password hashing lives in `packages/core`, shared by the server and the CLI. It
+    can't reach the running server's rate limits; a restart clears them. Event actor is now
     `user:<id>` for API commands (`isPersonActor` accepts that and the old `user`).
   - *Secure connections:* gmoney never terminates TLS. The browser decides what screens show (`isSecureContext`); the
     server decides from the `Origin` scheme (or `X-Forwarded-Proto` with `GMONEY_TRUST_PROXY=1`). Addresses are
@@ -441,6 +446,7 @@ choice.
 | SQLite through Node's built-in `node:sqlite`, one file per household | Nothing to run beside the app, and backing up, cloning or moving a household between editions is copying one file. |
 | One app of separate modules, not separate services | One thing to install and one transaction per change, while each module can still be understood and changed on its own. |
 | Every change is a command with a version check and an event | Two tabs, a sync or an assistant can't silently overwrite each other, and undo and history come from the same record. |
+| No import loops in the core; a command that runs other commands is handed `run` | A file in a loop can't be read, tested or changed on its own, and passing `run` in keeps one action id without the file importing `commands.ts` again. |
 | The bank owns its fields, the user owns theirs | A sync can run at any time without undoing the user's work, and the bank's original can always be checked. |
 | The other screens follow the sidebar to Tailwind, one at a time, and `styles.css` is deleted at the end | The sidebar trial worked. Order: Transactions, Today, Settings. The look is in `docs/agents/ui.md`. |
 | Menus and dialogs use the browser's own `popover` and `<dialog>` | They bring focus, Escape and layering without a library. |
@@ -459,6 +465,8 @@ choice.
 | While adding by hand, details float over the table instead of sitting beside it, and adding again closes them | The add row needs the table's full width. One value in the code decides beside or over; three separate style rules had drifted apart. |
 | In the category picker, Tab first completes the highlighted category, and a second Tab picks and moves on | A subcategory can be typed straight after its parent. Enter stays the one-key pick. |
 | Tracking-only rows are left out of categories, review and totals by reading the account's setting, and nothing is written to them | No migration, rows already waiting leave the queue as soon as the account is switched, nothing they held becomes approved history, and switching back restores it all. A routine review of dividends and fees teaches nothing and hides what does need a decision. |
+| History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
+| Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
 
 ## Decided against
 

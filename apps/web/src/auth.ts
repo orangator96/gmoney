@@ -100,7 +100,7 @@ export const continueWithoutHttps = () => safeStorage()?.setItem(ALLOW_KEY, "1")
 export const plainHttpAtHome = () => !window.isSecureContext && addressKind(location.hostname) !== "public";
 /**
  * Advice under a new password, never a rule (Dec 2026: it's the user's own data). The server takes any
- * password from 1 to 256 characters (`checkPassword` in apps/server/src/auth/passwords.ts).
+ * password from 1 to 256 characters (`checkPassword` in packages/core/src/passwords.ts).
  */
 export const passwordAdvice = (password: string) =>
   password && password.length < 12

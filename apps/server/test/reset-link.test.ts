@@ -2,7 +2,7 @@
 import { argon2Sync, randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
-import { hashPassword } from "../src/auth/passwords.ts";
+import { hashPassword } from "@gmoney/core";
 import { SESSION_COOKIE } from "../src/auth/session.ts";
 import { ORIGIN, signedInApp } from "./helpers/auth.ts";
 
@@ -11,8 +11,8 @@ vi.mock("@simplewebauthn/server", async (orig) => ({
   verifyRegistrationResponse: vi.fn(),
   verifyAuthenticationResponse: vi.fn(),
 }));
-vi.mock("../src/auth/passwords.ts", async (orig) => {
-  const real = await orig<typeof import("../src/auth/passwords.ts")>();
+vi.mock("@gmoney/core", async (orig) => {
+  const real = await orig<typeof import("@gmoney/core")>();
   return { ...real, hashPassword: vi.fn(real.hashPassword) };
 });
 afterEach(() => vi.restoreAllMocks());

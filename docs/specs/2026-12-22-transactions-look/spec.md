@@ -26,7 +26,8 @@ Page padding 24px, 16px between blocks, 16px between table and panel. The panel 
 | Bank (centered) | 88 | 96 |
 | Details button | not rendered | 40 |
 
-A comfortable row is 53px with its line, even with no bank description. A compact row is 32px, one line. The table header is 36px.
+A comfortable row is 45px with its line (4px above and below its two lines of text), even with no bank description. A row with a question under it is
+81px: the question starts 4px under the row's text, with 8px below it. A compact row is 32px, one line. The table header is 36px.
 
 ### Narrower windows
 
@@ -55,7 +56,7 @@ So docking moves from 1280 to 1400px, the add form's limit from 1100 to 1280px, 
    the row's `<tbody>` with a `colSpan`; the board overlays it only because of how the canvas works. Every answer offered today stays. A warning from the bank
    keeps its amber background.
 7. **"Entered by hand"** goes from the row. The details panel still says it.
-8. **Add row.** Two lines: the fields in their columns, then Memo under payee and category with Cancel, "Save, add another" and Save at the right. The hint line goes: the
+8. **Add row.** Two lines: the fields in their columns, then Memo under payee and category (under payee alone where there is no Account column, to leave the buttons room) with Cancel, "Save, add another" and Save at the right. The hint line goes: the
    keys are on the buttons. An error shows on the second line, before the buttons.
 9. **Details panel.** Payee, amount, date and account on top; then the fields, As downloaded, History; then Approve and Split, and the quieter actions below
    (use the bank's description, and Delete on a hand-entered row). "Never changed by gmoney" goes.
@@ -70,7 +71,7 @@ Empty states, the loading row, the split editor, Glen's rule ideas, filter chips
 - The sidebar becomes a menu: a button in a 56px bar opens it as a dialog, and choosing a place closes it. This applies to every screen, so the bar also holds
   the page's title. Ask Glen, sync, the household, the user and redo
   move into the menu; undo stays in the bar. On Transactions the bar adds search, filter and Add.
-- The table becomes a list, not a narrowed table: 72px rows with approve, payee and amount, then category, bank word and date. Tapping the row opens its details; approve
+- The table becomes a list, not a narrowed table: 64px rows with approve, payee and amount, then category, bank word and date. Tapping the row opens its details; approve
   and category keep their own taps. No checkboxes, row heights or Select duplicates here: a duplicate is answered on its row.
   On To review, Approve all sits in a line between the tabs and the list.
 - On an account's page the bar's title is the account's name, and its balance line and Account details link sit above the tabs.

@@ -17,7 +17,8 @@ Small helpers are easy, well-tested work. Screens are harder. Put a new shared p
 
 ## Styles: two systems while screens move over
 
-The sidebar uses Tailwind with shadcn/ui components; every other screen still uses `styles.css`. Don't convert another screen unless asked.
+The sidebar, the phone's bar, Today and the Transactions screen use Tailwind with shadcn/ui components; everything else still uses `styles.css`. The
+Transactions add row, add form, filter popovers and picker still take their look from `styles.css` too. Don't convert another screen unless asked.
 
 - `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
   `styles.css` sits in a layer below them, so a utility beats an old rule. There's no preflight (base reset): an element keeps the browser's and
@@ -28,12 +29,23 @@ The sidebar uses Tailwind with shadcn/ui components; every other screen still us
 - Colors are shadcn's names pointed at the variables in `styles.css` (`tailwind.css`), so dark mode needs no `dark:` classes.
 - Sizes, spacing, color and which component to use when: `docs/agents/ui.md`. Read it before moving or adding a screen.
 
+## Layouts and dialogs
+
+- Every window-width limit is in `layout.ts`. Up to 1023px the app has the phone's bar (`PhoneBar.tsx`), the sidebar as a menu and, on
+  Transactions, a list. The stylesheet doesn't repeat that limit: it styles under `.shell.phone`. A media query for it would drift.
+- A screen puts its own buttons in the phone's bar with `createPortal` into the two slots of `PhoneBarContext` (`phoneBar.ts`): one takes the
+  title's place, one follows Undo.
+- A dialog is `ui/modal.tsx` (the browser's `<dialog>`), or `Dialog.tsx` for a titled box. Something inside that uses Escape itself calls
+  `preventDefault`, or the dialog closes too. Everything outside a modal dialog is inert, so `App.tsx` renders the toast into the dialog on top
+  (`useTopModal`), and the signed-out screen is a locked `Modal`, over whatever was open. A few older dialogs are still a `div.modal-backdrop`;
+  move one over when you work on it.
+
 ## Read when the job touches it
 
 | Job | Read |
 | --- | --- |
 | A new page, a link, redirects, the address bar, sign out or crash reload | `routing.md` |
-| The Transactions screen: the table, add row, details panel, category picker, guesses | `transactions.md` |
+| The Transactions screen: the table, phone list, add row, details panel, category picker, guesses | `transactions.md` |
 | Joining, invites, sign-in reset links, the QR code, `Gate.tsx` | `invites.md` |
 | Glen, colors, or new wording on screen | `docs/brand/README.md`, and `docs/brand/mascot.md` for Glen |
 

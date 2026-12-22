@@ -255,11 +255,16 @@ name, and wait in To review only when something needs a decision (a possible dup
 Investment and loan accounts that a bank connection creates start this way. Accounts you already have aren't changed, so
 check theirs.
 
+## On a phone
+
+Below 1024px wide, the sidebar is a menu behind the button at the top left, and Transactions is a list: tap a row for its
+details, or tap the check or the category to approve or categorize it in place. Search, filters and Add are in the bar.
+
 ## Keep an account by hand
 
 Not every account needs a bank link. **Add** in the sidebar's Accounts heading creates one with a type, on budget or
-tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add transaction** (or the N key)
-opens a blank row at the top of the table: payee, category (it follows the payee's last one), memo, amount with Out and In,
+tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add** on the Transactions screen (or the N key)
+opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount with Out and In,
 and a cleared marker. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
@@ -403,13 +408,15 @@ then open the `https://` address it prints. `http://localhost` counts as secure.
 | `GMONEY_TRUST_PROXY=1` | Trust `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-For` from whatever connects. Turn it on only when every request comes through your proxy: with it on and the port reachable directly, anyone could claim a new server without a code by forging `X-Forwarded-For`, so also set `GMONEY_CLAIM_CODE`. |
 | `GMONEY_ORIGINS` | Comma-separated addresses (like `https://money.example.ts.net`) allowed to write, for a proxy that rewrites the `Host` header. If sign-in says the request "didn't come from gmoney's own page", this is the fix. |
 
-**Locked out?** On the sign-in screen choose **Use a recovery or reset code** and enter one of the recovery codes gmoney showed you when you created your account (Settings → Sign-in makes a new set, which an account made before recovery codes existed should do once). Each works once, needs no access to the server, lets you set a new password or add a passkey, and ends your other sessions. Without a recovery code, make a one-time reset code (valid for an hour, works once) on the machine that runs gmoney and enter that instead:
+**Locked out?** On the sign-in screen choose **Use a recovery or reset code** and enter one of the recovery codes gmoney showed you when you created your account (Settings → Sign-in makes a new set, which an account made before recovery codes existed should do once). Each works once, needs no access to the server, lets you set a new password or add a passkey, and ends your other sessions. Without a recovery code, the server owner can type a new password on the machine that runs gmoney:
 
 ```
 docker exec -it <container> /nodejs/bin/node /app/gmoney.mjs users reset-owner
 ```
 
-`pnpm gmoney users` lists who can sign in. Wrong passwords are rate limited (10 tries per name and 20 per address every 15 minutes), so someone guessing can hold your password sign-in off for 15 minutes; a passkey, a recovery code or a reset code still works.
+It asks twice without showing what you type, then signs you out everywhere. Passkeys, recovery codes and API tokens keep working. Keep the `-it` (`podman exec -it` with Podman): without a terminal, or with `--code` added, it prints a one-time reset code instead (valid for an hour, works once) to enter on that screen, which also lets you add a passkey.
+
+`pnpm gmoney users` lists who can sign in. Wrong passwords are rate limited (10 tries per name and 20 per address every 15 minutes), so someone guessing can hold your password sign-in off for 15 minutes (restarting gmoney clears it); a passkey, a recovery code or a reset code still works.
 
 **When someone else can't sign in,** whoever runs the server can use **Settings → People → Reset sign-in** to make them a
 one-time link (an hour). The server owner could use it themselves and so open that person's account and private household,
@@ -598,6 +605,7 @@ pnpm gmoney ai eval --feature categorize [--source builtin|history]
 pnpm gmoney ai benchmark --providers A,B --class small|medium|large|fast-cloud|frontier-cloud [--model M]
 pnpm gmoney users
 pnpm gmoney users reset-owner
+pnpm gmoney users reset-owner --code
 pnpm gmoney batches                   recent imports
 pnpm gmoney undo-last-import
 pnpm gmoney mcp                       read-only tools for an AI assistant, over stdio

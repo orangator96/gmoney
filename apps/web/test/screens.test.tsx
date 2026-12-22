@@ -117,6 +117,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The window's width, for the screens that ask. The returned function resizes it. */
+const windowWidth = (start: number) => {
+  let px = start;
+  const listeners = new Set<() => void>();
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
+    return {
+      get matches() {
+        return side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
+      },
+      media: query,
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    } as unknown as MediaQueryList;
+  });
+  return (to: number) =>
+    act(async () => {
+      px = to;
+      listeners.forEach((l) => l());
+    });
+};
 const sidebar = () => within(document.querySelector<HTMLElement>("aside.sidebar")!);
 const open = async () => {
   render(<App />);
@@ -276,7 +297,7 @@ describe("view only", () => {
       fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
       fireEvent.click((await screen.findAllByRole("button", { name: "Details" }))[0]!);
       expect(within(await screen.findByRole("complementary", { name: "Transaction details" })).getByText("Starting balance")).toBeTruthy();
-      fireEvent.change(screen.getByPlaceholderText("Search payee, amount, memo"), { target: { value: "grocer" } });
+      fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "grocer" } });
       await screen.findByText(/matching/);
       expect(screen.queryByRole("button", { name: /^Select all/ })).toBeNull();
       fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
@@ -508,16 +529,10 @@ describe("main screens", () => {
     expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("Food");
   });
 
-  /** The window's width, for the screens that ask. */
-  const windowWidth = (px: number) =>
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
-      const matches = side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
-      return { matches, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList;
-    });
   const docked = () => document.querySelector(".tx-body")!.classList.contains("with-panel");
   const details = () => screen.getAllByRole("button", { name: "Details" })[0]!;
-  const detailsOpen = () => details().getAttribute("aria-expanded") === "true";
+  /** Docked, the table has no Details button to ask, so the panel itself says. */
+  const detailsOpen = () => screen.queryByRole("complementary", { name: "Transaction details" }) !== null;
   const accountColumn = () => document.querySelector("th.acct-h") !== null;
 
   it("docks details beside the table, except while adding, when they float over a table that keeps its width", async () => {
@@ -542,7 +557,7 @@ describe("main screens", () => {
   });
 
   it("floats details over the table where the window is too narrow to dock them", async () => {
-    windowWidth(1200);
+    windowWidth(1300);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
     await screen.findByText("Corner Grocer");
@@ -551,24 +566,123 @@ describe("main screens", () => {
   });
 
   it("adds in a form where the row has no room", async () => {
-    windowWidth(900);
+    windowWidth(1100);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
     await screen.findByText("Corner Grocer");
     fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
-    expect(screen.getByRole("dialog", { name: "Add a transaction" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Add transaction" })).toBeTruthy();
     expect(document.querySelector("tr.add-row")).toBeNull();
   });
-
-  it("leaves out the account column on a phone, in the header and the rows alike", async () => {
-    windowWidth(600);
-    await open();
-    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
-    const row = (await screen.findByText("Corner Grocer")).closest("tr")!;
-    expect(accountColumn()).toBe(false);
-    expect(row.cells.length).toBe(document.querySelectorAll("table.register thead th").length);
-  });
 });
+
+describe("on a phone", () => {
+  const menu = () => within(screen.getByRole("dialog", { name: "Menu" }));
+  const bar = () => within(document.querySelector<HTMLElement>(".phone-bar")!);
+  const toTransactions = async () => {
+    windowWidth(390);
+    await open();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+  };
+
+  it("has a bar and a menu for the sidebar, which choosing a place closes", async () => {
+    windowWidth(390);
+    await open();
+    expect(document.querySelector("aside.sidebar")).toBeNull();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    expect(menu().getByRole("button", { name: /Ask Glen/ })).toBeTruthy();
+    fireEvent.click(menu().getByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(bar().getByRole("heading", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("doesn't bring the menu back after the window has been wider", async () => {
+    const resize = windowWidth(390);
+    await open();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    await resize(1200);
+    await resize(800);
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+  });
+
+  it("keeps the details open when Escape leaves a field in them", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const memo = within(screen.getByRole("dialog", { name: "Transaction details" })).getByRole("textbox", { name: "Memo" });
+    // False when the key was used up, so the browser doesn't go on to close the dialog.
+    expect(fireEvent.keyDown(memo, { key: "Escape" })).toBe(false);
+  });
+
+  it("uses Escape up in the payee box, the user menu and an account's name, so nothing closes behind them", async () => {
+    windowWidth(390);
+    render(
+      <UserContext.Provider value={{ id: "u1", name: "Alex", serverOwner: true }}>
+        <App />
+      </UserContext.Provider>,
+    );
+    await screen.findByRole("heading", { name: "Keeping an eye on your money" });
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const details = within(screen.getByRole("dialog", { name: "Transaction details" }));
+    fireEvent.click(details.getByRole("button", { name: "Corner Grocer" }));
+    expect(fireEvent.keyDown(details.getByRole("textbox", { name: "Payee" }), { key: "Escape" })).toBe(false);
+    fireEvent.click(details.getByRole("button", { name: "Back" }));
+
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("button", { name: "Edit" }));
+    expect(fireEvent.keyDown(menu().getAllByRole("textbox")[0], { key: "Escape" })).toBe(false);
+    fireEvent.click(menu().getByRole("button", { name: /Alex/ }));
+    expect(fireEvent.keyDown(menu().getByRole("menu"), { key: "Escape" })).toBe(false);
+    expect(menu().queryByRole("menu")).toBeNull();
+  });
+
+  it("puts the toast inside the dialog that's open, where its button can be tapped", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const dialog = screen.getByRole("dialog", { name: "Transaction details" });
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Use the bank's description as payee" })));
+    expect(document.querySelector(".toast")?.closest("dialog")).toBe(dialog);
+  });
+
+  it("lists the rows without a table or checkboxes, and approves all from a line of its own", async () => {
+    await toTransactions();
+    expect(document.querySelector("table")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve all 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    expect(commands).toEqual([{ type: "approve", id: "t1", version: 1 }]);
+    expect(screen.queryByRole("dialog", { name: "Transaction details" })).toBeNull();
+  });
+
+  it("opens a row's details over the whole screen, and goes back", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const details = within(screen.getByRole("dialog", { name: "Transaction details" }));
+    fireEvent.click(details.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog", { name: "Transaction details" })).toBeNull();
+  });
+
+  it("has search, filter and Add in the bar", async () => {
+    await toTransactions();
+    fireEvent.click(bar().getByRole("button", { name: "Search" }));
+    expect(document.activeElement).toBe(bar().getByRole("textbox", { name: "Search transactions" }));
+    fireEvent.click(bar().getByRole("button", { name: "Close search" }));
+    expect(bar().queryByRole("textbox")).toBeNull();
+    fireEvent.click(bar().getByRole("button", { name: "Filter" }));
+    const filters = within(screen.getByRole("dialog", { name: "Filter" }));
+    fireEvent.click(filters.getByRole("button", { name: "Filter by amount" }));
+    expect(filters.getByRole("dialog", { name: "Filter by amount" })).toBeTruthy();
+    fireEvent.click(filters.getByRole("button", { name: "Close" }));
+    fireEvent.click(bar().getByRole("button", { name: "Add transaction" }));
+    expect(screen.getByRole("dialog", { name: "Add transaction" })).toBeTruthy();
+  });
+
+});
+
 
 /** Back or Forward: the browser changes the address, then says so. */
 const browserGoes = async (move: () => void) => {
@@ -737,6 +851,7 @@ describe("addresses", () => {
   });
 
   it("drops the account filter on an account's page reached by Back", async () => {
+    windowWidth(1440);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));

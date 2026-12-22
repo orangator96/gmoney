@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import { categoryPaths, categoryVisible } from "./categories.ts";
-import { applyCommand } from "./commands.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { eventStands } from "./undo.ts";
 import { mergePayees } from "./payee-merge.ts";
-import { CommandError, ConflictError, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, type Command, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
 
 /**
  * Proposals: what an assistant (an MCP client, or one of gmoney's own AI features) suggests, and the user decides.
@@ -16,22 +15,6 @@ import { CommandError, ConflictError, type ProposalItem, type ProposalOrigin, ty
  * user-owned field on its own: accepting is the user's command, and it is one undoable action. Every write goes
  * through insertRow/updateRow so undo can reverse it.
  */
-
-export const PROPOSAL_LIMITS = {
-  itemsPerCall: 50,
-  openPerOrigin: 200,
-  openPerHousehold: 1000,
-  perOriginPerDay: 500,
-  reasonMax: 280,
-  nameMax: 80,
-  memoMax: 200,
-  partsMin: 2,
-  partsMax: 20,
-  dismissMax: 500,
-  patternMin: 3,
-  patternMax: 100,
-  payeeMax: 100,
-} as const;
 
 const MAX_CENTS = 100_000_000_000;
 
@@ -273,7 +256,7 @@ function parseParts(s: unknown): { category_id: string; amount: number; memo: st
 }
 
 /** The user accepts one proposal: a category approves the row, a split splits it and approves. One action. */
-export function acceptProposal(ledger: Ledger, cmd: { id: string; version: number }) {
+export function acceptProposal(ledger: Ledger, cmd: { id: string; version: number }, run: (cmd: Command) => unknown) {
   const db = ledger.db;
   const p = q.get(db, "SELECT * FROM proposals WHERE id = ?", cmd.id);
   if (!p) throw new CommandError("Suggestion not found", "not_found");
@@ -288,17 +271,17 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
     return p.transaction_id ? ledger.getTransaction(p.transaction_id) : null;
   }
   if (p.kind === "rule") {
-    const made = applyCommand(ledger, { type: "createRule", pattern: p.pattern, matchType: p.match_type, categoryId: p.category_id ?? null, payee: p.name ?? null }) as { id: string; applied: number };
+    const made = run({ type: "createRule", pattern: p.pattern, matchType: p.match_type, categoryId: p.category_id ?? null, payee: p.name ?? null }) as { id: string; applied: number };
     ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted", { extra: { rule_id: made.id } });
     return made;
   }
   const version = () => q.get(db, "SELECT version FROM transactions WHERE id = ?", p.transaction_id)!.version as number;
   if (p.kind === "split") {
     const splits = parseParts(p.parts).map((x) => ({ categoryId: x.category_id, amount: x.amount, ...(x.memo ? { memo: x.memo } : {}) }));
-    applyCommand(ledger, { type: "split", id: p.transaction_id, version: version(), splits });
+    run({ type: "split", id: p.transaction_id, version: version(), splits });
   }
   // Approving settles the proposal (it matches); the explicit update below only covers the case it somehow didn't.
-  applyCommand(ledger, { type: "approve", id: p.transaction_id, version: version() });
+  run({ type: "approve", id: p.transaction_id, version: version() });
   if (q.get(db, "SELECT status FROM proposals WHERE id = ?", p.id)?.status === "open") {
     ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted");
   }

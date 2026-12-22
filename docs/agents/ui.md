@@ -11,6 +11,8 @@ The boards have plain inline styles. Copy their sizes and layout, never their he
 - Only six steps: `1 2 3 4 6 8` (4, 8, 12, 16, 24, 32px). 1 between a label and its field, 2 inside a control and between buttons, 3 or 4 inside a
   card, 4 between blocks of a page, 6 for the page's own padding (4 on a phone).
 - Controls are 32px tall (`h-8`), 28px inside a table row, and at least 44px under a finger.
+- A table row with two lines of text is 45px (4px above and below), a one-line compact row 32px, a list row on a phone 64px. Cells are padded
+  8px sideways; the header is 36px.
 - Corners: `rounded-md` (6px) for a field or small button in a row, `rounded-lg` (8px) for buttons, tabs and inner boxes, 12px for tables, cards and
   panels (add `--radius-2xl: 12px`), round for approve buttons and avatars.
 - One border color (`border`). A card has a border and no shadow; only things that float (menus, the selection bar) have one.
@@ -24,6 +26,9 @@ The boards have plain inline styles. Copy their sizes and layout, never their he
 | 12/16px | The bank's description, table headers and field labels (semibold), counts and keys. Nothing smaller, except the glyph inside a 16px `SourceMark` |
 
 Inputs are 16px on a phone, or iOS zooms in. Dates are mm/dd/yyyy; dates and amounts use tabular figures. Headers are in sentence case.
+Today's approved board (`TodayInvestments`) is larger on purpose: a 32px heading and 40px figures in Nunito (`font-display`), uppercase 13px
+labels on its two top cards, 16px card titles, list rows of a 20px line with 5px above and below, and paragraphs at line height 1.35.
+
 Leave out any line a person can do without: no explanation under a title, no label that repeats what a mark or a place already says. Details that
 help once go in a `title`.
 
@@ -47,14 +52,16 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 
 | Need | Use |
 | --- | --- |
-| The main action, one per area | `Button` `primary` (new variant) |
+| The main action, one per area | `Button` `primary` |
+| The action on Today's dark green card | `Button` `gold` |
 | Another action | `Button` `outline` |
-| A quiet action such as Cancel | `Button` `ghost`; it is styled as a sidebar row today, so give that look its own name first |
+| A quiet action such as Cancel | `Button` `ghost` (a sidebar row is `nav`, the default) |
 | A picture-only action | `Button` `icon`, always with `aria-label` and `title` |
 | Two to four views of the same list | `Tabs`: a 32px bordered strip, the chosen one filled with `primary` |
 | Text, date or amount | `Input`, `Textarea`, `Select` (the native one) |
 | A count in the sidebar | `Badge` |
 | A state in words (Pending, Uncleared) | `StatusWord`: 12px semibold, 6px corners, outlined, or filled when pending |
+| A boxed part of a page | `Card` |
 | A keyboard key | `Kbd` |
 | A label with its value | `Field`: an 88px label, then the value, both left-aligned. Stacked with the label on top in a phone form |
 | A small floating panel | the browser's `popover` attribute |
@@ -66,7 +73,8 @@ The category picker and the column filters keep their own code and get this page
 
 ## Patterns
 
-- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Choose".
+- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Uncategorized", on every screen
+  (the app and the older boards still say "Choose").
   A settled value is plain text that shows its outline on hover and keyboard focus. The same goes for approve: a ringed green check waits, a bare gray one is done.
 - **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`.
 - **Page header:** title and count at the left; search and the one main button at the right. Tabs go below, with the list's own tools at the right end.

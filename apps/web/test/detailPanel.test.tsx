@@ -1,26 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-it("keeps a label and its value on one line, although forms elsewhere stack their fields", () => {
-  const style = document.createElement("style");
-  // Only the rules that style a "field": the whole sheet holds things this DOM can't parse.
-  style.textContent = readFileSync(`${import.meta.dirname}/../src/styles.css`, "utf8")
-    .split("\n")
-    .filter((line) => /^[^{@]*\.field\b[^{]*\{.*\}$/.test(line))
-    .join("\n");
-  document.head.appendChild(style);
-  document.body.innerHTML = '<aside class="tx-detail"><div class="field"></div></aside>';
-  expect(getComputedStyle(document.querySelector(".field")!).flexDirection).toBe("row");
-  style.remove();
-  document.body.innerHTML = "";
 });
 
 it("says who did each thing: You, or their name", async () => {
@@ -75,6 +60,8 @@ it.each([
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  // The Account column, and its filter, need a wide window.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
   history.replaceState(null, "", filtered ? "/transactions" : "/");
   // The conversation is read when its module loads, so the app is loaded after it is in place.
   const { App } = await import("../src/App.tsx");

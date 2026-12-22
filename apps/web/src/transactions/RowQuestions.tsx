@@ -1,10 +1,16 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { money, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
 import { showDate } from "../dates.ts";
+import { Button } from "../ui/button.tsx";
 import type { Run } from "./types.ts";
 
 export const reasonsTitle = (s: Suggestion) => [...s.reasons, `confidence ${Math.round(s.score * 100)}%`].join(" · ");
+
+/** One question or note on the line under a row, followed by its answers. */
+export function QuestionLine({ children }: { children: ReactNode }) {
+  return <div className="tw:flex tw:min-h-7 tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-secondary-foreground">{children}</div>;
+}
 
 /** "Same as Mar 5 · $12.00?": the buttons answer at once and stay disabled until the list has caught up. */
 export function DuplicateQuestion({ s, other, run }: { s: Suggestion; other: Tx; run: Run }) {
@@ -18,17 +24,34 @@ export function DuplicateQuestion({ s, other, run }: { s: Suggestion; other: Tx;
     }
   };
   return (
-    <div className="inline-q">
+    <QuestionLine>
       <span title={reasonsTitle(s)}>
         Same as {showDate(other.date)} · {money(other.amount)}?
       </span>
-      <button className="primary small" disabled={!!busy} onClick={() => answer("merge")}>
+      <Button variant="primary" size="inline" disabled={!!busy} onClick={() => answer("merge")}>
         {busy === "merge" ? "Merging…" : "Merge"}
-      </button>
-      <button className="small" disabled={!!busy} onClick={() => answer("keep")}>
+      </Button>
+      <Button variant="outline" size="inline" disabled={!!busy} onClick={() => answer("keep")}>
         Keep both
-      </button>
-    </div>
+      </Button>
+    </QuestionLine>
+  );
+}
+
+/** "Matches $12.00 in Savings": the two halves of a transfer. */
+export function TransferQuestion({ s, other, run }: { s: Suggestion; other: Tx; run: Run }) {
+  return (
+    <QuestionLine>
+      <span title={reasonsTitle(s)}>
+        Matches {money(other.amount)} in {other.account}
+      </span>
+      <Button variant="primary" size="inline" onClick={() => run({ type: "acceptSuggestion", suggestionId: s.id }, "Linked as a transfer. Similar ones will link automatically.")}>
+        Confirm
+      </Button>
+      <Button variant="outline" size="inline" onClick={() => run({ type: "rejectSuggestion", suggestionId: s.id }, "Not a transfer")}>
+        Not a transfer
+      </Button>
+    </QuestionLine>
   );
 }
 
@@ -43,55 +66,143 @@ export function LookalikeQuestion({ proposal, run }: { proposal: ReviewProposal;
   const other = proposal.otherPayee ?? "";
   const why = proposal.matchType === "prefix" ? LOOKALIKE_WHY.prefix(other) : proposal.matchType === "fuzzy" ? LOOKALIKE_WHY.fuzzy : LOOKALIKE_WHY.same;
   return (
-    <div className="lookalike" title={why}>
-      <span className="chip warn">Same as {other}?</span>
-      <button className="small chip-btn" onClick={() => run({ type: "acceptProposal", id: proposal.id, version: proposal.version }, `Merged into ${other}. Future rows will use it.`)}>
+    <QuestionLine>
+      <span title={why}>Same as {other}?</span>
+      <Button variant="primary" size="inline" onClick={() => run({ type: "acceptProposal", id: proposal.id, version: proposal.version }, `Merged into ${other}. Future rows will use it.`)}>
         Merge
-      </button>
-      <button className="small link" onClick={() => run({ type: "dismissProposals", ids: [proposal.id] }, "Kept separate")}>
+      </Button>
+      <Button variant="outline" size="inline" onClick={() => run({ type: "dismissProposals", ids: [proposal.id] }, "Kept separate")}>
         Keep separate
-      </button>
-    </div>
+      </Button>
+    </QuestionLine>
   );
 }
 
+/** A note that asks nothing: what it says, and what it means (in the title). */
+export interface Note {
+  label: string;
+  title: string;
+}
+
 /**
- * `asked`: the row already shows its suggestion, so the "Transfer pair?" chip would repeat it.
- * `pointedAt`: another row asks whether it's this one's duplicate or other side.
+ * The notes under a row. `asked`: the row already shows its suggestion, so "Transfer pair?" would repeat it.
+ * `pointedAt`: another row asks whether it's this one's duplicate or other side. `saidByDecision`: the bank's change is
+ * already spelled out under the row.
  */
-export function Chips({ t, asked, pointedAt, run }: { t: Tx; asked: boolean; pointedAt?: Suggestion; run: Run }) {
-  const canEdit = useCanEdit();
-  const chips: [string, string, string?][] = [];
-  if (t.changed_by_bank) chips.push(["warn", "Changed by bank", "The bank changed this after you approved it"]);
-  if (t.transfer_state === "awaiting") chips.push(["info", "Transfer? waiting", "Reads like a transfer; it pairs on its own when the other account shows the matching amount"]);
-  if (t.transfer_state === "suggested" && !t.transfer_peer_id && !asked && pointedAt?.kind !== "transfer") chips.push(["info", "Transfer pair?", "A possible other side was found"]);
+export function rowNotes(t: Tx, asked: boolean, pointedAt: Suggestion | undefined, saidByDecision: boolean): Note[] {
+  const notes: Note[] = [];
+  if (t.changed_by_bank && !saidByDecision) notes.push({ label: "Changed by bank", title: "The bank changed this after you approved it" });
+  if (t.transfer_state === "suggested" && !t.transfer_peer_id && !asked && pointedAt?.kind !== "transfer") notes.push({ label: "Transfer pair?", title: "A possible other side was found" });
   if (pointedAt)
-    chips.push([
-      "info",
-      pointedAt.kind === "duplicate" ? `Possible duplicate of ${showDate(pointedAt.transaction.date)}` : `Other side of ${pointedAt.transaction.account}?`,
-      `Answered on the ${showDate(pointedAt.transaction.date)} ${pointedAt.transaction.payee ?? pointedAt.transaction.bank_description} row${pointedAt.reasons.length ? `: ${pointedAt.reasons.join(", ")}` : ""}`,
-    ]);
-  if (!chips.length) return null;
+    notes.push({
+      label: pointedAt.kind === "duplicate" ? `Possible duplicate of ${showDate(pointedAt.transaction.date)}` : `Other side of ${pointedAt.transaction.account}?`,
+      title: `Answered on the ${showDate(pointedAt.transaction.date)} ${pointedAt.transaction.payee ?? pointedAt.transaction.bank_description} row${pointedAt.reasons.length ? `: ${pointedAt.reasons.join(", ")}` : ""}`,
+    });
+  return notes;
+}
+
+/** Notes, and "Transfer? waiting" with the answer that stops the waiting. */
+export function RowNotes({ t, notes, run }: { t: Tx; notes: Note[]; run: Run }) {
+  const canEdit = useCanEdit();
   return (
-    <div className="chips">
-      {chips.map(([k, label, title]) => (
-        <span key={label} className={`chip ${k}`} title={title}>
-          {label}
-        </span>
-      ))}
-      {canEdit && t.transfer_state === "awaiting" && (
-        <button
-          className="small chip-btn"
-          title={t.payee ? `Stops waiting, here and on other ${t.payee} rows in this account, and new ones won't wait` : "Stops waiting for the other side"}
-          onClick={() =>
-            run({ type: "notTransfer", id: t.id, version: t.version }, (r) =>
-              r?.declined > 1 ? `Not a transfer: ${r.declined} ${t.payee ?? ""} rows. New ones won't wait.` : "Not a transfer",
-            )
-          }
-        >
-          Not a transfer
-        </button>
+    <>
+      {t.transfer_state === "awaiting" && (
+        <QuestionLine>
+          <span title="Reads like a transfer; it pairs on its own when the other account shows the matching amount">Transfer? waiting</span>
+          {canEdit && (
+            <Button
+              variant="outline"
+              size="inline"
+              title={t.payee ? `Stops waiting, here and on other ${t.payee} rows in this account, and new ones won't wait` : "Stops waiting for the other side"}
+              onClick={() =>
+                run({ type: "notTransfer", id: t.id, version: t.version }, (r) =>
+                  r?.declined > 1 ? `Not a transfer: ${r.declined} ${t.payee ?? ""} rows. New ones won't wait.` : "Not a transfer",
+                )
+              }
+            >
+              Not a transfer
+            </Button>
+          )}
+        </QuestionLine>
       )}
-    </div>
+      {notes.map((n) => (
+        <div key={n.label} className="tw:text-sm tw:text-muted-foreground" title={n.title}>
+          {n.label}
+        </div>
+      ))}
+    </>
   );
+}
+
+/** What goes under a row, in the table and in the phone's list: its questions and notes, and what needs deciding. */
+export function rowAsks(p: {
+  t: Tx;
+  canEdit: boolean;
+  suggestion?: Suggestion;
+  pointedAt?: Suggestion;
+  lookalike?: ReviewProposal;
+  run: Run;
+  h: { split: (id: string) => void };
+}): { questions: ReactNode; decision: ReactNode } {
+  const { t, run, canEdit } = p;
+  // Under the row: what it asks, what only needs saying, and what needs deciding because the bank changed something.
+  const s = p.suggestion;
+  const asks = canEdit && !t.is_starting_balance && !t.transfer_peer_id && s;
+  // Asked on both rows of a pair, each naming the other one; either answer settles it for both.
+  const other = s && (s.transaction.id === t.id ? s.other : s.transaction);
+  const decision = canEdit ? decisionFor(t, run, () => p.h.split(t.id)) : null;
+  const notes = rowNotes(t, !!s, s ? undefined : p.pointedAt, !!decision && !t.needs_review);
+  const lookalike = canEdit && p.lookalike && !t.approved ? p.lookalike : null;
+  if (!asks && !lookalike && t.transfer_state !== "awaiting" && !notes.length) return { questions: null, decision };
+  return {
+    decision,
+    questions: (
+      <>
+        {asks && (s.kind === "transfer" ? <TransferQuestion s={s} other={other!} run={run} /> : <DuplicateQuestion s={s} other={other!} run={run} />)}
+        {lookalike && <LookalikeQuestion proposal={lookalike} run={run} />}
+        <RowNotes t={t} notes={notes} run={run} />
+      </>
+    ),
+  };
+}
+
+/** What a row needs decided: a bank change to a reconciled row, a dropped pending charge, a broken split. */
+function decisionFor(t: Tx, run: Run, onSplit: () => void): ReactNode {
+  const answer = (label: string, onClick: () => void, main = false) => (
+    <Button variant={main ? "primary" : "outline"} size="inline" onClick={onClick}>
+      {label}
+    </Button>
+  );
+  if (t.needs_review === "reconciled_changed")
+    return (
+      <>
+        <span>The bank changed this reconciled transaction: {describeConflict(t.bank_conflict)}.</span>
+        {answer("Use the bank's version", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: true }, "Took the bank's version"), true)}
+        {answer("Keep mine", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: false }, "Kept your version"))}
+      </>
+    );
+  if (t.needs_review === "pending_disappeared")
+    return (
+      <>
+        <span>The bank dropped this pending charge. It was kept because you edited it.</span>
+        {answer("Keep it", () => run({ type: "approve", id: t.id, version: t.version }, "Kept"))}
+      </>
+    );
+  // A tracking row takes no split, so the one stored from before can only be removed.
+  if (t.needs_review === "split_mismatch")
+    return (
+      <>
+        <span>The amount changed, so the split no longer adds up.</span>
+        {t.tracking ? answer("Remove split", () => run({ type: "categorize", id: t.id, version: t.version, categoryId: null }, "Removed the split")) : answer("Fix the split", onSplit)}
+      </>
+    );
+  if (t.changed_by_bank) return <span>The bank changed this after you approved it. Approve it again if it looks right.</span>;
+  return null;
+}
+
+function describeConflict(c: Record<string, unknown> | null) {
+  if (!c) return "details unavailable";
+  return Object.entries(c)
+    .map(([k, v]) => `${k} is now ${typeof v === "number" && k === "amount" ? money(v) : String(v)}`)
+    .join(", ");
 }

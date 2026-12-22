@@ -8,17 +8,24 @@ canvas without changing the files here.
 | Board | What it shows |
 | --- | --- |
 | `Main.dc.html` | Today: the home screen, with the sidebar of accounts grouped by type, on budget and tracking only |
+| `TodayInvestments.dc.html` | Today in the new look with the "New in your investment accounts" card, and the account's list after clicking it. Approved; spec in `docs/specs/2026-12-22-today` |
 | `SidebarSpacing.dc.html` | The sidebar as built now (sizes, the bank line under an account's name) next to the earlier one, and the six-step spacing scale. The sidebar on the other boards is the earlier drawing |
 | `Transactions.dc.html` | *Replaced by `TransactionsNew`.* The transaction table: fast categorizing, approving, the review queue |
-| `TransactionsNew.dc.html`, `TransactionsNewDark.dc.html` | **Approved, not built yet** (`docs/specs/2026-12-22-transactions-look/`). The Transactions screen with the sidebar's spacing and components: the list with the details panel docked. A box means something is waiting for you: a dashed one is a guess, with the small icon the app already uses for where it came from, a solid one needs a category. A row entered by hand carries no "Entered by hand" line; the details panel says it |
+| `TransactionsNew.dc.html`, `TransactionsNewDark.dc.html` | **Built** (`docs/specs/2026-12-22-transactions-look/`). The Transactions screen with the sidebar's spacing and components: the list with the details panel docked. A box means something is waiting for you: a dashed one is a guess, with the small icon the app already uses for where it came from, a solid one needs a category. A row entered by hand carries no "Entered by hand" line; the details panel says it |
 | `TransactionsNewAdd.dc.html`, `TransactionsNewAddDark.dc.html` | The same screen's review tab at full width: the add row, a question under its row, and the bar for selected rows |
 | `TransactionsNewPhone.dc.html` | The list, details and adding on a phone, light and dark |
+| `GuessCompare.dc.html` | **Waiting for approval** (`docs/specs/2026-12-22-compare-guessers/`). "Compare guesses" in the details panel: what each way of guessing picks for this row and which one was used, closed and open. Its Ask button waits until Glen can guess categories |
 | `TransactionsRail.dc.html` | *Replaced by `TransactionsNew`.* The same with the sidebar collapsed to icons |
 | `TransactionsAdd.dc.html` | *Replaced by `TransactionsNew`.* Adding a transaction as a row in the table, editing a hand-entered row, and the cleared column |
 | `ClearedMarks.dc.html` | The Bank column: a word while uncleared or pending, blank once cleared (the word shows on hover, focus or the selected row), a lock when reconciled. Replaces the circles drawn on the other boards |
 | `TransactionDetail.dc.html` | *Replaced by `TransactionsNew`.* One transaction: the user's version next to what the bank sent, and its history |
 | `FindMatch.dc.html` | Finding the other side of a transfer that didn't pair on its own |
 | `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
+| `YnabImport.dc.html` | Importing history from YNAB: pairing accounts, what is added and matched, leftovers, categories, on a phone (`docs/specs/2026-12-22-ynab-import/`) |
+| `AmazonImport.dc.html` | **Approved, not built** (`docs/specs/2026-12-16-retail-orders/`). The preview of an Amazon order import, with the gift card account offer, and the message afterwards |
+| `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Approved, not built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
+| `AmazonDetails.dc.html` | **Approved, not built.** The Order section in the details panel |
+| `AmazonPhone.dc.html` | **Approved, not built.** The same three on a phone |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
 | `People.dc.html` | Settings, People (only whoever runs the server): who can sign in, inviting someone, handing the invite over by QR code, link or code, removing someone, resetting someone's sign-in |

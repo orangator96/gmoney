@@ -552,4 +552,63 @@ CREATE TABLE import_category_maps (
     // which made a large file take minutes.
     sql: `CREATE INDEX idx_tx_payee ON transactions(payee_id);`,
   },
+  {
+    version: 21,
+    // Store orders (docs/specs/2026-12-16-retail-orders). Written only by core/src/retail-orders.ts, through
+    // insertRow/updateRow/deleteRow, so an import undoes. A charge is signed like a transaction.
+    sql: `CREATE TABLE retail_orders (
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL,
+  order_ref TEXT NOT NULL,
+  date TEXT NOT NULL,
+  total INTEGER,
+  tax INTEGER,
+  shipping INTEGER,
+  gift_card INTEGER,
+  refunded INTEGER NOT NULL DEFAULT 0,
+  digital INTEGER NOT NULL DEFAULT 0,
+  cancelled INTEGER NOT NULL DEFAULT 0,
+  last4 TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  source_rows TEXT,
+  batch_id TEXT REFERENCES import_batches(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX idx_retail_orders_ref ON retail_orders(retailer, order_ref);
+CREATE TABLE retail_items (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES retail_orders(id),
+  product_ref TEXT,
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  amount INTEGER NOT NULL,
+  total INTEGER,
+  ship_date TEXT,
+  shipment_ref TEXT,
+  returned INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_retail_items_order ON retail_items(order_id);
+CREATE TABLE retail_charges (
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL,
+  order_id TEXT REFERENCES retail_orders(id),
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  last4 TEXT,
+  kind TEXT NOT NULL,
+  transaction_id TEXT REFERENCES transactions(id),
+  state TEXT NOT NULL DEFAULT 'open',
+  score REAL,
+  reasons TEXT,
+  proposal_id TEXT REFERENCES proposals(id),
+  batch_id TEXT REFERENCES import_batches(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX idx_retail_charges_order ON retail_charges(order_id);
+CREATE INDEX idx_retail_charges_tx ON retail_charges(transaction_id);`,
+  },
 ];

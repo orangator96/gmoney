@@ -6,6 +6,14 @@ import { newActionId, recordAction, sendUndoable } from "../undo.ts";
 import { makeNewCategory, newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
 import { BAD_DATE, showDate, localToday, parseDay } from "../dates.ts";
 import { DateField } from "../DateField.tsx";
+import { Button } from "../ui/button.tsx";
+import { cn } from "../ui/cn.ts";
+import { Kbd } from "../ui/kbd.tsx";
+import { StatusWord } from "../ui/status-word.tsx";
+import { Modal } from "../ui/modal.tsx";
+import { Icon } from "../Icons.tsx";
+import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { SourceMark } from "./SourceMark.tsx";
 
 const NEW = "\u0000new";
 const LAST_ACCOUNT_KEY = "gmoney.add.account";
@@ -263,48 +271,51 @@ function PayeeBox({ f, listId }: { f: Fields; listId: string }) {
   );
 }
 
-/** The category button (click or C opens the picker), what it came from, and the memo under it. */
+/** The category button (click or C opens the picker), marked as a guess when it came from the payee. */
 function CategoryBox({ f }: { f: Fields }) {
   const [picking, setPicking] = useState(false);
   const name = f.newCat ? f.categoryName(NEW) : f.categoryName(f.category);
+  if (f.tracking) return null;
   return (
     <div className="add-cat">
-      {!f.tracking && (
-        <div className="cat-wrap">
-          <button
-            type="button"
-            data-picker-toggle
-            className={`cat-button ${name ? "" : "none"} ${f.fromPayee ? "guessed" : ""}`}
-            aria-label="Category"
-            title={f.category ? `${f.categories.find((c) => c.id === f.category)?.path.join(" › ") ?? ""}. Choose a category (C)` : "Choose a category (C)"}
-            onClick={() => setPicking(!picking)}
-            onKeyDown={(e) => {
-              if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-                e.preventDefault();
-                setPicking(true);
-              }
+      <div className="cat-wrap">
+        <button
+          type="button"
+          data-picker-toggle
+          data-add-category
+          className={cn(CONTROL, "tw:h-8 tw:bg-card", f.fromPayee ? GUESS : name ? cn("tw:border-input", SETTLED) : EMPTY)}
+          aria-label="Category"
+          title={f.category ? `${f.categories.find((c) => c.id === f.category)?.path.join(" › ") ?? ""}. Choose a category (C)` : "Choose a category (C)"}
+          onClick={() => setPicking(!picking)}
+          onKeyDown={(e) => {
+            if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              e.preventDefault();
+              setPicking(true);
+            }
+          }}
+        >
+          {f.fromPayee && <SourceMark source="history" label="From the payee" />}
+          <span className="tw:truncate">{name ?? "Choose"}</span>
+        </button>
+        {picking && (
+          <CategoryPicker
+            categories={f.categories}
+            current={f.newCat ? f.newCat.parentId : f.category}
+            onPick={(id, _opts, create) => {
+              f.pickCategory(id, create);
+              setPicking(false);
+              window.setTimeout(() => f.memoRef.current?.focus(), 0);
             }}
-          >
-            {name ?? "Category"}
-          </button>
-          {f.fromPayee && <span className="source">from the payee</span>}
-          {picking && (
-            <CategoryPicker
-              categories={f.categories}
-              current={f.newCat ? f.newCat.parentId : f.category}
-              onPick={(id, _opts, create) => {
-                f.pickCategory(id, create);
-                setPicking(false);
-                window.setTimeout(() => f.memoRef.current?.focus(), 0);
-              }}
-              onClose={() => setPicking(false)}
-            />
-          )}
-        </div>
-      )}
-      <input ref={f.memoRef} aria-label="Memo" placeholder="Memo" maxLength={500} value={f.memo} onChange={(e) => f.setMemo(e.target.value)} />
+            onClose={() => setPicking(false)}
+          />
+        )}
+      </div>
     </div>
   );
+}
+
+function MemoBox({ f }: { f: Fields }) {
+  return <input ref={f.memoRef} aria-label="Memo" placeholder="Memo" maxLength={500} value={f.memo} onChange={(e) => f.setMemo(e.target.value)} />;
 }
 
 function AmountBox({ f }: { f: Fields }) {
@@ -327,7 +338,7 @@ function ClearedToggle({ f }: { f: Fields }) {
   const title = f.cleared ? "Cleared: click to mark uncleared" : "Uncleared: click to mark cleared";
   return (
     <button type="button" className="cleared-btn" aria-pressed={f.cleared} aria-label={title} title={title} onClick={() => f.setCleared(!f.cleared)}>
-      <span className="bank-word">{f.cleared ? "Cleared" : "Uncleared"}</span>
+      <StatusWord className="bank-word">{f.cleared ? "Cleared" : "Uncleared"}</StatusWord>
     </button>
   );
 }
@@ -348,24 +359,28 @@ function rowKeys(f: Fields, onClose: () => void) {
   };
 }
 
-const HINTS = (
-  <>
-    <span>
-      <kbd>Tab</kbd> next field
-    </span>
-    <span>
-      <kbd>Enter</kbd> save and add another
-    </span>
-    <span>
-      <kbd>Esc</kbd> cancel
-    </span>
-  </>
-);
+/**
+ * Tab goes through the add row as it reads: along the first line, with Memo straight after the category although it sits
+ * on the second, then the buttons. Past either end the browser carries on.
+ */
+function tabThrough(e: ReactKeyboardEvent, lines: HTMLElement[], memo: HTMLInputElement | null) {
+  if (e.key !== "Tab" || (e.target as HTMLElement).closest(".picker")) return;
+  const [first, second] = lines.map((line) => [...line.querySelectorAll<HTMLElement>("input, select, button")].filter((el) => el.getAttribute("tabindex") !== "-1" && !el.hasAttribute("disabled") && !el.closest(".picker")));
+  const buttons = second.filter((el) => el !== memo);
+  const category = first.findIndex((el) => el.hasAttribute("data-add-category"));
+  const at = category >= 0 ? category : first.findIndex((el) => el.getAttribute("aria-label") === "Payee");
+  const order = [...first.slice(0, at + 1), ...(memo ? [memo] : []), ...first.slice(at + 1), ...buttons];
+  const next = order[order.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1)];
+  if (!order.includes(e.target as HTMLElement) || !next) return;
+  e.preventDefault();
+  next.focus();
+}
 
-/** The add row: a pinned, blank row at the top of the table, typed in left to right (docs/mockups/TransactionsAdd). */
+/** The add row: a pinned, blank row at the top of the table, with Memo on a second line (docs/mockups/TransactionsNewAdd). */
 export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean; focusTick: number }) {
   const f = useAddFields(p);
   const rowRef = useRef<HTMLTableRowElement>(null);
+  const footRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     f.payeeRef.current?.focus();
   }, [p.focusTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -373,15 +388,19 @@ export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean;
   useEffect(() => {
     rowRef.current?.scrollIntoView({ block: "nearest" });
   }, []);
-  const onKey = rowKeys(f, p.onClose);
+  const keys = rowKeys(f, p.onClose);
+  const onKey = (e: ReactKeyboardEvent) => {
+    tabThrough(e, [rowRef.current!, footRef.current!], f.memoRef.current);
+    keys(e);
+  };
+  // Memo sits under payee and category. With no Account column the buttons need the category's room too.
+  const memoSpan = p.showAccount ? 2 : 1;
   return (
     <>
       <tr ref={rowRef} className="add-row" onKeyDown={onKey}>
         <td className="pick-col" />
         <td className="status">
-          <span className="plus" title="New, entered by hand">
-            +
-          </span>
+          <span className="sr-only">New, entered by hand</span>
         </td>
         <td className="d">
           <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
@@ -411,23 +430,29 @@ export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean;
         </td>
         <td className="info-col" />
       </tr>
-      <tr className="add-foot" onKeyDown={onKey}>
-        <td colSpan={p.cols}>
-          <div className="add-hints">
-            {HINTS}
+      <tr ref={footRef} className="add-foot" onKeyDown={onKey}>
+        <td colSpan={3} />
+        <td colSpan={memoSpan}>
+          <MemoBox f={f} />
+        </td>
+        <td colSpan={p.cols - 3 - memoSpan}>
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2">
             {f.error && (
               <span className="error-text" role="alert">
                 {f.error}
               </span>
             )}
-            <span className="add-buttons">
-              <button type="button" onClick={p.onClose}>
-                Cancel
-              </button>
-              <button type="button" className="primary" disabled={f.busy} onClick={() => f.save(true)}>
-                Save
-              </button>
-            </span>
+            <Button variant="ghost" size="control" aria-label="Cancel" onClick={p.onClose}>
+              Cancel
+              <Kbd aria-hidden="true">Esc</Kbd>
+            </Button>
+            <Button variant="outline" size="control" aria-label="Save, add another" disabled={f.busy} onClick={() => f.save(false)}>
+              Save, add another
+              <Kbd aria-hidden="true">↵</Kbd>
+            </Button>
+            <Button variant="primary" size="control" disabled={f.busy} onClick={() => f.save(true)}>
+              Save
+            </Button>
           </div>
         </td>
       </tr>
@@ -435,27 +460,39 @@ export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean;
   );
 }
 
-/** Under 1100px wide the row has no room: the same fields, stacked in a small form. */
-export function AddForm(p: AddFieldsInput & { showAccount: boolean }) {
+/** Where the row has no room: the same fields, stacked in a form. On a phone it fills the screen. */
+export function AddForm(p: AddFieldsInput & { showAccount: boolean; full: boolean }) {
   const f = useAddFields(p);
   useEffect(() => {
     f.payeeRef.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onKey = rowKeys(f, p.onClose);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
-      <div className="modal add-form" role="dialog" aria-label="Add a transaction" onKeyDown={onKey}>
+    <Modal label="Add transaction" className={p.full ? "phone-full" : undefined} onClose={p.onClose} onKeyDown={rowKeys(f, p.onClose)}>
+      <div className="modal add-form">
         <header>
-          <h1>Add a transaction</h1>
+          <Button variant="icon" size="icon" className="tw:size-11" aria-label="Cancel" title="Cancel (Esc)" onClick={p.onClose}>
+            <Icon name="close" size={20} />
+          </Button>
+          <h1>Add transaction</h1>
         </header>
         <div className="stack">
-          <label>
-            Date
-            <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
-          </label>
+          <div className="field">
+            <span className="label">Amount</span>
+            <AmountBox f={f} />
+          </div>
           <label>
             Payee
             <PayeeBox f={f} listId="add-form-payees" />
+          </label>
+          {!f.tracking && (
+            <div className="field">
+              <span className="label">Category</span>
+              <CategoryBox f={f} />
+            </div>
+          )}
+          <label>
+            Date
+            <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
           </label>
           {p.showAccount && (
             <label>
@@ -469,34 +506,29 @@ export function AddForm(p: AddFieldsInput & { showAccount: boolean }) {
               </select>
             </label>
           )}
-          <div className="field">
-            <span className="label">{f.tracking ? "Memo" : "Category and memo"}</span>
-            <CategoryBox f={f} />
-          </div>
-          <div className="field">
-            <span className="label">Amount</span>
-            <AmountBox f={f} />
-          </div>
+          <label>
+            Memo
+            <MemoBox f={f} />
+          </label>
           <div className="field inline">
             <span className="label">Bank</span>
             <ClearedToggle f={f} />
           </div>
+          {f.error && (
+            <p className="error-text" role="alert">
+              {f.error}
+            </p>
+          )}
         </div>
-        {f.error && (
-          <p className="error-text" role="alert">
-            {f.error}
-          </p>
-        )}
-        <div className="add-hints">{HINTS}</div>
         <footer>
-          <button type="button" onClick={p.onClose}>
-            Cancel
-          </button>
-          <button type="button" className="primary" disabled={f.busy} onClick={() => f.save(true)}>
+          <Button variant="outline" size="control" className="tw:h-11 tw:flex-1" disabled={f.busy} onClick={() => f.save(false)}>
+            Save, add another
+          </Button>
+          <Button variant="primary" size="control" className="tw:h-11 tw:flex-1" disabled={f.busy} onClick={() => f.save(true)}>
             Save
-          </button>
+          </Button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
