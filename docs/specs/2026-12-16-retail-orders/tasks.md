@@ -25,6 +25,8 @@ import-loop build (`docs/specs/2026-12-22-core-import-loop`), which moves the fi
 - [x] Mock Amazon orders in the scorecard corpus (`store-orders`); zero wrong links at every interval.
 
 Known gaps:
+- Undoing a bank import gives an accepted match back if the row exists, without checking whether the user has since
+  made that row a transfer. It affects only whether the order reads as matched, never amounts.
 - The parser drops cancelled rows, so a cancellation that only a newer zip shows is lost; only the extension's orders
   file sets `cancelled`.
 - A refund's suggestion uses the product's learned category now, not the categories the purchase was approved with.
