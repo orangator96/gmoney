@@ -80,12 +80,6 @@ button.topbar-pill:hover { background: var(--hover); }
 .topbar .household-switch select { width: auto; field-sizing: content; max-width: 200px; border: 0; background-color: transparent; border-radius: 8px; padding: 7px 6px; font-size: 13px; font-weight: 500; cursor: pointer; }
 .topbar .household-switch select:hover { background-color: var(--hover); }
 .topbar-pill .label { overflow: hidden; text-overflow: ellipsis; }
-/* Narrow screens: the sync pill gives way first (its words trimmed, the dot or warning kept), then the household. */
-@media (max-width: 760px) {
-  .topbar { padding: 0 16px; gap: 4px; }
-  .topbar-pill { flex: 0 1000 auto; min-width: 0; padding: 7px 6px; }
-  .topbar .household-switch select { max-width: 110px; }
-}
 header.page { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 h1 { font-size: 22px; margin: 0; }
 h2 { font-size: 15px; margin: 24px 0 8px; }
@@ -107,8 +101,6 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .neg { color: var(--neg); }
 .pos { color: var(--pos); }
 .cat { display: flex; align-items: center; }
-.cat select { max-width: 190px; }
-.cat select.guessed { border-style: dashed; }
 
 .split-row td { background: var(--bg); }
 .split { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
@@ -127,16 +119,11 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .buttons { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .card .row .buttons { margin-top: 0; }
 .right { margin-left: auto; }
-.reasons { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; }
-.score { color: var(--muted); font-size: 12px; margin-left: 4px; }
-.txline { display: grid; grid-template-columns: 96px 220px 1fr auto auto; gap: 10px; padding: 3px 0; align-items: center; }
-.txline .acct, .txline .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.txline .acct { color: var(--muted); }
 
 .toast { position: fixed; bottom: 20px; right: 20px; max-width: 420px; background: var(--ink); color: var(--panel); padding: 10px 14px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); }
 .toast.error { background: var(--neg); }
 .toast.trouble { background: var(--neg); }
-.toast { display: flex; align-items: center; gap: 14px; }
+.toast { display: flex; align-items: center; gap: 14px; z-index: 110; }
 /* Gold on the dark toast; the error toasts are red, so the button goes cream there. */
 .toast .toast-undo { background: none; border: 0; padding: 2px 4px; font: inherit; font-weight: 700; color: #e3b341; cursor: pointer; border-radius: 4px; }
 .toast .toast-undo:hover { text-decoration: underline; }
@@ -146,11 +133,6 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .card.with-glen { display: flow-root; }
 .glen-side { float: right; margin: -6px 0 -6px 16px; }
 
-@media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
-  main { padding: 16px; }
-  .keys > span { display: none; }
-}
 
 /* Splash while loading, and the welcome screen before any account is connected */
 .splash { min-height: 100vh; display: grid; place-items: center; background: #1f4d3f; }
@@ -257,7 +239,7 @@ html, body, table.register, table.register tbody { overflow-anchor: none; }
   .register th, .register td { padding-left: 6px; padding-right: 6px; }
 }
 /* The Transactions screen is spaced by the guide (docs/agents/ui.md); other screens keep main's own padding. */
-@media (min-width: 761px) { main:has(> .transactions) { padding: 24px; } }
+.shell:not(.phone) main:has(> .transactions) { padding: 24px; }
 
 /* Paging on the Transactions screen */
 .register tbody.pad td { padding: 0; border: 0; }
@@ -317,12 +299,9 @@ button.funnel.on { background: var(--accent); color: var(--panel); }
 .tx-detail dl.raw dl.raw { margin-left: 4px; padding-left: 10px; border-left: 1px solid var(--line); }
 .tx-detail dl.raw dd > dl.raw { margin-top: 2px; }
 .tx-detail .notice p { margin: 0 0 8px; }
-
-@media (max-width: 639px) {
-  .tx-detail { width: 100vw; left: 0; border-left-width: 0; }
-  .tx-detail button.close .x { display: none; }
-  .tx-detail button.close .back { display: block; }
-}
+.tx-detail.full { position: static; width: 100%; height: 100%; border: 0; box-shadow: none; }
+.tx-detail.full button.close .x { display: none; }
+.tx-detail.full button.close .back { display: block; }
 
 /* Shown when the app fails to draw (Crashed.tsx). */
 .crashed { max-width: 520px; margin: 12vh auto; padding: 0 24px; text-align: center; }
@@ -405,12 +384,13 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .dir button { border: 0; background: transparent; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .dir button.on { background: var(--accent); color: var(--panel); }
 .cleared-btn { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 4px; color: var(--ink-soft); border-radius: 8px; }
-.add-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; color: var(--ink-soft); }
-.add-form { width: min(420px, 100%); }
-.add-form .stack { display: flex; flex-direction: column; gap: 10px; }
+.add-form { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.add-form header { display: flex; align-items: center; gap: 4px; margin: -8px 0 0 -10px; }
+.add-form .stack { display: flex; flex-direction: column; gap: 12px; }
 .add-form label, .add-form .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-.add-form .field.inline { flex-direction: row; align-items: center; gap: 8px; }
-.add-form .add-hints { margin-top: 10px; }
+.add-form .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+.add-form .error-text { margin: 0; }
+.modal.add-form footer { margin: 0; }
 
 /* The date box (DateField.tsx): the calendar button sits inside it, and the browser's own date input only supplies the calendar. */
 .date-field { position: relative; display: inline-flex; max-width: 100%; }
@@ -458,14 +438,12 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .cat-options li { padding: 6px 10px; cursor: pointer; }
 .cat-options li.hi, .cat-options li:hover { background: var(--accent-soft); }
 .cat-options li.none { color: var(--muted); cursor: default; }
-.cat-button.hidden-cat { opacity: 0.7; font-style: italic; }
 .hidden-tag { font-size: 11px; color: var(--muted); }
 .picker li.new { color: var(--accent); border-top: 1px dashed var(--line); margin-top: 4px; }
 .picker li.new-top { font-style: italic; }
 .picker-step h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
 .picker-step .under { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
 .picker-error { color: var(--bad, #a12b2b); font-size: 12px; margin: 4px 0; }
-.split-new { display: flex; gap: 6px; align-items: center; position: relative; }
 .cat-templates { width: min(720px, 94vw); }
 .tpl-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-height: 50vh; }
 .tpl-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
@@ -501,7 +479,6 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .account-details footer .grow { flex: 1; }
 .account-details footer .danger { color: var(--neg); }
 @media (max-width: 640px) { .account-details .form-grid { grid-template-columns: 1fr; } .account-details .form-grid > label { padding-top: 0; } }
-.page-title { display: flex; align-items: baseline; gap: 10px; }
 
 /* Settings → AI (docs/mockups/AISettings.dc.html) */
 .ai-badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
@@ -517,12 +494,10 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .ai-calls td { padding: 5px 6px; border-top: 1px solid var(--line); }
 .ai-calls tr.pick { cursor: pointer; }
 .ai-calls tr.pick:hover { background: var(--hover); }
-.ai-glen { float: right; margin: -4px 0 0 12px; }
 
 /* Ask Glen (AskGlen.tsx, docs/mockups/AskGlen.dc.html): a right-hand panel over any screen. */
 .topbar-pill.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .topbar-kbd { font: 600 11px Inter, sans-serif; color: var(--muted); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--bg); }
-@media (max-width: 639px) { .topbar-kbd { display: none; } }
 .ask-panel { position: fixed; top: 56px; right: 0; bottom: 0; width: min(400px, 100vw); z-index: 15; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 28px rgb(31 77 63 / 0.12); }
 .ask-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .ask-head .grow { flex: 1; }
@@ -613,7 +588,7 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .auth-invite-code { font-family: ui-monospace, Menlo, monospace; }
 .auth-or { text-align: center; font-size: 12px; color: var(--muted); }
 .auth-error { color: var(--neg); font-size: 13px; }
-.auth-overlay { position: fixed; inset: 0; z-index: 100; background: var(--bg); overflow: auto; }
+dialog.auth-overlay { display: block; padding: 0; background: var(--bg); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .field input { font-weight: 400; font-size: 14px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
 .field .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
@@ -737,3 +712,41 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .members .person .grow { min-width: 120px; }
 @media (pointer: coarse) { .members select, .household-head button, .household-new button { min-height: 44px; } }
 .warn-box { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 12px; }
+
+/* ---- The dialog element (ui/modal.tsx): the element is the shade, its child the box. */
+dialog.modal-backdrop { border: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; color: inherit; }
+dialog.modal-backdrop::backdrop { background: transparent; }
+/* In a full-screen dialog the toast stays clear of the bar of buttons at the bottom. */
+.phone-full .toast { bottom: 96px; }
+
+/* ---- A phone, and up to 1023px: layout.ts alone says when, and puts .phone on the shell. */
+.shell.phone { grid-template-columns: minmax(0, 1fr); }
+.shell.phone main { padding: 16px; }
+/* The bar holds the page's title. */
+.shell.phone .settings-head { display: none; }
+/* 16px, or iOS zooms the page when a field takes the cursor. */
+.shell.phone input:not([type="checkbox"]):not([type="radio"]), .shell.phone select, .shell.phone textarea { font-size: 16px; }
+.shell.phone main:has(> .transactions) { padding: 8px 0; }
+.shell.phone .transactions { gap: 8px; }
+.shell.phone .transactions > :not(.tx-body, dialog) { margin-inline: 16px; }
+.shell.phone .tx-main > .empty { margin-inline: 16px; }
+.phone-list .picker { left: 0; }
+
+dialog.phone-menu { padding: 0; display: block; justify-items: start; background: rgb(0 0 0 / 0.35); }
+.phone-menu .menu-tools .household-switch { padding: 0; margin: 0; border: 0; }
+.phone-menu .user-menu { margin: 0; padding: 0; border: 0; }
+.phone-menu .user-menu .menu { left: 0; right: auto; top: auto; bottom: 46px; }
+.phone-menu .user-pill .label { display: inline; }
+
+dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-items: stretch; background: var(--panel); }
+.phone-full > .modal, .phone-full > .tx-detail { flex: 1; min-height: 0; width: 100%; max-width: none; border-radius: 0; box-shadow: none; }
+.phone-full > .modal.add-form { padding: 0; gap: 0; }
+.phone-full .add-form header { margin: 0; flex: none; height: 56px; padding: 0 4px; border-bottom: 1px solid var(--line); background: var(--side); }
+.phone-full .add-form .stack { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.phone-full .add-form footer { flex: none; padding: 16px; border-top: 1px solid var(--line); background: var(--panel); }
+.phone-full .add-form input, .phone-full .add-form select, .phone-full .add-form .cat-wrap > button { height: 44px; }
+.phone-full .add-form .dir { height: 44px; }
+.phone-full .add-form .dir button { padding: 0 16px; font-size: 14px; }
+.phone-full .add-form .add-amount input { flex: 1; }
+.phone-full button.funnel { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+.phone-full .popover { position: static; width: auto; margin-bottom: 12px; box-shadow: none; }

@@ -1,5 +1,5 @@
 import { useCanEdit } from "./access.ts";
-import { useState, type MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Account } from "./api.ts";
 import { AccountsNav, AccountsRail, openGroup } from "./AccountsNav.tsx";
 import { Icon, Logo, type IconName } from "./Icons.tsx";
@@ -33,7 +33,7 @@ const loadRail = () => {
  * The app's sidebar, as in docs/mockups (Main and TransactionsRail): the main places at the top, accounts grouped
  * into on budget and tracking only, and Import a file and Settings at the bottom. It collapses to a rail of icons.
  * Budget and Reports join the top list when they're built. The rail leaves out the live-updates dot. The household
- * switcher lives in the top bar (TopBar.tsx).
+ * switcher lives in the top bar (TopBar.tsx), and on a phone at the end of this list, which is then the menu.
  */
 export function Sidebar(p: {
   place: Place | null;
@@ -45,6 +45,8 @@ export function Sidebar(p: {
   onAddAccount: () => void;
   onAccountDetails: (id: string) => void;
   run: Run;
+  /** On a phone it's the menu's content (PhoneBar.tsx): never a rail, closed by `onClose`, with `extra` at its end. */
+  menu?: { onClose: () => void; extra: ReactNode };
 }) {
   const canEdit = useCanEdit();
   const [rail, setRail] = useState(loadRail);
@@ -70,13 +72,11 @@ export function Sidebar(p: {
     </>
   );
 
-  // On a narrow screen the sidebar sits above the page instead of beside it, and the rail runs across.
-  const aside = "sidebar tw:sticky tw:top-0 tw:flex tw:h-screen tw:flex-col tw:overflow-auto tw:border-r tw:border-border tw:bg-sidebar tw:max-[761px]:static tw:max-[761px]:h-auto tw:max-[761px]:w-auto";
+  const aside = "sidebar tw:sticky tw:top-0 tw:flex tw:h-screen tw:flex-col tw:overflow-auto tw:border-r tw:border-border tw:bg-sidebar";
 
-  if (rail) {
-    const across = "tw:max-[761px]:mt-0 tw:max-[761px]:flex-row tw:max-[761px]:flex-wrap tw:max-[761px]:pt-0";
+  if (rail && !p.menu) {
     return (
-      <aside className={cn(aside, "rail tw:w-20 tw:items-center tw:gap-2 tw:px-3 tw:py-4", across)}>
+      <aside className={cn(aside, "rail tw:w-20 tw:items-center tw:gap-2 tw:px-3 tw:py-4")}>
         {/* Expand sits where Collapse was, at the top, so the sidebar opens from the same spot it closed. */}
         <div className="tw:flex tw:flex-col tw:items-center tw:gap-2 tw:pb-3">
           <Logo />
@@ -84,7 +84,7 @@ export function Sidebar(p: {
             <Icon name="expand" size={26} />
           </Button>
         </div>
-        <nav aria-label="Main" className={cn("tw:flex tw:flex-col tw:items-center tw:gap-2", across)}>
+        <nav aria-label="Main" className="tw:flex tw:flex-col tw:items-center tw:gap-2">
           {top.map((t) => (
             <NavItem key={t.label} rail icon={t.icon} label={t.label} aria={t.aria} badge={t.badge} current={is(t.place)} {...link(t.place)} />
           ))}
@@ -97,7 +97,7 @@ export function Sidebar(p: {
             }}
           />
         </nav>
-        <nav aria-label="More" className={cn("tw:mt-auto tw:flex tw:flex-col tw:items-center tw:gap-2 tw:pt-6", across)}>
+        <nav aria-label="More" className="tw:mt-auto tw:flex tw:flex-col tw:items-center tw:gap-2 tw:pt-6">
           {bottom}
         </nav>
       </aside>
@@ -105,7 +105,7 @@ export function Sidebar(p: {
   }
 
   return (
-    <aside className={cn(aside, "tw:w-[272px] tw:px-2 tw:pb-2")}>
+    <aside className={cn(aside, "tw:px-2 tw:pb-2", p.menu ? "tw:h-full tw:w-[min(320px,85vw)]" : "tw:w-[272px]")}>
       {/* 56px, level with the top bar. */}
       <div className="tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-2 tw:px-2">
         <Logo size={24} />
@@ -113,14 +113,20 @@ export function Sidebar(p: {
           <Wordmark height={20} />
         </span>
         <span className={cn("tw:size-2 tw:flex-none tw:rounded-full", p.live ? "tw:bg-success" : "tw:bg-border")} title={p.live ? "Live updates connected" : "Connecting…"} />
-        <Button variant="icon" size="icon" className="tw:-mr-2 tw:ml-auto" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => setRailSaved(true)}>
-          <Icon name="collapse" size={20} />
-        </Button>
+        {p.menu ? (
+          <Button variant="icon" size="icon" className="tw:-mr-2 tw:ml-auto" aria-label="Close menu" onClick={p.menu.onClose}>
+            <Icon name="close" size={20} />
+          </Button>
+        ) : (
+          <Button variant="icon" size="icon" className="tw:-mr-2 tw:ml-auto" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => setRailSaved(true)}>
+            <Icon name="collapse" size={20} />
+          </Button>
+        )}
       </div>
       {/* In a short window only the accounts scroll; the places above and below them stay put. In one too short even
           for that (a phone held sideways), the whole sidebar scrolls: the minimum height is the two places, the gap
           and 96px of accounts. */}
-      <nav aria-label="Main" className="tw:flex tw:min-h-[196px] tw:flex-1 tw:flex-col tw:pt-2 tw:pointer-coarse:min-h-[220px] tw:max-[761px]:flex-none">
+      <nav aria-label="Main" className="tw:flex tw:min-h-[196px] tw:flex-1 tw:flex-col tw:pt-2 tw:pointer-coarse:min-h-[220px]">
         <div className="tw:flex tw:flex-col tw:gap-1">
           {top.map((t) => (
             <NavItem key={t.label} icon={t.icon} label={t.label} aria={t.aria} badge={t.badge} current={is(t.place)} {...link(t.place)} />
@@ -133,6 +139,7 @@ export function Sidebar(p: {
       <nav aria-label="More" className="tw:flex tw:flex-none tw:flex-col tw:gap-1 tw:pt-6">
         {bottom}
       </nav>
+      {p.menu?.extra}
     </aside>
   );
 }

@@ -133,3 +133,76 @@ export function RowNotes({ t, notes, run }: { t: Tx; notes: Note[]; run: Run }) 
     </>
   );
 }
+
+/** What goes under a row, in the table and in the phone's list: its questions and notes, and what needs deciding. */
+export function rowAsks(p: {
+  t: Tx;
+  canEdit: boolean;
+  suggestion?: Suggestion;
+  pointedAt?: Suggestion;
+  lookalike?: ReviewProposal;
+  run: Run;
+  h: { split: (id: string) => void };
+}): { questions: ReactNode; decision: ReactNode } {
+  const { t, run, canEdit } = p;
+  // Under the row: what it asks, what only needs saying, and what needs deciding because the bank changed something.
+  const s = p.suggestion;
+  const asks = canEdit && !t.is_starting_balance && !t.transfer_peer_id && s;
+  // Asked on both rows of a pair, each naming the other one; either answer settles it for both.
+  const other = s && (s.transaction.id === t.id ? s.other : s.transaction);
+  const decision = canEdit ? decisionFor(t, run, () => p.h.split(t.id)) : null;
+  const notes = rowNotes(t, !!s, s ? undefined : p.pointedAt, !!decision && !t.needs_review);
+  const lookalike = canEdit && p.lookalike && !t.approved ? p.lookalike : null;
+  if (!asks && !lookalike && t.transfer_state !== "awaiting" && !notes.length) return { questions: null, decision };
+  return {
+    decision,
+    questions: (
+      <>
+        {asks && (s.kind === "transfer" ? <TransferQuestion s={s} other={other!} run={run} /> : <DuplicateQuestion s={s} other={other!} run={run} />)}
+        {lookalike && <LookalikeQuestion proposal={lookalike} run={run} />}
+        <RowNotes t={t} notes={notes} run={run} />
+      </>
+    ),
+  };
+}
+
+/** What a row needs decided: a bank change to a reconciled row, a dropped pending charge, a broken split. */
+function decisionFor(t: Tx, run: Run, onSplit: () => void): ReactNode {
+  const answer = (label: string, onClick: () => void, main = false) => (
+    <Button variant={main ? "primary" : "outline"} size="inline" onClick={onClick}>
+      {label}
+    </Button>
+  );
+  if (t.needs_review === "reconciled_changed")
+    return (
+      <>
+        <span>The bank changed this reconciled transaction: {describeConflict(t.bank_conflict)}.</span>
+        {answer("Use the bank's version", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: true }, "Took the bank's version"), true)}
+        {answer("Keep mine", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: false }, "Kept your version"))}
+      </>
+    );
+  if (t.needs_review === "pending_disappeared")
+    return (
+      <>
+        <span>The bank dropped this pending charge. It was kept because you edited it.</span>
+        {answer("Keep it", () => run({ type: "approve", id: t.id, version: t.version }, "Kept"))}
+      </>
+    );
+  // A tracking row takes no split, so the one stored from before can only be removed.
+  if (t.needs_review === "split_mismatch")
+    return (
+      <>
+        <span>The amount changed, so the split no longer adds up.</span>
+        {t.tracking ? answer("Remove split", () => run({ type: "categorize", id: t.id, version: t.version, categoryId: null }, "Removed the split")) : answer("Fix the split", onSplit)}
+      </>
+    );
+  if (t.changed_by_bank) return <span>The bank changed this after you approved it. Approve it again if it looks right.</span>;
+  return null;
+}
+
+function describeConflict(c: Record<string, unknown> | null) {
+  if (!c) return "details unavailable";
+  return Object.entries(c)
+    .map(([k, v]) => `${k} is now ${typeof v === "number" && k === "amount" ? money(v) : String(v)}`)
+    .join(", ");
+}
