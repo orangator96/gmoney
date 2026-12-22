@@ -117,6 +117,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The window's width, for the screens that ask. */
+const windowWidth = (px: number) =>
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
+    const matches = side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
+    return { matches, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList;
+  });
 const sidebar = () => within(document.querySelector<HTMLElement>("aside.sidebar")!);
 const open = async () => {
   render(<App />);
@@ -276,7 +283,7 @@ describe("view only", () => {
       fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
       fireEvent.click((await screen.findAllByRole("button", { name: "Details" }))[0]!);
       expect(within(await screen.findByRole("complementary", { name: "Transaction details" })).getByText("Starting balance")).toBeTruthy();
-      fireEvent.change(screen.getByPlaceholderText("Search payee, amount, memo"), { target: { value: "grocer" } });
+      fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "grocer" } });
       await screen.findByText(/matching/);
       expect(screen.queryByRole("button", { name: /^Select all/ })).toBeNull();
       fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
@@ -508,16 +515,10 @@ describe("main screens", () => {
     expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("Food");
   });
 
-  /** The window's width, for the screens that ask. */
-  const windowWidth = (px: number) =>
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
-      const matches = side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
-      return { matches, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList;
-    });
   const docked = () => document.querySelector(".tx-body")!.classList.contains("with-panel");
   const details = () => screen.getAllByRole("button", { name: "Details" })[0]!;
-  const detailsOpen = () => details().getAttribute("aria-expanded") === "true";
+  /** Docked, the table has no Details button to ask, so the panel itself says. */
+  const detailsOpen = () => screen.queryByRole("complementary", { name: "Transaction details" }) !== null;
   const accountColumn = () => document.querySelector("th.acct-h") !== null;
 
   it("docks details beside the table, except while adding, when they float over a table that keeps its width", async () => {
@@ -542,7 +543,7 @@ describe("main screens", () => {
   });
 
   it("floats details over the table where the window is too narrow to dock them", async () => {
-    windowWidth(1200);
+    windowWidth(1300);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
     await screen.findByText("Corner Grocer");
@@ -737,6 +738,7 @@ describe("addresses", () => {
   });
 
   it("drops the account filter on an account's page reached by Back", async () => {
+    windowWidth(1440);
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
     fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));

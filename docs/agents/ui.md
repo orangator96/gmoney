@@ -11,6 +11,8 @@ The boards have plain inline styles. Copy their sizes and layout, never their he
 - Only six steps: `1 2 3 4 6 8` (4, 8, 12, 16, 24, 32px). 1 between a label and its field, 2 inside a control and between buttons, 3 or 4 inside a
   card, 4 between blocks of a page, 6 for the page's own padding (4 on a phone).
 - Controls are 32px tall (`h-8`), 28px inside a table row, and at least 44px under a finger.
+- A table row with two lines of text is 45px (4px above and below), a one-line compact row 32px, a list row on a phone 64px. Cells are padded
+  8px sideways; the header is 36px.
 - Corners: `rounded-md` (6px) for a field or small button in a row, `rounded-lg` (8px) for buttons, tabs and inner boxes, 12px for tables, cards and
   panels (add `--radius-2xl: 12px`), round for approve buttons and avatars.
 - One border color (`border`). A card has a border and no shadow; only things that float (menus, the selection bar) have one.
@@ -47,9 +49,9 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 
 | Need | Use |
 | --- | --- |
-| The main action, one per area | `Button` `primary` (new variant) |
+| The main action, one per area | `Button` `primary` |
 | Another action | `Button` `outline` |
-| A quiet action such as Cancel | `Button` `ghost`; it is styled as a sidebar row today, so give that look its own name first |
+| A quiet action such as Cancel | `Button` `ghost` (a sidebar row is `nav`, the default) |
 | A picture-only action | `Button` `icon`, always with `aria-label` and `title` |
 | Two to four views of the same list | `Tabs`: a 32px bordered strip, the chosen one filled with `primary` |
 | Text, date or amount | `Input`, `Textarea`, `Select` (the native one) |

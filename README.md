@@ -258,7 +258,7 @@ check theirs.
 ## Keep an account by hand
 
 Not every account needs a bank link. **Add** in the sidebar's Accounts heading creates one with a type, on budget or
-tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add transaction** (or the N key)
+tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add** on the Transactions screen (or the N key)
 opens a blank row at the top of the table: payee, category (it follows the payee's last one), memo, amount with Out and In,
 and a cleared marker. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
