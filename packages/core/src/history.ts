@@ -3,7 +3,7 @@ import { isPersonActor, parseActor } from "./users.ts";
 import { eventStands } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 import type { HistoryBody, HistoryEntry } from "./types.ts";
-import { TRANSFER_SIDE_ADDED } from "./importer.ts";
+import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 
 export const HISTORY_MAX = 500;
 

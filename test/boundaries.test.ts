@@ -33,9 +33,7 @@ const CROSS_MODULE_TESTS = [
 ];
 
 /** Import loops that exist today. Only the files are listed, so a new import between two files of one loop passes. */
-const KNOWN_LOOPS = [
-  ["ai", "bulk-edit", "categorize", "commands", "history", "import-categories", "importer", "ledger", "lookalike", "payee-merge", "proposals", "similar"].map((f) => `packages/core/src/${f}.ts`),
-];
+const KNOWN_LOOPS: string[][] = [];
 
 /** Folders inside a module with one public entry, `index.ts`: nothing outside the folder imports past it. */
 const FOLDERS_WITH_AN_ENTRY = ["apps/web/src/transactions"];

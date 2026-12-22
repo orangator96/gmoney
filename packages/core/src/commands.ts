@@ -1,9 +1,12 @@
 import { q, type Db, type Row } from "./db.ts";
 import { reguessWaiting } from "./categorize.ts";
-import { linkTransfer, MATCH, recomputeStartingBalance, shift, startingBalanceCategory, TRANSFER_SIDE_ADDED } from "./importer.ts";
+import { MATCH, shift } from "./match.ts";
+import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
+import { linkTransfer, TRANSFER_SIDE_ADDED } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
-import { descriptionKey, readsLikeTransfer } from "./payee.ts";
+import { readsLikeTransfer } from "./payee.ts";
 import { undoAction } from "./undo.ts";
+import { payeeAsTyped, setPayeeOn } from "./set-payee.ts";
 import { isTracking, onBudgetByDefault, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, renameCategory, setCategoryHidden } from "./categories.ts";
 import { applyAiCommand } from "./ai.ts";
@@ -174,7 +177,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "notTransfer": {
       // The user says a row waiting for its other side isn't a transfer. Every row of the same payee in that account still
-      // waiting goes with it, and later rows of that payee there don't wait (importer.ts, declinedPayee).
+      // waiting goes with it, and later rows of that payee there don't wait (transfers.ts, declinedPayee).
       const t = tx(cmd.id);
       if (t.transfer_peer_id) throw new CommandError("This is linked as a transfer. Unlink it instead.");
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
@@ -497,11 +500,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "proposeSuggestions":
       return proposeItems(ledger, cmd.origin, cmd.items);
     case "applyChanges":
-      return applyChanges(ledger, cmd);
+      return applyChanges(ledger, cmd, (c) => applyCommand(ledger, c));
     case "mergePayees":
       return mergePayees(ledger, cmd);
     case "acceptProposal":
-      return acceptProposal(ledger, cmd);
+      return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals":
       return dismissProposals(ledger, cmd);
 
@@ -583,20 +586,6 @@ function cleanText(v: unknown, max: number, tooLong: string, multiline = false):
 function checkAccountFields(name: string | undefined, type: string | undefined) {
   if (name != null && name.trim().length > 80) throw new CommandError("Keep account names to 80 characters");
   if (type != null && !(ACCOUNT_TYPES as readonly string[]).includes(type)) throw new CommandError(`Account type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
-}
-
-/**
- * The payee for a name the user typed. Payee names match without regard to case, so typing "AT&T" finds the payee
- * an import named "At&t"; the user's capitals then become the payee's name, everywhere it shows. All-lowercase
- * typing ("starbucks") is taken as a shortcut and leaves the stored name as it is.
- */
-function payeeAsTyped(ledger: Ledger, typed: string): string {
-  const name = typed.trim();
-  const id = ledger.ensurePayee(name);
-  const current = q.get(ledger.db, "SELECT name FROM payees WHERE id = ?", id);
-  // "Starting Balance" is gmoney's own payee, found by its exact name: typing it reuses it, never renames it.
-  if (current && current.name !== name && current.name !== "Starting Balance" && name !== name.toLowerCase()) ledger.updateRow("payees", id, { name }, "payee.renamed", { extra: { how: "case" } });
-  return id;
 }
 
 const sameName = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
@@ -823,29 +812,4 @@ function retireLinks(ledger: Ledger, id: string) {
       ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
     }
   }
-}
-
-/**
- * Name a transaction's payee. With `learn` (the default) the cleaned bank description is remembered as this payee and
- * the other rows waiting for review with the same description follow; a bulk change that gives rows sharing a
- * description different names (one check number each) turns that off, or each row would rename the others.
- */
-export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: number, opts: { learn?: boolean } = {}) {
-  const db = ledger.db;
-  const name = payee.trim();
-  if (!name) throw new CommandError("Payee can't be empty");
-  const payeeId = payeeAsTyped(ledger, name);
-  ledger.updateRow("transactions", t.id, { payee_id: payeeId, user_touched: 1 }, "transaction.payee_set", { expectedVersion: version });
-  settleProposals(ledger, t.id, { how: "payee" });
-  if (t.bank_description && opts.learn !== false) {
-    // Learn the rename: this cleaned bank description now means this payee.
-    const key = descriptionKey(t.bank_description);
-    const alias = q.get(db, "SELECT payee_id FROM payee_aliases WHERE key = ?", key);
-    if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId }, "payee.alias_learned", {}, { pk: "key" });
-    else if (alias.payee_id !== payeeId) ledger.updateRow("payee_aliases", key, { payee_id: payeeId }, "payee.alias_learned", { pk: "key" });
-    // The same name on the other rows waiting for review with this description.
-    const alsoUpdated = reguessWaiting(ledger, { onlyKey: key, skipId: t.id });
-    return { ...ledger.getTransaction(t.id), alsoUpdated };
-  }
-  return { ...ledger.getTransaction(t.id), alsoUpdated: 0 };
 }

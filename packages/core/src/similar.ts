@@ -1,6 +1,6 @@
 import { q, type Db } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { trainingRows } from "./categorize.ts";
+import { trainingRows } from "./training.ts";
 import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import type { Ledger } from "./ledger.ts";
 

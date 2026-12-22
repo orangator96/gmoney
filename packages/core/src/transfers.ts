@@ -1,0 +1,116 @@
+import { q, type Db, type Row } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
+import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
+import type { ImportSummary } from "./types.ts";
+import { eventStands } from "./undo.ts";
+
+/** The event that adds a row as the other side of a transfer the user marked (commands.ts, markTransfer). */
+export const TRANSFER_SIDE_ADDED = "transaction.transfer_side_added";
+
+/** Link two transactions as the two sides of one transfer. Transfers carry no category. */
+export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
+  for (const [x, y] of [[aId, bId], [bId, aId]]) {
+    ledger.updateRow("transactions", x, { transfer_peer_id: y, transfer_state: "linked", category_id: null, category_source: null, category_confidence: null }, "transaction.transfer_set");
+  }
+  ledger.appendEvent("transfer.linked", "transactions", aId, { a: aId, b: bId });
+}
+
+/** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
+export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable<string>, summary: ImportSummary) {
+  const db = ledger.db;
+  const waiting = q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND transfer_state = 'awaiting'").map((r) => r.id as string);
+  const ids = [...new Set([...touched, ...waiting])];
+  for (const id of ids) {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+    if (!t || t.deleted || t.transfer_peer_id || !["none", "awaiting"].includes(t.transfer_state)) continue;
+    if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) continue;
+    const cands = q.all(
+      db,
+      `SELECT t.*, a.last4 AS acct_last4, a.name AS acct_name FROM transactions t JOIN accounts a ON a.id = t.account_id
+       WHERE t.deleted = 0 AND t.is_starting_balance = 0 AND t.account_id != ? AND t.amount = ? AND t.transfer_peer_id IS NULL
+         AND t.transfer_state IN ('none', 'awaiting') AND t.date BETWEEN ? AND ?`,
+      t.account_id,
+      -t.amount,
+      shift(t.date, -MATCH.transferWindow),
+      shift(t.date, MATCH.transferWindow),
+    );
+    const mine = q.get(db, "SELECT last4, name FROM accounts WHERE id = ?", t.account_id) as Row;
+    const scored = cands
+      .filter((c) => !q.get(db, "SELECT 1 FROM match_suggestions WHERE kind = 'transfer' AND status = 'rejected' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", t.id, c.id, c.id, t.id))
+      .filter((c) => !q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", c.id, c.id))
+      .map((c) => {
+        const reasons: string[] = ["equal and opposite amounts"];
+        const days = Math.abs(dayDiff(t.date, c.date));
+        let score = 0.45 + 0.15 * (1 - days / MATCH.transferWindow);
+        if (t.transfer_like) score += 0.15;
+        if (c.transfer_like) score += 0.15;
+        if (t.transfer_like || c.transfer_like) reasons.push("reads like a transfer");
+        const hintT = accountHints(t.bank_description ?? "");
+        const hintC = accountHints(c.bank_description ?? "");
+        if ((c.acct_last4 && hintT.includes(c.acct_last4)) || (mine?.last4 && hintC.includes(mine.last4))) {
+          score += 0.25;
+          reasons.push("account number in description");
+        }
+        // "Harbor Card Payment" in checking, paying the "Harbor Rewards Card". Only when one side already reads like a
+        // transfer: a card named after a store ("Amazon Visa") would otherwise pair a refund with a purchase.
+        const named =
+          t.transfer_like || c.transfer_like ? (namesAccount(t.bank_description ?? "", c.acct_name) ?? namesAccount(c.bank_description ?? "", mine?.name)) : null;
+        if (named) {
+          score += 0.15;
+          reasons.push(`names the other account (${named.charAt(0)}${named.slice(1).toLowerCase()})`);
+        }
+        const learned =
+          q.get(db, "SELECT 1 FROM transfer_patterns WHERE account_id = ? AND payee_key = ? AND other_account_id = ?", t.account_id, descriptionKey(t.bank_description ?? ""), c.account_id) ||
+          q.get(db, "SELECT 1 FROM transfer_patterns WHERE account_id = ? AND payee_key = ? AND other_account_id = ?", c.account_id, descriptionKey(c.bank_description ?? ""), t.account_id);
+        if (learned) reasons.push("you paired these before");
+        if (days > 0) reasons.push(`${days} day${days > 1 ? "s" : ""} apart`);
+        return { c, score: Math.min(1, score), learned: !!learned, reasons, days };
+      })
+      .sort((a, b) => Number(b.learned) - Number(a.learned) || b.score - a.score || a.days - b.days);
+
+    const best = scored[0];
+    if (best?.learned) {
+      linkTransfer(ledger, t.id, best.c.id);
+      summary.transfersAutoLinked++;
+      continue;
+    }
+    if (best && best.score >= MATCH.transferSuggest) {
+      ledger.insertRow(
+        "match_suggestions",
+        {
+          id: ledger.id(),
+          kind: "transfer",
+          transaction_id: t.id,
+          other_transaction_id: best.c.id,
+          score: round(best.score),
+          reasons: JSON.stringify(best.reasons),
+          status: "open",
+          batch_id: batchId,
+          created_at: ledger.now(),
+        },
+        "suggestion.created",
+      );
+      for (const x of [t, best.c]) if (x.transfer_state !== "suggested") ledger.updateRow("transactions", x.id, { transfer_state: "suggested" }, "transfer.suggested");
+      summary.transferSuggestions++;
+      continue;
+    }
+    if (t.transfer_like && t.transfer_state === "none") {
+      if (declinedPayee(db, t)) {
+        // Doesn't wait, but stays 'none': it still pairs if its other side does turn up.
+        if (!eventStands(ledger.db, t.id, "transfer.declined")) {
+          ledger.appendEvent("transfer.declined", "transactions", t.id, { by_payee: true });
+        }
+        continue;
+      }
+      ledger.updateRow("transactions", t.id, { transfer_state: "awaiting" }, "transfer.awaiting");
+      summary.awaitingTransfers++;
+    }
+  }
+}
+
+/** The user said an earlier row of this payee, in this account, wasn't a transfer. */
+function declinedPayee(db: Db, t: Row): boolean {
+  if (!t.payee_id) return false;
+  return !!q.get(db, "SELECT 1 FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state = 'declined' AND id != ? LIMIT 1", t.payee_id, t.account_id, t.id);
+}
