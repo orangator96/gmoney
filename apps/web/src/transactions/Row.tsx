@@ -6,9 +6,9 @@ import { BAD_DATE, showDate, parseDay } from "../dates.ts";
 import { DateField } from "../DateField.tsx";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
-import { StatusWord } from "../ui/status-word.tsx";
 import { CategoryCell } from "./CategoryCell.tsx";
-import { DuplicateQuestion, LookalikeQuestion, QuestionLine, RowNotes, rowNotes, TransferQuestion } from "./RowQuestions.tsx";
+import { ClearedMark } from "./ClearedMark.tsx";
+import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
 import { alsoNote, blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
 import type { Batch, Run } from "./types.ts";
@@ -121,15 +121,7 @@ export const Row = memo(function Row(p: {
   const tone = cn(p.cursor && "tw:bg-sidebar-accent", t.pending && "tw:text-muted-foreground");
   const cell = cn("tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:align-middle tw:text-sm", p.compact ? "tw:h-8 tw:py-0" : "tw:h-[45px] tw:py-1", tone);
 
-  // Under the row: what it asks, what only needs saying, and what needs deciding because the bank changed something.
-  const s = p.suggestion;
-  const asks = canEdit && !t.is_starting_balance && !t.transfer_peer_id && s;
-  // Asked on both rows of a pair, each naming the other one; either answer settles it for both.
-  const other = s && (s.transaction.id === t.id ? s.other : s.transaction);
-  const decision = canEdit ? decisionFor(t, run, () => h.split(t.id)) : null;
-  const notes = rowNotes(t, !!s, s ? undefined : p.pointedAt, !!decision && !t.needs_review);
-  const lookalike = canEdit && p.lookalike && !t.approved ? p.lookalike : null;
-  const questions = !!asks || !!lookalike || t.transfer_state === "awaiting" || notes.length > 0;
+  const { questions, decision } = rowAsks({ ...p, canEdit });
   /** A line under the row starts at the payee and belongs to the row above it: no rule between them. */
   const line = (className: string, body: ReactNode, warn = false) => {
     const td = cn("tw:border-0 tw:px-2 tw:pt-0 tw:pb-2", tone, warn && "tw:bg-warning-soft");
@@ -208,15 +200,7 @@ export const Row = memo(function Row(p: {
           </td>
         )}
       </tr>
-      {questions &&
-        line(
-          "question",
-          <div className="tw:flex tw:flex-col tw:gap-1">
-            {asks && (s.kind === "transfer" ? <TransferQuestion s={s} other={other!} run={run} /> : <DuplicateQuestion s={s} other={other!} run={run} />)}
-            {lookalike && <LookalikeQuestion proposal={lookalike} run={run} />}
-            <RowNotes t={t} notes={notes} run={run} />
-          </div>,
-        )}
+      {questions && line("question", <div className="tw:flex tw:flex-col tw:gap-1">{questions}</div>)}
       {decision && line("decision", <QuestionLine>{decision}</QuestionLine>, true)}
       {p.splitting && (
         <tr className="split-row">
@@ -244,7 +228,7 @@ function DateText({ t, editable, onEdit }: { t: Tx; editable: boolean; onEdit: (
 }
 
 /** The approve column: a ringed green check waits, a bare gray one is done. */
-function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; onApprove: () => void }) {
+export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; onApprove: () => void }) {
   const { t } = p;
   const check = (width: number) => (
     <svg width={width} height={width} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -274,86 +258,4 @@ function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boole
       <span className="sr-only">Approved</span>
     </span>
   );
-}
-
-/**
- * The Bank column. Uncleared and cleared are buttons; pending (not posted yet) and reconciled (locked) can't be changed
- * here. A cleared row looks blank until it's pointed at, focused or selected, and its button stays in place.
- */
-function ClearedMark({ t, run }: { t: Tx; run: Run }) {
-  const canEdit = useCanEdit();
-  if (t.cleared === "reconciled")
-    return (
-      <span className="clr-mark" role="img" title="Reconciled" aria-label="Reconciled">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor" />
-          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-        </svg>
-      </span>
-    );
-  if (t.pending)
-    return (
-      <span className="clr-mark" role="img" title="Pending at the bank: not posted yet, and the amount may change" aria-label="Pending at the bank">
-        <StatusWord filled>Pending</StatusWord>
-      </span>
-    );
-  const on = t.cleared === "cleared";
-  const word = <StatusWord className="bank-word tw:in-[button:hover]:border-secondary-foreground">{on ? "Cleared" : "Uncleared"}</StatusWord>;
-  if (!canEdit) return <span className={`clr-mark ${on ? "is-cleared" : ""}`}>{word}</span>;
-  const title = on ? "Cleared: click to mark uncleared" : "Uncleared: click to mark cleared";
-  return (
-    <button
-      type="button"
-      className={`clr-mark ${on ? "is-cleared" : ""}`}
-      title={title}
-      aria-label={title}
-      onClick={(e) => {
-        e.stopPropagation();
-        run({ type: "setCleared", id: t.id, version: t.version, cleared: on ? "uncleared" : "cleared" });
-      }}
-    >
-      {word}
-    </button>
-  );
-}
-
-/** What a row needs decided: a bank change to a reconciled row, a dropped pending charge, a broken split. */
-function decisionFor(t: Tx, run: Run, onSplit: () => void): ReactNode {
-  const answer = (label: string, onClick: () => void, main = false) => (
-    <Button variant={main ? "primary" : "outline"} size="inline" onClick={onClick}>
-      {label}
-    </Button>
-  );
-  if (t.needs_review === "reconciled_changed")
-    return (
-      <>
-        <span>The bank changed this reconciled transaction: {describeConflict(t.bank_conflict)}.</span>
-        {answer("Use the bank's version", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: true }, "Took the bank's version"), true)}
-        {answer("Keep mine", () => run({ type: "resolveConflict", id: t.id, version: t.version, acceptBank: false }, "Kept your version"))}
-      </>
-    );
-  if (t.needs_review === "pending_disappeared")
-    return (
-      <>
-        <span>The bank dropped this pending charge. It was kept because you edited it.</span>
-        {answer("Keep it", () => run({ type: "approve", id: t.id, version: t.version }, "Kept"))}
-      </>
-    );
-  // A tracking row takes no split, so the one stored from before can only be removed.
-  if (t.needs_review === "split_mismatch")
-    return (
-      <>
-        <span>The amount changed, so the split no longer adds up.</span>
-        {t.tracking ? answer("Remove split", () => run({ type: "categorize", id: t.id, version: t.version, categoryId: null }, "Removed the split")) : answer("Fix the split", onSplit)}
-      </>
-    );
-  if (t.changed_by_bank) return <span>The bank changed this after you approved it. Approve it again if it looks right.</span>;
-  return null;
-}
-
-function describeConflict(c: Record<string, unknown> | null) {
-  if (!c) return "details unavailable";
-  return Object.entries(c)
-    .map(([k, v]) => `${k} is now ${typeof v === "number" && k === "amount" ? money(v) : String(v)}`)
-    .join(", ");
 }

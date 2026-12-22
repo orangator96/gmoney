@@ -17,6 +17,8 @@ const TABS: TabItem<TxList>[] = [
 
 /** The screen's title and count, an account's page's balance line, the search box and the add button. */
 export function Header(p: {
+  /** The bar holds the title, search and Add; what's left here is an account's page's own lines. */
+  phone: boolean;
   account?: Account;
   onAccountDetails?: (id: string) => void;
   searchBox: RefObject<HTMLInputElement | null>;
@@ -29,6 +31,25 @@ export function Header(p: {
   onAdd: () => void;
 }) {
   const canEdit = useCanEdit();
+  const details = canEdit && p.account && p.onAccountDetails && (
+    <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
+      Account details
+    </Button>
+  );
+  const balance = p.account && (
+    <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">
+      {accountIdentity(p.account)}
+      {money(p.account.balance)} including pending · bank reports {p.account.bank_balance == null ? "no balance" : money(p.account.bank_balance)}
+      {p.account.bank_balance_date ? ` as of ${showDate(p.account.bank_balance_date)}` : ""}
+    </p>
+  );
+  if (p.phone)
+    return p.account ? (
+      <header>
+        {balance}
+        {details}
+      </header>
+    ) : null;
   return (
     <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
       <div className="tw:min-w-0">
@@ -38,19 +59,9 @@ export function Header(p: {
             {num(p.total)}
             {p.matching && " matching"}
           </span>
-          {canEdit && p.account && p.onAccountDetails && (
-            <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
-              Account details
-            </Button>
-          )}
+          {details}
         </div>
-        {p.account && (
-          <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">
-            {accountIdentity(p.account)}
-            {money(p.account.balance)} including pending · bank reports {p.account.bank_balance == null ? "no balance" : money(p.account.bank_balance)}
-            {p.account.bank_balance_date ? ` as of ${showDate(p.account.bank_balance_date)}` : ""}
-          </p>
-        )}
+        {balance}
       </div>
       <div className="tw:ml-auto tw:flex tw:max-w-full tw:min-w-0 tw:items-center tw:gap-3">
         <label className="tw:flex tw:h-8 tw:w-72 tw:min-w-0 tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-3 tw:text-muted-foreground tw:focus-within:border-primary tw:pointer-coarse:h-11">
@@ -94,6 +105,8 @@ export function Header(p: {
 
 /** The tabs, and the list's own tools at the right: the review actions, row height, the keyboard shortcuts. */
 export function TabsRow(p: {
+  /** The tabs alone, scrolling sideways; the review actions, row height and shortcuts are for a desktop. */
+  phone: boolean;
   tab: TxList;
   onTab: (t: TxList) => void;
   counts: { review: number; uncategorized: number } | null;
@@ -130,6 +143,7 @@ export function TabsRow(p: {
       </svg>
     </Button>
   );
+  if (p.phone) return <Tabs label="Which transactions" items={items} value={p.tab} onChange={p.onTab} className="tw:flex-none" />;
   return (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
       <Tabs label="Which transactions" items={items} value={p.tab} onChange={p.onTab} />

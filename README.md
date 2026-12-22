@@ -255,11 +255,16 @@ name, and wait in To review only when something needs a decision (a possible dup
 Investment and loan accounts that a bank connection creates start this way. Accounts you already have aren't changed, so
 check theirs.
 
+## On a phone
+
+Below 1024px wide, the sidebar is a menu behind the button at the top left, and Transactions is a list: tap a row for its
+details, or tap the check or the category to approve or categorize it in place. Search, filters and Add are in the bar.
+
 ## Keep an account by hand
 
 Not every account needs a bank link. **Add** in the sidebar's Accounts heading creates one with a type, on budget or
 tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add** on the Transactions screen (or the N key)
-opens a blank row at the top of the table: payee, category (it follows the payee's last one), memo, amount with Out and In,
+opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount with Out and In,
 and a cleared marker. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.

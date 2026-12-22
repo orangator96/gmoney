@@ -5,7 +5,14 @@ import { ApiError, api, money, shortCategoryLabel, type Account, type Category, 
 import { makeNewCategory, newCategoryLabel } from "../categoryPaths.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import { showDate, showMoment } from "../dates.ts";
-import { blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
+import { Button } from "../ui/button.tsx";
+import { cn } from "../ui/cn.ts";
+import { Field } from "../ui/field.tsx";
+import { Kbd } from "../ui/kbd.tsx";
+import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { ClearedMark } from "./ClearedMark.tsx";
+import { SourceMark } from "./SourceMark.tsx";
+import { needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { transferAccounts, transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
@@ -17,6 +24,8 @@ import type { Batch, Run } from "./types.ts";
  */
 export function TransactionDetail(p: {
   t: Tx;
+  /** On a phone it fills the screen: its own bar with the way back, and the actions in a bar at the bottom. */
+  full?: boolean;
   categories: Category[];
   /** Open accounts, offered as transfers in the category picker. */
   accounts: Account[];
@@ -75,28 +84,60 @@ export function TransactionDetail(p: {
   const records = detail?.records ?? [];
   const primary = records.find((r) => r.matchKind === "new") ?? records[0];
   const others = records.filter((r) => r !== primary);
-  const cleared = detail?.transaction.cleared;
   const manual = detail?.transaction.manual ?? false;
   const description = t.bank_description?.trim() ?? "";
 
+  const heading = "tw:m-0 tw:text-xs tw:font-semibold tw:text-muted-foreground";
+  const quiet = "tw:m-0 tw:text-muted-foreground";
+
+  const approvable = needsApprove(ruleRow(t, false));
+  const splittable = !starting && p.onSplit;
+  const quieter = !starting && !!description && description !== t.payee;
+  const deletable = t.hand_entered && t.cleared !== "reconciled";
+  // On a phone the keys aren't named on the buttons, and they're a finger tall.
+  const actions = (approvable || splittable) && (
+    <div className="tw:flex tw:gap-2">
+      {approvable && (
+        <Button variant="primary" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Approve" onClick={p.onApprove}>
+          Approve
+          {!p.full && (
+            <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
+              A
+            </Kbd>
+          )}
+        </Button>
+      )}
+      {splittable && (
+        <Button variant="outline" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Split" onClick={p.onSplit!}>
+          Split
+          {!p.full && <Kbd aria-hidden="true">S</Kbd>}
+        </Button>
+      )}
+    </div>
+  );
+  const close = (
+    <Button variant="icon" size="control" className={p.full ? "close tw:w-11 tw:px-0" : "close tw:-mr-2 tw:w-8 tw:px-0"} aria-label={p.full ? "Back" : "Close"} title="Close (Esc)" onClick={p.onClose}>
+      <svg className="x" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+      <svg className="back" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </svg>
+    </Button>
+  );
+
   return (
-    <aside className="tx-detail" aria-label="Transaction details">
-      <header>
-        <div className="grow">
-          <div className="when">
+    <aside className={p.full ? "tx-detail full" : "tx-detail"} aria-label="Transaction details">
+      {p.full && <div className="tw:-m-4 tw:mb-0 tw:flex tw:h-14 tw:flex-none tw:items-center tw:border-b tw:border-border tw:bg-sidebar tw:px-1">{close}</div>}
+      <header className="tw:flex tw:items-start tw:gap-2">
+        <div className="tw:min-w-0 tw:flex-1">
+          <h2 className="tw:m-0 tw:text-xl tw:font-bold tw:[overflow-wrap:anywhere]">{payeeName(t)}</h2>
+          <div className="tw:text-xs tw:text-muted-foreground">
             {showDate(t.date)} · {t.account}
           </div>
-          <h2 className="who">{payeeName(t)}</h2>
-          <div className={`big ${t.amount < 0 ? "neg" : "pos"}`}>{money(t.amount)}</div>
         </div>
-        <button className="close" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
-          <svg className="x" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-          <svg className="back" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 12H5M11 6l-6 6 6 6" />
-          </svg>
-        </button>
+        <div className={cn("tw:text-xl tw:font-bold tw:whitespace-nowrap tw:tabular-nums", t.amount < 0 ? "tw:text-destructive" : "tw:text-success")}>{money(t.amount)}</div>
+        {!p.full && close}
       </header>
 
       {gone ? (
@@ -110,87 +151,66 @@ export function TransactionDetail(p: {
         </div>
       ) : (
         <>
-          <section>
-            <h3>Yours</h3>
+          <section className="tw:flex tw:flex-col tw:gap-1">
             <PayeeField t={t} run={run} readOnly={starting || !canEdit} />
             {/* A tracking account takes no category; a linked transfer still says so here. */}
             {(!t.tracking || t.transfer_peer_id || starting) && (
-              <div className="field">
-                <span className="k">Category</span>
-                <span className="v">
-                  {canEdit ? (
-                    <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} />
-                  ) : t.is_starting_balance ? (
-                    "Starting balance"
-                  ) : t.transfer_peer_id ? (
-                    `Transfer · ${t.transfer_account}`
-                  ) : t.splits.length ? (
-                    `Split into ${t.splits.length} · ${t.splits.map((x) => x.category ?? "?").join(" · ")}`
-                  ) : (
-                    p.categories.find((c) => c.id === t.category_id)?.name ?? "Uncategorized"
-                  )}
-                </span>
-              </div>
+              <Field label="Category">
+                {canEdit ? (
+                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} />
+                ) : (
+                  <span className="tw:px-2">
+                    {t.is_starting_balance
+                      ? "Starting balance"
+                      : t.transfer_peer_id
+                        ? `Transfer · ${t.transfer_account}`
+                        : t.splits.length
+                          ? `Split into ${t.splits.length} · ${t.splits.map((x) => x.category ?? "?").join(" · ")}`
+                          : p.categories.find((c) => c.id === t.category_id)?.name ?? "Uncategorized"}
+                  </span>
+                )}
+              </Field>
             )}
             <fieldset className="plain" disabled={!canEdit}>
               <MemoField t={t} run={run} />
             </fieldset>
-            <div className="field">
-              <span className="k">Status</span>
-              <span className="v">
-                {t.approved && !t.changed_by_bank && !t.needs_review ? (
-                  <b className="good">Approved</b>
-                ) : t.tracking && !needsApprove(ruleRow(t, false)) && !blocked(ruleRow(t, false)) ? (
-                  // A transfer or duplicate question is asked on the row itself; Approve wouldn't answer it.
-                  t.to_review ? <b>To review</b> : <span className="muted">Nothing to review</span>
-                ) : (
-                  <>
-                    <b>To review</b>{" "}
-                    {canEdit && (
-                      <button className="small" onClick={p.onApprove}>
-                        Approve
-                      </button>
-                    )}
-                  </>
-                )}
-                {t.pending && <span className="tag">Pending</span>}
-                {cleared === "reconciled" && <span className="tag">Reconciled</span>}
+            <Field label="Bank">
+              <span className="tw:px-2">
+                <ClearedMark t={t} run={run} />
               </span>
-            </div>
+              {t.cleared === "reconciled" && <span>Reconciled</span>}
+            </Field>
           </section>
 
-          <section className="downloaded">
-            <div className="head">
-              <h3>As downloaded</h3>
-              <span className="muted">Never changed by gmoney</span>
-            </div>
-            {!detail && !failed && <p className="muted">Loading…</p>}
-            {failed && <p className="muted">Couldn't load the details: {failed}</p>}
-            {detail && starting && <p>gmoney added this so your balance matched the bank's when the account was first imported.</p>}
-            {detail && !starting && records.length === 0 && (manual ? <p>Added by you. Nothing was downloaded for this one.</p> : <p>The downloaded record for this row is no longer stored.</p>)}
+          <section className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-background tw:p-3">
+            <h3 className={heading}>As downloaded</h3>
+            {!detail && !failed && <p className={quiet}>Loading…</p>}
+            {failed && <p className={quiet}>Couldn't load the details: {failed}</p>}
+            {detail && starting && <p className="tw:m-0">gmoney added this so your balance matched the bank's when the account was first imported.</p>}
+            {detail && !starting && records.length === 0 && <p className="tw:m-0">{manual ? "Added by you. Nothing was downloaded for this one." : "The downloaded record for this row is no longer stored."}</p>}
             {primary && <Primary r={primary} />}
             {others.map((r) => (
-              <div key={r.id} className="also">
+              <div key={r.id} className="tw:text-xs tw:text-secondary-foreground">
                 Also in {r.sourceLabel}, imported {showDate(r.importedAt)}
                 {r.gone ? " (gone)" : ""}
               </div>
             ))}
             {records.length > 0 && (
-              <button className="link strong" aria-expanded={everything} onClick={() => setEverything(!everything)}>
+              <Button variant="link" className="tw:self-start" aria-expanded={everything} onClick={() => setEverything(!everything)}>
                 {everything ? "Hide everything the bank sent" : "Show everything the bank sent"}
-              </button>
+              </Button>
             )}
             {everything && records.map((r) => <Everything key={r.id} r={r} />)}
           </section>
 
-          <section className="history">
-            <h3>History</h3>
-            {detail?.historyCut && <p className="muted">Older entries not shown</p>}
-            {detail && detail.history.length === 0 && <p className="muted">Nothing recorded yet.</p>}
+          <section className="history tw:flex tw:flex-col tw:gap-2">
+            <h3 className={heading}>History</h3>
+            {detail?.historyCut && <p className={quiet}>Older entries not shown</p>}
+            {detail && detail.history.length === 0 && <p className={quiet}>Nothing recorded yet.</p>}
             {detail?.history.map((e, i) => (
-              <div key={`${e.seq}-${i}`} className="line">
-                <span className="at">{showDate(e.at)}</span>
-                <span>
+              <div key={`${e.seq}-${i}`} className="tw:flex tw:gap-2">
+                <span className="tw:w-[88px] tw:flex-none tw:text-muted-foreground tw:tabular-nums">{showDate(e.at)}</span>
+                <span className="tw:min-w-0 tw:[overflow-wrap:anywhere]">
                   {sentence(e)}
                   {e.via && <span className="via"> via {tokenNames.get(e.via) ?? "an API token"}</span>}
                 </span>
@@ -198,55 +218,57 @@ export function TransactionDetail(p: {
             ))}
           </section>
 
-          {canEdit && <div className="actions">
-            {!starting && description && description !== t.payee && (
-              <button className="outline" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
-                Use the bank's description as payee
-              </button>
-            )}
-            {!starting && p.onSplit && (
-              <button className="quiet" onClick={p.onSplit}>
-                Split
-              </button>
-            )}
-            {t.hand_entered && t.cleared !== "reconciled" && (
-              <button
-                className="quiet danger"
-                onClick={async () => {
-                  // No question first: the toast offers Undo (and so does Ctrl+Z).
-                  const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${t.payee ?? "the transaction"}`);
-                  if (r) p.onClose();
-                }}
-              >
-                Delete transaction
-              </button>
-            )}
-          </div>}
+          {canEdit && (
+            <>
+              {!p.full && actions}
+              {(quieter || deletable) && (
+                <div className="tw:flex tw:flex-col tw:gap-2">
+                  {quieter && (
+                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
+                      Use the bank's description as payee
+                    </Button>
+                  )}
+                  {deletable && (
+                    <Button
+                      variant="ghost"
+                      size="control"
+                      className="tw:text-destructive"
+                      onClick={async () => {
+                        // No question first: the toast offers Undo (and so does Ctrl+Z).
+                        const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${t.payee ?? "the transaction"}`);
+                        if (r) p.onClose();
+                      }}
+                    >
+                      Delete transaction
+                    </Button>
+                  )}
+                </div>
+              )}
+              {p.full && actions && <div className="tw:sticky tw:-bottom-4 tw:-mx-4 tw:-mb-4 tw:mt-auto tw:border-t tw:border-border tw:bg-card tw:p-4">{actions}</div>}
+            </>
+          )}
         </>
       )}
     </aside>
   );
 }
 
-function Row({ k, children }: { k: string; children: ReactNode }) {
-  return (
-    <div className="field">
-      <span className="k">{k}</span>
-      <span className="v">{children}</span>
-    </div>
-  );
-}
-
 function Primary({ r }: { r: DetailRecord }) {
+  const label = "tw:text-muted-foreground";
   return (
     <>
-      <div className="mono">{r.description ?? "(no description)"}</div>
-      <Row k="Amount">{money(r.amount)}</Row>
-      <Row k={r.pending ? "Pending" : "Posted"}>{showDate(r.date)}</Row>
-      <Row k="From">
-        {r.sourceLabel}
-        {r.gone && <span className="tag">Gone</span>}
-      </Row>
+      <div className="mono tw:text-xs">{r.description ?? "(no description)"}</div>
+      <div className="tw:grid tw:grid-cols-[76px_1fr] tw:gap-x-2 tw:gap-y-1">
+        <span className={label}>{r.pending ? "Pending" : "Posted"}</span>
+        <span>{showDate(r.date)}</span>
+        <span className={label}>Amount</span>
+        <span>{money(r.amount)}</span>
+        <span className={label}>From</span>
+        <span className="tw:[overflow-wrap:anywhere]">
+          {r.sourceLabel}
+          {r.gone && <span className="tag">Gone</span>}
+        </span>
+      </div>
     </>
   );
 }
@@ -332,42 +354,42 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
       run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => `Renamed to ${text}. Future "${t.bank_description}" rows will use it${res?.alsoUpdated ? `; also updated ${res.alsoUpdated} waiting for review` : ""}.`);
   };
   return (
-    <div className="field">
-      <span className="k">Payee</span>
-      <span className="v">
-        {editing ? (
-          <input
-            autoFocus
-            aria-label="Payee"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onBlur={save}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur(); // one save path: blur
-              else if (e.key === "Escape") {
-                cancelled.current = true;
-                setText(t.payee ?? "");
-                setEditing(false);
-                e.stopPropagation();
-              }
-            }}
-          />
-        ) : readOnly ? (
-          payeeName(t)
-        ) : (
-          <button
-            className="link"
-            onClick={() => {
-              cancelled.current = false; // an earlier Escape unmounted the input without a blur to reset it
-              setEditing(true);
-            }}
-            title="Click to rename"
-          >
-            {payeeName(t)}
-          </button>
-        )}
-      </span>
-    </div>
+    <Field label="Payee">
+      {editing ? (
+        <input
+          autoFocus
+          aria-label="Payee"
+          className="tw:h-7 tw:w-full tw:min-w-0 tw:py-0"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur(); // one save path: blur
+            else if (e.key === "Escape") {
+              cancelled.current = true;
+              setText(t.payee ?? "");
+              setEditing(false);
+              e.preventDefault(); // a dialog around it stays open
+              e.stopPropagation();
+            }
+          }}
+        />
+      ) : readOnly ? (
+        <span className="tw:px-2">{payeeName(t)}</span>
+      ) : (
+        <button
+          type="button"
+          className={cn(CONTROL, SETTLED)}
+          onClick={() => {
+            cancelled.current = false; // an earlier Escape unmounted the input without a blur to reset it
+            setEditing(true);
+          }}
+          title="Click to rename"
+        >
+          <span className="tw:truncate">{payeeName(t)}</span>
+        </button>
+      )}
+    </Field>
   );
 }
 
@@ -375,10 +397,10 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
 function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [t.id]);
-  if (t.is_starting_balance) return <span className="muted">Starting balance</span>;
+  if (t.is_starting_balance) return <span className="tw:px-2 tw:text-muted-foreground">Starting balance</span>;
   if (t.transfer_peer_id)
     return (
-      <span>
+      <span className="tw:px-2">
         Transfer · {t.transfer_account}{" "}
         <button className="link" onClick={() => run({ type: "unlinkTransfer", id: t.id }, "Unlinked. Both rows now need a category.")} title="Not a transfer between these two: unlink both sides">
           Unlink
@@ -387,7 +409,7 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx
     );
   if (t.splits.length)
     return (
-      <>
+      <span className="tw:px-2">
         Split into {t.splits.length} · {t.splits.map((x) => x.category ?? "?").join(" · ")}
         {onSplit && (
           <button className="link" onClick={onSplit}>
@@ -395,13 +417,15 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx
             Edit
           </button>
         )}
-      </>
+      </span>
     );
   const cat = categories.find((c) => c.id === t.category_id);
+  const guessed = t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
-    <span className="cat-wrap">
-      <button data-picker-toggle className="cat-button" onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Change the category"}>
-        {cat ? shortCategoryLabel(cat) : "Uncategorized"}
+    <span className="cat-wrap tw:w-full">
+      <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
+        {guessed && <SourceMark source={t.category_source!} />}
+        <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Choose"}</span>
       </button>
       {picking && (
         <CategoryPicker
@@ -457,13 +481,11 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
     if (r !== undefined) setDraft(null);
   };
   return (
-    <div className="field">
-      <span className="k">Memo</span>
-      <span className="v">
+    <Field label="Memo">
         <textarea
           aria-label="Memo"
           rows={1}
-          placeholder="Add a memo"
+          placeholder="Add"
           maxLength={500}
           value={draft ?? t.memo ?? ""}
           onChange={(e) => setDraft(e.target.value)}
@@ -474,13 +496,13 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
               e.currentTarget.blur();
             } else if (e.key === "Escape") {
               cancelled.current = true;
+              e.preventDefault(); // a dialog around it stays open
               e.stopPropagation();
               e.currentTarget.blur();
             }
           }}
         />
-      </span>
-    </div>
+    </Field>
   );
 }
 

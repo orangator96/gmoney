@@ -31,5 +31,6 @@ export { importedHint, importedCategory, type ImportHint } from "./import-hints.
 export { LOCAL_AI, LOCAL_AI_KEYS, localAiOn, type LocalAiKey } from "./local-ai.ts";
 export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike, findLookalikeByName, proposeLookalike, type Lookalike, type LookalikeKind } from "./lookalike.ts";
 export { mergePayees } from "./payee-merge.ts";
+export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
 export { BULK_MAX } from "./bulk-edit.ts";
 export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";

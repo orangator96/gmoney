@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Modal } from "./ui/modal.tsx";
 import { AuthError, auth, deviceLabel, noPasskeysReason, passkeysAvailable, passwordAdvice, type SetupDone, type SetupTicket } from "./auth.ts";
 import { momentText } from "./dates.ts";
 import { SaveRecoveryCodes } from "./RecoveryCodes.tsx";
@@ -286,9 +287,10 @@ export function SignIn({ onDone, onReset, onInvite, overlay }: { onDone: () => v
     </>
   );
   return overlay ? (
-    <div className="auth-overlay">
+    // A dialog like any other, locked: opened last, so it's over whatever was open when the session ended.
+    <Modal label="You were signed out" className="auth-overlay" locked onClose={() => {}}>
       <Page glen="wave">{body}</Page>
-    </div>
+    </Modal>
   ) : (
     <Page glen="wave">{body}</Page>
   );

@@ -107,6 +107,20 @@ const RULES: Record<string, Record<string, Rule>> = {
   },
   import_category_settings: { key: "keep", label: "text", mode: "keep", created_at: "stamp", updated_at: "stamp", version: "keep" },
   import_category_maps: { id: "keep", key: "keep", source_category: "text", category_id: "keep", created_at: "stamp", updated_at: "stamp", version: "keep" },
+  retail_orders: {
+    id: "keep", retailer: "keep", order_ref: "id", date: "date", total: "amount", tax: "amount", shipping: "amount", gift_card: "amount",
+    refunded: "amount", digital: "keep", cancelled: "keep", last4: "id", status: "keep", source_rows: "null", batch_id: "keep", created_at: "stamp",
+    updated_at: "stamp", version: "keep",
+  },
+  retail_items: {
+    id: "keep", order_id: "keep", product_ref: "id", name: "text", quantity: "keep", amount: "amount", total: "amount",
+    ship_date: "date", shipment_ref: "id", returned: "keep",
+  },
+  retail_charges: {
+    id: "keep", retailer: "keep", order_id: "keep", date: "date", amount: "amount", last4: "id", kind: "keep", transaction_id: "keep",
+    state: "keep", score: "keep", reasons: "text", proposal_id: "keep", batch_id: "keep", created_at: "stamp", updated_at: "stamp",
+    version: "keep",
+  },
 };
 
 /** Keys inside JSON whose values are structure, not personal: kept as they are. */
@@ -116,8 +130,8 @@ const SAFE_KEYS = new Set(
    user_touched transfer_like changed_by_bank is_starting_balance invert version sort sort_order hidden category_confidence
    match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by`.split(/\s+/).filter(Boolean),
 );
-const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit)s?$/i;
-const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key)$/i;
+const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|refunded)s?$/i;
+const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key|order_ref|product_ref|shipment_ref)$|^(order ?id|asin)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_SOURCE = /^file:[a-z]+:[0-9a-f-]{36}$/i;
 
@@ -289,6 +303,8 @@ function scrubJson(s: Scrubber, uid: (v: string) => string, v: unknown, key: str
   // A provider's sealed API key must never travel, wherever it shows up.
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "api_key_enc").map(([k, x]) => [k, scrubJson(s, uid, x, k)]));
   if (SAFE_KEYS.has(key)) return v;
+  // A store's rows as received: amounts under headers of its own, so none of it travels.
+  if (key === "source_rows") return null;
   if (typeof v === "number") {
     if (AMOUNT_KEY.test(key)) return Number.isInteger(v) ? s.money(v) : s.money(Math.round(v * 100)) / 100;
     // Unix times (seconds or milliseconds), as SimpleFIN sends them.

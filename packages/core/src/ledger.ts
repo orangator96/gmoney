@@ -38,7 +38,7 @@ export const TX_BANK_FIELDS = ["date", "amount", "bank_description", "pending"] 
 type SubscriberHandler = (events: LedgerEvent[], ledger: Ledger) => void;
 
 /** Tables whose version `updateRow` raises. A test fails for a table with a version column that isn't covered. */
-const VERSIONED = new Set(["transactions", "accounts", "categories", "payees", "proposals", "import_profiles", "ai_providers", "ai_features"]);
+const VERSIONED = new Set(["transactions", "accounts", "categories", "payees", "proposals", "import_profiles", "ai_providers", "ai_features", "retail_orders", "retail_charges"]);
 
 /**
  * The ledger core. Owns all transaction data. Every change goes through a command,
