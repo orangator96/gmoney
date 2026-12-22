@@ -33,11 +33,21 @@ interface WayResult {
   similarCount?: number;
   /** why there's no pick */
   why?: "no_match" | "no_history" | "off" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
-  /** what stopped it: rows so far and the minimum, or the best category it wasn't sure of */
+  /** what stopped similar; which fields are set is in the table below */
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
 compareGuesses(id: string): WayResult[] | undefined   // undefined: no such row
 ```
+
+| `why` | When | `detail` |
+| --- | --- | --- |
+| `no_match` | rule: none matches with a visible category; inflow: not money into an on-budget cash account; imported: no mapped category; similar: every category it learned is hidden | none |
+| `no_history` | history: the payee has no default, or its default is hidden | none |
+| `off` | similar is switched off in Settings | none |
+| `too_few_rows` | similar: fewer approved rows than it needs | `have`, `need`: rows |
+| `too_few_similar` | similar: too few rows like this one | `have`, `need`: rows |
+| `not_sure` | similar: the best category is under the limit | `categoryId`, `confidence` and `need`, both 0 to 1 |
+| `no_suggestion` | model: no category proposal | none |
 
 Rules:
 
@@ -79,8 +89,10 @@ In the details panel, after History:
 - Names: Rule, Money in, Last time, From the file, Similar rows, Glen.
 - A pick is the category's short label, with the full path in its `title`. Similar adds a second line, "94%, 12 rows".
 - No pick is quiet text: "No match", "No history", "Off", "No suggestion", "Too few approved rows" with "18 of 30" under it, "Too few similar rows" with
-  "2 of 3", "Not sure enough" with "Dining out 62%, needs 80%".
-- If the way that was used would now pick something else, or nothing, its second line says "Was Dining out".
+  "2 of 3", "Not sure enough" with "Dining out 62%, needs 80%". The numbers come from `detail`, never
+  from a constant in the web app.
+- If the way that was used would now pick something else, or nothing, a line under it says "Was Dining out" (the row's category). For similar
+  it takes the place of the second line, which moves to the `title`.
 - Loading: "Loading…". A failure: "Couldn't load the guesses", and the rest of the panel stays.
 - On a phone it's the same box in the full-screen details, with 44px targets.
 - No keyboard shortcut and no setting. Nothing on it changes the row.
@@ -100,12 +112,13 @@ It crosses three modules, so it's two pull requests:
 
 - **Storing every way's answer when a row is imported.** It would need a table and go stale; asking again is quick and needs none.
 - **Applying a pick from the list.** The category picker already does that, and this would become a second way to categorize.
-- **Replaying the ledger as it was on the day of the guess.** The eval (`gmoney ai eval --feature categorize`) already measures the guessers over time.
+- **Replaying the ledger as it was on the day of the guess.** The eval (`gmoney ai eval --feature categorize`) already measures history and similar rows over time.
 
 ## Tests
 
 1. A row matched by several ways lists each pick in order, with `used` on the row's source.
-2. `categorize` gives the same results as before (its existing tests, unchanged), and `gmoney ai eval --feature categorize` the same numbers.
+2. `categorize` gives the same results as before (its existing tests, unchanged, plus one row for each way that checks the order). `gmoney ai eval --feature
+   categorize` keeps its numbers, which covers `SimilarModel.guess` but not `categorize` itself.
 3. An approved row isn't its own evidence: a payee's only approved row gives `no_history`, and similar counts one row fewer than with it.
 4. Each `why`, with its `detail`: exactly 29 and 30 approved rows, 2 and 3 similar rows, just under the confidence limit, switched off.
 5. A user-chosen category marks nothing as used. A used way that now answers differently is still marked.

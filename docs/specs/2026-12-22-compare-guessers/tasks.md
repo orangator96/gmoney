@@ -10,6 +10,7 @@ Spec: [spec.md](spec.md). Two pull requests, in this order.
 - [ ] `apps/server/src/app.ts`: `GET /transactions/:id/guesses`
 - [ ] Tests 1 to 9
 - [ ] `packages/core/CLAUDE.md` (the read helper, and that a row is never its own evidence)
+- [ ] `docs/DESIGN.md`, "Decided against": the spec's first two
 
 ## 2. Screen (after the mockup is approved and the new details panel is merged)
 
