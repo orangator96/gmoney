@@ -24,6 +24,7 @@ export interface RowHandlers {
   details: (id: string) => void;
   pick: (t: Tx, categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
   /** Mark the row as a transfer with another account (picked from the category picker). */
+  skip: (t: Tx, next: boolean) => void;
   transfer: (t: Tx, accountId: string, opts: { approve: boolean; next?: boolean }) => void;
   approve: (t: Tx) => void;
 }
@@ -119,13 +120,14 @@ export const Row = memo(function Row(p: {
   const rule = ruleRow(t, false);
   const waiting = needsApprove(rule) || blocked(rule);
   const done = t.approved || (t.tracking && !waiting);
-  const tone = cn(p.cursor && "tw:bg-sidebar-accent", t.pending && "tw:text-muted-foreground");
+  const { questions, decision } = rowAsks({ ...p, canEdit });
+  // A row with something to decide is tinted along with its line, so it's clear which row the line is about.
+  const tone = cn(decision && "tw:bg-warning-soft", p.cursor && "tw:bg-sidebar-accent", t.pending && "tw:text-muted-foreground");
   const cell = cn("tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:align-middle tw:text-sm", p.compact ? "tw:h-8 tw:py-0" : "tw:h-[45px] tw:py-1", tone);
 
-  const { questions, decision } = rowAsks({ ...p, canEdit });
   /** A line under the row starts at the payee and belongs to the row above it: no rule between them. */
-  const line = (className: string, body: ReactNode, warn = false) => {
-    const td = cn("tw:border-0 tw:px-2 tw:pt-0 tw:pb-2", tone, warn && "tw:bg-warning-soft");
+  const line = (className: string, body: ReactNode) => {
+    const td = cn("tw:border-0 tw:px-2 tw:pt-0 tw:pb-2", tone);
     return (
       <tr className={className} onClick={() => h.cursor(t.id)}>
         <td className={td} />
@@ -176,7 +178,7 @@ export const Row = memo(function Row(p: {
           {!p.compact && t.bank_description && <div className="bank tw:truncate tw:text-xs tw:text-muted-foreground">{t.bank_description}</div>}
         </td>
         <td className={cn(cell, "cat-cell tw:relative")}>
-          <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+          <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
         </td>
         {p.showAccount && <td className={cn(cell, "acct tw:truncate", !t.pending && "tw:text-muted-foreground")}>{t.account}</td>}
         <td className={cn(cell, "amt tw:text-right tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>
@@ -205,7 +207,7 @@ export const Row = memo(function Row(p: {
         )}
       </tr>
       {questions && line("question", <div className="tw:flex tw:flex-col tw:gap-1">{questions}</div>)}
-      {decision && line("decision", <QuestionLine>{decision}</QuestionLine>, true)}
+      {decision && line("decision", <QuestionLine>{decision}</QuestionLine>)}
       {p.splitting && (
         <tr className="split-row">
           <td className="tw:border-t tw:border-b-0 tw:border-border" colSpan={cols}>

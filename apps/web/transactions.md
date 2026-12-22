@@ -18,6 +18,9 @@
 
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, approve in the same motion, only visible rows drawn. A row
   click only moves the cursor; D or the details button opens the details panel.
+- A row is approved only by a deliberate act. The category picker opens with nothing chosen (Enter closes it, Tab goes on), and
+  choosing "Uncategorized", there or for many rows, never approves. Picking the first option by default once approved rows
+  people only tabbed past.
 - In the category picker Tab completes the highlighted category's path, so a subcategory's name can be typed straight after it, and
   a second Tab picks and moves to the next row. Enter stays the one-key pick.
 - Guesses are shown with where they came from: ↺ last time, § a rule, ↧ imported, gold ✦ Glen (a model or similar rows). There is no separate suggestions
