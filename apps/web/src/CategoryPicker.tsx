@@ -74,7 +74,8 @@ function NewCategoryStep(p: {
 }
 
 /**
- * Type to filter, arrows to choose. Until something is typed, arrowed to or pointed at, nothing is chosen: Enter closes and
+ * Type to filter, arrows to choose. Until something is typed or arrowed to, or the mouse moves over an option (a mouse resting where the list
+ * opens doesn't count), nothing is chosen: Enter closes and
  * Tab goes on to the next row, so passing through approves nothing. Choosing "Uncategorized" never approves. Enter picks and approves. Tab writes the highlighted category's path into the box, ready
  * for a subcategory's name; Tab again picks, approves and goes to the next row (as does Tab on a choice with no path).
  * Shift+Enter picks without approving, Escape closes. When the typed text matches no category, the last row is
@@ -191,7 +192,7 @@ export function CategoryPicker(p: {
                 Transfer between your accounts
               </li>
             )}
-            <li role="option" aria-selected={!untouched && i === hi} className={`${!untouched && i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseEnter={() => { setHi(i); setMoved(true); }} onMouseDown={(e) => {
+            <li role="option" aria-selected={!untouched && i === hi} className={`${!untouched && i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseMove={() => { setHi(i); setMoved(true); }} onMouseDown={(e) => {
               e.preventDefault();
               choose(i, { approve: true });
             }}>
@@ -200,7 +201,7 @@ export function CategoryPicker(p: {
           </Fragment>
         ))}
         {canNew && parsed && (
-          <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseEnter={() => { setHi(options.length); setMoved(true); }} onMouseDown={(e) => {
+          <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseMove={() => { setHi(options.length); setMoved(true); }} onMouseDown={(e) => {
             e.preventDefault();
             choose(options.length, { approve: true });
           }}>

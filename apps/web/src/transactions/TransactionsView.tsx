@@ -482,7 +482,8 @@ export function TransactionsView(p: {
         setSel(NO_SELECTION);
         setPicking(null);
       }
-    } else if (k === "a" && checkedCount) approveChecked();
+    } else if ((k === "a" || k === "Enter") && e.repeat) return; // a key held a moment too long approves nothing more
+    else if (k === "a" && checkedCount) approveChecked();
     else if (!t) return;
     else if (k === "a" || k === "Enter") approveOne(t);
     else if (k === "c" && pickableTx(t)) setPicking(t.id);

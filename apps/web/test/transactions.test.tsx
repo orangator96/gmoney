@@ -417,3 +417,15 @@ it("says what the bank changed under the row, with Approve", async () => {
   fireEvent.click(underRow("Corner Grocer").getByRole("button", { name: "Approve" }));
   await sent({ type: "approve", id: "t1", version: 1 });
 });
+
+it("approves nothing from a mouse resting on the picker, or a key held down", async () => {
+  rows = [uncategorized("t1", "Corner Grocer")];
+  await open();
+  press("j");
+  press("c");
+  fireEvent.mouseEnter(screen.getByRole("option", { name: "Eating out" }));
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Enter" });
+  for (const key of ["Enter", "a"]) fireEvent.keyDown(document.body, { key, repeat: true });
+  await settle();
+  expect(commands).toEqual([]);
+});
