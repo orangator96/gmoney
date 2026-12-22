@@ -36,8 +36,9 @@ Transactions add row, add form, filter popovers and picker still take their look
 - A screen puts its own buttons in the phone's bar with `createPortal` into the two slots of `PhoneBarContext` (`phoneBar.ts`): one takes the
   title's place, one follows Undo.
 - A dialog is `ui/modal.tsx` (the browser's `<dialog>`), or `Dialog.tsx` for a titled box. Something inside that uses Escape itself calls
-  `preventDefault`, or the dialog closes too. The toast is a popover so it shows over an open dialog. A few older dialogs are still a
-  `div.modal-backdrop`; move one over when you work on it.
+  `preventDefault`, or the dialog closes too. Everything outside a modal dialog is inert, so `App.tsx` renders the toast into the dialog on top
+  (`useTopModal`), and the signed-out screen is a locked `Modal`, over whatever was open. A few older dialogs are still a `div.modal-backdrop`;
+  move one over when you work on it.
 
 ## Read when the job touches it
 

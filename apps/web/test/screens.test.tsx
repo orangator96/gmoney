@@ -615,6 +615,39 @@ describe("on a phone", () => {
     expect(fireEvent.keyDown(memo, { key: "Escape" })).toBe(false);
   });
 
+  it("uses Escape up in the payee box, the user menu and an account's name, so nothing closes behind them", async () => {
+    windowWidth(390);
+    render(
+      <UserContext.Provider value={{ id: "u1", name: "Alex", serverOwner: true }}>
+        <App />
+      </UserContext.Provider>,
+    );
+    await screen.findByRole("heading", { name: "Keeping an eye on your money" });
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const details = within(screen.getByRole("dialog", { name: "Transaction details" }));
+    fireEvent.click(details.getByRole("button", { name: "Corner Grocer" }));
+    expect(fireEvent.keyDown(details.getByRole("textbox", { name: "Payee" }), { key: "Escape" })).toBe(false);
+    fireEvent.click(details.getByRole("button", { name: "Back" }));
+
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("button", { name: "Edit" }));
+    expect(fireEvent.keyDown(menu().getAllByRole("textbox")[0], { key: "Escape" })).toBe(false);
+    fireEvent.click(menu().getByRole("button", { name: /Alex/ }));
+    expect(fireEvent.keyDown(menu().getByRole("menu"), { key: "Escape" })).toBe(false);
+    expect(menu().queryByRole("menu")).toBeNull();
+  });
+
+  it("puts the toast inside the dialog that's open, where its button can be tapped", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const dialog = screen.getByRole("dialog", { name: "Transaction details" });
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Use the bank's description as payee" })));
+    expect(document.querySelector(".toast")?.closest("dialog")).toBe(dialog);
+  });
+
   it("lists the rows without a table or checkboxes, and approves all from a line of its own", async () => {
     await toTransactions();
     expect(document.querySelector("table")).toBeNull();
