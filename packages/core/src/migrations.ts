@@ -621,14 +621,16 @@ CREATE INDEX idx_retail_charges_tx ON retail_charges(transaction_id);`,
 );
 CREATE UNIQUE INDEX idx_retail_charge_items ON retail_charge_items(charge_id, item_id);
 CREATE INDEX idx_retail_charge_items_item ON retail_charge_items(item_id);
+-- One row for each product a charge taught. charge_id has no foreign key: what the user taught outlives the charge.
 CREATE TABLE retail_product_categories (
   id TEXT PRIMARY KEY,
   retailer TEXT NOT NULL,
   product_key TEXT NOT NULL,
   category_id TEXT NOT NULL REFERENCES categories(id),
-  count INTEGER NOT NULL DEFAULT 1,
-  last_used TEXT NOT NULL
+  charge_id TEXT NOT NULL,
+  taught_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(retailer, product_key);`,
+CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(charge_id, product_key);
+CREATE INDEX idx_retail_product_categories_key ON retail_product_categories(retailer, product_key);`,
   },
 ];

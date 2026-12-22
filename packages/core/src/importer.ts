@@ -1,4 +1,4 @@
-import { hasOrderSuggestion } from "./retail-settle.ts";
+import { hasOrderSuggestion, releaseTransaction } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -714,6 +714,7 @@ function cleanupPending(ctx: Ctx, accountId: string, window: { start: string; en
       continue;
     }
     if (!tx.user_touched) {
+      releaseTransaction(ctx.ledger, tx.id);
       ctx.ledger.updateRow("transactions", tx.id, { deleted: 1 }, "transaction.removed", { extra: { reason: "pending_disappeared" } });
       if (tx.transfer_peer_id) unlink(ctx, tx);
       closeSuggestions(ctx, tx.id);
@@ -733,6 +734,7 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string) {
     ctx.ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "pending-replaced" }, "record.relinked");
   }
   ctx.ledger.updateRow("match_suggestions", suggestionId, { status: "accepted" }, "suggestion.auto_accepted");
+  releaseTransaction(ctx.ledger, dropId);
   ctx.ledger.updateRow("transactions", dropId, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
   closeSuggestions(ctx, dropId);
   ctx.newTx.splice(ctx.newTx.indexOf(dropId), 1);

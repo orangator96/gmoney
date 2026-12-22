@@ -62,7 +62,7 @@ const NOT_ABOUT_A_TRANSACTION = `
   payee.alias_merged payee.created payee.merged payee.renamed retail.imported retail_charge.added retail_charge.removed
   retail_charge.updated retail_charge_item.added retail_charge_item.removed retail_item.added retail_item.removed
   retail_order.added retail_order.updated retail_product.category_moved retail_product.learned retail_product.removed
-  retail_product.updated rule.category_moved rule.created rule.payee_merged
+  rule.category_moved rule.created rule.payee_merged
   source.created source.sync_failed source.synced source_account.linked source_account.unlinked split.added
   split.category_moved split.deleted_with_account split.removed suggestion.accepted suggestion.auto_accepted
   suggestion.created suggestion.deleted_with_account suggestion.rejected suggestion.superseded

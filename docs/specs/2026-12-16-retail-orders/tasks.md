@@ -27,6 +27,7 @@ import-loop build (`docs/specs/2026-12-22-core-import-loop`), which moves the fi
 Known gaps:
 - The parser drops cancelled rows, so a cancellation that only a newer zip shows is lost; only the extension's orders
   file sets `cancelled`.
+- A refund's suggestion uses the product's learned category now, not the categories the purchase was approved with.
 - A refund to a gift card can't be told from one to a card until the zip's disbursement type is stored (gift card
   account).
 - A suggestion for one item with no category yet has no proposal, so there is nothing to dismiss from To review; the

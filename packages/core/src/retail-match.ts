@@ -4,8 +4,8 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { descriptionKey } from "./payee.ts";
-import { proposeFromOrder, type OrderPart } from "./proposals.ts";
-import { chargeItemIds, daysAfter, ordersOfCharge, productKey, releaseCharge } from "./retail-settle.ts";
+import { proposeFromOrder, staleReason, type OrderPart } from "./proposals.ts";
+import { chargeItemIds, daysAfter, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge } from "./retail-settle.ts";
 import { PROPOSAL_LIMITS } from "./types.ts";
 
 /**
@@ -94,8 +94,8 @@ const clip = (text: string) => (text.length > PROPOSAL_LIMITS.memoMax ? `${text.
 
 /** The category of one item: what the user taught for the product, else a rule on its name, else the payee's usual one. */
 function itemCategory(db: Db, retailer: string, item: Row, rules: Row[], usual: string | null): string | null {
-  const learned = q.get(db, "SELECT category_id FROM retail_product_categories WHERE retailer = ? AND product_key = ?", retailer, productKey(item));
-  if (learned && categoryVisible(db, learned.category_id)) return learned.category_id as string;
+  const learned = learnedCategory(db, retailer, productKey(item));
+  if (learned && categoryVisible(db, learned)) return learned;
   const name = String(item.name).toUpperCase();
   const rule = rules.find((r) => {
     const pattern = String(r.pattern).toUpperCase();
@@ -135,10 +135,10 @@ export function suggestParts(db: Db, retailer: string, items: Row[], amount: num
 }
 
 /**
- * Keeps the offers that are the only explanation: their claim has one offer and their transaction one claim.
- * `overlap` also refuses two offers that would pay the same item.
+ * Keeps the offers that are the only explanation: their claim has one offer and their transaction one claim, and no
+ * other purchase offer would pay one of the same items.
  */
-function settle(offers: Offer[], overlap = false): { sure: Offer[]; unsure: Offer[] } {
+function settle(offers: Offer[], spends: (txId: string) => boolean): { sure: Offer[]; unsure: Offer[] } {
   const count = (key: (o: Offer) => string) => offers.reduce((m, o) => m.set(key(o), (m.get(key(o)) ?? 0) + 1), new Map<string, number>());
   const perTx = count((o) => o.txId);
   const perClaim = count((o) => o.claim);
@@ -146,7 +146,7 @@ function settle(offers: Offer[], overlap = false): { sure: Offer[]; unsure: Offe
   const unsure: Offer[] = [];
   for (const o of offers) {
     let one = perTx.get(o.txId) === 1 && perClaim.get(o.claim) === 1;
-    if (one && overlap) one = !offers.some((x) => x !== o && x.itemIds.some((i) => o.itemIds.includes(i)));
+    if (one && spends(o.txId)) one = !offers.some((x) => x !== o && spends(x.txId) && x.itemIds.some((i) => o.itemIds.includes(i)));
     (one ? sure : unsure).push(o);
   }
   return { sure, unsure };
@@ -177,67 +177,62 @@ function apply(ledger: Ledger, retailer: string, plan: { offer: Offer; tx: Tx }[
   const db = ledger.db;
   const key = (txId: string, amount: number, orderIds: string[], itemIds: string[]) => JSON.stringify([txId, amount, [...orderIds].sort(), [...itemIds].sort()]);
   const wanted = new Map(plan.map((p) => [key(p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
-  const stale = q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer).filter((c) => !wanted.delete(key(c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id))));
+  /** A suggestion that can no longer be accepted (its category was merged away or hidden) is made again. */
+  const outdated = (c: Row) => {
+    const p = c.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", c.proposal_id) : undefined;
+    return !!p && !!staleReason(ledger, p);
+  };
+  const stale = q
+    .all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)
+    .filter((c) => outdated(c) || !wanted.delete(key(c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id))));
   for (const c of stale) releaseCharge(ledger, c);
   for (const p of wanted.values()) link(ledger, retailer, p.offer, p.tx);
 }
 
 function matchRetailer(ledger: Ledger, retailer: string, names: string[]): AmbiguousMatch[] {
   const db = ledger.db;
-  const orders = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' AND (status = 'open' OR refunded > 0) ORDER BY date, order_ref", retailer);
+  // Orders accepted charges cover are done with, unless money came back.
+  const orders = q
+    .all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer)
+    .filter((o) => o.refunded > 0 || !orderMatched(db, o.id));
   const reported = q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'reported' AND state != 'accepted' AND amount > 0", retailer);
   const ambiguous: AmbiguousMatch[] = [];
   const plan: { offer: Offer; tx: Tx }[] = [];
   if (!orders.length && !reported.length && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) return ambiguous;
   const since = [...orders, ...reported].reduce((min, x) => (x.date < min ? (x.date as string) : min), "9999-12-31");
-  let txs = candidates(db, names, since);
+  const txs = candidates(db, names, since);
   const byId = new Map(txs.map((t) => [t.id, t]));
   const knownCards = new Set(q.all(db, "SELECT last4 FROM accounts WHERE last4 IS NOT NULL").map((a) => a.last4 as string));
   const rightCard = (last4: string | null, t: Tx) => !last4 || !knownCards.has(last4) || t.last4 === last4;
   const refused = new Set(q.all(db, "SELECT order_id, transaction_id FROM retail_charges WHERE state = 'dismissed'").map((r) => `${r.order_id}|${r.transaction_id}`));
   const allowed = (orderIds: string[], t: Tx) => !orderIds.some((id) => refused.has(`${id}|${t.id}`));
 
-  /** Plan the sure ones; their transactions, and those nobody could tell apart, are no longer on offer. */
-  const take = (offers: Offer[], overlap = false) => {
-    const { sure, unsure } = settle(offers, overlap);
-    const gone = new Set<string>();
-    for (const o of unsure) {
-      gone.add(o.txId);
-      const seen = ambiguous.find((a) => a.transactionId === o.txId);
-      const ids = [...new Set([...(seen?.orderIds ?? []), ...o.orderIds])];
-      if (seen) seen.orderIds = ids;
-      else ambiguous.push({ transactionId: o.txId, orderIds: ids });
-    }
-    for (const o of sure) {
-      gone.add(o.txId);
-      const t = byId.get(o.txId)!;
-      // The one fit is a row the user already dealt with: theirs stays as it is.
-      if (decided(t)) continue;
-      plan.push({ offer: o, tx: t });
-    }
-    txs = txs.filter((t) => !gone.has(t.id));
-    return offers;
-  };
+  /**
+   * Every tier and refund rule adds what would explain a charge; they are judged together at the end, so an order's
+   * whole amount doesn't win over another order's shipment, items or combination that explains the charge as well.
+   */
+  const offers: Offer[] = [];
 
   const items = new Map(orders.map((o) => [o.id as string, q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id)]));
-  /** Items and orders an accepted charge already paid, or one planned here. */
+  /** Items and orders an accepted charge already paid. */
   const accepted = q.all(db, "SELECT * FROM retail_charges WHERE state = 'accepted' AND amount < 0");
-  const planned = () => plan.filter((p) => p.tx.amount < 0).map((p) => p.offer);
-  const charged = () => new Set([...accepted.flatMap((c) => chargeItemIds(db, c.id)), ...planned().flatMap((o) => o.itemIds)]);
-  const paidOrders = () => new Set([...accepted.flatMap((c) => ordersOfCharge(db, c)), ...planned().flatMap((o) => o.orderIds)]);
+  const taken = new Set(accepted.flatMap((c) => chargeItemIds(db, c.id)));
+  const paid = new Set(accepted.flatMap((c) => ordersOfCharge(db, c)));
   const free = (order: Row, taken: Set<string>) => items.get(order.id)!.filter((i) => !taken.has(i.id));
   /** What the card paid in all; null when a gift card paid part and the file doesn't say how much. */
   const cardPart = (o: Row) => (o.total == null || o.gift_card == null ? null : (o.total as number) - (o.gift_card as number));
   const spends = (t: Tx) => t.amount < 0;
   const inWindow = (from: string, t: Tx, days: number) => dayDiff(from, t.date) >= 0 && dayDiff(from, t.date) <= days;
-  const open = orders.filter((o) => o.status === "open" && cardPart(o) !== 0);
+  const open = orders.filter((o) => cardPart(o) !== 0 && !orderMatched(db, o.id));
   /** Orders some tier found a fit for: later tiers leave them alone. */
   const found = new Set<string>();
 
+  /** An order stops at the first tier with anything that fits it. */
+  const stop = (from: number) => offers.slice(from).forEach((o) => o.orderIds.forEach((id) => found.add(id)));
+
   // a. The whole order.
   {
-    const paid = paidOrders();
-    const offers: Offer[] = [];
+    const from = offers.length;
     for (const o of open) {
       const amount = cardPart(o);
       if (amount == null || paid.has(o.id)) continue;
@@ -247,13 +242,12 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         offers.push({ claim: o.id, txId: t.id, orderIds: [o.id], itemIds: list.map((i) => i.id), score: 1, reasons: ["same amount", `${daysAfter(o.date, t.date)} the order`] });
       }
     }
-    for (const o of take(offers)) found.add(o.orderIds[0]);
+    stop(from);
   }
 
   // b. One shipment, when the source gives them and no gift card muddies the amounts.
   {
-    const taken = charged();
-    const offers: Offer[] = [];
+    const from = offers.length;
     for (const o of open) {
       const list = items.get(o.id)!;
       if (found.has(o.id) || o.gift_card !== 0 || !list.every((i) => i.total != null && i.shipment_ref)) continue;
@@ -269,13 +263,12 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         }
       }
     }
-    for (const o of take(offers)) found.add(o.orderIds[0]);
+    stop(from);
   }
 
   // c. Some of the items, estimated from their prices (the extension's files name no shipments).
   {
-    const taken = charged();
-    const offers: Offer[] = [];
+    const from = offers.length;
     for (const o of open) {
       const list = items.get(o.id)!;
       const rest = free(o, taken);
@@ -301,14 +294,12 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         }
       }
     }
-    for (const o of take(offers, true)) found.add(o.orderIds[0]);
+    stop(from);
   }
 
   // d. Several digital orders from a few days, billed as one charge.
   {
-    const paid = paidOrders();
     const digital = open.filter((o) => o.digital && !found.has(o.id) && !paid.has(o.id) && items.get(o.id)!.length && (cardPart(o) ?? 0) > 0);
-    const offers: Offer[] = [];
     for (const t of txs.filter(spends)) {
       const pool = digital.filter((o) => inWindow(o.date, t, WINDOW.digital) && rightCard(o.last4, t) && allowed([o.id], t)).slice(-DIGITAL_POOL);
       for (const set of subsets(pool, 2, DIGITAL_ORDERS)) {
@@ -317,12 +308,10 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         offers.push({ claim: ids.join("|"), txId: t.id, orderIds: ids, itemIds: ids.flatMap((id) => items.get(id)!.map((i) => i.id as string)), score: 0.8, reasons: [`${set.length} digital orders`, "same total"] });
       }
     }
-    take(offers, true);
   }
 
   // Refunds the file reported, by their date and amount.
   {
-    const offers: Offer[] = [];
     for (const r of reported) {
       const order = orders.find((o) => o.id === r.order_id) ?? q.get(db, "SELECT * FROM retail_orders WHERE id = ?", r.order_id);
       if (!order) continue;
@@ -331,12 +320,10 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         offers.push({ claim: r.id, chargeId: r.id, txId: t.id, orderIds: [order.id], itemIds: refunded(db, order.id, t.amount), score: 1, reasons: ["refund", "same amount", `${daysAfter(r.date, t.date)} it`] });
       }
     }
-    take(offers);
   }
 
   // Refunds the file only totals.
   {
-    const offers: Offer[] = [];
     for (const o of orders.filter((x) => x.refunded > 0)) {
       if (q.get(db, "SELECT 1 FROM retail_charges WHERE order_id = ? AND amount > 0 AND (kind = 'reported' OR state = 'accepted')", o.id)) continue;
       const list = items.get(o.id)!;
@@ -349,7 +336,19 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         offers.push({ claim: o.id, txId: t.id, orderIds: [o.id], itemIds: refunded(db, o.id, t.amount), score: 0.7, reasons: ["refund", "same amount", `${daysAfter(o.date, t.date)} the order`] });
       }
     }
-    take(offers);
+  }
+
+  const { sure, unsure } = settle(offers, (id) => byId.get(id)!.amount < 0);
+  for (const o of unsure) {
+    const seen = ambiguous.find((a) => a.transactionId === o.txId);
+    const ids = [...new Set([...(seen?.orderIds ?? []), ...o.orderIds])];
+    if (seen) seen.orderIds = ids;
+    else ambiguous.push({ transactionId: o.txId, orderIds: ids });
+  }
+  for (const o of sure) {
+    const t = byId.get(o.txId)!;
+    // The one fit is a row the user already dealt with: theirs stays as it is.
+    if (!decided(t)) plan.push({ offer: o, tx: t });
   }
   apply(ledger, retailer, plan);
   return ambiguous;
@@ -378,7 +377,7 @@ function link(ledger: Ledger, retailer: string, offer: Offer, t: Tx) {
   if (proposalId) ledger.updateRow("retail_charges", id, { proposal_id: proposalId }, "retail_charge.updated");
 }
 
-/** The ledger subscriber: once per batch of imports, and nothing to do while there's no order to place. */
+/** The ledger subscriber: once per batch of imports or category removal, and nothing to do while there's no order. */
 export function subscribeRetailMatch(ledger: Ledger) {
-  ledger.subscribe("retail-match", (_events, l) => void matchRetail(l), ["batch.finished", "batch.reapplied", "batch.undone", "retail.imported"]);
+  ledger.subscribe("retail-match", (_events, l) => void matchRetail(l), ["batch.finished", "batch.reapplied", "batch.undone", "retail.imported", "category.deleted", "category.hidden"]);
 }

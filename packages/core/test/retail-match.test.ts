@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importRetailOrders, Ledger, matchRetail, openDb, q, type RetailItem, type RetailOrder } from "../src/index.ts";
+import { importRetailOrders, Ledger, matchRetail, openDb, learnedCategory, orderMatched, q, type RetailItem, type RetailOrder } from "../src/index.ts";
 
 const item = (name: string, amount: number, over: Partial<RetailItem> = {}): RetailItem => ({ name, quantity: 1, amount, total: null, ...over });
 const order = (orderRef: string, total: number, items: RetailItem[], over: Partial<RetailOrder> = {}): RetailOrder => ({
@@ -26,10 +26,11 @@ const paid = (l: Ledger, id: string) =>
   q
     .all(l.db, "SELECT i.name FROM retail_charges c JOIN retail_charge_items x ON x.charge_id = c.id JOIN retail_items i ON i.id = x.item_id WHERE c.transaction_id = ? ORDER BY i.name", id)
     .map((r) => r.name);
+const matched = (l: Ledger) => q.all(l.db, "SELECT id FROM retail_orders ORDER BY order_ref").map((o) => orderMatched(l.db, o.id as string));
 const proposal = (l: Ledger, id: string) => l.listProposals().find((p) => p.transactionId === id);
-const learned = (l: Ledger) => q.all(l.db, "SELECT product_key, category_id, count FROM retail_product_categories ORDER BY product_key");
+const learned = (l: Ledger) => q.all(l.db, "SELECT product_key, category_id, COUNT(*) AS count FROM retail_product_categories GROUP BY product_key, category_id ORDER BY product_key, category_id");
 const teach = (l: Ledger, key: string, categoryId: string) =>
-  q.run(l.db, "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, count, last_used) VALUES (?, 'amazon', ?, ?, 1, '2026-01-01')", key, key, categoryId);
+  q.run(l.db, "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, charge_id, taught_at) VALUES (?, 'amazon', ?, ?, 'earlier', '2026-01-01')", key, key, categoryId);
 
 describe("matching store orders", () => {
   it("pairs a whole order with its charge, whichever arrives first", () => {
@@ -185,14 +186,14 @@ describe("suggestions from orders", () => {
 
     const { actionId } = l.execute({ type: "split", id, version: tx(l, id).version, splits: [{ categoryId: home, amount: -600 }, { categoryId: school, amount: -400 }] });
     expect(learned(l)).toEqual([{ product_key: "lamp", category_id: home, count: 2 }, { product_key: "ruler", category_id: school, count: 1 }]);
-    expect(q.get(l.db, "SELECT status FROM retail_orders")!.status).toBe("matched");
+    expect(matched(l)).toEqual([true]);
     expect(l.listProposals({ status: "accepted" })).toHaveLength(1);
     expect(l.transactionDetail(id)!.history.map((h) => h.kind)).toEqual(expect.arrayContaining(["order_matched", "order_accepted"]));
 
     l.execute({ type: "undoAction", actionId });
     expect(learned(l)).toEqual([{ product_key: "lamp", category_id: home, count: 1 }]);
     expect(charges(l)).toMatchObject([{ state: "suggested" }]);
-    expect(q.get(l.db, "SELECT status FROM retail_orders")!.status).toBe("open");
+    expect(matched(l)).toEqual([false]);
   });
 
   it("teaches the product from one approval, so the next one is suggested", () => {
@@ -266,6 +267,137 @@ describe("suggestions from orders", () => {
     const r = l.execute({ type: "applyChanges", changes: [{ id, approve: true }] }).result as { skipped: { reason: string }[] };
     expect(r.skipped).toEqual([{ id, reason: "Its split from an order needs categories first." }]);
     expect(tx(l, id).approved).toBe(false);
+  });
+
+  it("links nothing when a shipment, some items or a combination explain a charge as well as a whole order", () => {
+    const whole = () => order("112-1", 1500, [item("Pen", 1500)]);
+    const shipment = order("112-2", 2500, [item("Cup", 1500, { total: 1500, shipmentRef: "a" }), item("Mug", 1000, { total: 1000, shipmentRef: "b" })]);
+    const subset = order("112-3", 2500, [item("Cup", 1500), item("Mug", 1000)]);
+    const digital = [order("D-1", 1000, [item("A", 1000)], { digital: true }), order("D-2", 500, [item("B", 500)], { digital: true })];
+    for (const others of [[shipment], [subset], digital]) {
+      const { l, bank, orders } = setup();
+      const id = bank(-1500);
+      orders([whole(), ...others]);
+      expect(paid(l, id)).toEqual([]);
+      expect(matchRetail(l).ambiguous.map((a) => a.transactionId)).toContain(id);
+    }
+  });
+
+  it("releases an accepted pending row the bank drops, so the posted charge can match", () => {
+    const { l, orders, account, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const sync = (rows: { externalId: string; pending: boolean; description: string }[]) =>
+      l.importBatch({ source: "test", accounts: [{ accountId: account, window: { start: "2026-03-01", end: "2026-03-31" }, transactions: rows.map((r) => ({ date: "2026-03-04", amount: -1000, ...r })) }] });
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    sync([{ externalId: "p", pending: true, description: "AMAZON PENDING" }]);
+    const first = q.get(l.db, "SELECT id FROM transactions")!.id as string;
+    l.execute({ type: "approve", id: first, version: tx(l, first).version });
+    sync([]);
+    expect(tx(l, first).deleted).toBe(true);
+    expect([charges(l), matched(l)]).toEqual([[], [false]]);
+  });
+
+  it("never accepts the same items twice", () => {
+    const { l, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const first = bank(-1000);
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    const { actionId } = l.execute({ type: "dismissProposals", ids: [proposal(l, first)!.id] });
+    const second = bank(-1000, { date: "2026-03-05" });
+    l.execute({ type: "undoAction", actionId });
+    expect(charges(l)).toHaveLength(2);
+    l.execute({ type: "approve", id: first, version: tx(l, first).version });
+    expect(charges(l)).toMatchObject([{ transaction_id: first, state: "accepted" }]);
+    expect([proposal(l, second), tx(l, second).category_id]).toEqual([undefined, null]);
+  });
+
+  it("undoes two approvals of one product in either order, and redoes them", () => {
+    for (const newestFirst of [false, true]) {
+      const { l, bank, orders, category } = setup();
+      const home = category("Home");
+      const a = bank(-1000);
+      const b = bank(-1100, { date: "2026-04-04" });
+      orders([order("112-1", 1000, [item("Lamp", 1000)]), order("112-2", 1100, [item("Lamp", 1100)], { date: "2026-04-02" })]);
+      const actions = [a, b].map((id) => l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: home }).actionId);
+      if (newestFirst) actions.reverse();
+      const count = () => learned(l).map((r) => r.count);
+      const first = l.execute({ type: "undoAction", actionId: actions[0] });
+      expect(count()).toEqual([1]);
+      expect(l.transactionDetail(newestFirst ? b : a)!.history.map((h) => h.kind)).not.toContain("order_accepted");
+      const second = l.execute({ type: "undoAction", actionId: actions[1] });
+      expect(count()).toEqual([]);
+      l.execute({ type: "undoAction", actionId: second.actionId });
+      l.execute({ type: "undoAction", actionId: first.actionId });
+      expect([count(), matched(l)]).toEqual([[2], [true, true]]);
+    }
+  });
+
+  it("takes the category taught most often, the latest on a tie", () => {
+    const { l, category } = setup();
+    const [a, b] = [category("A"), category("B")];
+    const row = (id: string, categoryId: string, at: string) =>
+      q.run(l.db, "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, charge_id, taught_at) VALUES (?, 'amazon', 'lamp', ?, ?, ?)", id, categoryId, id, at);
+    row("1", a, "2026-01-01");
+    row("2", b, "2026-02-01");
+    expect(learnedCategory(l.db, "amazon", "lamp")).toBe(b);
+    row("3", a, "2025-12-01");
+    expect(learnedCategory(l.db, "amazon", "lamp")).toBe(a);
+  });
+
+  it("after the learned category is merged away, refuses that approval's undo as for any transaction", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const other = category("Other");
+    const id = bank(-1000);
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    const { actionId } = l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: home });
+    l.execute({ type: "deleteCategory", id: home, version: 1, mergeInto: other });
+    expect(learnedCategory(l.db, "amazon", "lamp")).toBe(other);
+    expect(() => l.execute({ type: "undoAction", actionId })).toThrow();
+  });
+
+  it("works out an order's status again after its charges are undone out of order", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const a = bank(-2150);
+    const b = bank(-850, { date: "2026-03-06" });
+    orders([order("112-1", 3000, [item("Lamp", 2000, { total: 2150, shipmentRef: "a" }), item("Ruler", 800, { total: 850, shipmentRef: "b" })])]);
+    const first = l.execute({ type: "categorize", id: a, version: tx(l, a).version, categoryId: home });
+    l.execute({ type: "categorize", id: b, version: tx(l, b).version, categoryId: home });
+    expect(matched(l)).toEqual([true]);
+    l.execute({ type: "undoAction", actionId: first.actionId });
+    expect(matched(l)).toEqual([false]);
+  });
+
+  it("never accepts an order match on a transfer", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-1000);
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    const other = (l.execute({ type: "createAccount", name: "Savings", accountType: "savings" }).result as { id: string }).id;
+    l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
+    expect(charges(l)).toEqual([]);
+  });
+
+  it("makes an outdated split again when its category is merged away", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const school = category("School");
+    const other = category("Other");
+    teach(l, "lamp", home);
+    teach(l, "ruler", school);
+    const id = bank(-1000);
+    orders([order("112-1", 1000, [item("Lamp", 600), item("Ruler", 400)])]);
+    l.execute({ type: "deleteCategory", id: school, version: 1, mergeInto: other });
+    const p = proposal(l, id)!;
+    expect([p.stale, p.parts!.map((x) => x.categoryId)]).toEqual([null, [home, other]]);
+  });
+
+  it("releases a match when a bank import is undone", () => {
+    const { l, bank, orders } = setup();
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    bank(-1000);
+    l.undoLastImport();
+    expect(charges(l)).toEqual([]);
   });
 
   it("forgets or moves what it learned when a category is deleted", () => {

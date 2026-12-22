@@ -194,10 +194,7 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
         }
         start();
         if (replace || MATCHED_ON.some((c) => c in patch)) {
-          // Outside the batch: undoing this import matches again from the older data rather than restoring these.
-          ledger.setBatch(null);
           releaseOrders(ledger, [cur.id]);
-          ledger.setBatch(batchId);
         }
         if (Object.keys(patch).length) ledger.updateRow("retail_orders", cur.id, patch, "retail_order.updated");
         if (replace) {

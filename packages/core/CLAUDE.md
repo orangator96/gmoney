@@ -98,7 +98,11 @@ interface change.
 - `proposeFromOrder` is the only maker of `order` proposals. They replace gmoney's guesses (never the user's), have no
   caps, and a split may hold a part with no category, which blocks approving until filled. While one is open, re-guessing
   and bank updates leave the row's category alone (`hasOrderSuggestion`).
-- A deleted category's learned products move with the merge, or are forgotten when there is nowhere to move them.
+- Learned categories are one row per product per charge that taught it, never a counter, so undoing one choice removes
+  only its own rows. `learnedCategory` takes the most rows, the newest on a tie. A deleted category's rows move with the
+  merge, or are forgotten when there is nowhere to move them.
+- Whether an order is matched is never stored: `orderMatched` works it out from accepted charges. `status` holds only
+  what someone sets (`ignored`).
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
   from it was accepted.
 

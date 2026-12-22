@@ -107,6 +107,10 @@ export class Ledger {
     return result;
   }
 
+  get batch() {
+    return this.currentBatch;
+  }
+
   setBatch(batchId: string | null) {
     this.currentBatch = batchId;
   }

@@ -367,7 +367,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "retail.accepted":
       case "retail.dismissed": {
         const c = charges.get(e.entity_id);
-        if (!c) break;
+        if (!c || !eventStands(db, c.id, e.type)) break;
         const orders = ordersOfCharge(db, c).map((id) => q.get(db, "SELECT order_ref FROM retail_orders WHERE id = ?", id)?.order_ref as string);
         const kind = e.type === "retail.matched" ? "order_matched" : e.type === "retail.accepted" ? "order_accepted" : "order_dismissed";
         push(e, { kind, orders: orders.filter(Boolean) }, e.type === "retail.matched" ? { by: "gmoney" } : {});

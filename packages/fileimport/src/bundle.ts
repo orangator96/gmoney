@@ -118,7 +118,7 @@ const RULES: Record<string, Record<string, Rule>> = {
   },
   retail_charge_items: { id: "keep", charge_id: "keep", item_id: "keep" },
   // A product's key is the store's id for it, else its name: replaced one to one, so two products stay two.
-  retail_product_categories: { id: "keep", retailer: "keep", product_key: "id", category_id: "keep", count: "keep", last_used: "date" },
+  retail_product_categories: { id: "keep", retailer: "keep", product_key: "id", category_id: "keep", charge_id: "keep", taught_at: "stamp" },
   retail_charges: {
     id: "keep", retailer: "keep", order_id: "keep", date: "date", amount: "amount", last4: "id", kind: "keep", transaction_id: "keep",
     state: "keep", score: "keep", reasons: "text", proposal_id: "keep", batch_id: "keep", created_at: "stamp", updated_at: "stamp",
