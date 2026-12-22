@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, SIMILAR, SimilarModel, featuresOf, guessSimilar, openDb, similarBuilds, type Command, type ImportTx } from "../src/index.ts";
+import { Ledger, SIMILAR, SimilarModel, featuresOf, openDb, similarBuilds, similarModel, type Command, type ImportTx } from "../src/index.ts";
 
 let L: Ledger;
 let chk: string;
@@ -138,7 +138,7 @@ describe("in the importer", () => {
   it("does nothing without enough approved rows (the scorecard corpus approves nothing)", () => {
     sync([tx("a", "COFFEE ONE"), tx("b", "COFFEE TWO"), tx("c", "COFFEE THREE")]);
     expect(L.listTransactions({ accountId: chk }).every((t) => t.category_source !== "similar")).toBe(true);
-    expect(guessSimilar(L, { text: "COFFEE", payeeId: null, accountId: chk, amount: -500 })).toBeNull();
+    expect(similarModel(L).guess({ text: "COFFEE", payeeId: null, accountId: chk, amount: -500 }, () => true)).toBeNull();
   });
 
   it("retrains after an approval, not after an import of unapproved rows", () => {

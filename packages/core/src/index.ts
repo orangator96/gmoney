@@ -24,8 +24,9 @@ export { Users, UsersError, INVITE_MS, makeInviteCode, ROLE_RANK, roleAtLeast, c
 export { USERS_MIGRATIONS } from "./users-migrations.ts";
 export { ProviderStore, type ProviderInput } from "./providers.ts";
 export { proposer, listProposals, cleanProposalText, staleReason, type ProposalView } from "./proposals.ts";
-export { SimilarModel, SIMILAR, featuresOf, similarModel, guessSimilar, similarBuilds, type SimilarInput, type TrainingRow } from "./similar.ts";
+export { SimilarModel, SIMILAR, featuresOf, similarModel, similarBuilds, type SimilarInput, type SimilarExplanation, type TrainingRow } from "./similar.ts";
 export { categorize, payeeDefault, defaultOf, type CategoryGuess } from "./categorize.ts";
+export { compareGuesses, type GuessWay, type WayResult } from "./compare-guesses.ts";
 export { trainingRows } from "./training.ts";
 export { reguessImported, listImportCategories, type ImportCategorySetting, type ImportCategoryItem } from "./import-categories.ts";
 export { importedHint, importedCategory, type ImportHint } from "./import-hints.ts";

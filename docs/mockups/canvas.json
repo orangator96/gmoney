@@ -309,6 +309,27 @@
       "w": 1440,
       "x": 51606,
       "y": 0
+    },
+    "AmazonOrders.dc.html": {
+      "h": 1000,
+      "title": "Amazon orders: the imported list",
+      "w": 1440,
+      "x": 60450,
+      "y": 0
+    },
+    "AmazonOrdersMore.dc.html": {
+      "h": 956,
+      "title": "Amazon orders list: getting there, and phone",
+      "w": 1630,
+      "x": 48376,
+      "y": 0
+    },
+    "AmazonOrdersCompact.dc.html": {
+      "h": 1000,
+      "title": "Amazon orders: compact rows",
+      "w": 1440,
+      "x": 53126,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -405,7 +426,10 @@
     "AmazonPhone.dc.html",
     "PayeeQuestion.dc.html",
     "Backups.dc.html",
-    "BackupsStates.dc.html"
+    "BackupsStates.dc.html",
+    "AmazonOrders.dc.html",
+    "AmazonOrdersMore.dc.html",
+    "AmazonOrdersCompact.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
