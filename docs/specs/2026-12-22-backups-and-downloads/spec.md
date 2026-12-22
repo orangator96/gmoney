@@ -21,12 +21,19 @@ No migration in either phase.
 | See when backups were made; restore the open household from one | no | yes | only as its owner |
 | Back up now, schedule, download a whole backup, delete one, see sizes and failures | no | no | yes |
 
-- CSV and JSON hold nothing a view-only person can't already read. The gmoney file also holds the event log and AI logs, so it needs an owner.
+- CSV and JSON hold nothing a view-only person can't already read. The gmoney file also holds the event log and every bank record as received, so it needs an owner.
 - **Restore is per household and belongs to that household's owner.** The server owner can't roll back a household they aren't an owner
   of, just as they can't open it. Restoring never touches `users.db`, so it can't bring back a removed person, an old password or a revoked token.
-- **A whole backup holds everyone's data**, private households included, and only the server owner can download it. They can already copy
-  the same files from the disk, which the app says where someone starts a household. The dialog says what the file holds. No other route
-  gives the server owner a private household, and no response names one: the list and the errors speak of backups, never households.
+- **A whole backup holds everyone's data**, private households included, and only the server owner can download it. The project's owner decided this knowing it:
+  a backup that left some households out would fail the people in them, and the server owner can already copy the same files from the disk. But it is a second way,
+  beside the reset link, for the server owner to reach a private household through the app, so like that link **it can't happen unnoticed**:
+  - Each download is written to `auth_log` (new kind `backup_downloaded`, with the backup's id and time) before the first byte is sent.
+  - Every household owner sees it on that backup's row: "Daily · downloaded 12/22/2026". A backup deleted since still shows as a row, "Deleted · downloaded 12/22/2026",
+    without Restore, for 30 days, so deleting one doesn't hide it.
+  - The app stops promising more than it keeps. Where someone starts a household and under a one-person household (`PRIVACY_LINE`, `NoHousehold.tsx`): "Only people you add can see this
+    household in gmoney. Whoever runs this server can still read its files and backups." Settings, People: "You can add and remove people. You can't open their households in gmoney, but backups include them."
+  - `docs/DESIGN.md` ("Why it's built this way"): the reset link's row stops saying it's the one way in, and backups get their own row. The households spec's exact lines change with it.
+- No response names a household the reader isn't in: the list and the errors speak of backups, never households.
 - Every route here needs a session (`sessionOnly`), except CSV and JSON, which a read token may also fetch for a household it reaches. Downloading a whole
   backup is refused with 403 `insecure` over plain HTTP at a public address, like recovery codes (`insecureRefused`).
 
@@ -53,6 +60,7 @@ download dialog then adds "You'll also need your GMONEY_SECRET_KEY."
 - Check each copy with `PRAGMA quick_check`. Any failure fails the whole backup; a partial one is never listed.
 - Work in a temporary folder inside the backup folder, then rename into place. Files are mode 0600, the folder 0700. Leftovers are removed at start.
 - Before starting, require free space of twice the databases' size (`statfs`).
+- The database file must already exist: `openDbRaw` would make an empty one at a missing path. A household removed while the backup runs is left out.
 - One backup or restore at a time; a second is 409 `busy`.
 - Use `tar-stream` (look up its version), so there's no file reading or writing by name from the archive.
 
@@ -61,8 +69,8 @@ the same disk as your data." with a link to the README section on mounting anoth
 
 **Schedule.** Every day (the default), every week, or off; keep 3, 7 (default), 14 or 30. The hourly tick in `apps/server/src/index.ts` makes one when it's due and
 `SYNC_HOUR` has passed, **before** the daily sync, so there's always a copy from before the day's bank rows. It runs even with `AUTO_SYNC=0`. After a success,
-scheduled backups beyond the number kept are deleted, oldest first. Ones made by hand or before a restore stay until someone deletes them.
-Settings and the last failure live in `backups.json` beside `households.json`, written the same way (temporary file, then rename).
+scheduled backups beyond the number kept are deleted, oldest first. Ones made by hand stay until someone deletes them. Of the ones made before a restore the newest 5 are kept, so repeated restores can't fill the disk.
+A backup keeps the data of people and households removed since, until it ages out or is deleted; the README says so. Settings and the last failure live in `backups.json` beside `households.json`, written the same way (temporary file, then rename).
 
 **A failure must be seen.** It's logged, shown in the panel, and shown to the server owner as a line on Today ("The last backup failed.") linking there, until one succeeds.
 
@@ -74,10 +82,13 @@ Settings and the last failure live in `backups.json` beside `households.json`, w
    for that household until it's done (503 `restoring`).
 2. Unpack only that household's file to a temporary one, run `quick_check`, and open it with the usual guard (`checkMigrations`). A backup from a newer build is refused; an older one is
    migrated on the copy. Anything wrong stops here, with nothing changed.
-3. In the copy, turn off every AI feature that isn't on now with the same provider and consent, so restoring never starts sending data somewhere again.
+3. In the copy, never reconnect or share more than now: turn off every AI feature that isn't on now with the same provider and consent; give each bank connection that
+   still exists its current credentials; delete the connections (and their `source_accounts`) that don't. Then checkpoint, close, and check no `-wal` is left beside it.
 4. Make a `restore` backup of everything as it is.
-5. Close the household's ledger, move the current file and its `-wal` and `-shm` aside, rename the copy into place, open it, and delete the ones set
-   aside. If any step fails, put them back and reopen.
+5. Swap, so that a crash at any moment leaves either the whole old file or the whole new one in place:
+   checkpoint the current ledger (`wal_checkpoint(TRUNCATE)`), close it and check its `-wal` is gone; hard-link it to `<file>.before-restore`; rename the copy over the file in one step
+   (the copy is on the same disk, in the data folder); open it. If opening fails, rename `.before-restore` back over it and reopen. Remove the link at the end, and any leftover at start.
+   A listed household whose file is missing must never be opened as a new empty one: `Households` refuses it, with a clear error.
 6. Drop the server's cached API for it (`apis` in `households.ts`).
 
 Members, the household's name and daily sync stay as they are now. The next sync starts from the restored `last_sync_at`, so bank rows from the gap come back as
@@ -91,7 +102,7 @@ clearing its undo stack and reloading. A tab that missed it: `subscribe` reconne
 
 | Route | Who | Answer |
 | --- | --- | --- |
-| `GET /backups` | household owner or server owner | `{ backups: [{ id, at, kind, canRestore, bytes? }], server?: { every, keep, sameDisk, keyFile, running, lastError } }`; `bytes` and `server` only for the server owner. For others, only backups that hold the open household |
+| `GET /backups` | household owner or server owner | `{ backups: [{ id, at, kind, canRestore, downloadedAt, deleted, bytes? }], server?: { every, keep, sameDisk, keyFile, running, lastError } }`; `bytes` and `server` only for the server owner. For others, only backups that hold the open household |
 | `POST /backups` | server owner | the new backup, when done |
 | `PATCH /backups/settings` | server owner | `{ every: "day" \| "week" \| "off", keep }`, checked against the allowed values |
 | `GET /backups/:id/download` | server owner | the file, streamed |
@@ -110,7 +121,7 @@ unpacks a backup into an empty folder and starts from it.
 All are of the open household, made when asked for and streamed. Names: `gmoney-<household>-<YYYY-MM-DD>.<ext>`, the household's name reduced to letters, digits and dashes.
 
 **gmoney file (`.gmoney`)**: the household's own SQLite database, uncompressed, so any SQLite tool reads it. A copy without `data_sources`, `source_accounts`,
-`ai_providers`, `ai_calls`, `ai_eval_runs` or `ai_eval_results` rows and with every AI feature off, then `VACUUM`, so no deleted secret stays in free pages. A test searches the bytes for the access link and key.
+`ai_providers`, `ai_calls`, `ai_eval_runs` or `ai_eval_results` rows and with every AI feature off, then `VACUUM`, so no deleted secret stays in free pages. A test searches the bytes for the access link and key, both plain and as stored (encrypted).
 
 **CSV**: all accounts in one file, or the one picked beside it (`?account=<id>`, 404 if it isn't in this household; its name joins the file's name). One row per transaction, or one per split part. UTF-8 with a byte order mark, so Excel reads accents.
 
@@ -119,6 +130,7 @@ All are of the open household, made when asked for and streamed. Names: `gmoney-
 - Date is YYYY-MM-DD; amount is signed dollars with two decimals, made from cents as text, never through a float; category is the full path (`Food › Groceries`).
 - Split parts share the transaction's ID and carry their own category, amount and memo. The amounts add up to each account's balance: starting balances are in,
   deleted rows are out. Pending rows have the status Pending. Tracking-only rows have no category.
+- **A split that no longer adds up** (`split_mismatch`: the bank changed the amount after the split) gets one more row with the same ID, no category, and the difference, so the total stays right.
 - A text cell starting with `=`, `+`, `-`, `@`, a tab or a return gets a leading `'`, because a bank description can come from a stranger and Excel would run it. Amounts are never changed.
 
 **From the Transactions screen**: a download button beside the row-height buttons (`title` "Download these transactions (CSV)", hidden on a phone and while the list is empty)
@@ -127,14 +139,17 @@ gives the same CSV for exactly the rows the list shows: the open account, tab, s
 amounts still add up. In an account the name of the file carries the account.
 
 **JSON**: `{ format: "gmoney", version: 1, exportedAt, household, accounts, categories, payees, rules, transactions }`. Amounts in cents, ids kept, splits
-inside their transaction. The README documents it. Adding a field keeps the version; changing or removing one raises it.
+inside their transaction. The README documents it. Store orders are left out for now; the gmoney file has them. Adding a field keeps the version; changing or removing one raises it.
 
 The readers go in `packages/core/src/export.ts` and page through rows instead of loading them all. Routes on the household app: `GET /export/csv`, `/export/json` (any role) and
 `/export/file` (added to `OWNER_ONLY`). `/export/file` refuses tokens.
 
 **Opening a gmoney file.** "Open a debug bundle" in Settings, Households becomes "Open a file" and takes both kinds, told apart by the first bytes. It becomes a new household owned by whoever
-opened it (`Households.openFile`, beside `openBundle` and sharing its cleanup), never replacing one. Unlike a bundle it isn't marked dev data, its origin is `file`, and daily sync starts on. The
-file comes from outside: refuse it if `quick_check` fails or `sqlite_master` holds a trigger, view or virtual table (gmoney has none), before anything else reads it.
+opened it (`Households.openFile`, beside `openBundle` and sharing its cleanup), never replacing one. Unlike a bundle it isn't marked dev data, its origin is `file`, and daily sync starts on.
+
+The file comes from outside, and may be a raw database from a disk or a whole backup, or made to do harm. So, before it is listed or anything else reads it: at most 500 MB, streamed to disk; refuse it if `quick_check` fails or `sqlite_master` holds a trigger, view or virtual table (gmoney has none); delete
+the same rows the download leaves out and turn every AI feature off. Otherwise it could sync someone's bank link, or have `ProviderStore.moveFromHouseholds` plant its
+model address on this server at the next start. Connecting a bank afterwards makes new accounts, as in a clone; the README says so.
 
 ## Files
 
@@ -152,14 +167,14 @@ The new section uses `docs/agents/ui.md`; the rest of Settings keeps its old loo
 2. A full disk, an unwritable folder or a corrupt copy leaves no listed backup, keeps the earlier ones and records the failure; a later success clears it.
 3. Keeping 7 deletes only the oldest daily ones. The schedule runs before the sync, once a day, and after a restart doesn't repeat.
 4. Restore brings back exactly the earlier rows, leaves other households and `users.db` byte for byte alone, and makes its `restore` backup first.
-5. A failure at each step of the swap leaves the current household open and unchanged.
-6. An AI feature switched off since the backup stays off after a restore.
-7. Every route by role, by token and for a server owner outside the household; nothing answers with another household's name or id.
+5. A failure at each step of the swap leaves the current household open and unchanged; a process killed between any two steps starts with the whole old or new file. A missing file is refused, not created.
+6. An AI feature switched off since the backup stays off after a restore; a removed bank connection stays removed, and a kept one has today's credentials.
+7. Every route by role, by token and for a server owner outside the household; nothing answers with another household's name or id. A download is logged, and every household owner sees it, also after the backup is deleted.
 8. An id such as `../users` is 404.
 9. Web: a `restored` event and a lower sequence number both reload; the four views on the boards.
-10. CSV totals equal the account balances, with splits, transfers and a starting balance; one account's file holds only its rows, and a filtered list's file exactly the rows that list counts; formula cells, quotes, line breaks and accents survive.
+10. CSV totals equal the account balances, with splits, a split that no longer adds up, transfers and a starting balance; one account's file holds only its rows, and a filtered list's file exactly the rows that list counts; formula cells, quotes, line breaks and accents survive.
 11. JSON holds no credential, and a gmoney file opened as a new household has the same rows, balances and history.
-12. A file with a trigger, a damaged file and a file of another kind are refused with nothing left behind.
+12. A file with a trigger, a damaged file and a file of another kind are refused with nothing left behind. One holding a bank connection and an AI provider opens without either, and neither reaches `users.db`.
 
 ## Out of scope
 

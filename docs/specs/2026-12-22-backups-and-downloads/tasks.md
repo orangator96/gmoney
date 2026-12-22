@@ -8,6 +8,7 @@ The boards are approved. Each phase is its own thread and pull request.
 - [ ] Core: restore one household, with every failure undone (tests 4, 5, 6)
 - [ ] Server: routes, roles, the schedule before the sync, busy and `restored` (test 7)
 - [ ] Web: the Backups part of the section, its dialogs and states, the line on Today, reloading after a restore (test 9)
+- [ ] Downloads of a whole backup are logged and shown; the privacy lines and DESIGN say so (test 7)
 - [ ] README: backups, `GMONEY_BACKUPS`, another disk, recovering a server; module `CLAUDE.md` files; DESIGN
 
 ## Phase B: downloads
