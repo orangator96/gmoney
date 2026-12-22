@@ -32,8 +32,11 @@ The design was tried in full in a scratch copy: no loop left, all tests pass, an
 
 ## Decisions
 
-1. **Move, don't rewrite.** Functions move whole, with their comments. The only edits are imports, `export`, and the signatures
-   named below. Anything that looks worth improving on the way is left alone and mentioned in the pull request.
+1. **Move, don't rewrite.** Functions move whole, with their comments. The only edits are imports, `export`, the signatures
+   named below, and these replacements in bodies, which the new signatures need. Anything that looks worth improving on the way is left alone and mentioned in the pull request.
+   - In the four functions that lose `Ctx`: `ctx.ledger` → `ledger` (`ctx.ledger.db` → `db` in `declinedPayee`), `ctx.batchId` → `batchId`,
+     `ctx.summary` → `summary`, and in `pairTransfers` `...ctx.newTx, ...ctx.changed` → `...touched` and `declinedPayee(ctx, t)` → `declinedPayee(db, t)`.
+   - In `acceptProposal` and `applyChanges`: `applyCommand(ledger, ...)` → `run(...)`.
 2. **Commands inside commands are passed in.** `acceptProposal` and `applyChanges` take a third parameter,
    `run: (cmd: Command) => unknown`, and call it where they called `applyCommand(ledger, ...)`. `commands.ts` passes
    `(c) => applyCommand(ledger, c)`. Not `ledger.execute`: that starts a new action id and does extra reads per call.
@@ -52,7 +55,7 @@ The design was tried in full in a scratch copy: no loop left, all tests pass, an
 | `transfers.ts` | `TRANSFER_SIDE_ADDED`, `linkTransfer`, `pairTransfers`, `declinedPayee`, from `importer.ts` | `db`, `match`, `payee`, `undo` |
 | `starting-balance.ts` | `startingBalanceCategory`, `ensureStartingBalance`, `adjustStartingBalance`, `recomputeStartingBalance`, `countedCopies`, from `importer.ts` | `db`, `match`, `transfers` |
 
-`Ctx` stays private to `importer.ts`, so four functions take what they used from it:
+`Ctx` stays private to `importer.ts`, so four functions take what they used from it. The first, third and fourth are now exported:
 
 ```ts
 pairTransfers(ledger: Ledger, batchId: string, touched: Iterable<string>, summary: ImportSummary)
@@ -89,7 +92,7 @@ No migration, command, route, event or column changes.
 3. `pnpm test` passes with no test changed except the import line and `KNOWN_LOOPS` above.
 4. `pnpm eval --every 1`, `2`, `3` and `5` are clean and print the same tables as `main`.
 5. `git diff --color-moved=dimmed-zebra --color-moved-ws=ignore-all-space origin/main...HEAD` shows moved function bodies as moved; every other changed line is an
-   import, an `export`, a signature or its call, or one of the comments and docs named in `tasks.md`.
+   import, an `export`, a signature or its call, a replacement listed in decision 1, or one of the comments and docs named in `tasks.md`.
 
 ## Out of scope
 

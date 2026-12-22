@@ -1,7 +1,8 @@
 # Tasks
 
 One pull request, one commit per task, in this order. Run `pnpm typecheck` and `pnpm test packages/core` after each: every step
-works on its own. If one doesn't, stop and ask instead of changing a function's body. The review is by Opus.
+works on its own. If one doesn't, stop and ask instead of changing a function's body beyond the replacements in the
+spec's decision 1. After each move, remove the imports the old file no longer uses: the compiler doesn't flag them. The review is by Opus.
 
 - [ ] Before changing anything, save for comparison (outside the repo) the sorted `Object.keys` of `packages/core/src/index.ts` and the output of
       `pnpm eval --every 1`, `2`, `3` and `5`
@@ -9,7 +10,7 @@ works on its own. If one doesn't, stop and ask instead of changing a function's 
 - [ ] `training.ts`: `categorize.ts` and `similar.ts` import from it
 - [ ] `import-hints.ts`: `categorize.ts`, `import-categories.ts`, `importer.ts` and `ledger.ts` import from it; fix the import in
       `packages/core/test/import-categories.test.ts`
-- [ ] `set-payee.ts`, and the `run` parameter on `acceptProposal` and `applyChanges`; remove imports left unused in `commands.ts`
+- [ ] `set-payee.ts`, and the `run` parameter on `acceptProposal` and `applyChanges`
 - [ ] `match.ts` and `transfers.ts`, with the new `pairTransfers` and `declinedPayee` signatures; `commands.ts`, `history.ts` and
       `ledger.ts` import from them
 - [ ] `starting-balance.ts`, with the new `ensureStartingBalance` and `adjustStartingBalance` signatures
