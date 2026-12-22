@@ -14,6 +14,7 @@ import { fingerprintFor } from "./importer.ts";
 import { dayDiff, round, shift } from "./match.ts";
 import { descriptionKey, similarity } from "./payee.ts";
 import { settleProposals } from "./proposals.ts";
+import { releaseSuggested } from "./retail-settle.ts";
 import { isFromHistory, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
 import { linkTransfer } from "./transfers.ts";
 import { isTracking } from "./txquery.ts";
@@ -547,6 +548,11 @@ const current = (db: Db, id: string) => q.get(db, "SELECT * FROM transactions WH
 function fill(w: Writer, s: Sorted, index: number, txId: string, row: HistoryRow, fingerprint: string, tracking: boolean) {
   const { ledger } = w;
   const db = ledger.db;
+  const takesCategory = (t: Row) => !tracking && !t.transfer_peer_id && t.category_source !== "user" && (!t.approved || !t.category_id) && !hasSplits(db, txId);
+  const single = row.splits?.length === 1 ? row.splits[0].category : row.category;
+  const gives = !row.splits?.some((p) => p.transferTo !== undefined) && (!!single?.id || (row.splits?.length ?? 0) > 1);
+  // The user's category from the source takes the place of an order's undecided suggestion, without accepting it.
+  if (gives && takesCategory(current(db, txId))) releaseSuggested(ledger, txId);
   const t = current(db, txId);
   record(w, s, row, fingerprint, txId, row.amount, row.category?.text ?? null, "history");
   w.summary.autoMatched++;
@@ -561,13 +567,12 @@ function fill(w: Writer, s: Sorted, index: number, txId: string, row: HistoryRow
     // Keeps its own memo.
   } else patch.memo = row.memo.trim();
 
-  const open = !tracking && !t.transfer_peer_id && t.category_source !== "user" && (!t.approved || !t.category_id) && !hasSplits(db, txId);
-  const splits = open && row.splits && !row.splits.some((p) => p.transferTo !== undefined) && row.splits.length > 1 ? row.splits : undefined;
-  const single = row.splits?.length === 1 ? row.splits[0].category : row.category;
+  const open = gives && takesCategory(t);
+  const splits = open && row.splits && row.splits.length > 1 ? row.splits : undefined;
   if (splits) {
     for (const x of splits) insertSplit(w, txId, x);
     Object.assign(patch, { category_id: null, category_source: "user", category_confidence: null });
-  } else if (open && !row.splits?.some((p) => p.transferTo !== undefined) && single?.id) {
+  } else if (open && single?.id) {
     Object.assign(patch, { category_id: single.id, category_source: "user", category_confidence: null });
   }
   // As choosing a category by hand does: a row waiting for its other side turns out not to be a transfer.
@@ -608,13 +613,15 @@ function knownSides(w: Writer, s: Sorted, index: number, row: HistoryRow, finger
   const rows = q.all(
     db,
     `SELECT DISTINCT t.id, t.date, t.amount FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
-      WHERE r.source = ? AND r.fingerprint = ? AND t.deleted = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state = 'none'
+      WHERE r.source = ? AND r.fingerprint = ? AND t.deleted = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state IN ('none', 'awaiting')
         AND t.transfer_like = 1 AND t.user_touched = 0 AND t.category_id IS NULL`,
     s.source,
     fingerprint,
   );
   for (const p of waiting) {
-    const t = rows.find((x) => x.amount === p.amount && !hasSplits(db, x.id as string));
+    const at = rows.findIndex((x) => x.amount === p.amount && !hasSplits(db, x.id as string));
+    // Each waiting row stands for one part.
+    const t = at < 0 ? undefined : rows.splice(at, 1)[0];
     if (t) w.sides.push({ account: index, to: p.transferTo!, txId: t.id as string, date: t.date as string, amount: p.amount, categorized: false, known: true });
   }
 }
@@ -669,6 +676,8 @@ function approveMatched(w: Writer) {
     const t = current(db, txId);
     if (t.approved || t.needs_review || openSuggestions(db, txId).length) continue;
     if (!(t.category_source === "user" && t.category_id) && !t.transfer_peer_id && !hasSplits(db, txId)) continue;
+    // Approving must not accept an order's match by the way.
+    releaseSuggested(w.ledger, txId);
     w.ledger.updateRow("transactions", txId, { approved: 1 }, "transaction.history_matched");
     settleProposals(w.ledger, txId, { how: "approve" });
   }

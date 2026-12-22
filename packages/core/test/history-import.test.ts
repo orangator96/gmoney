@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, q, type HistoryAccount, type HistoryInput, type HistoryRow, type ImportTx } from "../src/index.ts";
+import { importRetailOrders, Ledger, openDb, q, type HistoryAccount, type HistoryInput, type HistoryRow, type ImportTx, type RetailOrder } from "../src/index.ts";
 
 let L: Ledger;
 let chk: string;
@@ -616,7 +616,9 @@ describe("undo, with other imports around it", () => {
     expect(total(chk)).toBe(80_00);
     undoImport(r.batchId);
     expect(total(chk)).toBe(80_00);
-    bring([one(chk, [row("2026-10-01", -640, "Stall")])]);
+    const again = bring([one(chk, [row("2026-10-01", -640, "Stall")])]);
+    expect(again.accounts[0]).toMatchObject({ older: 1, leftovers: [] });
+    expect(rows(chk).filter((t) => t.payee === "Stall")).toHaveLength(1);
     expect(total(chk)).toBe(80_00);
   });
 
@@ -670,5 +672,42 @@ describe("transfers that are decided, or wait", () => {
     const r = bring([one(chk, [out()]), one(card, [back()])]);
     expect(r.unpairedTransfers).toBe(0);
     expect(rows(chk)[0].transfer_peer_id).toBe(rows(card)[0].id);
+  });
+});
+
+describe("an order's suggestion on a matched row", () => {
+  const order: RetailOrder = {
+    orderRef: "111-1", date: "2026-10-01", total: 3000, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false,
+    items: [{ name: "Garden hose", quantity: 1, amount: 3000, total: null }],
+    raw: [{ "order id": "111-1" }],
+  };
+  const file = () => [one(chk, [row("2026-10-02", -3000, "Amazon", { category: groceries() })])];
+  const setup = () => {
+    sync(chk, [bankRow("2026-10-02", -3000, "AMAZON MKTP")]);
+    importRetailOrders(L, { retailer: "amazon", orders: [order], refunds: [] });
+    expect(charges()).toEqual(["suggested"]);
+  };
+  const charges = () => q.all(L.db, "SELECT state FROM retail_charges WHERE transaction_id IS NOT NULL").map((c) => c.state);
+  const learned = () => q.get(L.db, "SELECT COUNT(*) AS n FROM retail_product_categories")!.n;
+
+  it("isn't accepted by the import, and undoing the import leaves it as before", () => {
+    setup();
+    const r = bring(file());
+    expect(rows(chk)[0]).toMatchObject({ category_id: cat("Groceries"), approved: true });
+    expect(charges()).not.toContain("accepted");
+    expect(learned()).toBe(0);
+    undoImport(r.batchId);
+    expect(rows(chk)[0]).toMatchObject({ approved: false, category_source: null });
+    expect(charges()).toEqual(["suggested"]);
+  });
+
+  it("stays unaccepted on a row kept by the undo", () => {
+    setup();
+    const r = bring(file());
+    const t = rows(chk)[0];
+    L.execute({ type: "setMemo", id: t.id, version: t.version, memo: "x" });
+    undoImport(r.batchId);
+    expect(rows(chk)[0]).toMatchObject({ category_id: cat("Groceries"), memo: "x" });
+    expect(charges()).not.toContain("accepted");
   });
 });

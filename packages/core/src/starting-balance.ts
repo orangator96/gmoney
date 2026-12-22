@@ -21,9 +21,18 @@ export function ensureStartingBalance(ledger: Ledger, batchId: string | null, ac
   const amount = bankBalance - posted.s;
   const acct = ledger.getAccount(accountId)!;
   const earliest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0", accountId) as Row;
-  // Coverage starts at the earliest of: the requested window, the oldest row imported, the balance's own date.
-  const from = [windowStart, earliest?.d, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
-  const date = shift(from, -1);
+  // Coverage starts at the earliest of: the requested window, the oldest row imported, the balance's own date. Rows
+  // known only from another app's history say nothing about what the bank covers, and undoing that import takes them
+  // away, so they don't move it. The starting balance still comes before them.
+  const banked = q.get(
+    db,
+    `SELECT MIN(date) AS d FROM transactions t WHERE account_id = ? AND deleted = 0
+       AND (NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source LIKE 'history:%')
+         OR EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source NOT LIKE 'history:%'))`,
+    accountId,
+  ) as Row;
+  const from = [windowStart, banked?.d, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
+  const date = shift(earliest?.d && earliest.d < from ? earliest.d : from, -1);
   q.run(db, "UPDATE accounts SET starting_balance_from = ? WHERE id = ?", from, accountId);
   ledger.insertRow(
     "transactions",

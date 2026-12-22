@@ -193,6 +193,12 @@ Also kept: an added row that a record from a later import is on; the other piece
 them is kept; and an opening balance worked out from the bank after the import gets the removed rows' money back.
 Undoing a bank import drops the `history:` records of the rows it removes, so the history can bring them back.
 
+History imports are best undone newest first: undoing an earlier one keeps the rows a later one matched, and nothing
+then removes those.
+
+An order's undecided suggestion on a matched row is withdrawn when the history sets the row's category or approves it:
+an import accepts no match and teaches no product.
+
 A split taken apart counts as one row when it is seen again: matched whole, and when its amount changed, asked about
 piece by piece (a leftover when the pieces no longer correspond).
 
