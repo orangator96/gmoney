@@ -232,6 +232,20 @@
       "w": 1330,
       "x": 31436,
       "y": 0
+    },
+    "Backups.dc.html": {
+      "h": 1000,
+      "title": "Settings: Backups and data",
+      "w": 1440,
+      "x": 32846,
+      "y": 0
+    },
+    "BackupsStates.dc.html": {
+      "h": 1520,
+      "title": "Backups and data: dialogs, other people's views, phone",
+      "w": 1440,
+      "x": 34366,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -317,7 +331,9 @@
     "TransactionsNewAdd.dc.html",
     "TransactionsNewDark.dc.html",
     "TransactionsNewAddDark.dc.html",
-    "TransactionsNewPhone.dc.html"
+    "TransactionsNewPhone.dc.html",
+    "Backups.dc.html",
+    "BackupsStates.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
