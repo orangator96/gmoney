@@ -116,6 +116,9 @@ const RULES: Record<string, Record<string, Rule>> = {
     id: "keep", order_id: "keep", product_ref: "id", name: "text", quantity: "keep", amount: "amount", total: "amount",
     ship_date: "date", shipment_ref: "id", returned: "keep",
   },
+  retail_charge_items: { id: "keep", charge_id: "keep", item_id: "keep" },
+  // A product's key is the store's id for it, else its name: replaced one to one, so two products stay two.
+  retail_product_categories: { id: "keep", retailer: "keep", product_key: "id", category_id: "keep", charge_id: "keep", taught_at: "stamp" },
   retail_charges: {
     id: "keep", retailer: "keep", order_id: "keep", date: "date", amount: "amount", last4: "id", kind: "keep", transaction_id: "keep",
     state: "keep", score: "keep", reasons: "text", proposal_id: "keep", batch_id: "keep", created_at: "stamp", updated_at: "stamp",
@@ -131,7 +134,7 @@ const SAFE_KEYS = new Set(
    match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by`.split(/\s+/).filter(Boolean),
 );
 const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|refunded)s?$/i;
-const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key|order_ref|product_ref|shipment_ref)$|^(order ?id|asin)$/i;
+const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key|order_ref|product_ref|product_key|shipment_ref)$|^(order ?id|asin)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_SOURCE = /^file:[a-z]+:[0-9a-f-]{36}$/i;
 

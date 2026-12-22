@@ -23,6 +23,8 @@ export interface Score {
     wrongSuggestions: number;
   };
   oneSided: { expected: number; awaiting: number; wronglyPaired: number };
+  /** store order matches: charges whose items are known, those matched to exactly them, and matches that are wrong */
+  orders: { expected: number; linked: number; wrong: string[] };
   /** accounts whose posted ledger balance differs from the bank's reported balance */
   balanceMismatches: string[];
 }
@@ -61,6 +63,7 @@ export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
     duplicateSuggestions: { right: 0, wrong: 0 },
     transfers: { expected: 0, linked: 0, suggested: 0, missed: [], wrongLinks: 0, wrongSuggestions: 0 },
     oneSided: { expected: 0, awaiting: 0, wronglyPaired: 0 },
+    orders: { expected: 0, linked: 0, wrong: [] },
     balanceMismatches: [],
   };
   for (const a of ledger.db.prepare("SELECT id, name, bank_balance FROM accounts").all() as any[]) {
@@ -133,6 +136,19 @@ export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
     const b = txToTruth.get(s.other_transaction_id);
     if (!a || !b || truthById.get(a)?.transferPeer !== b) out.transfers.wrongSuggestions++;
   }
+  // A match, suggested or accepted, pays exactly what the charge really paid, or it is wrong.
+  const paid = ledger.db
+    .prepare("SELECT c.transaction_id AS tx, i.name FROM retail_charges c LEFT JOIN retail_charge_items x ON x.charge_id = c.id LEFT JOIN retail_items i ON i.id = x.item_id WHERE c.transaction_id IS NOT NULL AND c.state != 'dismissed'")
+    .all() as { tx: string; name: string | null }[];
+  const itemsByTx = new Map<string, string[]>();
+  for (const p of paid) itemsByTx.set(p.tx, [...(itemsByTx.get(p.tx) ?? []), p.name ?? ""]);
+  const names = (list: string[]) => [...list].sort().join("|");
+  for (const [txId, items] of itemsByTx) {
+    const t = truthById.get(txToTruth.get(txId) ?? "");
+    if (!t?.orderItems || names(t.orderItems) !== names(items)) out.orders.wrong.push(`${t?.id ?? txId}: ${names(items)}`);
+    else out.orders.linked++;
+  }
+  if (scenario.orderFiles) out.orders.expected = scenario.truth.filter((t) => t.orderItems && t.postDate && t.postDate <= asOf).length;
   return out;
 }
 
@@ -152,5 +168,8 @@ export function headline(s: Score) {
     transferWrong: s.transfers.wrongLinks + s.transfers.wrongSuggestions,
     oneSidedAwaiting: `${s.oneSided.awaiting}/${s.oneSided.expected}`,
     balanceOff: s.balanceMismatches.length,
+    orders: `${s.orders.linked}/${s.orders.expected}`,
+    orderMissed: s.orders.expected - s.orders.linked,
+    orderWrong: s.orders.wrong.length,
   };
 }
