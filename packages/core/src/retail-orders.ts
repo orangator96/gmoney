@@ -1,5 +1,6 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
+import { chargesOfOrder, releaseCharge, releaseOrders } from "./retail-settle.ts";
 import { CommandError } from "./types.ts";
 
 /**
@@ -137,7 +138,10 @@ function merged(cur: Row | undefined, curItems: Row[], o: RetailOrder): Row {
 
 const orderByRef = (db: Db, retailer: string, ref: string) => q.get(db, "SELECT * FROM retail_orders WHERE retailer = ? AND order_ref = ?", retailer, ref);
 const itemsOf = (db: Db, orderId: string) => q.all(db, "SELECT * FROM retail_items WHERE order_id = ?", orderId);
-const isLinked = (db: Db, orderId: string) => !!q.get(db, "SELECT 1 FROM retail_charges WHERE order_id = ? AND transaction_id IS NOT NULL AND state != 'dismissed'", orderId);
+/** A match the user accepted keeps the order's items as they were; an undecided one is redone from the newer file. */
+const isAccepted = (db: Db, orderId: string) => chargesOfOrder(db, orderId).some((c) => c.state === "accepted");
+/** The order's columns that a match rests on. */
+const MATCHED_ON = ["date", "total", "gift_card", "cancelled", "last4"];
 
 function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryRun: boolean): RetailImportResult {
   if (input?.retailer !== "amazon" || !Array.isArray(input.orders) || !Array.isArray(input.refunds)) throw new CommandError("That isn't an order import");
@@ -182,13 +186,16 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
         const items = o.items.map(itemColumns);
         // A charge matched to the order rests on its items, so they stay.
         const replace =
-          items.length > 0 && !(detailed(curItems as { total: number | null }[]) && !detailed(o.items)) && !isLinked(db, cur.id) && !sameItems(curItems, items);
+          items.length > 0 && !(detailed(curItems as { total: number | null }[]) && !detailed(o.items)) && !isAccepted(db, cur.id) && !sameItems(curItems, items);
         const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => (cur[k] ?? null) !== v));
         if (!replace && !Object.keys(patch).length) {
           if (!touched.has(o.orderRef)) touched.set(o.orderRef, "unchanged");
           continue;
         }
         start();
+        if (replace || MATCHED_ON.some((c) => c in patch)) {
+          releaseOrders(ledger, [cur.id]);
+        }
         if (Object.keys(patch).length) ledger.updateRow("retail_orders", cur.id, patch, "retail_order.updated");
         if (replace) {
           for (const i of curItems) ledger.deleteRow("retail_items", i.id, "retail_item.removed");
@@ -247,14 +254,37 @@ export const previewRetailOrders = (ledger: Ledger, input: RetailInput) => run(l
 export const importRetailOrders = (ledger: Ledger, input: RetailInput, opts: RetailImportOptions = {}) => run(ledger, input, opts, false);
 
 /**
- * A later order import can add to the orders an earlier one made, and undoing the earlier one alone would leave
- * that half behind, so order imports are undone newest first.
+ * Before an order import is undone. A later order import can add to the orders an earlier one made, and undoing the
+ * earlier one alone would leave that half behind, so they are undone newest first. A match the user accepted keeps
+ * the import. Undecided matches of its orders are released, and made again from what's left.
  */
-export function refuseRetailUndo(db: Db, batchId: string) {
+export function prepareRetailUndo(ledger: Ledger, batchId: string) {
+  const db = ledger.db;
+  if (!q.get(db, "SELECT 1 FROM import_batches WHERE id = ? AND source LIKE 'retail:%'", batchId)) return;
   const later = q.get(
     db,
-    "SELECT 1 FROM import_batches WHERE source LIKE 'retail:%' AND undone = 0 AND rowid > (SELECT rowid FROM import_batches WHERE id = ? AND source LIKE 'retail:%')",
+    "SELECT 1 FROM import_batches WHERE source LIKE 'retail:%' AND undone = 0 AND rowid > (SELECT rowid FROM import_batches WHERE id = ?)",
     batchId,
   );
   if (later) throw new CommandError("A newer order import builds on this one. Undo that one first.");
+  const added = new Set<string>();
+  const touched = new Set<string>();
+  for (const e of q.all(db, "SELECT type, entity_id, data FROM events WHERE batch_id = ?", batchId)) {
+    const data = e.data ? JSON.parse(e.data as string) : null;
+    if (e.type === "retail_order.added") added.add(e.entity_id as string);
+    if (e.type === "retail_order.added" || e.type === "retail_order.updated") touched.add(e.entity_id as string);
+    const orderId = data?.undo?.row?.order_id ?? (e.type === "retail_item.added" ? q.get(db, "SELECT order_id FROM retail_items WHERE id = ?", e.entity_id)?.order_id : null);
+    if (orderId) touched.add(orderId);
+  }
+  for (const id of touched) {
+    if (chargesOfOrder(db, id).some((c) => c.state === "accepted")) throw new CommandError("You've accepted a match with one of these orders. Undo that first.");
+  }
+  // A refund row the batch added goes with it, whether or not its order changed.
+  for (const e of q.all(db, "SELECT entity_id FROM events WHERE batch_id = ? AND type = 'retail_charge.added'", batchId)) {
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", e.entity_id);
+    if (c?.state === "accepted") throw new CommandError("You've accepted a match with one of these orders. Undo that first.");
+    if (c?.state === "suggested") releaseCharge(ledger, c);
+  }
+  releaseOrders(ledger, [...touched].filter((id) => !added.has(id)));
+  releaseOrders(ledger, [...added], { forget: true });
 }

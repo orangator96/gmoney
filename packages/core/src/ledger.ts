@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { openDb, q, type Db, type Row } from "./db.ts";
 import { descriptionKey } from "./payee.ts";
 import { runImport } from "./importer.ts";
+import { subscribeRetailMatch } from "./retail-match.ts";
 import { linkTransfer } from "./transfers.ts";
 import { applyCommand } from "./commands.ts";
 import { payeeDefaults, reguessWaiting } from "./categorize.ts";
@@ -57,6 +58,7 @@ export class Ledger {
     this.bus.setMaxListeners(100);
     seedCategories(this);
     this.subscribe("transfer-patterns", learnTransferPatterns, ["transfer.linked"]);
+    subscribeRetailMatch(this);
   }
 
   static open(path: string) {
@@ -103,6 +105,10 @@ export class Ledger {
     }
     if (!opts.dryRun) this.afterCommit();
     return result;
+  }
+
+  get batch() {
+    return this.currentBatch;
   }
 
   setBatch(batchId: string | null) {

@@ -3,6 +3,7 @@ import { categoryVisible, readyToAssignId } from "./categories.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
 import { payeeSetByUser } from "./undo.ts";
+import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
@@ -178,7 +179,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     }
 
     const hasSplits = q.get(db, "SELECT 1 AS x FROM splits WHERE transaction_id = ? LIMIT 1", t.id);
-    const guessOnly = t.category_source !== "user" && t.category_source !== "system" && !t.transfer_peer_id && !hasSplits;
+    const guessOnly = t.category_source !== "user" && t.category_source !== "system" && !t.transfer_peer_id && !hasSplits && !hasOrderSuggestion(db, t.id);
     // Same as on import: something that reads like a transfer takes a category only from a rule.
     const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
     // A similar-rows or imported guess never takes the place of an assistant's.

@@ -1,5 +1,6 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
+import { releaseTransaction } from "./retail-settle.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
 import type { ImportSummary } from "./types.ts";
@@ -10,6 +11,9 @@ export const TRANSFER_SIDE_ADDED = "transaction.transfer_side_added";
 
 /** Link two transactions as the two sides of one transfer. Transfers carry no category. */
 export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
+  // Neither side is a store purchase.
+  releaseTransaction(ledger, aId);
+  releaseTransaction(ledger, bId);
   for (const [x, y] of [[aId, bId], [bId, aId]]) {
     ledger.updateRow("transactions", x, { transfer_peer_id: y, transfer_state: "linked", category_id: null, category_source: null, category_confidence: null }, "transaction.transfer_set");
   }

@@ -1,0 +1,304 @@
+import { categoryVisible, readyToAssignId } from "./categories.ts";
+import { q, type Db, type Row } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
+import { dayDiff } from "./match.ts";
+
+/**
+ * What happens to an order's match after it's made: the user's choice accepts or dismisses it and teaches what the
+ * products are, and a transaction or order that goes away releases it. Every write goes through the row helpers, so
+ * the user's Undo takes it back with their own change. Imports no proposals.ts (which calls this), so no loop.
+ *
+ * A charge is `suggested` until the user decides, then `accepted`. A `dismissed` row only remembers that an order and
+ * a transaction don't go together. A charge a file reported (`kind = 'reported'`) is the file's fact: releasing it
+ * puts it back to `open`, never deletes it.
+ */
+
+/** The product a learned category belongs to: the store's own id, else the name with case and punctuation gone. */
+export const productKey = (item: Row) => (item.product_ref as string | null) || String(item.name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+export const chargeItemIds = (db: Db, chargeId: string) => q.all(db, "SELECT item_id FROM retail_charge_items WHERE charge_id = ?", chargeId).map((r) => r.item_id as string);
+
+/** The orders a charge pays: its own, or for one covering several, the orders of its items. */
+export function ordersOfCharge(db: Db, charge: Row): string[] {
+  if (charge.order_id) return [charge.order_id];
+  return q.all(db, "SELECT DISTINCT i.order_id AS id FROM retail_charge_items c JOIN retail_items i ON i.id = c.item_id WHERE c.charge_id = ?", charge.id).map((r) => r.id as string);
+}
+
+/** Every charge tying an order to a transaction, not the dismissed ones. */
+export const chargesOfOrder = (db: Db, orderId: string) =>
+  q.all(
+    db,
+    `SELECT * FROM retail_charges WHERE transaction_id IS NOT NULL AND state != 'dismissed'
+       AND (order_id = ? OR id IN (SELECT c.charge_id FROM retail_charge_items c JOIN retail_items i ON i.id = c.item_id WHERE i.order_id = ?))`,
+    orderId,
+    orderId,
+  );
+
+/** Other charges that pay for something this one pays for: the same items, or the same order when it has none. */
+function rivals(db: Db, charge: Row): Row[] {
+  const mine = new Set(chargeItemIds(db, charge.id));
+  const others = new Map(ordersOfCharge(db, charge).flatMap((id) => chargesOfOrder(db, id)).map((c) => [c.id as string, c]));
+  others.delete(charge.id);
+  return [...others.values()].filter((o) => o.amount < 0 === charge.amount < 0 && (!mine.size || chargeItemIds(db, o.id).some((i) => mine.has(i))));
+}
+
+/**
+ * Whether accepted charges cover every item of an order (or, with no items, any charge does). Worked out when read,
+ * never stored, so undoing one approval can't leave it stale.
+ */
+export function orderMatched(db: Db, orderId: string): boolean {
+  const paid = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.amount < 0);
+  const covered = new Set(paid.flatMap((c) => chargeItemIds(db, c.id)));
+  return paid.length > 0 && q.all(db, "SELECT id FROM retail_items WHERE order_id = ?", orderId).every((i) => covered.has(i.id));
+}
+
+function dropChargeItems(ledger: Ledger, chargeId: string) {
+  for (const r of q.all(ledger.db, "SELECT id FROM retail_charge_items WHERE charge_id = ?", chargeId)) ledger.deleteRow("retail_charge_items", r.id, "retail_charge_item.removed");
+}
+
+/** Whether an order's suggestion is waiting on the row, so gmoney's other guesses leave its category alone. */
+export const hasOrderSuggestion = (db: Db, txId: string) =>
+  !!q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND status = 'open' AND origin_kind = 'order'", txId);
+
+/** Puts back the guess the order's suggestion replaced, if the row is still as the suggestion left it. */
+export function restoreGuess(ledger: Ledger, p: Row) {
+  const db = ledger.db;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
+  if (!t || t.deleted || t.approved) return;
+  const asLeft = p.kind === "category" ? t.category_id === p.category_id && t.category_source === "model" : t.category_id === null && t.category_source === null;
+  if (!asLeft) return;
+  const event = q.get(
+    db,
+    "SELECT data FROM events WHERE entity_id = ? AND type = 'transaction.suggested' AND json_extract(data, '$.proposal_id') = ? ORDER BY seq DESC LIMIT 1",
+    t.id,
+    p.id,
+  );
+  const before: Row = event?.data ? (JSON.parse(event.data as string).undo?.before ?? {}) : {};
+  // An assistant's guess isn't brought back: its own suggestion was superseded. Nor a category deleted since.
+  const keep = !!before.category_id && before.category_source !== "model" && categoryVisible(db, before.category_id);
+  const patch = keep
+    ? { category_id: before.category_id, category_source: before.category_source, category_confidence: before.category_confidence ?? null }
+    : { category_id: null, category_source: null, category_confidence: null };
+  if (patch.category_id !== t.category_id || patch.category_source !== t.category_source) {
+    ledger.updateRow("transactions", t.id, patch, "transaction.guess_cleared", { extra: { proposal_id: p.id } });
+  }
+}
+
+/** Takes back a match: its open suggestion is withdrawn, and the items are free to match again. */
+export function releaseCharge(ledger: Ledger, charge: Row) {
+  const db = ledger.db;
+  const p = charge.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ?", charge.proposal_id) : undefined;
+  if (p?.status === "open") {
+    ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
+    restoreGuess(ledger, p);
+  }
+  dropChargeItems(ledger, charge.id);
+  if (charge.kind === "reported") {
+    ledger.updateRow("retail_charges", charge.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
+  } else {
+    ledger.deleteRow("retail_charges", charge.id, "retail_charge.removed");
+  }
+}
+
+/**
+ * A release inside an import isn't part of that import: undoing the import matches again from what is there then,
+ * rather than restoring matches that may point at things removed since.
+ */
+function outsideBatch(ledger: Ledger, fn: () => void) {
+  const batch = ledger.batch;
+  ledger.setBatch(null);
+  try {
+    fn();
+  } finally {
+    ledger.setBatch(batch);
+  }
+}
+
+/**
+ * The transaction is going away or became a transfer: nothing may point at it. What the user decided (accepted,
+ * dismissed) is released as part of the import that caused it, so undoing that import brings it back; an undecided
+ * match is just made again.
+ */
+export function releaseTransaction(ledger: Ledger, txId: string) {
+  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId)) {
+    if (c.state === "suggested") outsideBatch(ledger, () => releaseCharge(ledger, c));
+    else releaseCharge(ledger, c);
+  }
+}
+
+/**
+ * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
+ * for the same items since (the later choice stands), or if its items are gone.
+ */
+export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
+  const db = ledger.db;
+  for (const id of new Set(chargeIds)) {
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
+    if (!c) continue;
+    const emptied = !chargeItemIds(db, c.id).length && ordersOfCharge(db, c).some((o) => q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", o));
+    if (emptied || rivals(db, c).some((r) => r.state === "accepted")) releaseCharge(ledger, c);
+  }
+}
+
+/**
+ * Undoing a bank import that released what the user had decided (`releaseTransaction`): the charge and its lines come
+ * back, but only if the charge is still as that release left it and everything it points at is still there. A reported
+ * charge the user has accepted elsewhere since keeps the later choice; one only suggested since is taken back first.
+ * `events` are the batch's, oldest first.
+ */
+export function restoreReleased(ledger: Ledger, events: Row[]) {
+  const db = ledger.db;
+  const has = (table: string, id: unknown) => id == null || !!q.get(db, `SELECT 1 FROM ${table} WHERE id = ?`, id);
+  const released = new Map<string, Row>();
+  const lines: Row[] = [];
+  for (const e of events) {
+    const u = e.data ? JSON.parse(e.data as string).undo : null;
+    if (u?.table === "retail_charge_items" && u.op === "delete") lines.push(u.row);
+    // The first change to a charge in the batch holds it as it was before.
+    if (u?.table === "retail_charges" && !released.has(u.id)) released.set(u.id, u);
+  }
+  const restored: string[] = [];
+  for (const [id, u] of released) {
+    let cur = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id);
+    const was: Row | null = u.op === "delete" ? u.row : u.op === "update" && cur ? { ...cur, ...u.before } : null;
+    const mine = lines.filter((l) => l.charge_id === id);
+    if (!was || !has("retail_orders", was.order_id) || !has("transactions", was.transaction_id) || !has("proposals", was.proposal_id)) continue;
+    if (!mine.every((l) => has("retail_items", l.item_id))) continue;
+    if (u.op === "update") {
+      if (cur!.state === "suggested") releaseCharge(ledger, cur!);
+      cur = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id);
+      if (cur?.state !== "open") continue;
+      const { id: _id, version: _version, updated_at: _at, ...fields } = was;
+      const patch = Object.fromEntries(Object.entries(fields).filter(([k, v]) => cur![k] !== v));
+      ledger.updateRow("retail_charges", id, patch, "retail_charge.updated");
+    } else {
+      if (cur) continue;
+      ledger.insertRow("retail_charges", was, "retail_charge.added");
+    }
+    for (const line of mine) ledger.insertRow("retail_charge_items", line, "retail_charge_item.added");
+    restored.push(id);
+  }
+  dropDoubles(ledger, restored);
+}
+
+/** The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). */
+export function releaseOrders(ledger: Ledger, orderIds: string[], opts: { forget?: boolean } = {}) {
+  const db = ledger.db;
+  outsideBatch(ledger, () => {
+    for (const id of orderIds) {
+      for (const c of chargesOfOrder(db, id)) if (c.state === "suggested") releaseCharge(ledger, c);
+      if (opts.forget) {
+        for (const c of q.all(db, "SELECT id FROM retail_charges WHERE order_id = ? AND state = 'dismissed'", id)) ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
+      }
+    }
+  });
+}
+
+/** The user dismissed an order's suggestion: unlink, and remember that these two don't go together. */
+export function dismissOrderSuggestion(ledger: Ledger, p: Row) {
+  const db = ledger.db;
+  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE proposal_id = ? AND state = 'suggested'", p.id)) {
+    const orders = ordersOfCharge(db, c);
+    dropChargeItems(ledger, c.id);
+    if (c.order_id && c.kind === "inferred") {
+      ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed");
+    } else {
+      const now = ledger.now();
+      for (const orderId of orders) {
+        ledger.insertRow(
+          "retail_charges",
+          { id: ledger.id(), retailer: c.retailer, order_id: orderId, date: c.date, amount: c.amount, kind: "inferred", transaction_id: c.transaction_id, state: "dismissed", created_at: now, updated_at: now },
+          "retail.dismissed",
+        );
+      }
+      if (c.kind === "reported") ledger.updateRow("retail_charges", c.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
+      else ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
+    }
+  }
+  restoreGuess(ledger, p);
+}
+
+/**
+ * Records what the user filed these products under: one row for each product a charge taught, so undoing that choice
+ * takes away exactly its own rows whatever was taught since.
+ */
+function learn(ledger: Ledger, charge: Row, itemIds: string[], categoryId: string) {
+  const db = ledger.db;
+  if (categoryId === readyToAssignId(db)) return;
+  const now = ledger.now();
+  const keys = new Set(
+    itemIds
+      .map((id) => q.get(db, "SELECT product_ref, name FROM retail_items WHERE id = ?", id))
+      .filter((i): i is Row => !!i)
+      .map(productKey)
+      .filter(Boolean),
+  );
+  for (const key of keys) {
+    if (q.get(db, "SELECT 1 FROM retail_product_categories WHERE charge_id = ? AND product_key = ?", charge.id, key)) continue;
+    ledger.insertRow(
+      "retail_product_categories",
+      { id: ledger.id(), retailer: charge.retailer, product_key: key, category_id: categoryId, charge_id: charge.id, taught_at: now },
+      "retail_product.learned",
+    );
+  }
+}
+
+/** The category a product has been filed under most often; the latest one breaks a tie. */
+export function learnedCategory(db: Db, retailer: string, key: string): string | null {
+  const row = q.get(
+    db,
+    `SELECT category_id FROM retail_product_categories WHERE retailer = ? AND product_key = ?
+     GROUP BY category_id ORDER BY COUNT(*) DESC, MAX(taught_at) DESC, MAX(rowid) DESC LIMIT 1`,
+    retailer,
+    key,
+  );
+  return (row?.category_id as string | undefined) ?? null;
+}
+
+export type RetailDecision =
+  | { how: "approve" }
+  | { how: "categorize"; categoryId: string | null }
+  | { how: "split"; parts: { categoryId: string | null; amount: number }[] }
+  | { how: "gone" }
+  | { how: "payee" };
+
+/**
+ * Called in the user's own action, before the row's proposals are settled. A choice of category accepts the match and
+ * teaches only what is certain: every item when the whole charge has one category, or the items of a suggested part
+ * whose amount the user kept. A refund teaches nothing.
+ */
+export function settleRetail(ledger: Ledger, txId: string, what: RetailDecision) {
+  if (what.how === "gone") return releaseTransaction(ledger, txId);
+  if (what.how === "payee" || (what.how === "categorize" && !what.categoryId)) return;
+  const db = ledger.db;
+  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state = 'suggested'", txId)) {
+    const t = q.get(db, "SELECT category_id, transfer_peer_id, transfer_state FROM transactions WHERE id = ?", txId)!;
+    // A transfer is no purchase; and what another accepted charge already paid can't be paid twice.
+    if (t.transfer_peer_id || t.transfer_state === "awaiting" || t.transfer_state === "suggested" || rivals(db, c).some((r) => r.state === "accepted")) {
+      releaseCharge(ledger, c);
+      continue;
+    }
+    const items = chargeItemIds(db, c.id);
+    if (c.amount < 0) {
+      if (what.how === "categorize") learn(ledger, c, items, what.categoryId!);
+      else if (what.how === "approve") {
+        if (t.category_id) learn(ledger, c, items, t.category_id);
+      } else {
+        const p = c.proposal_id ? q.get(db, "SELECT parts FROM proposals WHERE id = ?", c.proposal_id) : undefined;
+        const proposed: { amount: number; items?: string[] }[] = p?.parts ? JSON.parse(p.parts as string) : [];
+        for (const part of proposed) {
+          const mine = what.parts.filter((x) => x.amount === part.amount);
+          if (part.items && mine.length === 1 && mine[0].categoryId && proposed.filter((x) => x.amount === part.amount).length === 1) learn(ledger, c, part.items, mine[0].categoryId);
+        }
+      }
+    }
+    ledger.updateRow("retail_charges", c.id, { state: "accepted" }, "retail.accepted");
+    for (const r of rivals(db, c)) if (r.state === "suggested") releaseCharge(ledger, r);
+  }
+}
+
+/** Days from an order to a bank row, for reasons the user reads. */
+export function daysAfter(from: string, to: string): string {
+  const n = dayDiff(from, to);
+  return n === 0 ? "same day" : `${n} day${n === 1 ? "" : "s"} after`;
+}
