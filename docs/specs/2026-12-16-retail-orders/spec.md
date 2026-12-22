@@ -1,7 +1,8 @@
 # Retail orders: match store orders to card charges and suggest splits
 
 BACKLOG item: "Retail orders, Amazon first". Builds after user-defined categories and manual accounts (both above
-it in BACKLOG.md). Mockups: none yet; they are approved before any UI is built.
+it in BACKLOG.md). Mockups: the `Amazon*` boards in `docs/mockups/`, approved December 22, 2026.
+The list of imported orders still needs its board approved.
 
 Revised December 22, 2026 to build on proposals (migration 17), which arrived after the first draft: an order's
 suggestion is a proposal, not a second mechanism.
@@ -169,7 +170,9 @@ by the user.
       shipments): each item's estimated charge is its `amount` scaled by
       `(total - gift_card) / sum(amount)` (folds in tax, shipping and discounts); a subset fits within 2 cents per item in it,
       and the remaining items must later fit another charge or stay open.
-   Two or more fitting transactions, or two subsets fitting one transaction: no match, a suggestion listing both.
+   Two or more fitting transactions, two orders fitting one transaction, or two subsets fitting one transaction: the
+   first version suggests nothing. The charge stays in To review like any other row and the orders stay open.
+   Letting the user pick the order is later work, with its own mockup and command (see Out of scope).
 3. **Refunds:** when the zip supplied them, each `Refund Details` row (amount and date) is a reported refund charge
    under this item's rules, not item 1's, matched to a positive
    Amazon transaction 0–10 days after its refund date by amount. Without it, a positive Amazon transaction 0–60 days
@@ -213,8 +216,16 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
 
 ## Review
 
-- The To review row shows the order and the suggested parts. Approving accepts, the split editor opens pre-filled, and
-  dismissing works as for any proposal. There are no retail accept or dismiss commands.
+- The To review row shows the order and the suggested parts (`AmazonReview`). Under the payee, the item names with a
+  small box mark take the place of the bank's description, which stays in the details panel and as the line's `title`.
+  A suggestion from an order with every category known is a dashed box with its own round `SourceMark` (the same box
+  mark). With any part unknown it is a solid box with no mark, like any empty one; that category reads "Uncategorized",
+  and in a split it comes first ("Uncategorized · Household · Pets"), so
+  cutting the label short never hides it.
+- Approving accepts, the split editor opens pre-filled, and dismissing works as for any proposal. There are no retail
+  accept or dismiss commands. While a part has no category, approving opens the editor instead.
+- The split editor (`AmazonSplit`) shows each part's item names beside its category and keeps them as that part's memo
+  when it saves (today it saves no memos). Its button to add a part reads "+ Add", for every split.
 - Accepting, dismissing and learning happen inside the user's own action, not in a subscriber, so one undo takes all of
   it back. Where proposals settle or are dismissed, they call a small retail settle module that doesn't import
   `proposals.ts`, so no import loop appears. Accepting marks the charge `accepted` and teaches the products. If the user
@@ -232,8 +243,19 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
   Their data keys get scrub rules.
 - API: `POST /api/retail/import` (through the existing file-import staging), `GET /api/retail/orders?status=`, and the
   transaction detail response gains `order`.
-- Screens needing approved mockups first: the import preview (based on the Empower import's), the gift card offer and
-  the details panel's Order section.
+- Import preview (`AmazonImport`): the date range; counts of new, updated, already here and cancelled orders; the
+  newest orders; and, when a gift card paid part of any, the gift card account offer with "Add a gift card account"
+  chosen (once that account is built). Afterwards: "Imported 90 orders · 61 charges to review" with Undo, or "Nothing
+  new in these orders".
+- Order section (`AmazonDetails`): the order's date and number (a link to the retailer's order page), the items this
+  charge paid for with their prices, then the order's other charges and their items in quiet text.
+
+## List of imported orders
+
+Asked for after the other screens were approved; its mockup needs approval before it is built. A plain searchable table
+in the Transactions style: date, items, order total, and the card charges that paid for it, or "No match". Choosing a
+charge opens that transaction. A filter shows only orders without a match. It is opened from the import screen and from
+the Order section, not from the sidebar. Its data is `GET /api/retail/orders`.
 
 ## Gift card balance as an account
 
@@ -250,7 +272,7 @@ Without the account the gift card part is just left out, and the card part's spl
 - Parser: both CSVs, repeated headers, cancelled and digital orders, labelled gift amounts, quotes and newlines in
   item names (fixtures built by `pnpm gmoney scrub`).
 - Matcher: whole order, two shipments of one order, three items in two charges, two identical orders on the same
-  day (suggestion, not a guess), refunds, card mismatch, digital and gift-card-only orders, order before history.
+  day (no suggestion), refunds, card mismatch, digital and gift-card-only orders, order before history.
 - Matcher, more: an order with unknown `gift_card` (zip only) uses only the subset tier; several digital orders in
   one charge; a dismissed pairing is never proposed again; tier 2b is skipped for an order with a known gift card.
 - Splits: rounding to the cent, merge by category, learned category beats rule, user edit drops the suggestion.
@@ -266,6 +288,6 @@ Without the account the gift card part is just left out, and the card part's spl
 
 ## Out of scope
 
-Whole Foods and Amazon Fresh, Subscribe & Save beyond ordinary shipments, non-US sites, Amazon Business, the
+Picking the order when several fit one charge (later, with its own mockup and command). Whole Foods and Amazon Fresh, Subscribe & Save beyond ordinary shipments, non-US sites, Amazon Business, the
 download robot recipe, LLM categorizing of items (later,
 with the design doc's AI features), HSA flags on items (the HSA module).

@@ -42,10 +42,13 @@ Known gaps:
       CSV cell within the parser's limits can use about 1.3 GB of memory.
 
 ## Web
-- [ ] Mockups (made-up store orders), approved before any code: the import preview, the To review row and split editor
-      for an order, and the details panel's Order section.
-- [ ] Build them. A split part from an order may have no category (`categoryId` null): the row and split editor must
-      show it as one to fill in.
+- [x] Mockups (made-up store orders): the import preview, the To review row and split editor for an order, and the
+      details panel's Order section.
+- [ ] Build them from the `Amazon*` boards. The split editor keeps each part's item names as its memo when it saves,
+      its add button reads "+ Add", and an empty category reads "Uncategorized". A split part from an order may have no category
+      (`categoryId` null), which the row and editor show that way.
+- [ ] Mockup of the list of imported orders, approved before any code.
+- [ ] Build the list, with its links from the import screen and the Order section.
 
 ## Gift card account (last)
-- [ ] Mockup of the offer, then the account and its rows through the normal importer.
+- [ ] Build the approved offer (on the import preview board), then the account and its rows through the normal importer.
