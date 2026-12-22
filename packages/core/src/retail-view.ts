@@ -108,7 +108,7 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
       {
         ...summary(o),
         status,
-        reason: status === "open" && o.gift_card == null ? ("gift_card_unknown" as const) : null,
+        reason: status === "open" && o.gift_card == null && o.total != null ? ("gift_card_unknown" as const) : null,
         items: q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id).map(itemView),
         charges: chargesOfOrder(db, o.id)
           .sort((a, b) => String(a.date).localeCompare(String(b.date)))

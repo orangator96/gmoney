@@ -26,7 +26,8 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
   if it were the charge.
 - A zip is untrusted: only the three named files are unpacked, one of each, within one size limit (`zip.ts`).
 - Memory: a CSV is held to 30 MB and a cell to 20,000 characters, and `parseCsvRows` takes cells as slices (adding a
-  character at a time cost about 40 bytes of memory for each).
+  character at a time cost about 40 bytes of memory for each). One order number may have 1,000 rows and 100 refunds:
+  storing them costs time with the square of the count, and the whole server waits.
 - `giftCard: null` means the amount isn't known, which is different from 0.
 
 **`RetailImports`** (`retail-service.ts`): `add` reads an order file into an upload and previews it, `commit` imports

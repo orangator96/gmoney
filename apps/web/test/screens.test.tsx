@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -48,8 +48,11 @@ let role: "owner" | "member" | "view-only" = "owner";
 const methods: Methods = { passkeys: [], hasPassword: true, recoveryCodes: { left: 0, total: 0, createdAt: null }, resets: [] };
 
 let state: State;
+let news: InvestmentNews[];
 let unanswered: string[];
 let complaints: unknown[];
+/** Past imports. */
+let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
 /** Every request made, with its query string. */
@@ -65,9 +68,10 @@ function answer(path: string): unknown {
   if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", role, autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
   if (/^\/households\/[^/]+\/members$/.test(path)) return [];
   if (path === "/payees") return [];
+  if (path === "/today/visit") return { accounts: news };
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
-  if (path === "/batches") return [];
+  if (path === "/batches") return batches;
   if (path === "/import/profiles") return [];
   if (path === "/import/categories") return [];
   if (path === "/ai") return ai;
@@ -85,6 +89,8 @@ function answer(path: string): unknown {
 
 beforeEach(() => {
   state = full;
+  news = [];
+  batches = [];
   role = "owner";
   unanswered = [];
   complaints = [];
@@ -374,6 +380,30 @@ describe("main screens", () => {
     expect(sidebar().queryByText("Retirement Fund")).toBeNull();
     fireEvent.click(sidebar().getByRole("button", { name: /Investments/ }));
     expect(sidebar().getByText("Retirement Fund")).toBeTruthy();
+  });
+
+  it("lists what's new in investment accounts, and tags those rows in the account", async () => {
+    news = [
+      { accountId: "ira", name: "Retirement Fund", count: 3, kinds: [{ kind: "dividend", count: 2 }, { kind: "purchase", count: 1 }], moneyIn: 4210, transactionIds: ["t1"] },
+    ];
+    await open();
+    expect(await screen.findByRole("heading", { name: "New in your investment accounts" })).toBeTruthy();
+    expect(screen.getByText("2 dividends · 1 purchase")).toBeTruthy();
+    expect(screen.getByText("+$42.10")).toBeTruthy();
+    expect(screen.queryByText("New", { exact: true })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Retirement Fund/ }));
+    expect(await screen.findByText("New", { exact: true })).toBeTruthy();
+    expect(location.pathname).toContain("ira");
+  });
+
+  it("asks what's new when a tab that was hidden comes to the front", async () => {
+    news = [{ accountId: "ira", name: "Retirement Fund", count: 1, kinds: null, moneyIn: 0, transactionIds: ["t1"] }];
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await open();
+    expect(asked).not.toContain("/api/today/visit");
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByRole("heading", { name: "New in your investment accounts" })).toBeTruthy();
   });
 
   it("shows an account's bank and last four under its name, and keeps the full name in Edit", async () => {
@@ -724,6 +754,12 @@ describe("addresses", () => {
     render(<App />); // the address is as the reload found it
     expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
     expect(location.pathname).toBe("/accounts/chk/review");
+  });
+
+  it("describes an order import among the recent imports", async () => {
+    batches = [{ id: "b1", source: "retail:amazon", started_at: "2026-03-02T10:00:00Z", undone: 0, summary: { orders: { added: 3, updated: 1, unchanged: 0, cancelled: 0 } } }];
+    visit("/settings/banks");
+    expect(await screen.findByText("Amazon orders: 3 new, 1 updated")).toBeTruthy();
   });
 
   it("opens a settings section by its address", async () => {

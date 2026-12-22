@@ -26,6 +26,8 @@ people's scripts depend on it.
   checks its password or passkey still exists after verifying it.
 
 **Requests**
+- `POST /api/today/visit` is the one write outside the commands: it records the visit in `users.db`, only for a browser
+  session (a token gets an empty answer), and every role may make it.
 - API commands record `user:<id>` as the actor, or `user:<id>/token:<tid>` for a token.
 - One request is one undoable action, or several share the `x-gmoney-action` header.
 - Each household has its own ledger API. A signed-in browser picks it with the `gmoney_household` cookie (a header is ignored); an API token

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,7 @@ const SESSION_ONLY_COMMANDS = new Set(["deleteAccount"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/];
 /** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
-export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/];
+export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/];
 const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
 
 const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
@@ -37,7 +37,7 @@ function timeZoneOr(name: string | undefined): string {
  * /api/stream server-sent events, which carry new sequence numbers.
  */
 
-export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null } = {}) {
+export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
   // The household app puts the caller's role on the env (never a header). Without it (a bare ledger API) there are no
@@ -132,6 +132,14 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     }),
   );
 
+  // Today's "New in your investment accounts". A POST because it records the visit, which only a person in the browser
+  // makes: an API token, and a server without sign-in, get nothing new and record nothing.
+  api.post("/today/visit", (c) => {
+    const userId = (c.env as { userId?: string } | undefined)?.userId;
+    const since = userId && !viaToken(c) ? (opts.visit?.(userId).previous ?? null) : null;
+    return c.json({ accounts: since ? investmentActivity(ledger.db, since) : [] });
+  });
+
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));
   api.get("/accounts/:id/detail", (c) => {
@@ -208,6 +216,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       return { ...entry, who: entry.by === "you" ? name(userId ?? undefined) : null };
     });
     return c.json({ ...d, history });
+  });
+  // What each way of guessing would pick for the row, for testing the guessers. It changes nothing.
+  api.get("/transactions/:id/guesses", (c) => {
+    const guesses = ledger.compareGuesses(c.req.param("id"));
+    return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
   });
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));

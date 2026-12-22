@@ -350,3 +350,36 @@ describe("recovery codes", () => {
     for (const s of ["", "ABCDE", "ABCDE-FGHJK-MNPQR", u.createResetCode(o.id)]) expect(u.checkRecoveryCode(s)).toBeUndefined();
   });
 });
+
+describe("visits to Today", () => {
+  const H = 3_600_000;
+  it("starts a new visit only after 4 hours away, so reloading keeps the previous one", () => {
+    const u = Users.memory();
+    const alex = u.createOwner("Alex", ["home"], { passwordHash: "x" });
+    const look = (ms: number, household = "home") => u.recordVisit(alex.id, household, plus(ms)).previous;
+    expect(look(0)).toBeNull();
+    expect(look(H)).toBeNull();
+    expect(look(6 * H)).toBe(plus(H).toISOString());
+    expect(look(7 * H)).toBe(plus(H).toISOString());
+    expect(look(11 * H)).toBe(plus(H).toISOString()); // exactly 4 hours is the same visit
+    expect(look(16 * H)).toBe(plus(11 * H).toISOString());
+    expect(look(16 * H, "cabin")).toBeNull();
+    u.forgetHousehold("home");
+    expect(look(17 * H)).toBeNull();
+  });
+
+  it("keeps each person's visits apart, and deletes them with the membership or the person", () => {
+    const u = Users.memory();
+    const alex = u.createOwner("Alex", ["home", "cabin"], { passwordHash: "x" });
+    const { code } = u.createInvite(alex.id, { householdId: "home", role: "member" }, T0);
+    const sam = u.useInvite(code, "Sam", { passwordHash: "x" }, T0).id;
+    u.addMember(alex.id, "cabin", { userId: sam }, "member");
+    for (const who of [alex.id, sam]) for (const home of ["home", "cabin"]) u.recordVisit(who, home, plus(0));
+    const rows = () =>
+      u.db.prepare("SELECT user_id, household_id FROM visits").all().map((r) => `${r.user_id === sam ? "sam" : "alex"}:${r.household_id}`).sort();
+    u.removeMember(alex.id, "home", sam);
+    expect(rows()).toEqual(["alex:cabin", "alex:home", "sam:cabin"]);
+    u.removeUser(alex.id, sam, { confirm: "Sam" });
+    expect(rows()).toEqual(["alex:cabin", "alex:home"]);
+  });
+});

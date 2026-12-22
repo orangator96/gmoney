@@ -2,7 +2,6 @@
 
 BACKLOG item: "Retail orders, Amazon first". Builds after user-defined categories and manual accounts (both above
 it in BACKLOG.md). Mockups: the `Amazon*` boards in `docs/mockups/`, approved December 22, 2026.
-The list of imported orders still needs its board approved.
 
 Revised December 22, 2026 to build on proposals (migration 17), which arrived after the first draft: an order's
 suggestion is a proposal, not a second mechanism.
@@ -254,7 +253,8 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
   `GET /api/retail/orders?status=open|matched|ignored|cancelled`. The transaction detail response gains `order`, and
   every transaction row `store_order` (the item names, and whether the match is still a suggestion).
 - An upload is at most 100 MB (the zip holds folders gmoney never reads). It is parsed when it arrives and only what
-  was read is kept. Each order CSV is held to 30 MB and each cell to 20,000 characters.
+  was read is kept. Each order CSV is held to 30 MB, each cell to 20,000 characters, and one order to 1,000 rows and
+  100 refunds.
 - Import preview (`AmazonImport`): the date range; counts of new, updated, already here and cancelled orders; the
   newest orders; and, when a gift card paid part of any, the gift card account offer with "Add a gift card account"
   chosen (once that account is built). Afterwards: "Imported 90 orders · 61 charges to review" with Undo, or "Nothing
@@ -264,10 +264,22 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
 
 ## List of imported orders
 
-Asked for after the other screens were approved; its mockup needs approval before it is built. A plain searchable table
-in the Transactions style: date, items, order total, and the card charges that paid for it, or "No match". Choosing a
-charge opens that transaction. A filter shows only orders without a match. It is opened from the import screen and from
-the Order section, not from the sidebar. Its data is `GET /api/retail/orders`.
+Boards: `AmazonOrders`, `AmazonOrdersCompact`, `AmazonOrdersMore`, approved December 22, 2026.
+
+A table of the imported orders that works like the Transactions register. Comfortable rows show the date, the items with
+the order number under them, the order total, and the card charges that paid for it, or "No match". Compact rows are one
+line, with the order number in its own column; an order with several charges shows the first and "+1". The order number
+opens that order at the retailer in a new tab. Choosing a charge opens its transaction.
+
+- Tabs: All and No match. Column filters, search (`/`, which also finds order numbers), the row height switch and the
+  keyboard shortcuts button are the register's own: pull them out of `apps/web/src/transactions` into something both
+  tables use, don't copy them.
+- No checkboxes or row actions: there is nothing to approve or change on an order.
+- "Import" is the page's main button. It is opened from the import screen ("Imported orders") and from the Order section
+  ("All orders"), not from the sidebar.
+- On a phone: search, filter and import in the top bar, the tabs below, and the order number in each row.
+
+Its data is `GET /api/retail/orders`.
 
 ## Gift card balance as an account
 

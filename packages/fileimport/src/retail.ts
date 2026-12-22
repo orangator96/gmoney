@@ -76,6 +76,9 @@ const MAX_SKIPPED = 100;
 // An order file is read whole into memory, so its size and each cell's are held far below what a bank export may be.
 const MAX_CHARS = 30 * 1024 * 1024;
 const MAX_CELL = 20_000;
+// Far past any real order, and each is stored with work that grows with the square of these.
+const MAX_ORDER_ROWS = 1_000;
+const MAX_ORDER_REFUNDS = 100;
 const TOO_LARGE = "This order file is far larger than any order history, so it wasn't read.";
 
 const headersOf = (text: string) => (parseCsvRows(text.slice(0, 10_000), ",")[0] ?? []).map(norm);
@@ -166,8 +169,21 @@ const emptyOrder = (orderRef: string, date: string): RetailOrder => ({
 
 const wholeNumber = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null);
 
+/** Counts rows by order number, refusing a file with more for one order than any order has. */
+function counter(max: number) {
+  const n = new Map<string, number>();
+  return (ref: string) => {
+    const next = (n.get(ref) ?? 0) + 1;
+    if (next > max) throw new Error(TOO_LARGE);
+    n.set(ref, next);
+  };
+}
+
 function extensionOrders(table: Table, out: RetailFile) {
+  const count = counter(MAX_ORDER_ROWS);
+  const orders = new Map<string, RetailOrder>();
   eachRow(table, out, ({ get, kept }) => {
+    count(get("orderid"));
     const order = emptyOrder(get("orderid"), required(parseDateAs(get("date"), "YMD"), "order date"));
     const paid = optional(get("total"), "total");
     const gift = orZero(get("gift"), "gift card amount");
@@ -180,15 +196,20 @@ function extensionOrders(table: Table, out: RetailFile) {
     order.total = paid == null ? null : paid + gift;
     // Kindle and other digital orders have no tax, shipping or recipient.
     order.digital = !order.cancelled && !order.tax && !order.shipping && !get("to");
-    order.raw = [kept(KEPT["extension-orders"])];
-    out.orders.push(order);
+    // An order listed again is one order: the later row's amounts, and both rows kept.
+    order.raw = orders.get(order.orderRef)?.raw ?? [];
+    order.raw.push(kept(KEPT["extension-orders"]));
+    orders.set(order.orderRef, order);
   });
+  out.orders.push(...orders.values());
 }
 
 function extensionItems(table: Table, out: RetailFile) {
   const orders = new Map<string, RetailOrder>();
+  const count = counter(MAX_ORDER_ROWS);
   const short = eachRow(table, out, ({ get, kept }) => {
     const ref = get("orderid");
+    count(ref);
     const date = required(parseDateAs(get("orderdate"), "YMD"), "order date");
     const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
     const unit = optional(get("unitprice"), "unit price");
@@ -216,11 +237,13 @@ function dayIn(timeZone: string) {
 function zipOrders(table: Table, out: RetailFile, day: (s: string) => string | null) {
   const orders = new Map<string, RetailOrder>();
   const giftCard = new Map<string, Set<string>>();
+  const count = counter(MAX_ORDER_ROWS);
   const short = eachRow(table, out, ({ get, kept }) => {
     // Cancelled rows, other countries' sites and Whole Foods aren't orders to match.
     if (/^cancel/i.test(get("orderstatus"))) return;
     if (!/^amazon\.com$/i.test(get("website"))) return;
     const ref = get("orderid");
+    count(ref);
     const date = required(day(get("orderdate")), "order date");
     const quantity = required(wholeNumber(get("originalquantity") || get("quantity") || "1"), "quantity");
     if (quantity === 0) return;
@@ -260,7 +283,9 @@ function zipOrders(table: Table, out: RetailFile, day: (s: string) => string | n
 }
 
 function zipRefunds(table: Table, out: RetailFile, day: (s: string) => string | null) {
+  const count = counter(MAX_ORDER_REFUNDS);
   eachRow(table, out, ({ get }) => {
+    count(get("orderid"));
     const amount = Math.abs(required(money(get("refundamount")), "refund amount"));
     const date = required(day(get("refunddate")), "refund date");
     if (amount) out.refunds.push({ orderRef: get("orderid"), date, amount });

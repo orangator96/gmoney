@@ -464,6 +464,7 @@ choice.
 | The Bank column uses words, and only for rows still open; a cleared row is blank until pointed at, focused or selected, and on touch the first tap only selects it | Words are understood without a legend, most rows are cleared so they stay quiet, and a tap on an empty cell shouldn't change anything. |
 | While adding by hand, details float over the table instead of sitting beside it, and adding again closes them | The add row needs the table's full width. One value in the code decides beside or over; three separate style rules had drifted apart. |
 | In the category picker, Tab first completes the highlighted category, and a second Tab picks and moves on | A subcategory can be typed straight after its parent. Enter stays the one-key pick. |
+| "New in your investment accounts" means new to gmoney since the person's previous visit, where a visit ends after 4 hours away; visits are kept per person and household in `users.db` | Nothing to dismiss or review, a reload doesn't clear the card, and each person in a shared household sees their own news. Judging by the bank's date would miss rows that arrive late. |
 | Tracking-only rows are left out of categories, review and totals by reading the account's setting, and nothing is written to them | No migration, rows already waiting leave the queue as soon as the account is switched, nothing they held becomes approved history, and switching back restores it all. A routine review of dividends and fees teaches nothing and hides what does need a decision. |
 | History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
 | Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
@@ -476,10 +477,12 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
-| Renaming every row with the same bank description without asking | One description can mean two payees, so naming one odd row renamed all the usual ones (`docs/specs/2026-12-22-payee-learning/`). |
+| Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. "Only this one" in the toast covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
+| Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
+| Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |
 | Extend or fork Actual Budget | Its bank-sync matching needs exact amounts and ignores descriptions, and its local-first CRDT sync is built around offline use. Import and matching are the hard part, so gmoney owns that engine. Actual's MIT code stays a reference. |
 | Build on an existing open-source ledger such as GnuCash | None of them solve automated import, deduplication and transfer matching, which is where the work is. |

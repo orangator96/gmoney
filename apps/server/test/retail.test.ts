@@ -102,3 +102,36 @@ describe("orders and a transaction's order", () => {
     expect(L.transactionDetail(tx)!.order).toMatchObject({ state: "suggested" });
   });
 });
+
+describe("what an upload is held to", () => {
+  const header = ORDERS.split("\n")[0];
+  const refused = async (name: string, body: string, status = 400) => {
+    const r = await upload(name, body);
+    expect(r.status).toBe(status);
+    return ((await r.json()) as any).error as string;
+  };
+
+  it("refuses a file over 100 MB, an order CSV over 30 MB, and one order with too many rows or refunds", async () => {
+    const big = await api.request("/retail/import?name=x.zip", { method: "POST", body: new Uint8Array(100 * 1024 * 1024 + 1) });
+    expect(big.status).toBe(413);
+    expect(await refused("orders.csv", `${header}\n${"x".repeat(31 * 1024 * 1024)}`)).toContain("far larger");
+    expect(await refused("orders.csv", `${header}\n${ORDERS.split("\n")[1]}\n`.concat(`${ORDERS.split("\n")[1]}\n`.repeat(1_000)))).toContain("far larger");
+    const refunds = `order id,refund amount,refund date\n${"112-1,1.00,2026-03-09\n".repeat(101)}`;
+    expect(await refused("refunds.csv", refunds)).toContain("far larger");
+  });
+
+  it("takes an order listed twice as one", async () => {
+    const body = `${ORDERS}${ORDERS.split("\n")[1]}\n`;
+    expect(((await (await upload("orders.csv", body)).json()) as any).added).toBe(1);
+  });
+
+  it("takes six files in an upload, and keeps the last five uploads", async () => {
+    const file = (i: number) => `${header}\n113-${i},,Lamp;,Sam Sample,2026-03-02,30.00,0,,,0,,\n`;
+    const start = async (i: number) => ((await (await upload("o.csv", file(i))).json()) as any).token as string;
+    const token = await start(0);
+    for (let i = 1; i < 6; i++) expect((await upload("o.csv", file(i), `&add=${token}`)).status).toBe(200);
+    expect((await upload("o.csv", file(6), `&add=${token}`)).status).toBe(400);
+    for (let i = 7; i < 12; i++) await start(i);
+    expect((await api.request(`/retail/import/${token}/commit`, { method: "POST" })).status).toBe(404);
+  });
+});

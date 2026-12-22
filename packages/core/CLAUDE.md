@@ -17,7 +17,10 @@ interface change.
   `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
   themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
   results (`ai.ts`).
-- **Read helpers** (`txquery`, `summary`, `balances`): a transaction query, or an account and dates, in; pages, totals or
+- **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
+  its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
+  similar model is built without it (never cached).
+- **Read helpers** (`txquery`, `summary`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
@@ -112,6 +115,8 @@ interface change.
 - "These two don't go together" has one path (`unpair` in `retail-settle.ts`), for a dismissed order proposal and for
   the `dismissOrderMatch` command, which also takes an accepted match off: it forgets what accepting taught, leaves
   the row's category and splits, and runs the matcher.
+- A dismissed pair outlives the row becoming a transfer; it goes only with the row or the order.
+- One transaction holds one live charge: any other on it is a rival. An undo that leaves two on one runs the matcher.
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
   and each row's `store_order`. Read only.
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
@@ -120,7 +125,8 @@ interface change.
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
-0.8. Check a change with `gmoney ai eval --feature categorize`.
+0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
+similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 
 **Look-alike payees and proposals**
 - An import that creates a payee close to an existing one writes a `payee_merge` proposal (`lookalike.ts`, no model). `mergePayees`
@@ -158,6 +164,8 @@ agree on another category. `similar` is local (naive Bayes over approved rows, i
 - **Reset codes**: from the shell (`createResetCode`) or by the server owner for someone else (`createResetLink`,
   `reset_codes.created_by`). Only the second makes `useResetCode` remove passkeys, passwords, recovery codes and tokens.
   The person is told through `pendingResetLink` and `resets` (read from `auth_log`, which must stay).
+- `visits` (per person and household) drives what Today calls new. `recordVisit` starts a new visit only after
+  `VISIT_GAP_MS` away. The core's read helpers are passed the time and never read `users.db`.
 - A removed person keeps their `users` row (`removed_at`); `owner`, `byName` and `list` skip it, `byId` doesn't.
 - AI providers live in `users.db`, never in a household; consent stays per household, tied to the provider's `consent_epoch`. A provider's
   key never enters the event log.

@@ -255,6 +255,9 @@ name, and wait in To review only when something needs a decision (a possible dup
 Investment and loan accounts that a bank connection creates start this way. Accounts you already have aren't changed, so
 check theirs.
 
+Today lists what a bank connection brought into investment accounts since your last visit, with the money that came in.
+Nothing needs reviewing; clicking a line opens the account with those rows tagged **New**.
+
 ## On a phone
 
 Below 1024px wide, the sidebar is a menu behind the button at the top left, and Transactions is a list: tap a row for its

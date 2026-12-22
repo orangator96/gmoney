@@ -1,9 +1,9 @@
 // Store order files as the app takes them in (docs/specs/2026-12-16-retail-orders): stage an upload, preview what it
 // would add, then commit. The staging works like a bank file's, but keeps only what was read, never the file.
+import { createHash } from "node:crypto";
 import { importRetailOrders, previewRetailOrders, retailChargesToReview, type Ledger, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
 import { parseRetailFile, type RetailFile } from "./retail.ts";
 import { ImportError } from "./service.ts";
-import { sha } from "./values.ts";
 
 export interface RetailPreview {
   token: string;
@@ -52,7 +52,11 @@ function combine(files: RetailFile[]): RetailInput {
   const refunds = new Map<string, RetailRefund[]>();
   for (const f of files) {
     const mine = new Map<string, RetailRefund[]>();
-    for (const r of f.refunds) mine.set(refundKey(r), [...(mine.get(refundKey(r)) ?? []), r]);
+    for (const r of f.refunds) {
+      const list = mine.get(refundKey(r));
+      if (list) list.push(r);
+      else mine.set(refundKey(r), [r]);
+    }
     for (const [k, list] of mine) if (list.length > (refunds.get(k)?.length ?? 0)) refunds.set(k, list);
   }
   return { retailer: "amazon", orders: files.flatMap((f) => f.orders), refunds: [...refunds.values()].flat() };
@@ -105,7 +109,7 @@ export class RetailImports {
       throw new ImportError((e as Error).message);
     }
     if (!parsed) return null;
-    const hash = sha(Buffer.from(bytes).toString("latin1"));
+    const hash = createHash("sha256").update(bytes).digest("hex");
     if (!upload.files.has(hash) && upload.files.size >= MAX_FILES) throw new ImportError("That's more order files than one import takes. Import these first.");
     upload.files.set(hash, { name: fileName, parsed });
     upload.at = Date.now();

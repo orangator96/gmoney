@@ -48,6 +48,7 @@ it.each([
     const path = url.replace(/^\/api/, "").split("?")[0];
     const answers: Record<string, unknown> = {
       "/state": { seq: 1, accounts: [account], closedAccounts: [], categories: [], sources: [], fileAccounts: [], reviewCounts: {} },
+      "/today/visit": { accounts: [] },
       "/transactions": { rows: [cited], total: 1, approvable: 0, next: null },
       "/transactions/t1/detail": { transaction: cited, mergedInto: null, records: [], history: [] },
       "/transactions/counts": { review: 0, uncategorized: 1 },

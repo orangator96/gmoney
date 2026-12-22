@@ -35,12 +35,22 @@ export const chargesOfOrder = (db: Db, orderId: string) =>
     orderId,
   );
 
-/** Other charges that pay for something this one pays for: the same items, or the same order when it has none. */
+/**
+ * Other charges that can't stand beside this one: any on the same transaction, which one purchase explains, and any
+ * that pays for something this one pays for (the same items, or the same order when it has none).
+ */
 function rivals(db: Db, charge: Row): Row[] {
   const mine = new Set(chargeItemIds(db, charge.id));
   const others = new Map(ordersOfCharge(db, charge).flatMap((id) => chargesOfOrder(db, id)).map((c) => [c.id as string, c]));
   others.delete(charge.id);
-  return [...others.values()].filter((o) => o.amount < 0 === charge.amount < 0 && (!mine.size || chargeItemIds(db, o.id).some((i) => mine.has(i))));
+  const paying = [...others.values()].filter((o) => o.amount < 0 === charge.amount < 0 && (!mine.size || chargeItemIds(db, o.id).some((i) => mine.has(i))));
+  const sameRow = q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND id != ? AND state != 'dismissed'", charge.transaction_id, charge.id);
+  return [...new Map([...paying, ...sameRow].map((c) => [c.id as string, c])).values()];
+}
+
+/** Takes away what accepting this charge taught. */
+function forget(ledger: Ledger, chargeId: string) {
+  for (const r of q.all(ledger.db, "SELECT id FROM retail_product_categories WHERE charge_id = ?", chargeId)) ledger.deleteRow("retail_product_categories", r.id, "retail_product.removed");
 }
 
 /**
@@ -120,8 +130,9 @@ function outsideBatch(ledger: Ledger, fn: () => void) {
  * dismissed) is released as part of the import that caused it, so undoing that import brings it back; an undecided
  * match is just made again.
  */
-export function releaseTransaction(ledger: Ledger, txId: string) {
+export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The row stays (it became a transfer), so what the user ruled out stays ruled out. */ keepDismissed?: boolean } = {}) {
   for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId)) {
+    if (c.state === "dismissed" && opts.keepDismissed) continue;
     if (c.state === "suggested") outsideBatch(ledger, () => releaseCharge(ledger, c));
     else releaseCharge(ledger, c);
   }
@@ -137,7 +148,10 @@ export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
     const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
     if (!c) continue;
     const emptied = !chargeItemIds(db, c.id).length && ordersOfCharge(db, c).some((o) => q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", o));
-    if (emptied || rivals(db, c).some((r) => r.state === "accepted")) releaseCharge(ledger, c);
+    if (emptied || rivals(db, c).some((r) => r.state === "accepted")) {
+      forget(ledger, c.id);
+      releaseCharge(ledger, c);
+    }
   }
 }
 
@@ -182,6 +196,12 @@ export function restoreReleased(ledger: Ledger, events: Row[]) {
   dropDoubles(ledger, restored);
 }
 
+/** Whether one of these charges now shares its transaction with another live one, which only the matcher can settle. */
+export const crowded = (db: Db, chargeIds: string[]) =>
+  chargeIds.some((id) =>
+    q.get(db, "SELECT 1 FROM retail_charges a JOIN retail_charges b ON b.transaction_id = a.transaction_id AND b.id != a.id WHERE a.id = ? AND a.state != 'dismissed' AND b.state != 'dismissed'", id),
+  );
+
 /** The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). */
 export function releaseOrders(ledger: Ledger, orderIds: string[], opts: { forget?: boolean } = {}) {
   const db = ledger.db;
@@ -203,7 +223,7 @@ function unpair(ledger: Ledger, c: Row) {
   const db = ledger.db;
   const orders = ordersOfCharge(db, c);
   dropChargeItems(ledger, c.id);
-  for (const r of q.all(db, "SELECT id FROM retail_product_categories WHERE charge_id = ?", c.id)) ledger.deleteRow("retail_product_categories", r.id, "retail_product.removed");
+  forget(ledger, c.id);
   if (c.order_id && c.kind === "inferred") {
     ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed");
     return;
@@ -293,7 +313,10 @@ export function settleRetail(ledger: Ledger, txId: string, what: RetailDecision)
   if (what.how === "gone") return releaseTransaction(ledger, txId);
   if (what.how === "payee" || (what.how === "categorize" && !what.categoryId)) return;
   const db = ledger.db;
-  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state = 'suggested'", txId)) {
+  for (const found of q.all(db, "SELECT id FROM retail_charges WHERE transaction_id = ? AND state = 'suggested'", txId)) {
+    // Accepting one releases its rivals, which may be later in this list.
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'suggested'", found.id);
+    if (!c) continue;
     const t = q.get(db, "SELECT category_id, transfer_peer_id, transfer_state FROM transactions WHERE id = ?", txId)!;
     // A transfer is no purchase; and what another accepted charge already paid can't be paid twice.
     if (t.transfer_peer_id || t.transfer_state === "awaiting" || t.transfer_state === "suggested" || rivals(db, c).some((r) => r.state === "accepted")) {

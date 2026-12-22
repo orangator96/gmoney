@@ -588,3 +588,75 @@ describe("dismissOrderMatch", () => {
     expect(matched(l)).toEqual([true]);
   });
 });
+
+describe("one charge, one order", () => {
+  const dismiss = (l: Ledger, id: string) => {
+    const { order: o } = l.transactionDetail(id)!;
+    return l.execute({ type: "dismissOrderMatch", chargeId: o!.chargeId, version: o!.version });
+  };
+  const live = (l: Ledger, id: string) => q.all(l.db, "SELECT state FROM retail_charges WHERE transaction_id = ? AND state != 'dismissed'", id).map((c) => c.state);
+
+  it("gives the dismissed order to another charge of the same amount, in the same action", () => {
+    const { l, bank, orders, category } = setup();
+    const first = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    l.execute({ type: "categorize", id: first, version: tx(l, first).version, categoryId: category("Home") });
+    const second = bank(-2000, { date: "2026-03-05" });
+    expect(paid(l, second)).toEqual([]);
+    dismiss(l, first);
+    expect(paid(l, second)).toEqual(["Lamp"]);
+  });
+
+  it("suggests neither when Undo brings a dismissed suggestion back beside another", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    orders([order("112-2", 2000, [item("Kettle", 2000)])]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("keeps the later approval when Undo brings back one dismissed before it", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const id = bank(-2000);
+    const approve = (to: string | null) => l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: to });
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    approve(home);
+    const { actionId } = dismiss(l, id);
+    approve(null);
+    orders([order("112-2", 2000, [item("Kettle", 2000, { productRef: "B2" })])]);
+    approve(home);
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual(["accepted"]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+    expect(learnedCategory(l.db, "amazon", "B1")).toBeNull();
+    expect(learnedCategory(l.db, "amazon", "B2")).toBe(home);
+  });
+
+  it("remembers a dismissed pair through the row being a transfer for a while", () => {
+    const { l, bank, orders } = setup();
+    const { id: other } = l.execute({ type: "createAccount", name: "Checking" }).result as { id: string };
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    dismiss(l, id);
+    l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
+    l.execute({ type: "unlinkTransfer", id });
+    bank(-500);
+    matchRetail(l);
+    expect(paid(l, id)).toEqual([]);
+  });
+
+  it("keeps the split and its memos when an approved order is taken off", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const pets = category("Pets");
+    const id = bank(-3000);
+    orders([order("112-1", 3000, [item("Lamp", 2000), item("Treats", 1000)])]);
+    l.execute({ type: "split", id, version: tx(l, id).version, splits: [{ categoryId: home, amount: -2000, memo: "Lamp" }, { categoryId: pets, amount: -1000, memo: "Treats" }] });
+    dismiss(l, id);
+    expect(tx(l, id).splits.map((s) => [s.category_id, s.amount, s.memo])).toEqual([[home, -2000, "Lamp"], [pets, -1000, "Treats"]]);
+  });
+});
