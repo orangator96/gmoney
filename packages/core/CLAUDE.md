@@ -95,7 +95,8 @@ interface change.
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
   brings it back; releasing a suggestion doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
-  is accepted twice, and `undoBatch` restores a charge only while what it points at still exists (`canRestore`).
+  is accepted twice. `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
+  only if it is still as the release left it and everything it points at exists.
 - A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher
   inside the undo.
 - Accepting and learning happen in the user's own action (`settleRetail`, called by `settleProposals`, also for a charge

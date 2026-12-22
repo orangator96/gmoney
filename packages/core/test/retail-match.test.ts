@@ -462,6 +462,51 @@ describe("suggestions from orders", () => {
     expect(charges(l)).toMatchObject([{ state: "suggested" }]);
   });
 
+  /** A pending row an accepted match rests on, which the bank then drops. */
+  const dropped = (amount: number, list: RetailOrder[], refunds: { orderRef: string; date: string; amount: number }[] = []) => {
+    const s = setup();
+    const home = s.category("Home");
+    teach(s.l, "lamp", home);
+    teach(s.l, "b", home);
+    const sync = (rows: { externalId: string; pending: boolean; description: string; date?: string }[]) =>
+      s.l.importBatch({ source: "test", accounts: [{ accountId: s.account, window: { start: "2026-03-01", end: "2026-03-31" }, transactions: rows.map((r) => ({ date: "2026-03-12", amount, ...r })) }] });
+    s.orders(list, refunds);
+    sync([{ externalId: "p", pending: true, description: "AMAZON PENDING", date: amount < 0 ? "2026-03-04" : "2026-03-12" }]);
+    const id = q.get(s.l.db, "SELECT id FROM transactions")!.id as string;
+    s.l.execute({ type: "approve", id, version: tx(s.l, id).version });
+    const drop = sync([]).batchId;
+    return { ...s, id, sync, drop };
+  };
+
+  it("keeps the later choice when an import that released a reported refund is undone", () => {
+    for (const approve of [false, true]) {
+      const s = dropped(1000, [order("112-1", 1000, [item("Lamp", 1000)])], [{ orderRef: "112-1", date: "2026-03-10", amount: 1000 }]);
+      s.sync([{ externalId: "q", pending: false, description: "AMAZON MKTPL" }]);
+      const next = q.get(s.l.db, "SELECT transaction_id AS id FROM retail_charges")!.id as string;
+      expect(next).not.toBe(s.id);
+      if (approve) s.l.execute({ type: "approve", id: next, version: tx(s.l, next).version });
+      s.l.execute({ type: "undoBatch", batchId: s.drop });
+      expect(charges(s.l).filter((c) => c.state === "accepted").map((c) => c.transaction_id)).toEqual([approve ? next : s.id]);
+    }
+  });
+
+  it("can still undo that import after the account was deleted", () => {
+    const s = dropped(-1000, [order("112-1", 1000, [item("Lamp", 1000)])]);
+    const { version } = s.l.getAccount(s.account)!;
+    s.l.execute({ type: "deleteAccount", id: s.account, version, confirm: "Card" });
+    s.l.execute({ type: "undoBatch", batchId: s.drop });
+    expect(charges(s.l)).toEqual([]);
+  });
+
+  it("can still undo it after the order import that fed a combined match was undone", () => {
+    const list = [order("D-1", 600, [item("Lamp", 600)], { digital: true }), order("D-2", 400, [item("B", 400)], { digital: true })];
+    const s = dropped(-1000, list);
+    const file = q.get(s.l.db, "SELECT id FROM import_batches WHERE source LIKE 'retail:%'")!.id as string;
+    s.l.execute({ type: "undoBatch", batchId: file });
+    s.l.execute({ type: "undoBatch", batchId: s.drop });
+    expect(q.all(s.l.db, "SELECT * FROM retail_charges")).toEqual([]);
+  });
+
   it("makes an outdated split again when its category is merged away", () => {
     const { l, bank, orders, category } = setup();
     const home = category("Home");

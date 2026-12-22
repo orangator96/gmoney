@@ -140,12 +140,45 @@ export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
   }
 }
 
-/** Whether a removed charge, or a removed line of one, can be put back: what it points at may be gone since. */
-export function canRestore(db: Db, table: string, row: Row): boolean {
-  const has = (t: string, id: unknown) => id == null || !!q.get(db, `SELECT 1 FROM ${t} WHERE id = ?`, id);
-  if (table === "retail_charges") return has("retail_orders", row.order_id);
-  if (table === "retail_charge_items") return has("retail_charges", row.charge_id) && has("retail_items", row.item_id);
-  return true;
+/**
+ * Undoing a bank import that released what the user had decided (`releaseTransaction`): the charge and its lines come
+ * back, but only if the charge is still as that release left it and everything it points at is still there. A reported
+ * charge the user has accepted elsewhere since keeps the later choice; one only suggested since is taken back first.
+ * `events` are the batch's, oldest first.
+ */
+export function restoreReleased(ledger: Ledger, events: Row[]) {
+  const db = ledger.db;
+  const has = (table: string, id: unknown) => id == null || !!q.get(db, `SELECT 1 FROM ${table} WHERE id = ?`, id);
+  const released = new Map<string, Row>();
+  const lines: Row[] = [];
+  for (const e of events) {
+    const u = e.data ? JSON.parse(e.data as string).undo : null;
+    if (u?.table === "retail_charge_items" && u.op === "delete") lines.push(u.row);
+    // The first change to a charge in the batch holds it as it was before.
+    if (u?.table === "retail_charges" && !released.has(u.id)) released.set(u.id, u);
+  }
+  const restored: string[] = [];
+  for (const [id, u] of released) {
+    let cur = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id);
+    const was: Row | null = u.op === "delete" ? u.row : u.op === "update" && cur ? { ...cur, ...u.before } : null;
+    const mine = lines.filter((l) => l.charge_id === id);
+    if (!was || !has("retail_orders", was.order_id) || !has("transactions", was.transaction_id) || !has("proposals", was.proposal_id)) continue;
+    if (!mine.every((l) => has("retail_items", l.item_id))) continue;
+    if (u.op === "update") {
+      if (cur!.state === "suggested") releaseCharge(ledger, cur!);
+      cur = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id);
+      if (cur?.state !== "open") continue;
+      const { id: _id, version: _version, updated_at: _at, ...fields } = was;
+      const patch = Object.fromEntries(Object.entries(fields).filter(([k, v]) => cur![k] !== v));
+      ledger.updateRow("retail_charges", id, patch, "retail_charge.updated");
+    } else {
+      if (cur) continue;
+      ledger.insertRow("retail_charges", was, "retail_charge.added");
+    }
+    for (const line of mine) ledger.insertRow("retail_charge_items", line, "retail_charge_item.added");
+    restored.push(id);
+  }
+  dropDoubles(ledger, restored);
 }
 
 /** The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). */
