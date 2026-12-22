@@ -1,6 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
-import { releaseTransaction } from "./retail-settle.ts";
+import { matchRetail } from "./retail-match.ts";
+import { canRestore, dropDoubles, releaseTransaction } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
@@ -514,8 +515,17 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "undoBatch":
       return undoBatch(ledger, cmd.batchId);
 
-    case "undoAction":
-      return undoAction(ledger, cmd.actionId);
+    case "undoAction": {
+      const r = undoAction(ledger, cmd.actionId);
+      // Order matches the undo brought back may now pay something twice; and a category brought back changes what
+      // the undecided ones suggest. Both are part of this action, so a redo takes them back too.
+      dropDoubles(
+        ledger,
+        q.all(db, "SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_charges'", ledger.actionId).map((e) => e.id as string),
+      );
+      if (q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
+      return r;
+    }
 
     default: {
       // The type says this is unreachable (a new command without a case fails to compile); a request can still send it.
@@ -675,6 +685,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
       const cols = Object.keys(u.before);
       if (cols.length) q.run(db, `UPDATE ${u.table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, ...cols.map((c) => u.before[c]), u.id);
     } else if (u.op === "delete") {
+      if (!canRestore(db, u.table, u.row)) continue;
       const cols = Object.keys(u.row);
       q.run(db, `INSERT INTO ${u.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => u.row[c]));
     }
@@ -691,6 +702,8 @@ function undoBatch(ledger: Ledger, batchId: string) {
   for (const a of q.all(db, "SELECT DISTINCT account_id FROM transactions WHERE created_batch_id = ? OR id IN (SELECT transaction_id FROM imported_records WHERE batch_id = ?)", batchId, batchId)) {
     recomputeStartingBalance(ledger, a.account_id as string);
   }
+  // Order matches this import had released are back.
+  dropDoubles(ledger, events.filter((e) => e.entity === "retail_charges").map((e) => e.entity_id as string));
   q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
   ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
   return { reverted, kept };

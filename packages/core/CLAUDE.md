@@ -93,6 +93,11 @@ interface change.
   `order_id`: find its orders through `retail_charge_items` (`ordersOfCharge`, `chargesOfOrder`).
 - Anything that removes or merges a transaction, or deletes its proposals, calls `releaseTransaction` first (the foreign
   keys require it).
+- A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
+  brings it back; releasing a suggestion doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
+  is accepted twice, and `undoBatch` restores a charge only while what it points at still exists (`canRestore`).
+- A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher
+  inside the undo.
 - Accepting and learning happen in the user's own action (`settleRetail`, called by `settleProposals`, also for a charge
   with no proposal), so one Undo takes it back. `retail-settle.ts` imports no `proposals.ts`.
 - `proposeFromOrder` is the only maker of `order` proposals. They replace gmoney's guesses (never the user's), have no

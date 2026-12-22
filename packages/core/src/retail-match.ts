@@ -5,7 +5,7 @@ import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { descriptionKey } from "./payee.ts";
 import { proposeFromOrder, staleReason, type OrderPart } from "./proposals.ts";
-import { chargeItemIds, daysAfter, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge } from "./retail-settle.ts";
+import { chargeItemIds, daysAfter, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
 import { PROPOSAL_LIMITS } from "./types.ts";
 
 /**
@@ -177,15 +177,16 @@ function apply(ledger: Ledger, retailer: string, plan: { offer: Offer; tx: Tx }[
   const db = ledger.db;
   const key = (txId: string, amount: number, orderIds: string[], itemIds: string[]) => JSON.stringify([txId, amount, [...orderIds].sort(), [...itemIds].sort()]);
   const wanted = new Map(plan.map((p) => [key(p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
-  /** A suggestion that can no longer be accepted (its category was merged away or hidden) is made again. */
-  const outdated = (c: Row) => {
-    const p = c.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", c.proposal_id) : undefined;
-    return !!p && !!staleReason(ledger, p);
-  };
-  const stale = q
-    .all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)
-    .filter((c) => outdated(c) || !wanted.delete(key(c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id))));
+  const stale: Row[] = [];
+  const kept: { charge: Row; tx: Tx }[] = [];
+  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) {
+    const k = key(c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id));
+    const p = wanted.get(k);
+    if (p && wanted.delete(k)) kept.push({ charge: c, tx: p.tx });
+    else stale.push(c);
+  }
   for (const c of stale) releaseCharge(ledger, c);
+  for (const k of kept) refresh(ledger, retailer, k.charge, k.tx);
   for (const p of wanted.values()) link(ledger, retailer, p.offer, p.tx);
 }
 
@@ -361,6 +362,34 @@ function refunded(db: Db, orderId: string, amount: number): string[] {
   return (one.length === 1 ? one : list).map((i) => i.id as string);
 }
 
+const itemRows = (db: Db, ids: string[]) => q.all(db, `SELECT * FROM retail_items WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`, ...ids);
+
+/** What a suggestion says, to compare: the parts of a split, else its one category, else nothing. */
+const says = (parts: { categoryId: string | null; amount: number }[]) =>
+  parts.length > 1 ? JSON.stringify(parts.map((p) => `${p.categoryId} ${p.amount}`).sort()) : (parts[0]?.categoryId ?? null);
+
+/**
+ * A match that still holds, whose suggestion no longer does: its category was removed, hidden or brought back, or
+ * more has been learned. Writes nothing when what would be suggested now is what already is, or can't be made.
+ */
+function refresh(ledger: Ledger, retailer: string, charge: Row, t: Tx) {
+  const db = ledger.db;
+  const p = charge.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", charge.proposal_id) : undefined;
+  const parts = suggestParts(db, retailer, itemRows(db, chargeItemIds(db, charge.id)), t.amount, t.payee_id);
+  const now = !p
+    ? null
+    : p.kind === "category"
+      ? (p.category_id as string)
+      : says((JSON.parse(p.parts as string) as { category_id: string | null; amount: number }[]).map((x) => ({ categoryId: x.category_id, amount: x.amount })));
+  if (now === says(parts) && !(p && staleReason(ledger, p))) return;
+  if (p) {
+    ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
+    restoreGuess(ledger, p);
+  }
+  const id = proposeFromOrder(ledger, t.id, parts);
+  if (id || p) ledger.updateRow("retail_charges", charge.id, { proposal_id: id }, "retail_charge.updated");
+}
+
 /** Writes the match and, when there's something to say about the category, the suggestion. */
 function link(ledger: Ledger, retailer: string, offer: Offer, t: Tx) {
   const db = ledger.db;
@@ -372,12 +401,11 @@ function link(ledger: Ledger, retailer: string, offer: Offer, t: Tx) {
   else ledger.insertRow("retail_charges", { id, retailer, order_id: orderId, date: t.date, amount: t.amount, kind: "inferred", ...fields, created_at: now, updated_at: now }, "retail.matched");
   for (const itemId of offer.itemIds) ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: id, item_id: itemId }, "retail_charge_item.added");
 
-  const items = offer.itemIds.map((i) => q.get(db, "SELECT * FROM retail_items WHERE id = ?", i)!);
-  const proposalId = proposeFromOrder(ledger, t.id, suggestParts(db, retailer, items, t.amount, t.payee_id));
+  const proposalId = proposeFromOrder(ledger, t.id, suggestParts(db, retailer, itemRows(db, offer.itemIds), t.amount, t.payee_id));
   if (proposalId) ledger.updateRow("retail_charges", id, { proposal_id: proposalId }, "retail_charge.updated");
 }
 
 /** The ledger subscriber: once per batch of imports or category removal, and nothing to do while there's no order. */
 export function subscribeRetailMatch(ledger: Ledger) {
-  ledger.subscribe("retail-match", (_events, l) => void matchRetail(l), ["batch.finished", "batch.reapplied", "batch.undone", "retail.imported", "category.deleted", "category.hidden"]);
+  ledger.subscribe("retail-match", (_events, l) => void matchRetail(l), ["batch.finished", "batch.reapplied", "batch.undone", "retail.imported", "category.deleted", "category.hidden", "category.shown"]);
 }

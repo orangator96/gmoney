@@ -295,6 +295,8 @@ describe("suggestions from orders", () => {
     sync([]);
     expect(tx(l, first).deleted).toBe(true);
     expect([charges(l), matched(l)]).toEqual([[], [false]]);
+    sync([{ externalId: "q", pending: false, description: "AMAZON MKTPL" }]);
+    expect(charges(l)).toMatchObject([{ state: "suggested" }]);
   });
 
   it("never accepts the same items twice", () => {
@@ -376,6 +378,88 @@ describe("suggestions from orders", () => {
     const other = (l.execute({ type: "createAccount", name: "Savings", accountType: "savings" }).result as { id: string }).id;
     l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
     expect(charges(l)).toEqual([]);
+  });
+
+  it("releases the match when the user links two rows as a transfer", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-1000);
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    const other = (l.execute({ type: "createAccount", name: "Savings", accountType: "savings" }).result as { id: string }).id;
+    l.importBatch({ source: "test", accounts: [{ accountId: other, transactions: [{ externalId: "s", date: "2026-03-04", amount: 1000, description: "DEPOSIT", pending: false }] }] });
+    const peer = q.get(l.db, "SELECT id FROM transactions WHERE account_id = ?", other)!.id as string;
+    l.execute({ type: "linkTransfer", id, otherId: peer });
+    expect(charges(l)).toEqual([]);
+  });
+
+  it("never ends up with two accepted charges for the same items through undo or redo", () => {
+    const accepted = (l: Ledger) => charges(l).filter((c) => c.state === "accepted").map((c) => c.transaction_id);
+    const start = () => {
+      const s = setup();
+      const home = s.category("Home");
+      teach(s.l, "lamp", home);
+      const first = s.bank(-1000);
+      s.orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+      const file = (id: string) => s.l.execute({ type: "categorize", id, version: tx(s.l, id).version, categoryId: home }).actionId;
+      const undo = (actionId: string) => s.l.execute({ type: "undoAction", actionId }).actionId;
+      return { ...s, first, file, undo };
+    };
+
+    const transfer = start();
+    transfer.file(transfer.first);
+    const savings = (transfer.l.execute({ type: "createAccount", name: "Savings", accountType: "savings" }).result as { id: string }).id;
+    const marked = transfer.l.execute({ type: "markTransfer", id: transfer.first, version: tx(transfer.l, transfer.first).version, accountId: savings }).actionId;
+    const b = transfer.bank(-1000, { date: "2026-03-05" });
+    transfer.file(b);
+    transfer.undo(marked);
+    expect(accepted(transfer.l)).toEqual([b]);
+
+    const redo = start();
+    const approval = redo.file(redo.first);
+    const undone = redo.undo(approval);
+    const dismissed = redo.l.execute({ type: "dismissProposals", ids: redo.l.listProposals().map((p) => p.id) }).actionId;
+    const second = redo.bank(-1000, { date: "2026-03-05" });
+    redo.file(second);
+    redo.undo(dismissed);
+    redo.undo(undone);
+    expect(accepted(redo.l)).toEqual([second]);
+  });
+
+  it("brings an order's suggestion back when a category change is undone", () => {
+    const hidden = setup();
+    const home = hidden.category("Home");
+    teach(hidden.l, "lamp", home);
+    const id = hidden.bank(-1000);
+    hidden.orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    const hide = hidden.l.execute({ type: "setCategoryHidden", id: home, hidden: true, version: 1 }).actionId;
+    expect(proposal(hidden.l, id)).toBeUndefined();
+    hidden.l.execute({ type: "undoAction", actionId: hide });
+    expect([proposal(hidden.l, id)?.categoryId, tx(hidden.l, id).category_id]).toEqual([home, home]);
+
+    const merged = setup();
+    const [a, b, c] = [merged.category("A"), merged.category("B"), merged.category("C")];
+    teach(merged.l, "lamp", a);
+    teach(merged.l, "ruler", b);
+    const split = merged.bank(-1000);
+    merged.orders([order("112-1", 1000, [item("Lamp", 600), item("Ruler", 400)])]);
+    const del = merged.l.execute({ type: "deleteCategory", id: b, version: 1, mergeInto: c }).actionId;
+    merged.l.execute({ type: "undoAction", actionId: del });
+    expect(proposal(merged.l, split)!.parts!.map((x) => x.categoryId)).toEqual([a, b]);
+  });
+
+  it("gives back an acceptance when the import that dropped the pending row is undone", () => {
+    const { l, orders, account, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const sync = (rows: { externalId: string; pending: boolean; description: string }[]) =>
+      l.importBatch({ source: "test", accounts: [{ accountId: account, window: { start: "2026-03-01", end: "2026-03-31" }, transactions: rows.map((r) => ({ date: "2026-03-04", amount: -1000, ...r })) }] });
+    orders([order("112-1", 1000, [item("Lamp", 1000)])]);
+    sync([{ externalId: "p", pending: true, description: "AMAZON PENDING" }]);
+    const id = q.get(l.db, "SELECT id FROM transactions")!.id as string;
+    const approval = l.execute({ type: "approve", id, version: tx(l, id).version }).actionId;
+    sync([]);
+    l.undoLastImport();
+    expect([charges(l).map((c) => c.state), matched(l)]).toEqual([["accepted"], [true]]);
+    l.execute({ type: "undoAction", actionId: approval });
+    expect(charges(l)).toMatchObject([{ state: "suggested" }]);
   });
 
   it("makes an outdated split again when its category is merged away", () => {

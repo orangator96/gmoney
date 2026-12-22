@@ -114,11 +114,38 @@ function outsideBatch(ledger: Ledger, fn: () => void) {
   }
 }
 
-/** The transaction is going away or became a transfer: nothing may point at it. */
+/**
+ * The transaction is going away or became a transfer: nothing may point at it. What the user decided (accepted,
+ * dismissed) is released as part of the import that caused it, so undoing that import brings it back; an undecided
+ * match is just made again.
+ */
 export function releaseTransaction(ledger: Ledger, txId: string) {
-  outsideBatch(ledger, () => {
-    for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId)) releaseCharge(ledger, c);
-  });
+  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId)) {
+    if (c.state === "suggested") outsideBatch(ledger, () => releaseCharge(ledger, c));
+    else releaseCharge(ledger, c);
+  }
+}
+
+/**
+ * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
+ * for the same items since (the later choice stands), or if its items are gone.
+ */
+export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
+  const db = ledger.db;
+  for (const id of new Set(chargeIds)) {
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
+    if (!c) continue;
+    const emptied = !chargeItemIds(db, c.id).length && ordersOfCharge(db, c).some((o) => q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", o));
+    if (emptied || rivals(db, c).some((r) => r.state === "accepted")) releaseCharge(ledger, c);
+  }
+}
+
+/** Whether a removed charge, or a removed line of one, can be put back: what it points at may be gone since. */
+export function canRestore(db: Db, table: string, row: Row): boolean {
+  const has = (t: string, id: unknown) => id == null || !!q.get(db, `SELECT 1 FROM ${t} WHERE id = ?`, id);
+  if (table === "retail_charges") return has("retail_orders", row.order_id);
+  if (table === "retail_charge_items") return has("retail_charges", row.charge_id) && has("retail_items", row.item_id);
+  return true;
 }
 
 /** The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). */
