@@ -79,6 +79,9 @@ The category picker and the column filters keep their own code and get this page
   needs a decision (the bank changed something), the row and its line are both tinted `warning-soft`, so it can't be read as the next row's.
   Say what changed, not what to do about it: "Bank changed the amount from −$45.12 to −$46.00", then Approve.
 - **Page header:** title and count at the left; search and the one main button at the right. Tabs go below, with the list's own tools at the right end.
+- **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (once the register has
+  one), row height and shortcuts controls, in the same places. Comfortable and compact rows are switched by one component,
+  the pair of icon buttons at the right above the table. Reuse the register's parts; don't copy them or draw another.
 - **Rows line up.** Every row's cells are vertically centered, and a header sits exactly over its values, on the same side.
 - **Phone:** a 56px bar with the menu, title and icon buttons; details and forms fill the screen with their actions in a bar at the bottom; nothing scrolls sideways
   except a tab strip.

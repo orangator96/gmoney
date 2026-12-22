@@ -27,6 +27,7 @@ canvas without changing the files here.
 | `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Approved, not built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
 | `AmazonDetails.dc.html` | **Approved, not built.** The Order section in the details panel |
 | `AmazonPhone.dc.html` | **Approved, not built.** The same three on a phone |
+| `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | **Approved, not built.** The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
 | `People.dc.html` | Settings, People (only whoever runs the server): who can sign in, inviting someone, handing the invite over by QR code, link or code, removing someone, resetting someone's sign-in |
