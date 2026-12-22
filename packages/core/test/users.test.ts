@@ -367,4 +367,19 @@ describe("visits to Today", () => {
     u.forgetHousehold("home");
     expect(look(17 * H)).toBeNull();
   });
+
+  it("keeps each person's visits apart, and deletes them with the membership or the person", () => {
+    const u = Users.memory();
+    const alex = u.createOwner("Alex", ["home", "cabin"], { passwordHash: "x" });
+    const { code } = u.createInvite(alex.id, { householdId: "home", role: "member" }, T0);
+    const sam = u.useInvite(code, "Sam", { passwordHash: "x" }, T0).id;
+    u.addMember(alex.id, "cabin", { userId: sam }, "member");
+    for (const who of [alex.id, sam]) for (const home of ["home", "cabin"]) u.recordVisit(who, home, plus(0));
+    const rows = () =>
+      u.db.prepare("SELECT user_id, household_id FROM visits").all().map((r) => `${r.user_id === sam ? "sam" : "alex"}:${r.household_id}`).sort();
+    u.removeMember(alex.id, "home", sam);
+    expect(rows()).toEqual(["alex:cabin", "alex:home", "sam:cabin"]);
+    u.removeUser(alex.id, sam, { confirm: "Sam" });
+    expect(rows()).toEqual(["alex:cabin", "alex:home"]);
+  });
 });

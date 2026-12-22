@@ -393,6 +393,16 @@ describe("main screens", () => {
     expect(location.pathname).toContain("ira");
   });
 
+  it("asks what's new when a tab that was hidden comes to the front", async () => {
+    news = [{ accountId: "ira", name: "Retirement Fund", count: 1, kinds: null, moneyIn: 0, transactionIds: ["t1"] }];
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await open();
+    expect(asked).not.toContain("/api/today/visit");
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByRole("heading", { name: "New in your investment accounts" })).toBeTruthy();
+  });
+
   it("shows an account's bank and last four under its name, and keeps the full name in Edit", async () => {
     const synced = "Everyday Checking ...1234 (Northwind Bank)";
     state = { ...full, accounts: [account("chk", synced, { institution: "Northwind Bank", last4: "1234" })] };

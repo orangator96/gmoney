@@ -207,8 +207,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // Looking at Today records a visit, so a tab left in the background doesn't ask.
   const todaySeq = view.kind === "today" ? state?.seq : undefined;
   useEffect(() => {
-    if (todaySeq === undefined || document.visibilityState === "hidden") return;
-    api.todayVisit().then((r) => setNews(r.accounts)).catch(() => {});
+    if (todaySeq === undefined) return;
+    const ask = () => {
+      if (document.visibilityState === "visible") api.todayVisit().then((r) => setNews(r.accounts)).catch(() => {});
+    };
+    ask();
+    // Also when a tab that was hidden, say through the night's sync, comes to the front.
+    document.addEventListener("visibilitychange", ask);
+    return () => document.removeEventListener("visibilitychange", ask);
   }, [todaySeq]);
 
   useEffect(() => {
