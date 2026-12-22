@@ -8,6 +8,7 @@ canvas without changing the files here.
 | Board | What it shows |
 | --- | --- |
 | `Main.dc.html` | Today: the home screen, with the sidebar of accounts grouped by type, on budget and tracking only |
+| `TodayInvestments.dc.html` | Today in the new look with the "New in your investment accounts" card, and the account's list after clicking it. Approved; spec in `docs/specs/2026-12-22-today` |
 | `SidebarSpacing.dc.html` | The sidebar as built now (sizes, the bank line under an account's name) next to the earlier one, and the six-step spacing scale. The sidebar on the other boards is the earlier drawing |
 | `Transactions.dc.html` | *Replaced by `TransactionsNew`.* The transaction table: fast categorizing, approving, the review queue |
 | `TransactionsNew.dc.html`, `TransactionsNewDark.dc.html` | **Built** (`docs/specs/2026-12-22-transactions-look/`). The Transactions screen with the sidebar's spacing and components: the list with the details panel docked. A box means something is waiting for you: a dashed one is a guess, with the small icon the app already uses for where it came from, a solid one needs a category. A row entered by hand carries no "Entered by hand" line; the details panel says it |
