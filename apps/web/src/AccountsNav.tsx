@@ -344,6 +344,7 @@ function EditRow(p: {
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           if (e.key === "Escape") {
+            e.preventDefault(); // the phone's menu around it stays open
             setName(a.name);
             (e.target as HTMLInputElement).blur();
           }

@@ -117,13 +117,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The window's width, for the screens that ask. */
-const windowWidth = (px: number) =>
+/** The window's width, for the screens that ask. The returned function resizes it. */
+const windowWidth = (start: number) => {
+  let px = start;
+  const listeners = new Set<() => void>();
   vi.spyOn(window, "matchMedia").mockImplementation((query) => {
     const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
-    const matches = side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
-    return { matches, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList;
+    return {
+      get matches() {
+        return side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
+      },
+      media: query,
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    } as unknown as MediaQueryList;
   });
+  return (to: number) =>
+    act(async () => {
+      px = to;
+      listeners.forEach((l) => l());
+    });
+};
 const sidebar = () => within(document.querySelector<HTMLElement>("aside.sidebar")!);
 const open = async () => {
   render(<App />);
@@ -582,6 +596,23 @@ describe("on a phone", () => {
     fireEvent.click(menu().getByRole("link", { name: "Settings" }));
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
     expect(bar().getByRole("heading", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("doesn't bring the menu back after the window has been wider", async () => {
+    const resize = windowWidth(390);
+    await open();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    await resize(1200);
+    await resize(800);
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+  });
+
+  it("keeps the details open when Escape leaves a field in them", async () => {
+    await toTransactions();
+    fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
+    const memo = within(screen.getByRole("dialog", { name: "Transaction details" })).getByRole("textbox", { name: "Memo" });
+    // False when the key was used up, so the browser doesn't go on to close the dialog.
+    expect(fireEvent.keyDown(memo, { key: "Escape" })).toBe(false);
   });
 
   it("lists the rows without a table or checkboxes, and approves all from a line of its own", async () => {

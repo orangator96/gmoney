@@ -369,6 +369,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
               cancelled.current = true;
               setText(t.payee ?? "");
               setEditing(false);
+              e.preventDefault(); // a dialog around it stays open
               e.stopPropagation();
             }
           }}
@@ -495,6 +496,7 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
               e.currentTarget.blur();
             } else if (e.key === "Escape") {
               cancelled.current = true;
+              e.preventDefault(); // a dialog around it stays open
               e.stopPropagation();
               e.currentTarget.blur();
             }

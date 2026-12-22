@@ -1,5 +1,23 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "./cn.ts";
+
+/** The open dialogs, the one on top last. */
+let open: HTMLDialogElement[] = [];
+const watchers = new Set<() => void>();
+const changed = (next: HTMLDialogElement[]) => {
+  open = next;
+  watchers.forEach((w) => w());
+};
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+
+/**
+ * The dialog on top, or null. Everything outside a modal dialog is inert, so what must stay clickable over one (the
+ * toast) is rendered into it.
+ */
+export const useTopModal = () => useSyncExternalStore(watch, () => open.at(-1) ?? null);
 
 /**
  * The one kind of dialog: the browser's own `<dialog>`, opened as a modal. The element itself is the shade behind
@@ -11,7 +29,11 @@ export function Modal(p: { label: string; onClose: () => void; locked?: boolean;
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
-    return () => d.close();
+    changed([...open, d]);
+    return () => {
+      changed(open.filter((x) => x !== d));
+      d.close();
+    };
   }, []);
   const close = () => !p.locked && p.onClose();
   return (

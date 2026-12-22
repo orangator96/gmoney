@@ -17,7 +17,9 @@ import { RoleContext, useCanEdit, useIsOwner } from "./access.ts";
 import { setConversationHousehold } from "./askConversation.ts";
 import { MenuTools, TopBar } from "./TopBar.tsx";
 import { PhoneBar } from "./PhoneBar.tsx";
+import { createPortal } from "react-dom";
 import { PhoneBarContext } from "./phoneBar.ts";
+import { useTopModal } from "./ui/modal.tsx";
 import { PHONE, useMedia } from "./layout.ts";
 import { HttpBanner } from "./SecureFirst.tsx";
 import { SIGNED_IN_EVENT, UserContext } from "./auth.ts";
@@ -81,6 +83,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [menuOpen, setMenuOpen] = useState(false);
   const [barTitle, setBarTitle] = useState<HTMLElement | null>(null);
   const [barActions, setBarActions] = useState<HTMLElement | null>(null);
+  const topModal = useTopModal();
+  // A menu left open when the window widens mustn't come back by itself when it narrows again.
+  useEffect(() => {
+    if (!phone) setMenuOpen(false);
+  }, [phone]);
   const barSlots = useMemo(() => ({ title: barTitle, actions: barActions }), [barTitle, barActions]);
   const seqRef = useRef(0);
   const viewRef = useRef(view);
@@ -556,6 +563,25 @@ export function App({ joined }: { /** The household just joined by invite, said 
       }} />
   );
 
+  const toastBox = toast && (
+    <div className={`toast ${toast.kind}`}>
+      <span>{toast.text}</span>
+      {toast.undo && (
+        <button
+          className="toast-undo"
+          onClick={() => {
+            const id = toast.undo;
+            setToast(null);
+            undo(id);
+          }}
+        >
+          Undo
+        </button>
+      )}
+    </div>
+  
+  );
+
   return (
     <RoleContext.Provider value={role}>
     <PhoneBarContext.Provider value={barSlots}>
@@ -706,31 +732,13 @@ export function App({ joined }: { /** The household just joined by invite, said 
         />
       )}
 
-      {toast && (
-        // In the browser's top layer, so an open dialog can't cover it.
-        <div className={`toast ${toast.kind}`} popover="manual" ref={raise} key={toast.text}>
-          <span>{toast.text}</span>
-          {toast.undo && (
-            <button
-              className="toast-undo"
-              onClick={() => {
-                const id = toast.undo;
-                setToast(null);
-                undo(id);
-              }}
-            >
-              Undo
-            </button>
-          )}
-        </div>
-      )}
+      {/* Inside the dialog on top, if there is one: outside it the toast couldn't be clicked. */}
+      {toastBox && (topModal ? createPortal(toastBox, topModal) : toastBox)}
     </div>
     </PhoneBarContext.Provider>
     </RoleContext.Provider>
   );
 }
-
-const raise = (el: HTMLDivElement | null) => el?.showPopover?.();
 
 /** The message after a command: fixed, or built from the command's result. */
 type Done = string | ((result: any) => string);
