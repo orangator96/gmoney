@@ -256,8 +256,8 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 | The newer export also has a row before the first one | Added; the total is YNAB's |
 | YNAB from 11/20 opening at 1,000; a bank brings a −100 row on 11/12; a newer export has a row on 09/15; then anything recomputes | The bank's row never moves the total, YNAB's 09/15 row does, and the recompute changes nothing |
 | Split whose amount changed in YNAB, merged into the earlier one | `split_mismatch`, not approved |
-| Bank rows but no starting balance, YNAB from 11/20 opening at 1,000: two bank rows of −100 on 11/25 and one YNAB −100 on 11/26, no names alike, added to review, then merged into one of them | 700 before the merge, 800 after; the opening balance stays 1,000 |
-| A hand-typed row from before YNAB's first is added, edited, deleted, undone | The total moves by that row only, and a recompute after each step changes nothing |
+| Bank rows but no starting balance, YNAB opening at 1,000 with its first row on 11/20 (say 0.01, which adds to the totals): two bank rows of −100 on 11/25 and one YNAB −100 on 11/26, no names alike, added to review, then merged into one of them | 700 before the merge, 800 after; the opening balance stays 1,000 |
+| A hand-typed row from before YNAB's first is added, edited, deleted, undone | The total moves by that row only, and a recompute after each step changes no amount |
 | Bank changes the amount of an added row | The total moves by the difference; a recompute changes nothing |
 | Leftover added to review, then merged into a bank row | The bank row's date, amount, description and total unchanged |
 | Amount changed in YNAB on a row the bank has | A leftover; total and bank fields unchanged |
