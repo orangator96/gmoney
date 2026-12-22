@@ -108,13 +108,32 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
     created!.seq,
   ) as Row;
   const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
-  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number);
+  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number) + countedThenUndone(db, accountId, created!.seq as number);
   const date = shift(oldest && oldest < from ? oldest : from, -1);
   const patch: Row = {};
   if (amount !== sb.amount) patch.amount = amount;
   if (date !== sb.date) patch.date = date;
   if (!Object.keys(patch).length) return;
   ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
+}
+
+/**
+ * Rows a starting balance created at event `seq` counted (they were there when it was worked out from the bank's
+ * balance) that undoing a history import has since taken away: their money goes back into it.
+ */
+function countedThenUndone(db: Db, accountId: string, seq: number): number {
+  return q.get(
+    db,
+    `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o JOIN import_batches b ON b.id = o.created_batch_id
+      WHERE o.account_id = ? AND o.deleted = 1 AND o.pending = 0 AND o.is_starting_balance = 0
+        AND b.undone = 1 AND b.source LIKE 'history:%'
+        AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) < ?
+        AND EXISTS (SELECT 1 FROM events e WHERE e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > ?)
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged')`,
+    accountId,
+    seq,
+    seq,
+  )!.s as number;
 }
 
 /**

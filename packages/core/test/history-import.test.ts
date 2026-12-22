@@ -541,3 +541,134 @@ describe("a long history", () => {
     expect(bring(w.accounts()).accounts).toEqual(r.accounts);
   }, 180_000);
 });
+
+const undoImport = (batchId: string) => L.execute({ type: "undoBatch", batchId }).result as { reverted: number; kept: number };
+
+describe("a split with a transfer part, seen again", () => {
+  let sav: string;
+  beforeEach(() => {
+    sav = account("Savings", "savings");
+  });
+  const paycheck = (date: string, payee: string, extra = 900_00) =>
+    row(date, extra - 200_00, payee, { splits: [{ amount: -200_00, memo: null, transferTo: 1 }, { amount: extra, memo: null, category: groceries() }] });
+  const file = (p = paycheck("2026-08-01", "Employer")) => [one(chk, [p]), one(sav, [row("2026-08-01", 200_00, "Transfer : Everyday", { transferTo: 0 })])];
+  const amounts = () => rows(chk).map((t) => t.amount).sort((a, b) => a - b);
+
+  it("doesn't add it twice when its payee or date changes", () => {
+    bring(file());
+    const renamed = bring(file(paycheck("2026-08-01", "Employer Inc")));
+    expect(renamed.added).toBe(0);
+    expect(rows(chk).every((t) => t.payee === "Employer Inc" || t.transfer_peer_id)).toBe(true);
+    const moved = bring(file(paycheck("2026-08-02", "Employer Inc")));
+    expect(moved.added).toBe(0);
+    expect(amounts()).toEqual([-200_00, 900_00]);
+    expect(suggestions()).toHaveLength(0);
+  });
+
+  it("asks piece by piece when its amount changes, and accepting both gives the new total", () => {
+    bring(file());
+    const r = bring(file(paycheck("2026-08-02", "Employer", 950_00)));
+    expect(r.accounts[0]).toMatchObject({ changed: 1 });
+    expect(suggestions()).toHaveLength(2);
+    for (const x of suggestions()) L.execute({ type: "acceptSuggestion", suggestionId: x.id as string });
+    expect(amounts()).toEqual([-200_00, 950_00]);
+  });
+
+  it("counts one that now has other pieces as a leftover", () => {
+    bring(file());
+    const r = bring(file(row("2026-08-01", 750_00, "Employer")));
+    expect(r.accounts[0].leftovers).toHaveLength(1);
+    expect(amounts()).toEqual([-200_00, 900_00]);
+  });
+
+  it("keeps every piece when one is edited or the bank has one, so a re-import restores the total", () => {
+    for (const how of ["edit", "bank"]) {
+      L = new Ledger(openDb(":memory:"));
+      chk = account("Everyday Checking");
+      sav = account("Savings", "savings");
+      const r = bring(file());
+      const total900 = rows(chk).find((t) => t.amount === 900_00)!;
+      if (how === "edit") L.execute({ type: "setMemo", id: total900.id, version: total900.version, memo: "x" });
+      else sync(chk, [bankRow("2026-08-01", 900_00, "EMPLOYER")]);
+      undoImport(r.batchId);
+      expect(amounts()).toEqual([-200_00, 900_00]);
+      bring(file());
+      expect(total(chk)).toBe(700_00);
+    }
+  });
+});
+
+describe("undo, with other imports around it", () => {
+  it("keeps a row a later import matched, so importing again doesn't lose it", () => {
+    const start = { date: "2026-08-14", amount: 1000_00 };
+    const a = bring([one(chk, [row("2026-08-14", -640, "Corner Bakery")], start)]);
+    const newer = () => [one(chk, [row("2026-08-14", -640, "Bakery on Main")], start)];
+    bring(newer());
+    undoImport(a.batchId);
+    bring(newer());
+    expect(rows(chk)).toHaveLength(1);
+    expect(total(chk)).toBe(1000_00 - 640);
+  });
+
+  it("leaves the bank's total when the opening balance was made after the import", () => {
+    const r = bring([one(chk, [row("2026-10-01", -640, "Stall")])]);
+    sync(chk, [bankRow("2026-10-18", -100, "AAA")], { balance: 80_00, balanceDate: "2026-10-20", start: "2026-10-15" });
+    expect(total(chk)).toBe(80_00);
+    undoImport(r.batchId);
+    expect(total(chk)).toBe(80_00);
+    bring([one(chk, [row("2026-10-01", -640, "Stall")])]);
+    expect(total(chk)).toBe(80_00);
+  });
+
+  it("lets the history bring back rows that undoing a bank file took away", () => {
+    const b = L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions: [bankRow("2026-10-01", -640, "STALL")] }] });
+    const file = () => [one(chk, [row("2026-10-01", -640, "Stall")], { date: "2026-10-01", amount: 1000_00 })];
+    bring(file());
+    undoImport(b.batchId);
+    bring(file());
+    expect(total(chk)).toBe(1000_00 - 640);
+  });
+
+  it("doesn't ask about a row the file already accounts for", () => {
+    bring([one(chk, [row("2026-08-14", -500, "Cafe")])]);
+    bring([one(chk, [row("2026-08-14", -600, "Cafe")])]);
+    L.execute({ type: "acceptSuggestion", suggestionId: suggestions()[0].id as string });
+    const r = bring([one(chk, [row("2026-08-14", -600, "Cafe"), row("2026-08-18", -500, "Cafe")])]);
+    expect(r.accounts[0].changed).toBe(0);
+    expect(suggestions()).toHaveLength(0);
+  });
+});
+
+describe("transfers that are decided, or wait", () => {
+  let card: string;
+  beforeEach(() => {
+    card = account("Card", "credit");
+  });
+  const out = (extra: Partial<HistoryRow> = {}) => row("2026-10-05", -5000, "Transfer : Card", { transferTo: 1, ...extra });
+  const back = () => row("2026-10-05", 5000, "Transfer : Everyday", { transferTo: 0 });
+
+  it("declines a categorized transfer with no other side, and a waiting row that takes a category", () => {
+    bring([one(chk, [out({ category: groceries() })]), one(card, [])]);
+    expect(rows(chk)[0].transfer_state).toBe("declined");
+    sync(card, [bankRow("2026-10-07", -900, "ONLINE TRANSFER TO SAV")]);
+    expect(rows(card)[0].transfer_state).toBe("awaiting");
+    bring([one(card, [row("2026-10-07", -900, "Stall", { category: groceries() })])]);
+    expect(rows(card)[0]).toMatchObject({ transfer_state: "declined", category_id: cat("Groceries") });
+  });
+
+  it("accepts the open transfer question for exactly that pair, and leaves a row with another question alone", () => {
+    sync(chk, [bankRow("2026-10-05", -5000, "ONLINE TRANSFER")]);
+    sync(card, [bankRow("2026-10-06", 5000, "PAYMENT RECEIVED THANK YOU")]);
+    expect(suggestions().filter((x) => x.kind === "transfer")).toHaveLength(1);
+    bring([one(chk, [out()]), one(card, [back()])]);
+    expect(rows(chk)[0].transfer_peer_id).toBe(rows(card)[0].id);
+    expect(suggestions()).toHaveLength(0);
+  });
+
+  it("links a side brought in earlier when its account is imported later", () => {
+    bring([one(chk, [out()]), one(card, [])]);
+    const r = bring([one(chk, [out()]), one(card, [back()])]);
+    expect(r.unpairedTransfers).toBe(0);
+    expect(rows(chk)[0].transfer_peer_id).toBe(rows(card)[0].id);
+  });
+});

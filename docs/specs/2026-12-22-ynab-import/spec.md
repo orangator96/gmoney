@@ -152,7 +152,8 @@ found, for any reason (the account is skipped, a leftover left out, a matched sp
 side arrives later. Until then it counts as uncategorized, as an unlinked transfer does today, so the result says how many there are. Not `awaiting`: every sync would look at each of them again.
 
 A transfer with a category is set to `declined` whether or not its other side is found, so nothing links it later and
-drops the category. A row already imported from this source is never the other side of a new link.
+drops the category. A side imported earlier that is still unlinked and that nobody has decided about can be linked to a
+side the new import writes, so skipping an account and importing it later still pairs them.
 
 **Starting balances**, last, once per account:
 - One that no history import made: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.
@@ -187,6 +188,13 @@ Each comes with a test that fails first.
 - `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one.
 
 ### Undo
+
+Also kept: an added row that a record from a later import is on; the other pieces of a split taken apart, when one of
+them is kept; and an opening balance worked out from the bank after the import gets the removed rows' money back.
+Undoing a bank import drops the `history:` records of the rows it removes, so the history can bring them back.
+
+A split taken apart counts as one row when it is seen again: matched whole, and when its amount changed, asked about
+piece by piece (a leftover when the pieces no longer correspond).
 
 `undoBatch` assumes every table's key is `id`. Use the event's `pk`, or an alias makes the undo fail. For a `history:` batch it also decides differently which rows to keep; other
 imports undo as today.

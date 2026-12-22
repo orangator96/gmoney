@@ -716,6 +716,11 @@ function undoBatch(ledger: Ledger, batchId: string) {
     reverted++;
   }
   const kept = keptTx.size;
+  // Another app's note on a row this takes away would call it already imported, and it would never come back.
+  if (!history) for (const id of removedTx) q.run(db, "DELETE FROM imported_records WHERE transaction_id = ? AND source LIKE 'history:%'", id);
+  // Marked before the starting balances are put right, which look at what has been undone.
+  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
+  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
   // Links made after the import (by the user, or by a later sync) aren't in this batch's events:
   // free the other side of any transfer, and close suggestions, that point at a row the undo removed.
   for (const id of removedTx) retireLinks(ledger, id);
@@ -727,8 +732,6 @@ function undoBatch(ledger: Ledger, batchId: string) {
     const account = ledger.getAccount(sb.account_id as string);
     if (account?.bank_balance != null) ensureStartingBalance(ledger, null, account.id, account.bank_balance, undefined, account.bank_balance_date ?? undefined);
   }
-  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
-  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
   return { reverted, kept };
 }
 

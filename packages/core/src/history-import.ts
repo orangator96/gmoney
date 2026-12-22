@@ -26,9 +26,9 @@ import { CommandError, type HistoryAccount, type HistoryInput, type HistoryPlan,
 const WINDOW = { alike: 10, byCount: 3, changed: 10, suggest: 3, transfer: 7 };
 const ALIKE = 0.5;
 
-/** A row gmoney already has. */
+/** What gmoney already has for one row of the history: one transaction, or the pieces of a split taken apart earlier. */
 interface Existing {
-  id: string;
+  ids: string[];
   date: string;
   amount: number;
   createdAt: string;
@@ -37,8 +37,8 @@ interface Existing {
 
 type Kind =
   | { kind: "known" }
-  | { kind: "matched"; txId: string }
-  | { kind: "changed"; earlier: string }
+  | { kind: "matched"; txIds: string[] }
+  | { kind: "changed"; earlier: string[] }
   | { kind: "older" }
   | { kind: "leftover" };
 
@@ -162,7 +162,7 @@ function check(ledger: Ledger, input: HistoryInput, writing: boolean) {
 
 const sameSign = (a: number, b: number) => (a < 0) === (b < 0);
 const days = (a: string, b: string) => Math.abs(dayDiff(a, b));
-const byAge = (a: Existing, b: Existing) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+const byAge = (a: Existing, b: Existing) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.ids[0].localeCompare(b.ids[0]);
 
 function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
   const accountId = account.accountId;
@@ -181,7 +181,7 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
   const fingerprints = new Set(rows.map((r) => r.fingerprint));
   const records = q.all(
     db,
-    `SELECT r.id, r.fingerprint, r.date, r.amount, r.description, r.transaction_id, t.deleted
+    `SELECT r.fingerprint, r.date, r.amount, r.description, r.transaction_id, t.deleted
        FROM imported_records r LEFT JOIN transactions t ON t.id = r.transaction_id WHERE r.source = ?`,
     source,
   );
@@ -189,7 +189,7 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
   const knownRows = new Set(records.filter((r) => fingerprints.has(r.fingerprint)).map((r) => r.transaction_id as string));
   for (const r of rows) if (knownPrints.has(r.fingerprint)) r.is = { kind: "known" };
 
-  const existing: Existing[] = q
+  const single: Existing[] = q
     .all(
       db,
       `SELECT t.id, t.date, t.amount, t.created_at, t.bank_description, p.name AS payee FROM transactions t
@@ -199,20 +199,39 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
     )
     .filter((t) => !knownRows.has(t.id as string))
     .map((t) => ({
-      id: t.id as string,
+      ids: [t.id as string],
       date: t.date as string,
       amount: t.amount as number,
       createdAt: t.created_at as string,
       texts: [t.bank_description, t.payee].filter(Boolean).map((x) => descriptionKey(x as string)),
-    }))
-    .sort(byAge);
+    }));
+
+  // The pieces of a split taken apart earlier stand for one row again: their records share its fingerprint.
+  const rowsOf = new Map(single.map((t) => [t.ids[0], t]));
+  const grouped = new Set<string>();
+  const groups: Existing[] = [];
+  for (const recs of byFingerprint(records.filter((r) => rowsOf.has(r.transaction_id as string))).values()) {
+    const ids = [...new Set(recs.map((r) => r.transaction_id as string))];
+    if (ids.length < 2 || ids.some((id) => grouped.has(id))) continue;
+    const members = ids.map((id) => rowsOf.get(id)!);
+    for (const id of ids) grouped.add(id);
+    groups.push({
+      ids,
+      date: members[0].date,
+      amount: members.reduce((n, m) => n + m.amount, 0),
+      createdAt: members[0].createdAt,
+      texts: members.flatMap((m) => m.texts),
+    });
+  }
+  const existing = [...single.filter((t) => !grouped.has(t.ids[0])), ...groups].sort(byAge);
   const byAmount = new Map<number, Existing[]>();
   for (const t of existing) (byAmount.get(t.amount) ?? byAmount.set(t.amount, []).get(t.amount)!).push(t);
 
   const used = new Set<string>();
+  const taken = (t: Existing) => used.has(t.ids[0]);
   const pair = (i: number, t: Existing) => {
-    rows[i].is = { kind: "matched", txId: t.id };
-    used.add(t.id);
+    rows[i].is = { kind: "matched", txIds: t.ids };
+    for (const id of t.ids) used.add(id);
   };
 
   // 1. Alike: the same amount, close in date, and the names say so. Transfers have no name to compare.
@@ -228,7 +247,7 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
     }
   });
   alike.sort((a, b) => a.days - b.days || b.sim - a.sim || byAge(a.t, b.t) || a.i - b.i);
-  for (const p of alike) if (!rows[p.i].is && !used.has(p.t.id)) pair(p.i, p.t);
+  for (const p of alike) if (!rows[p.i].is && !taken(p.t)) pair(p.i, p.t);
 
   // 2. By count: what's left, grouped by amount and nearness. Both lists claim to be everything in those days, so when a
   // group has as many rows on each side they pair off in date order, whatever their names say.
@@ -237,7 +256,7 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
     if (!r.is) (waiting.get(r.row.amount) ?? waiting.set(r.row.amount, []).get(r.row.amount)!).push(i);
   });
   for (const [amount, mine] of waiting) {
-    const theirs = (byAmount.get(amount) ?? []).filter((t) => !used.has(t.id));
+    const theirs = (byAmount.get(amount) ?? []).filter((t) => !taken(t));
     if (!theirs.length) continue;
     mine.sort((a, b) => rows[a].row.date.localeCompare(rows[b].row.date) || a - b);
     // Union-find over both lists: node i < mine.length is ours, the rest are gmoney's.
@@ -262,31 +281,61 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
     for (const g of groups.values()) if (g.mine.length === g.theirs.length) g.mine.forEach((i, k) => pair(i, g.theirs[k]));
   }
 
-  // 3. Changed since an earlier export: it looks like a record of this source that the file no longer has.
-  const gone = records.filter((r) => !fingerprints.has(r.fingerprint) && r.transaction_id && !r.deleted && !used.has(r.transaction_id));
-  const changed: { i: number; rec: Row; days: number }[] = [];
+  // 3. Changed since an earlier export: it looks like a row of this source that the file no longer has. A row this
+  // file already accounts for is not one.
+  const gone = [...byFingerprint(records.filter((r) => !fingerprints.has(r.fingerprint) && r.transaction_id && !r.deleted)).values()]
+    .map((recs) => {
+      const amounts = new Map(recs.map((r) => [r.transaction_id as string, r.amount as number]));
+      return { ids: [...amounts.keys()], amount: [...amounts.values()].reduce((n, x) => n + x, 0), date: recs[0].date as string, payee: (recs[0].description as string | null) ?? "" };
+    })
+    .filter((g) => !g.ids.some((id) => used.has(id) || knownRows.has(id)));
+  const changed: { i: number; old: (typeof gone)[number]; days: number }[] = [];
   rows.forEach((r, i) => {
     if (r.is) return;
     const key = descriptionKey(r.row.payee);
-    for (const rec of gone) {
-      const apart = days(r.row.date, rec.date);
-      if (apart <= WINDOW.changed && sameSign(r.row.amount, rec.amount) && similarity(key, descriptionKey(rec.description ?? "")) >= ALIKE) changed.push({ i, rec, days: apart });
+    for (const old of gone) {
+      const apart = days(r.row.date, old.date);
+      if (apart <= WINDOW.changed && sameSign(r.row.amount, old.amount) && similarity(key, descriptionKey(old.payee)) >= ALIKE) changed.push({ i, old, days: apart });
     }
   });
   changed.sort((a, b) => a.days - b.days || a.i - b.i);
-  const usedRecords = new Set<string>();
+  const asked = new Set<string>();
   for (const c of changed) {
-    if (rows[c.i].is || usedRecords.has(c.rec.id)) continue;
-    usedRecords.add(c.rec.id);
-    // With a bank record the amount is already settled, so this is only a leftover.
-    const banked = q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' LIMIT 1", c.rec.transaction_id);
-    rows[c.i].is = banked ? { kind: "leftover" } : { kind: "changed", earlier: c.rec.transaction_id };
+    if (rows[c.i].is || c.old.ids.some((id) => asked.has(id))) continue;
+    for (const id of c.old.ids) asked.add(id);
+    // With a bank record the amount is already settled, so this is only a leftover. So is a split taken apart whose
+    // pieces no longer correspond: no set of questions could put it right.
+    const banked = c.old.ids.some((id) => !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' LIMIT 1", id));
+    const unlike = c.old.ids.length > 1 && !correspond(db, rows[c.i].row, c.old.ids);
+    rows[c.i].is = banked || unlike ? { kind: "leftover" } : { kind: "changed", earlier: c.old.ids };
   }
 
   // 4. The rest is older than what gmoney knows of the account, or a leftover.
   const boundary = boundaryOf(db, accountId);
   for (const r of rows) if (!r.is) r.is = boundary === null || r.row.date < boundary ? { kind: "older" } : { kind: "leftover" };
-  return { account, source, rows: rows as Sorted["rows"], unpaired: existing.filter((t) => !used.has(t.id)) };
+  return { account, source, rows: rows as Sorted["rows"], unpaired: existing.filter((t) => !taken(t) && t.ids.length === 1) };
+}
+
+function byFingerprint(records: Row[]): Map<string, Row[]> {
+  const out = new Map<string, Row[]>();
+  for (const r of records) (out.get(r.fingerprint as string) ?? out.set(r.fingerprint as string, []).get(r.fingerprint as string)!).push(r);
+  return out;
+}
+
+/** Which earlier piece each piece of a row answers to: transfer to transfer, closest amount first. Null when they differ in number or kind. */
+function correspond(db: Db, row: HistoryRow, earlier: string[]): string[] | null {
+  const next = pieces(row);
+  if (next.length !== earlier.length) return null;
+  const left = earlier.map((id) => q.get(db, "SELECT id, amount, transfer_like, transfer_peer_id FROM transactions WHERE id = ?", id)!);
+  const out: string[] = [];
+  for (const p of next) {
+    const transfer = p.transferTo !== undefined;
+    const fits = left.filter((t) => !!(t.transfer_like || t.transfer_peer_id) === transfer).sort((a, b) => Math.abs(a.amount - p.amount) - Math.abs(b.amount - p.amount));
+    if (!fits.length) return null;
+    left.splice(left.indexOf(fits[0]), 1);
+    out.push(fits[0].id as string);
+  }
+  return out;
 }
 
 /** The day gmoney's own knowledge of an account begins: rows before it are older. Null when it knows nothing. */
@@ -328,6 +377,8 @@ interface Side {
   amount: number;
   /** The source gave it a category (a payment to a tracking account), which linking would clear. */
   categorized: boolean;
+  /** Brought in by an earlier import: only ever linked to a side this one wrote. */
+  known?: boolean;
 }
 
 interface Writer {
@@ -364,21 +415,27 @@ function writeAccount(w: Writer, s: Sorted, index: number) {
     const { row, is } = r;
     if (is.kind === "known") {
       w.summary.unchanged++;
+      knownSides(w, s, index, row, r.fingerprint);
     } else if (is.kind === "matched") {
-      fill(w, s, index, is.txId, row, r.fingerprint, tracking);
+      if (is.txIds.length === 1) fill(w, s, index, is.txIds[0], row, r.fingerprint, tracking);
+      else keepPieces(w, s, is.txIds, row, r.fingerprint);
     } else if (is.kind === "older") {
       add(w, s, index, row, r.fingerprint, tracking, true);
     } else if (is.kind === "changed") {
       // Both stand until the user says which: unapproved, with the question, whatever the leftovers answer is.
       const ids = add(w, s, index, row, r.fingerprint, tracking, tracking);
-      ask(w, ids[0], is.earlier, 0.8, ["changed since an earlier import"]);
+      // A split taken apart is asked about piece by piece. One row that now comes in pieces takes its non-transfer one.
+      const parts = pieces(row);
+      const into = is.earlier.length > 1 ? correspond(w.ledger.db, row, is.earlier)! : null;
+      if (into) ids.forEach((id, i) => ask(w, id, into[i], 0.8, ["changed since an earlier import"]));
+      else ask(w, ids[Math.max(0, parts.findIndex((p) => p.transferTo === undefined))], is.earlier[0], 0.8, ["changed since an earlier import"]);
     } else if (w.input.leftovers === "review") {
       const ids = add(w, s, index, row, r.fingerprint, tracking, tracking);
-      const near = ids.length === 1 ? s.unpaired.find((t) => !asked.has(t.id) && t.amount === row.amount && days(t.date, row.date) <= WINDOW.suggest) : undefined;
+      const near = ids.length === 1 ? s.unpaired.find((t) => !asked.has(t.ids[0]) && t.amount === row.amount && days(t.date, row.date) <= WINDOW.suggest) : undefined;
       if (near) {
-        asked.add(near.id);
+        asked.add(near.ids[0]);
         const apart = days(near.date, row.date);
-        ask(w, ids[0], near.id, round(0.8 - 0.05 * apart), ["same amount", ...(apart ? [`${apart} day${apart > 1 ? "s" : ""} apart`] : [])]);
+        ask(w, ids[0], near.ids[0], round(0.8 - 0.05 * apart), ["same amount", ...(apart ? [`${apart} day${apart > 1 ? "s" : ""} apart`] : [])]);
       }
     }
   }
@@ -527,6 +584,41 @@ function fill(w: Writer, s: Sorted, index: number, txId: string, row: HistoryRow
   if (row.transferTo !== undefined) w.sides.push({ account: index, to: row.transferTo, txId, date: row.date, amount: row.amount, categorized: !!row.category?.id });
 }
 
+/** A split taken apart earlier, seen again with another name or date: each piece notes it, and only takes the name. */
+function keepPieces(w: Writer, s: Sorted, txIds: string[], row: HistoryRow, fingerprint: string) {
+  w.summary.autoMatched++;
+  for (const txId of txIds) {
+    const t = current(w.ledger.db, txId);
+    record(w, s, row, fingerprint, txId, t.amount, null, "history");
+    const id = t.transfer_peer_id || payeeSetByUser(w.ledger, txId) ? null : payeeId(w, row.payee);
+    if (!id || id === t.payee_id) continue;
+    w.ledger.updateRow("transactions", txId, { payee_id: id }, "transaction.history_matched");
+    settleProposals(w.ledger, txId, { how: "payee" });
+  }
+}
+
+/**
+ * A transfer side brought in earlier, still waiting for its other side and not decided by anyone (that account was
+ * skipped, say). The other side can link to it now; nothing else about it changes.
+ */
+function knownSides(w: Writer, s: Sorted, index: number, row: HistoryRow, fingerprint: string) {
+  const db = w.ledger.db;
+  const waiting = pieces(row).filter((p) => typeof p.transferTo === "number");
+  if (!waiting.length) return;
+  const rows = q.all(
+    db,
+    `SELECT DISTINCT t.id, t.date, t.amount FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
+      WHERE r.source = ? AND r.fingerprint = ? AND t.deleted = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state = 'none'
+        AND t.transfer_like = 1 AND t.user_touched = 0 AND t.category_id IS NULL`,
+    s.source,
+    fingerprint,
+  );
+  for (const p of waiting) {
+    const t = rows.find((x) => x.amount === p.amount && !hasSplits(db, x.id as string));
+    if (t) w.sides.push({ account: index, to: p.transferTo!, txId: t.id as string, date: t.date as string, amount: p.amount, categorized: false, known: true });
+  }
+}
+
 /** A payment the source gave a category stays two separate rows: linking would drop it from spending. */
 function decline(w: Writer, id: string) {
   if (current(w.ledger.db, id).transfer_state !== "declined") w.ledger.updateRow("transactions", id, { transfer_state: "declined" }, "transaction.history_matched");
@@ -548,7 +640,7 @@ function pairSides(w: Writer) {
   pairs.sort((x, y) => x.days - y.days || x.a.date.localeCompare(y.a.date));
   const used = new Set<Side>();
   for (const { a, b } of pairs) {
-    if (used.has(a) || used.has(b)) continue;
+    if (used.has(a) || used.has(b) || (a.known && b.known)) continue;
     used.add(a).add(b);
     const [x, y] = [current(db, a.txId), current(db, b.txId)];
     // What gmoney already says about either row stands.
@@ -590,6 +682,7 @@ function leaveUnpaired(w: Writer): number {
   const db = w.ledger.db;
   let n = 0;
   for (const side of w.sides) {
+    if (side.known) continue;
     const t = current(db, side.txId);
     if (t.transfer_peer_id) continue;
     if (side.categorized) {
@@ -665,31 +758,45 @@ function learnNames(w: Writer) {
 // ---------- undo ----------
 
 /**
- * Which rows undoing a history import leaves as they are: one a person changed afterwards, one it added that a bank (or
- * any other source) has a record on, since a sync wouldn't bring it back, and the other side of either when the
- * import linked them. A kept row keeps everything the import gave it, or the starting balance would stop counting it.
+ * Which rows undoing a history import leaves as they are: one a person changed afterwards; one it added that anything
+ * else has a record on since (a bank, which a sync wouldn't bring back, or a later import, which would take it as
+ * known); and everything tied to such a row by this import, which is the other side of a transfer it linked and the
+ * other pieces of a split it took apart. A kept row keeps everything the import gave it. Worked out before anything is
+ * reverted.
  */
 export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) => boolean {
   const last = events.length ? Number(events[0].seq) : 0;
   const added = new Set<string>();
-  const peers = new Map<string, string>();
+  const tied = new Map<string, Set<string>>();
+  const touched = new Set<string>();
+  const tie = (a: string, b: string) => {
+    for (const [x, y] of [[a, b], [b, a]]) (tied.get(x) ?? tied.set(x, new Set()).get(x)!).add(y);
+  };
   for (const e of events) {
     const data = e.data ? JSON.parse(e.data) : null;
     if (data?.undo?.table !== "transactions") continue;
+    touched.add(data.undo.id);
     if (data.undo.op === "insert") added.add(data.undo.id);
-    else if (data.after?.transfer_peer_id) peers.set(data.undo.id, data.after.transfer_peer_id);
+    else if (data.after?.transfer_peer_id) tie(data.undo.id, data.after.transfer_peer_id);
+  }
+  const pieces = new Map<string, string>();
+  for (const r of q.all(db, "SELECT fingerprint, source, transaction_id FROM imported_records WHERE batch_id = ?", batch.id)) {
+    const key = `${r.source}|${r.fingerprint}`;
+    const first = pieces.get(key);
+    if (first && first !== r.transaction_id) tie(first, r.transaction_id as string);
+    else pieces.set(key, r.transaction_id as string);
   }
   const own = (id: string) =>
     q.all(db, "SELECT actor FROM events WHERE entity_id = ? AND seq > ?", id, last).some((e) => isPersonActor(e.actor as string)) ||
-    (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND source NOT LIKE ? LIMIT 1", id, `${batch.source}:%`));
-  const cache = new Map<string, boolean>();
-  return (id) => {
-    let kept = cache.get(id);
-    if (kept === undefined) {
-      const peer = peers.get(id);
-      kept = own(id) || (!!peer && own(peer));
-      cache.set(id, kept);
-    }
-    return kept;
-  };
+    (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? LIMIT 1", id, batch.id));
+  const kept = new Set<string>();
+  const spread = [...new Set([...touched, ...tied.keys()])].filter(own);
+  while (spread.length) {
+    const id = spread.pop()!;
+    if (kept.has(id)) continue;
+    kept.add(id);
+    spread.push(...(tied.get(id) ?? []));
+  }
+  // A row this import didn't write (a question's other end) is kept when the user has since changed it.
+  return (id) => kept.has(id) || (!touched.has(id) && own(id));
 }
