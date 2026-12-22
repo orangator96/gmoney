@@ -29,6 +29,11 @@ export function sourceLabel(ledger: Ledger, source: string, batchId?: string | n
     const name = batchId ? fileNameOf(ledger, batchId) : null;
     return name ? `${base} ${name}` : base;
   }
+  const history = /^history:([a-z0-9-]+)/.exec(source);
+  if (history) {
+    const label = q.get(db, "SELECT label FROM import_category_settings WHERE key = ?", history[1])?.label as string | undefined;
+    return label ?? history[1].toUpperCase();
+  }
   return source;
 }
 
@@ -204,6 +209,15 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         categoryLine(e, init.category_id, init.category_source, init.rule_id, init.similar_count ?? data?.similar_count);
         break;
       }
+      case "transaction.history_added": {
+        const source = e.batch_id ? (q.get(db, "SELECT source FROM import_batches WHERE id = ?", e.batch_id)?.source as string | undefined) : undefined;
+        const started = e.batch_id ? batchData(ledger, e.batch_id).started_by : undefined;
+        push(e, { kind: "history_added", sourceLabel: source ? sourceLabel(ledger, source) : "Unknown source", ...(typeof started === "string" ? { startedBy: started } : {}) });
+        break;
+      }
+      // What it changed is read with the record that says the row was matched (below), so it is one line.
+      case "transaction.history_matched":
+        break;
       case "transaction.added":
         push(e, { kind: "added_by_you" });
         break;
@@ -282,6 +296,10 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         const rec = recById.get(e.entity_id);
         const kind = String(data?.matchKind ?? "new");
         if (!rec || data?.transactionId !== txId || kind === "new") break;
+        if (kind === "history") {
+          push(e, { kind: "history_matched", sourceLabel: sourceLabel(ledger, rec.source, rec.batch_id, rec.account_id), fields: historyFields(rowEvents.filter((x) => x.batch_id === e.batch_id)) });
+          break;
+        }
         // A pending row's own posted version arriving by a looser match is the row posting, not a second source.
         push(e, { kind: "matched", sourceLabel: sourceLabel(ledger, rec.source, rec.batch_id, rec.account_id), how: kind === "fingerprint" ? "fingerprint" : "auto" }, kind === "auto:pending" ? { fold: "pending" } : {});
         break;
@@ -374,6 +392,22 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const clean = entries.map(({ batch: _b, fold: _f, action: _a, ...rest }) => rest as HistoryEntry);
   const cut = clean.length > HISTORY_MAX;
   return { entries: cut ? clean.slice(clean.length - HISTORY_MAX) : clean, cut };
+}
+
+/** What a history import took into a row it matched, from the changes it wrote there. */
+function historyFields(events: Row[]): ("payee" | "category" | "split" | "memo" | "approved")[] {
+  const fields = new Set<"payee" | "category" | "split" | "memo" | "approved">();
+  for (const e of events) {
+    if (e.type !== "transaction.history_matched") continue;
+    const after: Row = safeParse(e.data)?.after ?? {};
+    if (after.payee_id) fields.add("payee");
+    if (after.category_id) fields.add("category");
+    // A category chosen with none named on the row itself: a split.
+    else if (after.category_source === "user") fields.add("split");
+    if (after.memo) fields.add("memo");
+    if (after.approved) fields.add("approved");
+  }
+  return [...fields];
 }
 
 /**

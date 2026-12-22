@@ -223,6 +223,8 @@ export type HistoryBody =
   | { kind: "reconciled" }
   | { kind: "split_off" }
   | { kind: "import_undone" }
+  | { kind: "history_added"; sourceLabel: string; imported?: boolean }
+  | { kind: "history_matched"; sourceLabel: string; fields: ("payee" | "category" | "split" | "memo" | "approved")[] }
   | { kind: "cleared_set"; cleared: boolean }
   | { kind: "manual_edited"; changes: { field: "date" | "amount"; before: unknown; after: unknown }[] }
   | { kind: "deleted" };

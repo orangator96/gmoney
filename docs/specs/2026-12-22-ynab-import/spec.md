@@ -87,7 +87,7 @@ interface HistoryRow {
 interface HistoryPlan {
   accounts: { older: number; matched: number; known: number; changed: number; leftovers: { date: string; payee: string; amount: number }[] }[];
 }
-interface HistoryResult extends HistoryPlan { batchId: string; added: number; summary: ImportSummary }
+interface HistoryResult extends HistoryPlan { batchId: string; added: number; unpairedTransfers: number; summary: ImportSummary }
 ```
 
 Bad input (an unknown account or category, splits that don't add up, an amount that isn't whole cents) throws `CommandError` before anything is
@@ -137,6 +137,10 @@ update of the same type.
 
 Date, amount, bank description and cleared never change. Open proposals about a row that changed are settled (`settleProposals`).
 
+A matched row is approved only when what it holds is the user's: a category they chose, splits or a transfer. A guess
+gmoney already had doesn't approve it. A row waiting for its other side that takes a category stops waiting
+(`declined`), as choosing one by hand does.
+
 **Records**: every added or matched row gets an `imported_records` row (`external_id` null, `match_kind` `new` or `history`, `raw` as
 `{ account, lines }`, `source_category` and `category_key = origin`). When a split is taken apart, every part gets a record with its own amount and the *original* row's
 fingerprint, so the row is known next time. It counts once in `older`; `added` counts transactions.
@@ -146,6 +150,9 @@ each used once. Link the two transactions with `linkTransfer`, unless one is alr
 suggestion for exactly that pair is accepted; any other open suggestion on either row means no link. A transfer whose other side isn't
 found, for any reason (the account is skipped, a leftover left out, a matched split), keeps `transfer_state = 'none'` with `transfer_like = 1`: it pairs by itself if the other
 side arrives later. Until then it counts as uncategorized, as an unlinked transfer does today, so the result says how many there are. Not `awaiting`: every sync would look at each of them again.
+
+A transfer with a category is set to `declined` whether or not its other side is found, so nothing links it later and
+drops the category. A row already imported from this source is never the other side of a new link.
 
 **Starting balances**, last, once per account:
 - One that no history import made: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.

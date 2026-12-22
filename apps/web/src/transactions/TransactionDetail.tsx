@@ -582,6 +582,10 @@ export function sentence(e: HistoryEntry): ReactNode {
       );
     case "added_by_you":
       return `Added by ${byYou}`;
+    case "history_added":
+      return `Imported from ${e.sourceLabel}${e.imported ? ` by ${byYou}` : ""}`;
+    case "history_matched":
+      return `Matched with ${e.sourceLabel}${e.fields.length ? `: took the ${e.fields.map((f) => (f === "approved" ? "approval" : f)).join(", ")}` : ""}`;
     case "transfer_side_added":
       return `Added as the other side of a transfer ${byYou} marked${e.otherAccount ? ` in ${e.otherAccount}` : ""}; your bank's copy will match it when it arrives`;
     case "starting_balance":

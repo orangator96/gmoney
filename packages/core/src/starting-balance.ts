@@ -2,6 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { shift } from "./match.ts";
 import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
+import { isHistorySource } from "./history-records.ts";
 
 /** The category a new starting balance gets: Ready to Assign for an on-budget account that isn't a card. */
 export function startingBalanceCategory(db: Db, account: Row): string | null {
@@ -13,9 +14,9 @@ export function startingBalanceCategory(db: Db, account: Row): string | null {
  * The first time an account is imported, add a starting balance so the ledger balance equals the bank's:
  * bank balance minus the posted transactions just imported (pending rows are not in the bank balance).
  */
-export function ensureStartingBalance(ledger: Ledger, batchId: string, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined) {
+export function ensureStartingBalance(ledger: Ledger, batchId: string | null, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined) {
   const db = ledger.db;
-  if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1", accountId)) return;
+  if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId)) return;
   const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", accountId) as Row;
   const amount = bankBalance - posted.s;
   const acct = ledger.getAccount(accountId)!;
@@ -51,8 +52,10 @@ export function ensureStartingBalance(ledger: Ledger, batchId: string, accountId
  * the bank balance it was computed from already included it, so move it out of the starting balance.
  */
 export function adjustStartingBalance(ledger: Ledger, accountId: string, date: string, delta: number) {
-  if (!delta) return;
   const sb = q.get(ledger.db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
+  // A balance from another app's history has its own rule, which looks at the rows as they are: no delta, no date.
+  if (sb && isFromHistory(ledger.db, sb)) return applyHistoryStartingBalance(ledger, accountId, sb);
+  if (!delta) return;
   const acct = q.get(ledger.db, "SELECT starting_balance_from FROM accounts WHERE id = ?", accountId);
   if (!sb || !acct?.starting_balance_from || date >= acct.starting_balance_from) return;
   const patch: Row = { amount: sb.amount - delta };
@@ -79,6 +82,7 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
   const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
   const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
   if (!sb || !from) return;
+  if (isFromHistory(db, sb)) return applyHistoryStartingBalance(ledger, accountId, sb);
   const created = q.get(db, "SELECT seq, data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
   const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
   if (typeof base !== "number") return;
@@ -153,4 +157,43 @@ function countedCopies(ledger: Ledger, accountId: string, seq: number): number {
     if (back) copies = copies.filter((c) => c !== back);
   }
   return copies.reduce((sum, c) => sum + (c.amount as number), 0);
+}
+
+/** A starting balance a history import made (history-import.ts): its batch is a `history:` one. */
+export function isFromHistory(db: Db, sb: Row): boolean {
+  if (!sb.created_batch_id) return false;
+  return isHistorySource(q.get(db, "SELECT source FROM import_batches WHERE id = ?", sb.created_batch_id)?.source as string | undefined);
+}
+
+/**
+ * The rule for an opening balance taken from another app's history. Its amount is that app's opening balance (kept in
+ * the row's `transaction.starting_balance` event) minus every posted row dated before `starting_balance_from` that the
+ * app didn't list (no `history:` record) and nobody typed by hand: the app lists what it knows, so a row from before it
+ * began must be inside its opening balance. Dated the day before the account's oldest row. It reads only the rows as
+ * they are, so it is safe to apply again, after any change. `starting_balance_from` never moves.
+ */
+function applyHistoryStartingBalance(ledger: Ledger, accountId: string, sb: Row) {
+  const db = ledger.db;
+  const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
+  const created = q.get(db, "SELECT data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
+  const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
+  if (!from || typeof base !== "number") return;
+  const before = q.get(
+    db,
+    `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o
+      WHERE o.account_id = ? AND o.deleted = 0 AND o.pending = 0 AND o.is_starting_balance = 0 AND o.date < ?
+        AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id AND r.source LIKE 'history:%')
+        AND (o.manual = 0 OR (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) = ?)`,
+    accountId,
+    from,
+    TRANSFER_SIDE_ADDED,
+  ) as Row;
+  const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
+  const amount = base - (before.s as number);
+  const date = shift(oldest && oldest < from ? oldest : from, -1);
+  const patch: Row = {};
+  if (amount !== sb.amount) patch.amount = amount;
+  if (date !== sb.date) patch.date = date;
+  if (!Object.keys(patch).length) return;
+  ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
 }
