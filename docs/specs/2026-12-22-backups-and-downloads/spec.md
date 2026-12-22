@@ -31,7 +31,7 @@ No migration in either phase.
   - Every household owner sees it on that backup's row: "Daily · downloaded 12/22/2026". A backup deleted since still shows as a row, "Deleted · downloaded 12/22/2026",
     without Restore, for 30 days, so deleting one doesn't hide it. Deleting a downloaded backup keeps its id, time, kind,
     household ids and the day it was deleted in `backups.json`, which is what that row is read from; the 30 days run from that day.
-  - The app stops promising more than it keeps. Where someone starts a household and under a one-person household (`PRIVACY_LINE`, `NoHousehold.tsx`): "Only people you add can open this
+  - The app stops promising more than it keeps. Where someone starts a household and under a one-person household (`PRIVACY_LINE`, `NoHousehold.tsx`): "You choose who joins this
     household. Whoever runs this server can still read its files and backups." Settings, People: "You can add and remove people. Their own households aren't shown to you, but backups include them."
     The invite dialog's "Private to them. You won't see it in gmoney." (`InviteDialog.tsx`) becomes "Private to them, apart from backups." The README's "Adding people" names backup downloads beside files on disk and the reset link.
   - `docs/DESIGN.md` ("Why it's built this way"): the reset link's row stops saying it's the one way in, and backups get their own row. The households spec's exact lines change with it.
