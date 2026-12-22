@@ -44,7 +44,7 @@ export function Today(p: { state: State; review: () => void; openAccount: (id: s
 
 /** The two cards at the top: a small heading, a large figure, a line about it. */
 const HALF = "tw:flex-[1_1_320px]";
-const LABEL = "tw:m-0 tw:text-[13px] tw:font-semibold tw:tracking-wide tw:uppercase";
+const LABEL = "tw:m-0 tw:text-[13px] tw:font-semibold tw:tracking-[.04em] tw:uppercase";
 const FIGURE = "tw:font-display tw:text-[40px] tw:leading-none tw:font-extrabold";
 const TEXT = "tw:m-0 tw:leading-[1.35]";
 const TITLE = "tw:m-0 tw:text-[16px] tw:font-semibold";
@@ -108,7 +108,7 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
           <ul className={LIST}>
             {off.map((a) => (
               <li key={a.id} className={LINE}>
-                <Button variant="link" className={LINK} onClick={() => openAccount(a.id)}>
+                <Button variant="link" className={cn(LINK, "tw:font-normal")} onClick={() => openAccount(a.id)}>
                   {a.name}
                 </Button>
                 <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
@@ -162,7 +162,7 @@ function ConnectionsCard({ state, now, settings, pickFile }: { state: State; now
       </ul>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4">
         {!canEdit ? null : oldest?.download_url ? (
-          <Button variant="link" className={LINK} href={oldest.download_url} target="_blank" rel="noreferrer noopener">
+          <Button variant="link" className={cn(LINK, "tw:underline")} href={oldest.download_url} target="_blank" rel="noreferrer noopener">
             Download from {oldest.account_name} ↗, then drop the file here
           </Button>
         ) : oldest ? (
