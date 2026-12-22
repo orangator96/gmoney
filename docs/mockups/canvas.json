@@ -246,6 +246,13 @@
       "w": 1440,
       "x": 34526,
       "y": 0
+    },
+    "YnabImport.dc.html": {
+      "h": 1780,
+      "title": "Import from YNAB",
+      "w": 1880,
+      "x": 37566,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -333,7 +340,8 @@
     "TransactionsNewAddDark.dc.html",
     "TransactionsNewPhone.dc.html",
     "GuessCompare.dc.html",
-    "TodayInvestments.dc.html"
+    "TodayInvestments.dc.html",
+    "YnabImport.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
