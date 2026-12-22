@@ -40,7 +40,8 @@ One migration: `payee_aliases.split_at TEXT` (null: one payee). `payee_id` of a 
 
 - `setPayee` keeps its shape and, on a description that isn't split, its effect. Its result gains `followed`, how many other rows got the new payee (not the
   ones where only the category guess moved, which `alsoUpdated` counts too), and `onlyThis`, true when `followed` is over 0 or another row with the description,
-  not deleted, has a different payee. A change of capitals only gives 0 and false. On a split description it leaves the alias alone and re-guesses the waiting rows.
+  not deleted, has a different payee. A change of capitals only gives 0 and false.
+  `onlyThis` is also false when the description is split, including by this call, and when renames of the same row end at the name they began with (X to Y to X). On a split description it leaves the alias alone and re-guesses the waiting rows.
 - New `onlyThisPayee { id, version }`, for the renamed row.
   - *Which renames:* the row's last standing `transaction.payee_set`, and the ones right before it on the same row (X to Y, then a typo fixed, Y to Z). They count as one.
   - *Which rows:* those whose payee one of these renames' actions changed (a standing `transaction.reguessed` whose `after` has `payee_id`). A row's *earlier* values are the
@@ -50,7 +51,8 @@ One migration: `payee_aliases.split_at TEXT` (null: one payee). `payee_id` of a 
     earlier one was an assistant's (`model`), the proposal that one of these actions superseded opens again, or the guess would have none (`retail-settle.ts` takes the same care).
   - Then the alias gets the usual payee and `split_at` now, and the waiting rows are re-guessed, which may refresh their category guesses.
   - The usual payee is the most common one among the rows put back. If there are none, it is the most common payee, other than the renamed row's, among the
-    description's rows, not deleted. Ties: the lower id. With no such payee, or if the description is already split, it is a `CommandError`.
+    description's rows, not deleted. Ties: the lower id. With no such payee, if the usual payee would be the renamed row's own, or if the description is already split, it is a
+    `CommandError`.
   - It is one undoable action of its own. The rename keeps its own Undo. Rows put back get the event `transaction.payee_restored`, and the history line "Payee
     put back to X".
 - `setPayee` does the same as part of its own action (behaviour 3) when the row got its payee from such a rename, no person has named it since, and the
