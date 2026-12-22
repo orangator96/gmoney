@@ -37,6 +37,8 @@ export const CATEGORY_REFS = [
   { table: "splits", column: "category_id", event: "split.category_moved" },
   { table: "rules", column: "set_category_id", event: "rule.category_moved" },
   { table: "proposals", column: "category_id", event: "proposal.category_moved" },
+  // What an order's product was filed under; with nowhere to move it, it is forgotten (the column can't be empty).
+  { table: "retail_product_categories", column: "category_id", event: "retail_product.category_moved", forget: "retail_product.removed" },
   { table: "import_category_maps", column: "category_id", event: "import_category_map.category_moved" },
 ] as const;
 
@@ -247,6 +249,10 @@ export function moveReferences(ledger: Ledger, from: string[], to: string | null
     const rows = q.all(db, `SELECT id, ${ref.column} AS cat FROM ${ref.table} WHERE ${ref.column} IN (${marks})`, ...from);
     for (const r of rows) {
       if (r.cat === to) continue;
+      if (to === null && "forget" in ref) {
+        ledger.deleteRow(ref.table, r.id, ref.forget);
+        continue;
+      }
       ledger.updateRow(ref.table, r.id, { [ref.column]: to }, ref.event, { extra: { from: r.cat, to } });
       moved++;
     }

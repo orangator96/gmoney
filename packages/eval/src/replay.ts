@@ -1,4 +1,4 @@
-import { Ledger, Secrets, openDb } from "@gmoney/core";
+import { Ledger, Secrets, importRetailOrders, openDb } from "@gmoney/core";
 import { addDays, type Scenario } from "@gmoney/corpus";
 import { createMockSimplefin } from "@gmoney/mock-simplefin";
 import { connectSimplefin, syncSimplefin, type FetchLike } from "@gmoney/simplefin";
@@ -32,11 +32,16 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
   const every = opts.every ?? 1;
   const last = addDays(scenario.endDate, opts.tailDays ?? 0);
   let syncs = 0;
+  const orderFiles = [...(scenario.orderFiles ?? [])];
   for (let day = scenario.startDate, i = 0; day <= last; day = addDays(day, 1), i++) {
     if (i % every !== 0 && day !== last) continue;
     mock.setDay(scenario.name, day);
     await syncSimplefin(ledger, secrets, dsId, { today: day, fetch: fetchImpl, startDate: i === 0 ? scenario.startDate : undefined });
     syncs++;
+    while (orderFiles.length && orderFiles[0].availableFrom <= day) {
+      const { orders, refunds } = orderFiles.shift()!;
+      importRetailOrders(ledger, { retailer: "amazon", orders, refunds });
+    }
     if (opts.oracleUser) actLikeUser(ledger, scenario);
   }
   return { scenario: scenario.name, ledger, score: score(ledger, scenario, last), syncs };
