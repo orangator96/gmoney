@@ -5,7 +5,7 @@ Three pull requests, in this order. Sonnet builds; Opus reviews the first two (m
 
 ## 1. Core
 
-- [ ] The three guards in existing code, and `undoBatch` using the event's `pk`. A failing test first for each; the scorecard's tables stay the same
+- [ ] The guards in existing code, and `undoBatch` using the event's `pk`. A failing test first for each; the scorecard's tables stay the same
 - [ ] Types, `planHistory` and the matching, with the edge cases that need no writing
 - [ ] `importHistory`: older rows, matched rows, records, leftovers
 - [ ] Transfers, then starting balances, then aliases and the one `reguessWaiting`

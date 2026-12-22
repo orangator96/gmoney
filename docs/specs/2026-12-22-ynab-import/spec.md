@@ -49,8 +49,8 @@ both. The amount is inflow minus outflow. Years of dates leave one format; if tw
    An imported row can't be deleted, so adding them unasked would leave the account wrong for good. Leaving out loses nothing: the
    same file can be imported again with the other answer.
 4. **Its own matching, in one pass.** The importer decides row by row and asks when unsure, which for years of overlap would mean thousands of
-   questions, because YNAB has payee names, not bank text. With both full lists in hand, pairs can be settled together. How the importer matches doesn't change; it gains two
-   small guards (below), and the scorecard's tables must stay the same.
+   questions, because YNAB has payee names, not bank text. With both full lists in hand, pairs can be settled together. How the importer matches doesn't change; it gains a
+   few guards (below), and the scorecard's tables must stay the same.
 5. **A transfer inside a split is taken apart** when the row is older than gmoney's history: the transfer part becomes its own row, linked to
    its other side, and the rest stays together. gmoney's splits can't hold a transfer. The imported record keeps the lines as they were.
 6. **A transfer with a category keeps the category.** YNAB allows that only between a budget and a tracking account (a mortgage payment). Linking
@@ -109,10 +109,11 @@ this source is known from this file. A pair always has the same signed amount, t
    on both sides, pair them in date order. The names may share nothing ("AMZN MKTP" and a store's full name), and that is accepted: both lists claim to be
    everything in that account in those days, and only the user's own fields can come out wrong, never money.
 3. **Changed since an earlier export:** a row still unpaired, when an earlier record of this source that isn't in this file is within 10 days with the same sign and an alike payee.
-   It is always added, unapproved, with an open `duplicate` suggestion to the earlier row, whatever was chosen for leftovers. Each earlier record is used once.
+   If the earlier row has no bank record, the new one is always added, unapproved, with an open `duplicate` suggestion to it. If it has one, the bank already settled the
+   amount, so the new row is a leftover like any other. Each earlier record is used once.
    A row deleted in YNAB, with nothing in its place, stays as it is.
 4. Anything else is **older** or a **leftover**, by the account's boundary. Older means dated before it:
-   - the account has a starting balance: `starting_balance_from`, and nothing else. It can be earlier than the first bank row, and only rows before it are taken out of the balance;
+   - the account has a starting balance that no history import made (the batch in its `created_batch_id`, if any, isn't a `history:` one): `starting_balance_from`, and nothing else. It can be earlier than the first bank row, and only rows before it are taken out of the balance;
    - otherwise: its first row with a bank record (one whose source isn't `history:`);
    - neither: no boundary, everything is older. So an account that lives only in YNAB has no leftovers, and a newer export simply adds to it.
 
@@ -147,7 +148,9 @@ found, for any reason (the account is skipped, a leftover left out, a matched sp
 side arrives later. Until then it counts as uncategorized, as an unlinked transfer does today, so the result says how many there are. Not `awaiting`: every sync would look at each of them again.
 
 **Starting balances**, last, once per account:
-- The account has one: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.
+- An earlier history import made it: keep its amount. If this file adds rows dated before `starting_balance_from`, set that to the first row's date with `updateRow` and move the
+  balance to the day before, so the total keeps following YNAB. Don't recompute.
+- The account has any other: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.
 - It has none and YNAB has one: insert it with `is_starting_balance = 1`, `startingBalanceCategory`, approved, reconciled, event
   `transaction.starting_balance` with `{ accountId, amount }` (the recompute reads that amount), dated the day before the first YNAB row (the opening balance itself, when there are no others). Its amount is YNAB's minus the posted gmoney rows dated before that first row. Set
   `starting_balance_from` to the first YNAB row's date with `updateRow`.
@@ -164,6 +167,10 @@ Each comes with a test that fails first.
   same way: those are the user's choices, and the first bank copy of a YNAB row always changes its description. `user_touched` itself stays 0, or the import couldn't be undone.
 - "Entered by hand" means `manual = 1` and no record from a *bank*. `requireHandEntered`, `hand_entered` in `decorate` and the `manual` case in `findCandidates` ignore `history:`
   records, so a matched hand-entered row can still be edited or deleted, and the bank's copy still matches and clears it.
+- `acceptSuggestion` for a duplicate copies the dropped row's date, amount, description and pending onto the kept one. When the dropped row has only `history:` records and the kept
+  one has a bank record, it moves the records and changes none of those, nor cleared. When it's the other way round, today's copying is right.
+- `reguessWaiting` may guess a category for a row with a `history:` record, but never changes its payee.
+- `unmatch` refuses a `history:` record: YNAB's copy would become a second row.
 - `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one.
 
 ### Undo
@@ -239,7 +246,10 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 
 | Case | Expected |
 | --- | --- |
-| Same file twice; then a newer export | Nothing new; then only the new rows |
+| Account only in YNAB, with an opening balance: same file twice, then a newer export | Nothing new; then only the new rows; the total is YNAB's each time |
+| The newer export also has a row before the first one | Added; the total is YNAB's |
+| Leftover added to review, then merged into a bank row | The bank row's date, amount, description and total unchanged |
+| Amount changed in YNAB on a row the bank has | A leftover; total and bank fields unchanged |
 | A payee renamed in YNAB between exports | Matches its earlier row; no second copy |
 | Two equal amounts on one day, both in both lists | Two pairs, no leftovers |
 | Two at the bank, one in YNAB, neither name alike | No pair; one leftover |
@@ -248,7 +258,7 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 | gmoney rows older than YNAB's first, no starting balance | The total is YNAB's opening balance plus every row since it |
 | Coverage starts 10/01, first bank row 10/10, YNAB row 10/05 | A leftover; total unchanged |
 | One early hand-entered row, no starting balance | It isn't the boundary |
-| Amount changed in YNAB between exports | One new row with a duplicate suggestion |
+| Amount changed in YNAB between exports, on a row the bank doesn't have | One new row with a duplicate suggestion |
 | Export imported again with a taken-apart split | Nothing new |
 | Bank copy arrives for an added row | Payee, category and approval unchanged |
 | Matched hand-entered row, then the bank's copy | Editable until then; then matched and cleared |
