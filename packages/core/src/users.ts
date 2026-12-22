@@ -1,6 +1,6 @@
 // The users store: users.db beside households.json. Users, their sign-in methods (passkeys, a password), sessions,
 // household memberships, one-time reset codes and an append-only auth_log. Not a ledger: no undo, no events table.
-// WebAuthn, hashing, cookies and rate limits are HTTP concerns and live in apps/server/src/auth.
+// WebAuthn, cookies and rate limits are HTTP concerns and live in apps/server/src/auth; password hashing is passwords.ts.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -363,6 +363,21 @@ export class Users {
         userId, hash, ts, ts,
       );
       this.log("password_set", userId, undefined, now);
+    });
+  }
+  /**
+   * The server owner's new password, set from the server's shell (`gmoney users reset-owner`). Ends all of their
+   * sessions and deletes their unused reset codes; passkeys, recovery codes and API tokens stay. Takes a hash, so
+   * nothing slow runs inside the transaction. Returns the owner.
+   */
+  resetOwnerPassword(hash: string, now = new Date()): User {
+    return this.tx(() => {
+      const owner = this.owner();
+      if (!owner) throw new UsersError("This server has no owner yet.", "not_found");
+      this.setPassword(owner.id, hash, now);
+      this.deleteSessionsForUser(owner.id);
+      this.run("DELETE FROM reset_codes WHERE user_id = ? AND used_at IS NULL", owner.id);
+      return owner;
     });
   }
   removePassword(userId: string, now = new Date()) {

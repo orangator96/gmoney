@@ -75,11 +75,11 @@ export function Setup({ mode, open, code: given, onDone, onCreated, onBack }: { 
             <p>Enter one of the recovery codes you saved when you set up gmoney. Each code works once.</p>
             <details className="auth-more">
               <summary>No recovery codes?</summary>
-              <p>Whoever runs gmoney can make a one-time reset code on that machine. In Docker:</p>
+              <p>Whoever runs gmoney can set a new password on that machine. In Docker:</p>
               <pre className="auth-command">docker exec -it &lt;container&gt; /nodejs/bin/node /app/gmoney.mjs users reset-owner</pre>
               <p className="soft">
                 From the container's own console, run <code>/nodejs/bin/node /app/gmoney.mjs users reset-owner</code>. From a source checkout, run{" "}
-                <code>pnpm gmoney users reset-owner</code>.
+                <code>pnpm gmoney users reset-owner</code>. Add <code>--code</code> for a reset code to enter here instead.
               </p>
             </details>
           </>

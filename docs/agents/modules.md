@@ -41,7 +41,7 @@ designs the change and reviews it, even when Sonnet writes the code.
 | File import `service.ts` and `bundle.ts` | Prepare | own SQL against core tables |
 | Server routes (`app.ts`) | Prepare | request bodies aren't checked |
 | Web screens | Prepare | tests cover the main screens and what Transactions does with its rows, not most other screens |
-| CLI | Prepare | one file, no tests |
+| CLI | Prepare | mostly one file, few tests |
 | Scorecard (`packages/eval`) | Opus | a wrong change can hide matching errors |
 | AI safety (`runner.ts`, `features.ts`, `data-classes.ts`, `scrub.ts`, `location.ts`, `pinned-fetch.ts` in `packages/ai/src`) | Opus | decides consent, limits and what leaves the machine |
 | Sign-in, users, API tokens, providers | Opus | security boundary |

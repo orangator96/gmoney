@@ -318,7 +318,12 @@ stored yet.
     the RP ID is the page's hostname, so one per address) and an optional Argon2id password (1 to 256 characters; no strength rule, the owner, Dec 2026: it's
     the user's own data, so the app advises a long one under the field and never refuses one; stored as a PHC string), sessions (random 32-byte token in an HttpOnly cookie, only
     its SHA-256 stored; "Remember this device" is 90 days extended with use, otherwise 12 hours after last use), per-IP
-    and per-name rate limits in memory, and `gmoney users reset-owner` for a one-time reset code. Event actor is now
+    and per-name rate limits in memory, and `gmoney users reset-owner` for the owner who is locked out. Since Dec 2026 it
+    asks for the new password at the terminal (hidden, twice; never an argument or environment variable, which other
+    processes and shell history would see), ends every session and unused reset code, and keeps passkeys, recovery
+    codes and API tokens. With `--code`, or without a terminal, it prints the one-time reset code it always did, which
+    is the way to add a passkey. So password hashing lives in `packages/core`, shared by the server and the CLI. It
+    can't reach the running server's rate limits; a restart clears them. Event actor is now
     `user:<id>` for API commands (`isPersonActor` accepts that and the old `user`).
   - *Secure connections:* gmoney never terminates TLS. The browser decides what screens show (`isSecureContext`); the
     server decides from the `Origin` scheme (or `X-Forwarded-Proto` with `GMONEY_TRUST_PROXY=1`). Addresses are

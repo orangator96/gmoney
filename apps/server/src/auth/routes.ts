@@ -1,10 +1,9 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { TOKEN_EXPIRY_DAYS, TOKEN_SCOPES, UsersError, checkUserName, normalizeRecovery, type TokenScope, type Users } from "@gmoney/core";
+import { TOKEN_EXPIRY_DAYS, TOKEN_SCOPES, UsersError, checkUserName, normalizeRecovery, type TokenScope, type Users, MAX_LENGTH, checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "@gmoney/core";
 import { randomUUID } from "node:crypto";
 import { Claim, type Ticket } from "./claim.ts";
 import { clientIp, fromOwnNetwork, insecureRefused, pageOrigin, trustProxy } from "./origin.ts";
-import { MAX_LENGTH, checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "./passwords.ts";
 import { createPeopleRoutes } from "./people.ts";
 import type { Limits } from "./ratelimit.ts";
 import { currentSession, endSession, requireSession, sessionOf, startSession } from "./session.ts";

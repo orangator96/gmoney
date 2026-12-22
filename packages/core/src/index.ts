@@ -29,3 +29,4 @@ export { LOCAL_AI, LOCAL_AI_KEYS, localAiOn, type LocalAiKey } from "./local-ai.
 export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike, findLookalikeByName, proposeLookalike, type Lookalike, type LookalikeKind } from "./lookalike.ts";
 export { mergePayees } from "./payee-merge.ts";
 export { BULK_MAX } from "./bulk-edit.ts";
+export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";
