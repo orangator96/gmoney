@@ -60,7 +60,14 @@ interface change.
   guesses the waiting rows in the same action.
 - `ensureSourceAccount` and `createAccount` share `onBudgetByDefault`: investments and loans start tracking only.
 
+**Imports between files**
+- The core has no import loop, and `test/boundaries.test.ts` keeps it that way. Files import `Ledger` as a type only.
+- Code that runs another command inside its own takes a `run` function (`acceptProposal`, `applyChanges`) instead of
+  importing `commands.ts`.
+
 **Importing** (`importer.ts`)
+- `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and
+  `starting-balance.ts` creates, adjusts and recomputes starting balances.
 - Keep per-row work free of table scans: a large file imports in about 25 seconds because payees are read once per batch, there is
   an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no

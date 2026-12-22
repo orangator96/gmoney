@@ -232,6 +232,13 @@
       "w": 1330,
       "x": 31436,
       "y": 0
+    },
+    "GuessCompare.dc.html": {
+      "h": 940,
+      "title": "Transaction details: compare guesses",
+      "w": 1600,
+      "x": 32846,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -317,7 +324,8 @@
     "TransactionsNewAdd.dc.html",
     "TransactionsNewDark.dc.html",
     "TransactionsNewAddDark.dc.html",
-    "TransactionsNewPhone.dc.html"
+    "TransactionsNewPhone.dc.html",
+    "GuessCompare.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

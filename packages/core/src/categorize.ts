@@ -1,10 +1,12 @@
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible, readyToAssignId } from "./categories.ts";
-import { importedCategory, importedHint } from "./import-categories.ts";
-import { payeeSetByUser, type Ledger } from "./ledger.ts";
+import { importedCategory, importedHint } from "./import-hints.ts";
+import type { Ledger } from "./ledger.ts";
+import { payeeSetByUser } from "./undo.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
+import { CASH_TYPES, trainingFilter } from "./training.ts";
 
 export interface CategoryGuess {
   categoryId: string | null;
@@ -18,9 +20,6 @@ export interface CategoryGuess {
   /** the rule that matched (whether it set the payee, the category or both), else null */
   ruleId: string | null;
 }
-
-/** Accounts whose inflows are income to assign (YNAB's "checking inflows"), when they're on budget. */
-const CASH_TYPES = new Set(["checking", "savings", "cash"]);
 
 /**
  * Guess in a fixed order: the user's rules, then Ready to Assign for an inflow to an on-budget cash account,
@@ -110,34 +109,12 @@ export function payeeDefaults(db: Db): Map<string, string> {
   return out;
 }
 
-/** The FROM and WHERE shared by everything that learns from the user's approved rows (payee defaults, the similar-rows guesser). */
-export function trainingFilter(where: string): string {
-  return `FROM transactions t JOIN accounts a ON a.id = t.account_id
-     WHERE ${where} AND t.deleted = 0 AND t.category_id IS NOT NULL AND a.on_budget = 1
-       AND (t.approved = 1 OR t.category_source = 'user')
-       AND t.transfer_peer_id IS NULL AND t.is_starting_balance = 0
-       AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
-       AND NOT (t.amount > 0 AND a.type IN (${[...CASH_TYPES].map(() => "?").join(", ")}))`;
-}
-
 /** The rows that count toward a payee's default (see `payeeDefault`), oldest first. */
 function countedHistory(db: Db, where: string, params: string[]): { payee_id: string; category_id: string }[] {
   return q.all(db, `SELECT t.payee_id, t.category_id ${trainingFilter(where)} ORDER BY t.date, t.created_at, t.rowid`, ...params, ...CASH_TYPES) as {
     payee_id: string;
     category_id: string;
   }[];
-}
-
-/** The most recent `limit` training rows, oldest first, with the text the similar-rows guesser reads. */
-export function trainingRows(db: Db, limit: number): Row[] {
-  const rows = q.all(
-    db,
-    `SELECT t.id, t.date, t.account_id, t.amount, t.category_id, t.payee_id, COALESCE(t.bank_description, (SELECT name FROM payees WHERE id = t.payee_id), '') AS text
-     ${trainingFilter("1 = 1")} ORDER BY t.date DESC, t.created_at DESC, t.rowid DESC LIMIT ?`,
-    ...CASH_TYPES,
-    limit,
-  );
-  return rows.reverse();
 }
 
 /** The 2-of-3 walk over one payee's categories, oldest first. */
@@ -154,14 +131,6 @@ export function defaultOf(cats: string[]): { categoryId: string; confidence: num
 }
 
 /**
- * After a new rule, a payee rename or a category the user picked, redo gmoney's guesses on the rows still waiting for review, so the user
- * doesn't fix the same thing again on every copy in the list. Approved rows are left alone, and so is anything
- * the user set by hand (a payee they typed, a category they picked, splits). A guess is only replaced by another
- * guess, never cleared, and nothing is approved. `onlyKey` limits it to rows whose bank description cleans to that
- * key (a rename), `onlyPayeeId` to one payee's rows (a category picked for that payee), `onlyAccountId` to one account's
- * (it went on budget); `skipId` leaves out the row the user just edited. Returns how many rows changed.
- */
-/**
  * Today's readable name for a row whose payee gmoney named the older way, straight from the cleaned description
  * ("Luna Taqueria 88" -> "Luna Taqueria"); null when the payee is anything else (a name the user gave, a match to
  * a longer existing name) or already clean.
@@ -174,6 +143,14 @@ function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
   return ledger.ensurePayee(name);
 }
 
+/**
+ * After a new rule, a payee rename or a category the user picked, redo gmoney's guesses on the rows still waiting for review, so the user
+ * doesn't fix the same thing again on every copy in the list. Approved rows are left alone, and so is anything
+ * the user set by hand (a payee they typed, a category they picked, splits). A guess is only replaced by another
+ * guess, never cleared, and nothing is approved. `onlyKey` limits it to rows whose bank description cleans to that
+ * key (a rename), `onlyPayeeId` to one payee's rows (a category picked for that payee), `onlyAccountId` to one account's
+ * (it went on budget); `skipId` leaves out the row the user just edited. Returns how many rows changed.
+ */
 export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPayeeId?: string; onlyAccountId?: string; skipId?: string } = {}): number {
   const db = ledger.db;
   const base = "SELECT * FROM transactions WHERE deleted = 0 AND approved = 0 AND is_starting_balance = 0 AND bank_description IS NOT NULL";
