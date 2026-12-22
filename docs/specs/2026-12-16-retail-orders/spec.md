@@ -75,7 +75,7 @@ CREATE TABLE retail_orders (
   refunded INTEGER NOT NULL DEFAULT 0,
   digital INTEGER NOT NULL DEFAULT 0,
   cancelled INTEGER NOT NULL DEFAULT 0, -- stays set; nothing was charged
-  status TEXT NOT NULL DEFAULT 'open', -- open | matched (every item covered by an accepted charge) | ignored
+  status TEXT NOT NULL DEFAULT 'open', -- open | ignored; "matched" (accepted charges cover every item) is worked out when read
   last4 TEXT,                          -- the card, when the source names one
   source_rows TEXT,                    -- the row(s) as received, never edited
   batch_id TEXT REFERENCES import_batches(id),
@@ -115,13 +115,14 @@ CREATE TABLE retail_charge_items (id TEXT PRIMARY KEY, charge_id TEXT NOT NULL R
 CREATE UNIQUE INDEX idx_retail_charge_items ON retail_charge_items(charge_id, item_id);
 CREATE INDEX idx_retail_charges_tx ON retail_charges(transaction_id);
 
-CREATE TABLE retail_product_categories ( -- learned when the user approves a split
+CREATE TABLE retail_product_categories ( -- one row per product per charge that taught it, when the user approves
   id TEXT PRIMARY KEY,
   retailer TEXT NOT NULL, product_key TEXT NOT NULL, -- ASIN, else a normalized name
   category_id TEXT NOT NULL REFERENCES categories(id),
-  count INTEGER NOT NULL DEFAULT 1, last_used TEXT NOT NULL
+  charge_id TEXT NOT NULL, taught_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(retailer, product_key);
+CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(charge_id, product_key);
+-- A product's category is the one with the most rows, the newest on a tie.
 -- Categories are a tree (docs/specs/2026-12-17-categories): add this table to CATEGORY_REFS in
 -- packages/core/src/categories.ts so deleting a category merges its learned products too; any category, parent or not, is valid.
 ```
@@ -276,7 +277,7 @@ Without the account the gift card part is just left out, and the card part's spl
   one charge; a dismissed pairing is never proposed again; tier 2b is skipped for an order with a known gift card.
 - Splits: rounding to the cent, merge by category, learned category beats rule, user edit drops the suggestion.
 - Proposals: the `order` origin can't be set from outside and follows the differences above; approving with a part
-  without a category is refused; undo of accept restores the learned count and reopens the suggestion; undo of dismiss
+  without a category is refused; undo of accept removes what it taught and reopens the suggestion; undo of dismiss
   reopens it.
 - Import: re-import updates by `(retailer, order_ref)` and keeps a matched order's items; an extension import fills
   a zip order's unknown `gift_card` and keeps its items; a zip import over an extension order keeps its `gift_card`; gift card rows and their

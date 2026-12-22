@@ -1,3 +1,4 @@
+import { NewTag } from "./NewTag.tsx";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { money, parseMoney, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
@@ -155,22 +156,25 @@ export const Row = memo(function Row(p: {
           )}
         </td>
         <td className={cn(cell, "payee tw:overflow-hidden")}>
-          {editingPayee ? (
-            <input autoFocus aria-label="Payee" className="tw:h-7 tw:w-full tw:py-0" value={payee} onChange={(e) => setPayee(e.target.value)} onBlur={savePayee} onKeyDown={(e) => e.key === "Enter" && savePayee()} />
-          ) : !canEdit ? (
-            <div className={cn("tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
-              {payeeName(t)}
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={cn("tw:m-0 tw:block tw:max-w-full tw:cursor-pointer tw:truncate tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:leading-5", done ? "tw:font-medium" : "tw:font-semibold")}
-              onClick={() => !t.is_starting_balance && setEditingPayee(true)}
-              title={t.bank_description ? `${t.bank_description} · click to rename` : "Rename this payee"}
-            >
-              {payeeName(t)}
-            </button>
-          )}
+          <div className="tw:flex tw:items-center tw:gap-2">
+            {editingPayee ? (
+              <input autoFocus aria-label="Payee" className="tw:h-7 tw:w-full tw:py-0" value={payee} onChange={(e) => setPayee(e.target.value)} onBlur={savePayee} onKeyDown={(e) => e.key === "Enter" && savePayee()} />
+            ) : !canEdit ? (
+              <div className={cn("tw:min-w-0 tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
+                {payeeName(t)}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={cn("tw:m-0 tw:block tw:min-w-0 tw:max-w-full tw:cursor-pointer tw:truncate tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:leading-5", done ? "tw:font-medium" : "tw:font-semibold")}
+                onClick={() => !t.is_starting_balance && setEditingPayee(true)}
+                title={t.bank_description ? `${t.bank_description} · click to rename` : "Rename this payee"}
+              >
+                {payeeName(t)}
+              </button>
+            )}
+            <NewTag id={t.id} />
+          </div>
           {!p.compact && t.bank_description && <div className="bank tw:truncate tw:text-xs tw:text-muted-foreground">{t.bank_description}</div>}
         </td>
         <td className={cn(cell, "cat-cell tw:relative")}>

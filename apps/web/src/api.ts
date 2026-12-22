@@ -201,6 +201,7 @@ export type HistoryBody =
   | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
   | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; orders: string[] }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
@@ -343,7 +344,7 @@ export interface ReviewProposal {
   kind: string;
   transactionId: string | null;
   categoryPath: string | null;
-  parts: { categoryId: string; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  parts: { categoryId: string | null; categoryPath: string | null; amount: number; memo: string | null }[] | null;
   /** Rule ideas (kind "rule"): what to match, how, the payee to set, and how many existing transactions match.
    * matchType is also payee_merge's "same", "prefix" or "fuzzy". */
   pattern?: string | null;
@@ -503,6 +504,17 @@ export interface State {
   sources: Source[];
   fileAccounts: FileAccount[];
   reviewCounts: Record<string, number>;
+}
+
+/** What arrived in one tracking-only investment account since the person's last visit. */
+export interface InvestmentNews {
+  accountId: string;
+  name: string;
+  count: number;
+  /** Null when any row's kind isn't clear. */
+  kinds: { kind: "dividend" | "interest" | "contribution" | "purchase" | "sale" | "fee"; count: number }[] | null;
+  moneyIn: number;
+  transactionIds: string[];
 }
 
 export interface MigrationIssue {
@@ -732,6 +744,8 @@ export const api = {
   aiModels: (id: string) => call<{ models: string[]; info: AiModelInfo[] }>(`/ai/providers/${id}/models`),
   aiProviderSpeed: (id: string, model: string) => call<AiSpeed>(`/ai/providers/${id}/speed`, { method: "POST", body: JSON.stringify({ model }) }),
   state: () => call<State>("/state"),
+  /** Records that Today is being looked at, and gives what is new since the visit before. */
+  todayVisit: () => call<{ accounts: InvestmentNews[] }>("/today/visit", { method: "POST" }),
   /** A page of the list, or with `through` everything from the top down to that row's cursor. */
   transactions: (query: TxQuery, page: { cursor?: string; through?: string; limit?: number } = {}) => {
     const qs = txQueryParams(query);

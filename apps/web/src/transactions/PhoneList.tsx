@@ -1,3 +1,4 @@
+import { NewTag } from "./NewTag.tsx";
 import { memo, type ReactNode } from "react";
 import { money, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
@@ -93,6 +94,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
             >
               {payeeName(t)}
             </button>
+            <NewTag id={t.id} />
             <span className={cn("tw:text-sm tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>{money(t.amount)}</span>
           </div>
           <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">

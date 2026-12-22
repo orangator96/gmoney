@@ -62,6 +62,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
           // Unknown: a debug bundle opened as a household, or a file copied in from another server.
           return (who && users.byId(who)?.name) || "Someone";
         },
+        visit: (userId) => users.recordVisit(userId, id),
         ai: {
           providers, householdId: id, serverOwnerId: () => users.owner()?.id,
           // A shared model used in a household you're not in must not reveal its name.

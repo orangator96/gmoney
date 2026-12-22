@@ -103,4 +103,10 @@ ALTER TABLE users ADD COLUMN removed_at TEXT;`,
     // Who made a reset code: the server owner's one-time link replaces every way in; a CLI code (null) doesn't.
     sql: `ALTER TABLE reset_codes ADD COLUMN created_by TEXT REFERENCES users(id) ON DELETE SET NULL;`,
   },
+  {
+    version: 7,
+    // When each person last looked at each household's Today, so it can say what is new (docs/specs/2026-12-22-today).
+    sql: `CREATE TABLE visits (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, household_id TEXT NOT NULL,
+  current_visit_at TEXT NOT NULL, previous_visit_at TEXT, last_seen_at TEXT NOT NULL, PRIMARY KEY (user_id, household_id));`,
+  },
 ];
