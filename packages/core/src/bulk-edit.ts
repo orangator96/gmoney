@@ -4,6 +4,7 @@ import { descriptionKey } from "./payee.ts";
 import { setPayeeOn } from "./set-payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { CommandError, type BulkChange, type BulkResult, type Command } from "./types.ts";
+import { staleReason } from "./proposals.ts";
 
 /** At most this many transactions in one bulk change. */
 export const BULK_MAX = 500;
@@ -124,6 +125,8 @@ function reasonToSkip(ledger: Ledger, t: Record<string, any>, c: BulkChange): st
   if (c.approve && !t.approved) {
     if (t.needs_review === "split_mismatch") return "Its splits don't add up to the amount.";
     if (t.needs_review === "reconciled_changed") return "The bank changed it after it was reconciled.";
+    const p = q.get(ledger.db, "SELECT * FROM proposals WHERE transaction_id = ? AND kind = 'split' AND origin_kind = 'order' AND status = 'open'", t.id);
+    if (!c.categoryId && p && !staleReason(ledger, p) && String(p.parts).includes('"category_id":null')) return "Its split from an order needs categories first.";
   }
   return null;
 }

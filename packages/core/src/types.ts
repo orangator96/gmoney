@@ -326,6 +326,8 @@ export type HistoryBody =
   | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string } }
   | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string } }
   | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  /** A store order paired with this charge, and what the user said about it */
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; orders: string[] }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }

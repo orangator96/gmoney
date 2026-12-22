@@ -2,8 +2,8 @@ import { HouseholdSwitcher, HouseholdsCard } from "./Households.tsx";
 import { ApiTokensSettings } from "./ApiTokensSettings.tsx";
 import { SignInSettings } from "./SignInSettings.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery } from "./api.ts";
-import { TransactionsView, type Batch } from "./transactions/index.ts";
+import { ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews } from "./api.ts";
+import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { Categories } from "./Categories.tsx";
 import { AiSettings } from "./AISettings.tsx";
@@ -68,6 +68,9 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
   const [loadingMore, setLoadingMore] = useState(false);
+  // What Today says is new in investment accounts. Kept while the app is open, so the account's list can tag the rows.
+  const [news, setNews] = useState<InvestmentNews[]>([]);
+  const newRows = useMemo(() => new Set(news.flatMap((a) => a.transactionIds)), [news]);
   const [review, setReview] = useState<Review | null>(null);
   const [counts, setCounts] = useState<{ review: number; uncategorized: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: Notice; undo?: string } | null>(null);
@@ -200,6 +203,19 @@ export function App({ joined }: { /** The household just joined by invite, said 
     },
     [reload, notify],
   );
+
+  // Looking at Today records a visit, so a tab left in the background doesn't ask.
+  const todaySeq = view.kind === "today" ? state?.seq : undefined;
+  useEffect(() => {
+    if (todaySeq === undefined) return;
+    const ask = () => {
+      if (document.visibilityState === "visible") api.todayVisit().then((r) => setNews(r.accounts)).catch(() => {});
+    };
+    ask();
+    // Also when a tab that was hidden, say through the night's sync, comes to the front.
+    document.addEventListener("visibilitychange", ask);
+    return () => document.removeEventListener("visibilitychange", ask);
+  }, [todaySeq]);
 
   useEffect(() => {
     reload(true).catch((e) => notify(e.message, "error"));
@@ -620,6 +636,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           }}
         />
       )}
+      <NewRowsContext.Provider value={newRows}>
       <main className={askOpen ? "ask-open" : undefined}>
         {(view.kind === "transactions" || view.kind === "today") && state.accounts.length === 0 && (
           <div className="welcome">
@@ -666,6 +683,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         {view.kind === "today" && state.accounts.length > 0 && (
           <Today
             state={state}
+            news={news}
             review={() => navigate({ kind: "transactions", tab: "review" })}
             openAccount={(id) => {
               navigate({ kind: "transactions", accountId: id, tab: "all" });
@@ -677,6 +695,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         )}
         {view.kind === "settings" && <Connections state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} />}
       </main>
+      </NewRowsContext.Provider>
       </div>
 
       {working && <ImportWorking name={working.name} size={working.size} step={working.step} />}

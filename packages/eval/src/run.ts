@@ -23,13 +23,13 @@ let allGood = true;
 for (const s of scenarios) {
   const r = await replay(s, { every, oracleUser: flag("oracle"), tailDays: 7 });
   const h = headline(r.score);
-  const ok = h.missing + h.duplicated + h.merged + h.wrongAmount + h.wrongPending + h.leftovers + h.transferMissed + h.transferWrong + h.balanceOff === 0;
+  const ok = h.missing + h.duplicated + h.merged + h.wrongAmount + h.wrongPending + h.leftovers + h.transferMissed + h.transferWrong + h.balanceOff + h.orderMissed + h.orderWrong === 0;
   allGood &&= ok;
   rows.push({ scenario: s.name, ok: ok ? "yes" : "NO", ...h });
   if (flag("detail") && !ok) {
     const sc = r.score;
     console.log(`\n${s.name}`);
-    for (const [k, v] of Object.entries({ missing: sc.missing, duplicated: sc.duplicated, wrongAmount: sc.wrongAmount, wrongPending: sc.wrongPending, leftovers: sc.leftovers, transfersMissed: sc.transfers.missed, balances: sc.balanceMismatches })) {
+    for (const [k, v] of Object.entries({ missing: sc.missing, duplicated: sc.duplicated, wrongAmount: sc.wrongAmount, wrongPending: sc.wrongPending, leftovers: sc.leftovers, wrongOrderMatches: sc.orders.wrong, transfersMissed: sc.transfers.missed, balances: sc.balanceMismatches })) {
       if (v.length) console.log(`  ${k}: ${v.join(", ")}`);
     }
   }
@@ -38,5 +38,6 @@ for (const s of scenarios) {
 console.log(`\nSync every ${every} day(s)${flag("oracle") ? ", with a careful user handling suggestions" : ""}\n`);
 console.table(rows);
 console.log("transfers column: L = linked automatically, S = suggested for review, / = pairs expected");
+console.log("orders column: charges matched to the store order items they paid for / how many should be");
 console.log("dupSuggest column: right/wrong open duplicate suggestions");
 process.exitCode = allGood ? 0 : 1;

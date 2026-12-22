@@ -3,6 +3,7 @@ import { isPersonActor, parseActor } from "./users.ts";
 import { eventStands } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 import type { HistoryBody, HistoryEntry } from "./types.ts";
+import { ordersOfCharge } from "./retail-settle.ts";
 import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 
 export const HISTORY_MAX = 500;
@@ -89,7 +90,8 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const events: Row[] = [];
   // Assistant proposals on this row: their events are keyed by the proposal's id.
   const proposals = new Map<string, Row>(q.all(db, "SELECT * FROM proposals WHERE transaction_id = ?", txId).map((p) => [p.id as string, p]));
-  for (const id of [txId, ...recById.keys(), ...proposals.keys()]) events.push(...q.all(db, "SELECT * FROM events WHERE entity_id = ? ORDER BY seq", id));
+  const charges = new Map<string, Row>(q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId).map((c) => [c.id as string, c]));
+  for (const id of [txId, ...recById.keys(), ...proposals.keys(), ...charges.keys()]) events.push(...q.all(db, "SELECT * FROM events WHERE entity_id = ? ORDER BY seq", id));
   const batches = new Set<string>(events.map((e) => e.batch_id).filter(Boolean));
   for (const b of batches) events.push(...q.all(db, "SELECT * FROM events WHERE entity_id = ? AND type = 'batch.undone'", b));
   events.sort((a, b) => a.seq - b.seq);
@@ -379,6 +381,16 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.deleted_with_account": // seen only once Undo brings the account back: "Undone: deleted"
         push(e, { kind: "deleted" });
         break;
+      case "retail.matched":
+      case "retail.accepted":
+      case "retail.dismissed": {
+        const c = charges.get(e.entity_id);
+        if (!c || !eventStands(db, c.id, e.type)) break;
+        const orders = ordersOfCharge(db, c).map((id) => q.get(db, "SELECT order_ref FROM retail_orders WHERE id = ?", id)?.order_ref as string);
+        const kind = e.type === "retail.matched" ? "order_matched" : e.type === "retail.accepted" ? "order_accepted" : "order_dismissed";
+        push(e, { kind, orders: orders.filter(Boolean) }, e.type === "retail.matched" ? { by: "gmoney" } : {});
+        break;
+      }
       case "batch.undone":
         push(e, { kind: "import_undone" });
         break;

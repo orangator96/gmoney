@@ -1,3 +1,4 @@
+import { NewTag } from "./NewTag.tsx";
 import { memo, type ReactNode } from "react";
 import { money, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
@@ -75,7 +76,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
   // A category that is only text or a plain button starts level with the payee; a guess or an empty one has its border there.
   const boxed = canEdit && !t.transfer_peer_id && !t.is_starting_balance && !p.suggestion && !t.splits.length && (!t.category_id || (!!t.category_source && t.category_source !== "user" && t.category_source !== "system"));
   return (
-    <div data-row={t.id} className={cn("tw:border-b tw:border-border", t.pending && "tw:text-muted-foreground")}>
+    <div data-row={t.id} className={cn("tw:border-b tw:border-border", decision && "tw:bg-warning-soft", t.pending && "tw:text-muted-foreground")}>
       <div className="tw:flex tw:min-h-16 tw:items-stretch tw:pr-4 tw:pl-1" onClick={open}>
         {/* The approve ring is 28px to the eye and 44px to a finger. */}
         <div className="tw:flex tw:w-11 tw:flex-none tw:items-center tw:justify-center tw:[&>button]:relative tw:[&>button]:size-7 tw:[&>button]:after:absolute tw:[&>button]:after:-inset-2" onClick={(e) => e.stopPropagation()}>
@@ -93,6 +94,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
             >
               {payeeName(t)}
             </button>
+            <NewTag id={t.id} />
             <span className={cn("tw:text-sm tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>{money(t.amount)}</span>
           </div>
           <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
@@ -104,7 +106,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
                 )}
                 onClick={(e) => e.stopPropagation()}
               >
-                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
               </div>
             </div>
             <BankWord t={t} />
@@ -114,7 +116,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
       </div>
       {questions && <div className="question tw:flex tw:flex-col tw:gap-2 tw:pr-4 tw:pb-2 tw:pl-12">{questions}</div>}
       {decision && (
-        <div className="decision tw:bg-warning-soft tw:pt-1 tw:pr-4 tw:pb-2 tw:pl-12">
+        <div className="decision tw:pr-4 tw:pb-2 tw:pl-12">
           <QuestionLine>{decision}</QuestionLine>
         </div>
       )}

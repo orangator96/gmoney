@@ -11,7 +11,7 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
   const initial: SplitPart[] = t.splits.length
     ? t.splits.map((s) => ({ categoryId: s.category_id ?? "", amount: (Math.abs(s.amount) / 100).toFixed(2) }))
     : proposal?.parts
-      ? proposal.parts.map((x) => ({ categoryId: x.categoryId, amount: (Math.abs(x.amount) / 100).toFixed(2) }))
+      ? proposal.parts.map((x) => ({ categoryId: x.categoryId ?? "", amount: (Math.abs(x.amount) / 100).toFixed(2) }))
       : [
         { categoryId: t.category_id ?? "", amount: (Math.abs(t.amount) / 100).toFixed(2) },
         { categoryId: "", amount: "0.00" },

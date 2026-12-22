@@ -1,3 +1,4 @@
+import { NewTag } from "./NewTag.tsx";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { money, parseMoney, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
@@ -23,6 +24,7 @@ export interface RowHandlers {
   details: (id: string) => void;
   pick: (t: Tx, categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
   /** Mark the row as a transfer with another account (picked from the category picker). */
+  skip: (t: Tx, next: boolean) => void;
   transfer: (t: Tx, accountId: string, opts: { approve: boolean; next?: boolean }) => void;
   approve: (t: Tx) => void;
 }
@@ -118,13 +120,14 @@ export const Row = memo(function Row(p: {
   const rule = ruleRow(t, false);
   const waiting = needsApprove(rule) || blocked(rule);
   const done = t.approved || (t.tracking && !waiting);
-  const tone = cn(p.cursor && "tw:bg-sidebar-accent", t.pending && "tw:text-muted-foreground");
+  const { questions, decision } = rowAsks({ ...p, canEdit });
+  // A row with something to decide is tinted along with its line, so it's clear which row the line is about.
+  const tone = cn(decision && "tw:bg-warning-soft", p.cursor && "tw:bg-sidebar-accent", t.pending && "tw:text-muted-foreground");
   const cell = cn("tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:align-middle tw:text-sm", p.compact ? "tw:h-8 tw:py-0" : "tw:h-[45px] tw:py-1", tone);
 
-  const { questions, decision } = rowAsks({ ...p, canEdit });
   /** A line under the row starts at the payee and belongs to the row above it: no rule between them. */
-  const line = (className: string, body: ReactNode, warn = false) => {
-    const td = cn("tw:border-0 tw:px-2 tw:pt-0 tw:pb-2", tone, warn && "tw:bg-warning-soft");
+  const line = (className: string, body: ReactNode) => {
+    const td = cn("tw:border-0 tw:px-2 tw:pt-0 tw:pb-2", tone);
     return (
       <tr className={className} onClick={() => h.cursor(t.id)}>
         <td className={td} />
@@ -153,26 +156,29 @@ export const Row = memo(function Row(p: {
           )}
         </td>
         <td className={cn(cell, "payee tw:overflow-hidden")}>
-          {editingPayee ? (
-            <input autoFocus aria-label="Payee" className="tw:h-7 tw:w-full tw:py-0" value={payee} onChange={(e) => setPayee(e.target.value)} onBlur={savePayee} onKeyDown={(e) => e.key === "Enter" && savePayee()} />
-          ) : !canEdit ? (
-            <div className={cn("tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
-              {payeeName(t)}
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={cn("tw:m-0 tw:block tw:max-w-full tw:cursor-pointer tw:truncate tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:leading-5", done ? "tw:font-medium" : "tw:font-semibold")}
-              onClick={() => !t.is_starting_balance && setEditingPayee(true)}
-              title={t.bank_description ? `${t.bank_description} · click to rename` : "Rename this payee"}
-            >
-              {payeeName(t)}
-            </button>
-          )}
+          <div className="tw:flex tw:items-center tw:gap-2">
+            {editingPayee ? (
+              <input autoFocus aria-label="Payee" className="tw:h-7 tw:w-full tw:py-0" value={payee} onChange={(e) => setPayee(e.target.value)} onBlur={savePayee} onKeyDown={(e) => e.key === "Enter" && savePayee()} />
+            ) : !canEdit ? (
+              <div className={cn("tw:min-w-0 tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
+                {payeeName(t)}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={cn("tw:m-0 tw:block tw:min-w-0 tw:max-w-full tw:cursor-pointer tw:truncate tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:leading-5", done ? "tw:font-medium" : "tw:font-semibold")}
+                onClick={() => !t.is_starting_balance && setEditingPayee(true)}
+                title={t.bank_description ? `${t.bank_description} · click to rename` : "Rename this payee"}
+              >
+                {payeeName(t)}
+              </button>
+            )}
+            <NewTag id={t.id} />
+          </div>
           {!p.compact && t.bank_description && <div className="bank tw:truncate tw:text-xs tw:text-muted-foreground">{t.bank_description}</div>}
         </td>
         <td className={cn(cell, "cat-cell tw:relative")}>
-          <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+          <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
         </td>
         {p.showAccount && <td className={cn(cell, "acct tw:truncate", !t.pending && "tw:text-muted-foreground")}>{t.account}</td>}
         <td className={cn(cell, "amt tw:text-right tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>
@@ -201,7 +207,7 @@ export const Row = memo(function Row(p: {
         )}
       </tr>
       {questions && line("question", <div className="tw:flex tw:flex-col tw:gap-1">{questions}</div>)}
-      {decision && line("decision", <QuestionLine>{decision}</QuestionLine>, true)}
+      {decision && line("decision", <QuestionLine>{decision}</QuestionLine>)}
       {p.splitting && (
         <tr className="split-row">
           <td className="tw:border-t tw:border-b-0 tw:border-border" colSpan={cols}>
