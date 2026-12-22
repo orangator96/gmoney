@@ -20,6 +20,17 @@ beforeEach(() => {
   for (let i = 0; i < 30; i++) st.run(`t${String(i).padStart(2, "0")}`, acct, `2026-11-${String(i + 1).padStart(2, "0")}`, i % 2 ? "COFFEE" : "TEA", NOW, NOW);
 });
 
+describe("comparing guesses", () => {
+  it("returns every way's answer for a row, and 404 for an unknown id", async () => {
+    const r = await api.request("/transactions/t01/guesses");
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).guesses.map((g: any) => g.way)).toEqual(["rule", "history", "similar", "model"]);
+    const missing = await api.request("/transactions/nope/guesses");
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "not found" });
+  });
+});
+
 describe("transaction detail", () => {
   it("returns the row, its records and its history, and 404 for an unknown id", async () => {
     const imported = L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: "x1", date: "2026-11-20", amount: -777, description: "DETAIL SHOP", pending: false }] }] });
