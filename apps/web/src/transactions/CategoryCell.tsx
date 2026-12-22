@@ -26,6 +26,7 @@ export function CategoryCell(p: {
   picking: boolean;
   onPicking: (on: boolean) => void;
   onPick: (categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
+  onSkip: (next: boolean) => void;
   onTransfer: (accountId: string, opts: { approve: boolean; next?: boolean }) => void;
   onSplit: () => void;
 }) {
@@ -83,7 +84,7 @@ export function CategoryCell(p: {
       >
         {guessed && <SourceMark source={t.category_source!} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">
-          {cat ? shortCategoryLabel(cat) : "Choose"}
+          {cat ? shortCategoryLabel(cat) : "Uncategorized"}
           {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}
         </span>
       </button>
@@ -93,6 +94,7 @@ export function CategoryCell(p: {
           current={t.category_id}
           onPick={(id, opts, create) => p.onPick(id, opts, create)}
           onClose={() => p.onPicking(false)}
+          onSkip={p.onSkip}
           transfer={{ accounts: transferAccounts(p.accounts, t.account_id), outflow: t.amount < 0, onPick: p.onTransfer }}
         />
       )}

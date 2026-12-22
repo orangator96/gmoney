@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { money, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, money, type HistoryEntry, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
 import { showDate } from "../dates.ts";
 import { Button } from "../ui/button.tsx";
@@ -91,7 +91,7 @@ export interface Note {
  */
 export function rowNotes(t: Tx, asked: boolean, pointedAt: Suggestion | undefined, saidByDecision: boolean): Note[] {
   const notes: Note[] = [];
-  if (t.changed_by_bank && !saidByDecision) notes.push({ label: "Changed by bank", title: "The bank changed this after you approved it" });
+  if (t.changed_by_bank && !saidByDecision) notes.push({ label: "Changed by bank", title: "The bank changed this after it was approved" });
   if (t.transfer_state === "suggested" && !t.transfer_peer_id && !asked && pointedAt?.kind !== "transfer") notes.push({ label: "Transfer pair?", title: "A possible other side was found" });
   if (pointedAt)
     notes.push({
@@ -196,8 +196,43 @@ function decisionFor(t: Tx, run: Run, onSplit: () => void): ReactNode {
         {t.tracking ? answer("Remove split", () => run({ type: "categorize", id: t.id, version: t.version, categoryId: null }, "Removed the split")) : answer("Fix the split", onSplit)}
       </>
     );
-  if (t.changed_by_bank) return <span>The bank changed this after you approved it. Approve it again if it looks right.</span>;
+  if (t.changed_by_bank)
+    return (
+      <>
+        <BankChange t={t} />
+        {answer("Approve", () => run({ type: "approve", id: t.id, version: t.version }, "Approved"), true)}
+      </>
+    );
   return null;
+}
+
+/** What the bank changed since the last approval, from the row's history: "Bank changed the amount from $1 to $2". */
+function BankChange({ t }: { t: Tx }) {
+  const [text, setText] = useState("Bank changed this");
+  useEffect(() => {
+    let live = true;
+    api.transactionDetail(t.id).then(
+      (d) => {
+        if (live && d.history) setText(describeBankChange(t, d.history));
+      },
+      () => {}, // the short line stands
+    );
+    return () => {
+      live = false;
+    };
+  }, [t.id, t.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <span>{text}</span>;
+}
+
+function describeBankChange(t: Tx, history: HistoryEntry[]) {
+  const since = history.slice(history.map((e) => e.kind).lastIndexOf("approved") + 1);
+  const changes = since.flatMap((e) => (e.kind === "bank_changed" ? e.changes : []));
+  const parts = (["amount", "date"] as const).flatMap((field) => {
+    const before = changes.find((c) => c.field === field)?.before;
+    const show = field === "amount" ? (v: unknown) => money(Number(v)) : (v: unknown) => showDate(String(v));
+    return before == null || before === t[field] ? [] : [`the ${field} from ${show(before)} to ${show(t[field])}`];
+  });
+  return parts.length ? `Bank changed ${parts.join(", ")}` : "Bank changed this";
 }
 
 function describeConflict(c: Record<string, unknown> | null) {

@@ -26,6 +26,7 @@ const tx = (id: string, payee: string, amount: number, extra: Partial<Tx> = {}):
 let rows: Tx[];
 let review: Review;
 let commands: Record<string, any>[];
+let detailHistory: object[];
 
 const state: State = {
   seq: 1,
@@ -41,7 +42,7 @@ function answer(path: string, body: any): unknown {
   if (path === "/state") return state;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
-  if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: [] };
+  if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: detailHistory };
   if (path === "/review") return review;
   if (path === "/transactions/counts") return { review: rows.length, uncategorized: 0 };
   if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
@@ -62,6 +63,7 @@ beforeEach(() => {
   rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
   review = { suggestions: [], unapproved: 2, proposals: [] };
   commands = [];
+  detailHistory = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
@@ -87,6 +89,8 @@ const open = async () => {
 };
 const row = (payee: string) => within(screen.getByText(payee, { selector: "button" }).closest("tr")!);
 const press = (key: string) => fireEvent.keyDown(document.body, { key });
+/** The row with the lines under it. */
+const underRow = (payee: string) => within(screen.getByText(payee, { selector: "button" }).closest("tbody")!);
 const current = () => document.querySelector('tr[aria-current="true"] td.payee button')?.textContent;
 const sent = (...expected: object[]) => vi.waitFor(() => expect(commands).toEqual(expected.map((c) => expect.objectContaining(c))));
 
@@ -358,4 +362,58 @@ it("tabs through the add row as it reads, with Memo after the category, and save
   fireEvent.click(screen.getByRole("button", { name: "Save, add another" }));
   await sent({ type: "addTransaction", amount: -300 });
   expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
+});
+
+/** Long enough for a second command to follow the first. */
+const settle = () => new Promise((r) => setTimeout(r, 50));
+const uncategorized = (id: string, payee: string) => tx(id, payee, -900, { category_id: null, category: null, category_source: null });
+
+it("approves nothing when the picker is opened and left with Enter or Tab", async () => {
+  rows = [uncategorized("t1", "Corner Grocer"), uncategorized("t2", "Riverside Coffee")];
+  await open();
+  press("j");
+  press("c");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Enter" });
+  expect(screen.queryByRole("textbox", { name: "Category" })).toBeNull();
+  press("c");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Tab" });
+  // Tab goes on to the next row's picker.
+  expect(current()).toBe("Riverside Coffee");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Tab" });
+  await settle();
+  expect(commands).toEqual([]);
+});
+
+it("clears a category without approving when Uncategorized is chosen", async () => {
+  await open();
+  press("j");
+  press("c");
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Uncategorized" }));
+  await sent({ type: "categorize", id: "t1", categoryId: null });
+  await settle();
+  expect(commands).toHaveLength(1);
+});
+
+it("clears the category on checked rows without approving them", async () => {
+  await open();
+  press("j");
+  press("x");
+  fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Uncategorized" }));
+  await sent({ type: "categorize", id: "t1", categoryId: null });
+  await settle();
+  expect(commands).toHaveLength(1);
+});
+
+it("says what the bank changed under the row, with Approve", async () => {
+  rows[0] = { ...rows[0]!, approved: true, changed_by_bank: true, amount: -4600 };
+  detailHistory = [
+    { kind: "bank_changed", changes: [{ field: "amount", before: -100, after: -200 }] },
+    { kind: "approved" },
+    { kind: "bank_changed", changes: [{ field: "amount", before: -4512, after: -4600 }, { field: "date", before: "2025-03-08", after: "2025-03-09" }] },
+  ];
+  await open();
+  expect(await screen.findByText("Bank changed the amount from −$45.12 to −$46.00, the date from 03/08/2025 to 03/09/2025")).toBeTruthy();
+  fireEvent.click(underRow("Corner Grocer").getByRole("button", { name: "Approve" }));
+  await sent({ type: "approve", id: "t1", version: 1 });
 });

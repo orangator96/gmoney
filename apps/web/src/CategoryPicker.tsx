@@ -74,7 +74,8 @@ function NewCategoryStep(p: {
 }
 
 /**
- * Type to filter, arrows to choose. Enter picks and approves. Tab writes the highlighted category's path into the box, ready
+ * Type to filter, arrows to choose. Until something is typed, arrowed to or pointed at, nothing is chosen: Enter closes and
+ * Tab goes on to the next row, so passing through approves nothing. Choosing "Uncategorized" never approves. Enter picks and approves. Tab writes the highlighted category's path into the box, ready
  * for a subcategory's name; Tab again picks, approves and goes to the next row (as does Tab on a choice with no path).
  * Shift+Enter picks without approving, Escape closes. When the typed text matches no category, the last row is
  * "+ New category": it asks "Under:" (unless a path like "Dining out › Lunch" names one parent) and hands the new
@@ -85,11 +86,16 @@ export function CategoryPicker(p: {
   current?: string | null;
   onPick: (categoryId: string | null, opts: PickOpts, create?: NewCategory) => void;
   onClose: () => void;
+  /** Left with Enter or Tab (`next`) and no choice made. Without it, the picker just closes. */
+  onSkip?: (next: boolean) => void;
   /** Also offer "Transfer to/from <account>" for each of these accounts, after the categories. */
   transfer?: TransferChoice;
 }) {
   const [query, setQuery] = useState("");
   const [hi, setHi] = useState(0);
+  // Until something is typed or highlighted, no choice has been made: Enter or Tab must not pick the first option.
+  const [moved, setMoved] = useState(false);
+  const untouched = !query && !moved;
   const [step, setStep] = useState<{ name: string; parentId: string | null; newParent?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -115,6 +121,7 @@ export function CategoryPicker(p: {
   const canNew = !!parsed && !parsed.exact;
   useEffect(() => {
     setHi(0);
+    setMoved(false);
     setError(null);
   }, [query]);
   useEffect(() => {
@@ -140,7 +147,8 @@ export function CategoryPicker(p: {
     }
     const o = options[i];
     if (o?.accountId) p.transfer?.onPick(o.accountId, opts);
-    else if (o) p.onPick(o.id, opts);
+    // Clearing a category never approves: the row still has to be looked at.
+    else if (o) p.onPick(o.id, o.id ? opts : { ...opts, approve: false });
   };
   const tab = () => {
     const o = options[hi];
@@ -164,10 +172,12 @@ export function CategoryPicker(p: {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown") setHi(Math.min(total - 1, hi + 1));
-          else if (e.key === "ArrowUp") setHi(Math.max(0, hi - 1));
-          else if (e.key === "Enter") choose(hi, { approve: !e.shiftKey });
-          else if (e.key === "Tab" && !e.shiftKey) tab();
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            // Down from the top goes to the first category; Up picks out "Uncategorized".
+            setHi(e.key === "ArrowDown" ? Math.min(total - 1, hi + 1) : Math.max(0, hi - 1));
+            setMoved(true);
+          } else if (e.key === "Enter") untouched ? (p.onSkip ?? p.onClose)(false) : choose(hi, { approve: !e.shiftKey });
+          else if (e.key === "Tab" && !e.shiftKey) untouched ? (p.onSkip ?? p.onClose)(true) : tab();
           else if (e.key === "Escape") p.onClose();
           else return;
           e.preventDefault();
@@ -181,7 +191,7 @@ export function CategoryPicker(p: {
                 Transfer between your accounts
               </li>
             )}
-            <li role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseEnter={() => setHi(i)} onMouseDown={(e) => {
+            <li role="option" aria-selected={!untouched && i === hi} className={`${!untouched && i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseEnter={() => { setHi(i); setMoved(true); }} onMouseDown={(e) => {
               e.preventDefault();
               choose(i, { approve: true });
             }}>
@@ -190,7 +200,7 @@ export function CategoryPicker(p: {
           </Fragment>
         ))}
         {canNew && parsed && (
-          <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseEnter={() => setHi(options.length)} onMouseDown={(e) => {
+          <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseEnter={() => { setHi(options.length); setMoved(true); }} onMouseDown={(e) => {
             e.preventDefault();
             choose(options.length, { approve: true });
           }}>

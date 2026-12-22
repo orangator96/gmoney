@@ -306,6 +306,13 @@ export function TransactionsView(p: {
     });
   };
 
+  /** The picker was left without a choice: close it, or (Tab) open the next row's. Nothing is changed. */
+  const skip = (t: Tx, next: boolean) => {
+    const nxt = next ? rows[rows.findIndex((r) => r.id === t.id) + 1] : undefined;
+    if (nxt) setCursor(nxt.id);
+    setPicking(nxt && pickableTx(nxt) ? nxt.id : null);
+  };
+
   /** A transfer with another account, from the same picker: links its other side there, or adds it. */
   const transfer = async (t: Tx, accountId: string, opts: { approve: boolean; next?: boolean }) => {
     setPicking(null);
@@ -383,6 +390,7 @@ export function TransactionsView(p: {
       }
     },
     pick,
+    skip,
     transfer,
     approve: approveOne,
   };
@@ -394,6 +402,7 @@ export function TransactionsView(p: {
       split: (id) => act.current.split(id),
       details: (id) => act.current.details(id),
       pick: (t, id, o, create) => act.current.pick(t, id, o, create),
+      skip: (t, next) => act.current.skip(t, next),
       transfer: (t, id, o) => act.current.transfer(t, id, o),
       approve: (t) => act.current.approve(t),
     }),

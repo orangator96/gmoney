@@ -104,14 +104,16 @@ export function useBulkActions(p: {
           });
         }
         const cats = await runChunks("Categorizing", todo.map((r) => ({ type: "categorize", id: r.id, version: r.version, categoryId })), act);
-        const approves = todo.flatMap((r, i) => {
+        // Clearing a category approves nothing: those rows still have to be looked at.
+        const cleared = categoryId === null;
+        const approves = (cleared ? [] : todo).flatMap((r, i) => {
           const c = cats[i];
           return c.ok && needsApprove(r) ? [{ type: "approve", id: r.id, version: c.result.version }] : [];
         });
         const first = tally(cats);
         const second = tally(await runChunks("Approving", approves, act));
         setSel(NO_SELECTION);
-        label = outcome("Categorized and approved", first.done, first.conflicts + second.conflicts, first.refused + second.refused, resolved.filter((r) => !r.tracking).length - todo.length); // tracking rows take no category: not left to look at
+        label = outcome(cleared ? "Uncategorized" : "Categorized and approved", first.done, first.conflicts + second.conflicts, first.refused + second.refused, resolved.filter((r) => !r.tracking).length - todo.length); // tracking rows take no category: not left to look at
         p.notify(label, "done", act.undoable ? act.id : undefined);
       }
     } catch (e) {
