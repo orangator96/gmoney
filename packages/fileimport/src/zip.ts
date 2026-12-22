@@ -1,7 +1,7 @@
 // Reading named entries out of a zip, for retailers' data exports. Only what's asked for is decompressed.
 import { inflateRawSync } from "node:zlib";
 
-const MAX_BYTES = 150 * 1024 * 1024; // unpacked, over all the entries read
+const MAX_BYTES = 30 * 1024 * 1024; // unpacked, over all the entries read
 const END = 0x06054b50;
 const ENTRY = 0x02014b50;
 

@@ -70,8 +70,12 @@ const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const SIGNATURES: [Kind, string[]][] = [
   ["extension-items", ["orderid", "orderdate", "quantity", "description", "unitprice", "totalprice", "asin"]],
-  ["extension-orders", ["orderid", "date", "total", "shipping", "gift", "tax", "refund", "payments"]],
-  ["zip-orders", ["orderid", "orderdate", "unitprice", "totalamount", "orderstatus", "website", "productname"]],
+  ["extension-orders", ["orderid", "to", "date", "total", "shipping", "gift", "tax", "refund", "payments"]],
+  // Every column that money, quantities, gift cards or shipments come from: without one, amounts would be wrong.
+  ["zip-orders", [
+    "orderid", "orderdate", "shipdate", "unitprice", "unitpricetax", "shipmentitemsubtotal", "shippingcharge", "totalamount",
+    "paymentmethodtype", "orderstatus", "website", "productname",
+  ]],
   ["zip-refunds", ["orderid", "refundamount", "refunddate"]],
   ["zip-digital", ["orderid", "orderdate", "productname"]],
 ];
@@ -103,8 +107,23 @@ interface Table {
   rows: { row: number; get: (column: string) => string; kept: (columns: string[]) => Record<string, string> }[];
 }
 
-function readTable(bytes: Uint8Array): Table | null {
-  const [head, ...rest] = parseCsvRows(decodeText(bytes), ",");
+// Far past any real export. A file is counted before it's split, since millions of tiny cells would exhaust memory.
+const MAX_LINES = 200_000;
+const MAX_CELLS = 3_000_000;
+const MAX_SKIPPED = 100;
+
+const headersOf = (text: string) => (parseCsvRows(text.slice(0, 10_000), ",")[0] ?? []).map(norm);
+
+function readTable(text: string): Table | null {
+  let lines = 0;
+  let cells = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\n" || c === "\r") lines++;
+    else if (c !== ",") continue;
+    if (++cells > MAX_CELLS || lines > 2 * MAX_LINES) throw new Error("This order file is far larger than any order history, so it wasn't read.");
+  }
+  const [head, ...rest] = parseCsvRows(text, ",");
   if (!head) return null;
   const headers = head.map(norm);
   const index = new Map(headers.map((h, i) => [h, i]));
@@ -118,13 +137,15 @@ function readTable(bytes: Uint8Array): Table | null {
   return { headers, rows };
 }
 
-const has = (headers: string[], kind: Kind) => SIGNATURES.find(([k]) => k === kind)![1].every((n) => headers.includes(n));
+const has = (headers: string[], kind: Kind) =>
+  SIGNATURES.find(([k]) => k === kind)![1].every((n) => headers.includes(n)) &&
+  (kind !== "zip-orders" || headers.includes("originalquantity") || headers.includes("quantity"));
 
 /** What a lone CSV is, by its headers. */
 function kindOf(headers: string[]): Kind | undefined {
   const kind = SIGNATURES.find(([k]) => has(headers, k))?.[0];
   // The order history with a column renamed must not pass for the list of digital orders.
-  return kind === "zip-digital" && headers.includes("shipmentitemsubtotal") ? undefined : kind;
+  return kind === "zip-digital" && ["shipmentitemsubtotal", "shippingcharge", "totalamount"].some((c) => headers.includes(c)) ? undefined : kind;
 }
 
 /** A money cell: "" is null, anything unreadable is undefined. */
@@ -164,7 +185,8 @@ function eachRow(table: Table, out: RetailFile, read: (row: Table["rows"][number
       if (!(e instanceof Unreadable)) throw e;
       const ref = row.get("orderid");
       if (ref) short.add(ref);
-      out.skipped.push({ ...(file ? { file } : {}), row: row.row, reason: ref ? `${e.message} (order ${ref})` : e.message });
+      // Enough to show what's wrong; `short` still covers every bad row.
+      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ ...(file ? { file } : {}), row: row.row, reason: ref ? `${e.message} (order ${ref})` : e.message });
     }
   }
   return short;
@@ -298,16 +320,18 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
     const entries = readZip(bytes, (path) => ZIP_FILES.find(([, re]) => re.test(path))?.[0]);
     if (!entries.length) throw new Error("This zip has no Amazon order files in it. Add the zip from Amazon's \"Request Your Data\".");
     for (const { kind, data } of entries) {
-      const table = readTable(data);
+      const table = readTable(decodeText(data));
       // The digital list is only read for its order numbers.
       if (!table || !(kind === "zip-digital" ? table.headers.includes("orderid") : has(table.headers, kind)))
         throw new Error(`"${ZIP_NAMES[kind]}" in this zip doesn't have the columns gmoney knows. Amazon may have changed its export.`);
       read(kind, table);
     }
   } else {
-    const table = readTable(bytes);
-    const kind = table && kindOf(table.headers);
-    if (!table || !kind) return null;
+    // The header decides first, so a large bank file is never held to the order files' limits.
+    const text = decodeText(bytes);
+    const kind = kindOf(headersOf(text));
+    const table = kind && readTable(text);
+    if (!kind || !table) return null;
     read(kind, table);
   }
 

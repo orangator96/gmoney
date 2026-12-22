@@ -123,10 +123,25 @@ describe("what can't be read", () => {
   it("refuses two files of a kind, too much data and an encrypted zip", () => {
     const history = fixture("zip-order-history.csv");
     expect(() => parseRetailFile(zip([[HISTORY, history], [`copy/${HISTORY}`, history]]), opts)).toThrow(/two files/);
-    const huge = new Uint8Array(80 * 1024 * 1024);
+    const huge = new Uint8Array(20 * 1024 * 1024);
     expect(() => parseRetailFile(zip({ [HISTORY]: huge, "Your Returns & Refunds/Refund Details.csv": huge }), opts)).toThrow(/damaged or too unusual/);
     expect(() => parseRetailFile(zip({ [HISTORY]: history }, { flags: 1 }), opts)).toThrow(/damaged or too unusual/);
   });
+});
+
+it("stops at a file of millions of tiny rows or cells, and lists only so many bad rows", () => {
+  const filled = (filler: string) => zip({ [HISTORY]: bytes(text("zip-order-history.csv") + filler) });
+  expect(() => parseRetailFile(filled("a,\n".repeat(2_000_000)), opts)).toThrow(/far larger/);
+  expect(() => parseRetailFile(filled(",".repeat(4_000_000)), opts)).toThrow(/far larger/);
+  expect(parseRetailFile(filled("a,\n".repeat(1_000)), opts)!.skipped.length).toBeLessThanOrEqual(100);
+});
+
+it("refuses a zip that lost a column amounts depend on", () => {
+  for (const column of ["Payment Method Type", "Original Quantity", "Unit Price Tax", "Shipping Charge", "Ship Date", "Shipment Item Subtotal,"]) {
+    const renamed = bytes(text("zip-order-history.csv").replace(column, column.endsWith(",") ? "Other," : "Other"));
+    expect(() => parseRetailFile(zip({ [HISTORY]: renamed }), opts), column).toThrow(/columns/);
+    expect(parseRetailFile(renamed, opts), column).toBeNull();
+  }
 });
 
 it("reads an uncompressed zip, and the digital list on its own", () => {
