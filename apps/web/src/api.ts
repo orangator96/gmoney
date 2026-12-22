@@ -774,9 +774,9 @@ export const api = {
   /** One account for its details panel: every field, its connections and file imports. 404 when it doesn't exist. */
   accountDetail: (id: string) => call<AccountDetail>(`/accounts/${encodeURIComponent(id)}/detail`),
   /** The row, what each source downloaded for it, and its history. 404 when the row doesn't exist. */
+  transactionDetail: (id: string) => call<TransactionDetail>(`/transactions/${encodeURIComponent(id)}/detail`),
   /** What each way of guessing would pick for one row (the details panel's "Compare guesses"). */
   transactionGuesses: (id: string) => call<{ guesses: WayResult[] }>(`/transactions/${encodeURIComponent(id)}/guesses`),
-  transactionDetail: (id: string) => call<TransactionDetail>(`/transactions/${encodeURIComponent(id)}/detail`),
   /** The options of one column's filter with counts, within everything else in the query. */
   facets: (column: FacetColumn, query: TxQuery) => {
     const qs = txQueryParams(query);

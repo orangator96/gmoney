@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Category, Tx, WayResult } from "../src/api.ts";
-import { Guesses } from "../src/transactions/Guesses.tsx";
+import { Guesses, TransactionDetail } from "../src/transactions/index.ts";
 
 afterEach(() => {
   cleanup();
@@ -72,4 +72,32 @@ it("fetches again when the row changes, and says when it can't", async () => {
   view.rerender(<Guesses t={{ ...t, version: 2 }} categories={categories} />);
   await screen.findByText("Couldn't load the guesses");
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+const row = { id: "t1", version: 1, account_id: "chk", account: "Checking", date: "2026-03-09", amount: -500, payee: "Corner Grocer", category_id: null, category_source: null, memo: null, bank_description: "CORNER GROCER", pending: false, approved: true, transfer_state: "none", transfer_peer_id: null, is_starting_balance: 0, cleared: "cleared", hand_entered: false, splits: [] } as unknown as Tx;
+
+const panel = (t: Tx) => <TransactionDetail t={t} categories={categories} accounts={[]} run={async () => undefined} batch={async () => undefined} onClose={() => {}} onApprove={() => {}} onSplit={null} onGoto={() => {}} isLoaded={() => false} />;
+
+it.each([
+  ["a linked transfer", { transfer_peer_id: "t2" }],
+  ["a starting balance", { is_starting_balance: 1 }],
+  ["a tracking account", { tracking: true }],
+  ["a row the bank didn't describe", { bank_description: null }],
+])("isn't offered for %s", (_, over) => {
+  answer([]);
+  render(panel(row));
+  expect(screen.queryByRole("button", { name: "Compare guesses" })).toBeTruthy();
+  cleanup();
+  render(panel({ ...row, ...over } as Tx));
+  expect(screen.queryByRole("button", { name: "Compare guesses" })).toBeNull();
+});
+
+it("is closed again when another row is selected", async () => {
+  answer([{ way: "rule", categoryId: null, used: false, why: "no_match" }]);
+  const view = render(panel(row));
+  open();
+  await screen.findByRole("button", { name: "Hide guesses" });
+  view.rerender(panel({ ...row, id: "t2" }));
+  expect(screen.queryByRole("button", { name: "Hide guesses" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Compare guesses" })).toBeTruthy();
 });
