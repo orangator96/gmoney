@@ -98,7 +98,7 @@ export function TransactionDetail(p: {
           </div>
         </div>
         <div className={cn("tw:text-xl tw:font-bold tw:whitespace-nowrap tw:tabular-nums", t.amount < 0 ? "tw:text-destructive" : "tw:text-success")}>{money(t.amount)}</div>
-        <Button variant="icon" size="control" className="close tw:-mr-2 tw:w-8 tw:px-0 tw:max-[639px]:-order-1 tw:max-[639px]:mr-0" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
+        <Button variant="icon" size="control" className="close tw:-mr-2 tw:w-8 tw:px-0 tw:max-[640px]:-order-1 tw:max-[640px]:mr-0" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
           <svg className="x" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
