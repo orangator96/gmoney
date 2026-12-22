@@ -1,6 +1,5 @@
 import { q, type Db } from "./db.ts";
-import { categoryVisible } from "./categories.ts";
-import { trainingRows } from "./training.ts";
+import { CASH_TYPES, trainingFilter, trainingRows } from "./training.ts";
 import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import type { Ledger } from "./ledger.ts";
 
@@ -62,6 +61,13 @@ interface CategoryStats {
   index: Map<string, number[]>;
 }
 
+export type SimilarExplanation =
+  | { stopped: null; categoryId: string; confidence: number; similarCount: number }
+  | { stopped: "too_few_rows" | "too_few_similar"; have: number; need: number }
+  | { stopped: "not_sure"; categoryId: string; confidence: number; need: number }
+  /** every category it learned is hidden */
+  | { stopped: "no_match" };
+
 export class SimilarModel {
   private cats = new Map<string, CategoryStats>();
   private vocab = new Set<string>();
@@ -89,7 +95,13 @@ export class SimilarModel {
   }
 
   guess(input: SimilarInput, isVisible: (categoryId: string) => boolean): { categoryId: string; confidence: number; similarCount: number } | null {
-    if (this.n < SIMILAR.minTraining) return null;
+    const e = this.explain(input, isVisible);
+    return e.stopped ? null : { categoryId: e.categoryId, confidence: e.confidence, similarCount: e.similarCount };
+  }
+
+  /** The guess, or which limit stopped it: the one place the limits are applied. */
+  explain(input: SimilarInput, isVisible: (categoryId: string) => boolean): SimilarExplanation {
+    if (this.n < SIMILAR.minTraining) return { stopped: "too_few_rows", have: this.n, need: SIMILAR.minTraining };
     const feats = featuresOf(input);
     const V = this.vocab.size;
     const C = this.cats.size;
@@ -109,14 +121,14 @@ export class SimilarModel {
       if (!isVisible(ids[i])) continue;
       if (best < 0 || exps[i] > exps[best]) best = i; // ties keep the lower id (ids are sorted)
     }
-    if (best < 0) return null;
+    if (best < 0) return { stopped: "no_match" };
     const confidence = Math.round((exps[best] / sum) * 100) / 100;
-    if (confidence < SIMILAR.minConfidence) return null;
+    if (confidence < SIMILAR.minConfidence) return { stopped: "not_sure", categoryId: ids[best], confidence, need: SIMILAR.minConfidence };
     const c = this.cats.get(ids[best])!;
     const rows = new Set<number>();
     for (const f of feats) if (isLink(f)) for (const i of c.index.get(f) ?? []) rows.add(i);
-    if (rows.size < SIMILAR.minSimilar) return null;
-    return { categoryId: ids[best], confidence, similarCount: rows.size };
+    if (rows.size < SIMILAR.minSimilar) return { stopped: "too_few_similar", have: rows.size, need: SIMILAR.minSimilar };
+    return { stopped: null, categoryId: ids[best], confidence, similarCount: rows.size };
   }
 }
 
@@ -134,6 +146,25 @@ function cacheKey(db: Db): string {
   return `${t?.n}|${t?.v}|${t?.u}|${a?.v}`;
 }
 
+function trainedModel(db: Db, exceptId?: string): SimilarModel {
+  const model = new SimilarModel();
+  for (const r of trainingRows(db, SIMILAR.maxTraining)) {
+    if (r.id === exceptId) continue;
+    model.add({ text: String(r.text ?? ""), payeeId: r.payee_id ?? null, accountId: r.account_id, amount: r.amount, categoryId: r.category_id });
+  }
+  return model;
+}
+
+/**
+ * The model as it is without one row, so asking about a row never counts that row as evidence. A row it trains on
+ * costs a build of its own, which is never cached; any other row gets the household's cached model.
+ */
+export function similarModelWithout(ledger: Ledger, txId: string): SimilarModel {
+  const db = ledger.db;
+  const trainsOn = q.get(db, `SELECT 1 ${trainingFilter("t.id = ?")}`, txId, ...CASH_TYPES);
+  return trainsOn && localAiOn(db, LOCAL_AI.similar) ? trainedModel(db, txId) : similarModel(ledger);
+}
+
 /** The model for this household, rebuilt only when approved rows (or accounts) have changed. */
 export function similarModel(ledger: Ledger): SimilarModel {
   const db = ledger.db;
@@ -143,15 +174,7 @@ export function similarModel(ledger: Ledger): SimilarModel {
   const hit = cache.get(db);
   if (hit && hit.key === key) return hit.model;
   similarBuilds.count++;
-  const model = new SimilarModel();
-  for (const r of trainingRows(db, SIMILAR.maxTraining)) {
-    model.add({ text: String(r.text ?? ""), payeeId: r.payee_id ?? null, accountId: r.account_id, amount: r.amount, categoryId: r.category_id });
-  }
+  const model = trainedModel(db);
   cache.set(db, { key, model });
   return model;
-}
-
-/** The stand-alone guess (for comparing guessers): a category from similar approved rows, or null. */
-export function guessSimilar(ledger: Ledger, input: SimilarInput) {
-  return similarModel(ledger).guess(input, (id) => categoryVisible(ledger.db, id));
 }

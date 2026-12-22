@@ -4,7 +4,7 @@ import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
 import { payeeSetByUser } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
-import { similarModel, type SimilarModel } from "./similar.ts";
+import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
@@ -34,31 +34,21 @@ export function categorize(
   similar?: SimilarModel,
 ): CategoryGuess {
   const db = ledger.db;
-  const upper = input.description.toUpperCase();
   const tracking = !!input.accountId && isTracking(db, input.accountId);
-  for (const rule of q.all(db, "SELECT * FROM rules ORDER BY priority DESC, created_at")) {
-    const pattern = String(rule.pattern).toUpperCase();
-    const hit = rule.match_type === "equals" ? input.key === descriptionKey(rule.pattern) : upper.includes(pattern) || input.key.includes(pattern);
-    if (hit) {
-      // A rule pointing at a hidden category gives no category guess; the rule itself stays as it is.
-      const category = !tracking && rule.set_category_id && categoryVisible(db, rule.set_category_id) ? rule.set_category_id : null;
-      return { categoryId: category, source: category ? "rule" : null, confidence: category ? 1 : null, similarCount: null, payee: rule.set_payee ?? null, ruleId: rule.id };
-    }
+  const rule = matchingRule(db, input.description, input.key);
+  if (rule) {
+    const category = tracking ? null : ruleCategory(db, rule);
+    return { categoryId: category, source: category ? "rule" : null, confidence: category ? 1 : null, similarCount: null, payee: rule.set_payee ?? null, ruleId: rule.id };
   }
 
   if (tracking) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
-  if (input.amount > 0 && input.accountId && inflowIsIncome(db, input.accountId)) {
-    const rta = readyToAssignId(db);
-    if (rta) return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
-  }
+  const rta = inflowCategory(db, input.amount, input.accountId);
+  if (rta) return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
 
-  // The merchant's history: the payee given (an alias), plus the payees gmoney named from this description,
-  // today's readable name and the older style (the cleaned description itself), so a renamed name keeps its past.
-  const ids = new Set<string>(input.payeeId ? [input.payeeId] : []);
-  for (const p of q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", payeeNameFromDescription(input.description), input.key)) ids.add(p.id);
-  const d = payeeDefault(db, [...ids]);
-  if (d && categoryVisible(db, d.categoryId)) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
+  const ids = merchantIds(db, input);
+  const d = historyCategory(db, ids);
+  if (d) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
   // Then what the row's source called it, when the user mapped that name to a category.
   if (input.imported) {
@@ -68,12 +58,52 @@ export function categorize(
 
   // Then rows like this one the user approved (naive Bayes over the description's words, payee, account and amount).
   const model = similar ?? similarModel(ledger);
-  const g = model.guess(
-    { text: input.description, payeeId: input.payeeId ?? [...ids][0] ?? null, accountId: input.accountId ?? null, amount: input.amount },
-    (id) => categoryVisible(db, id),
-  );
+  const g = model.guess(similarInput(input, ids), (id) => categoryVisible(db, id));
   if (g) return { categoryId: g.categoryId, source: "similar", confidence: g.confidence, similarCount: g.similarCount, payee: null, ruleId: null };
   return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
+}
+
+// One function for each way of guessing, shared by `categorize` and `compareGuesses` (compare-guesses.ts).
+
+/** The first of the user's rules that matches. It ends the search even when it only names a payee. */
+export function matchingRule(db: Db, description: string, key: string): Row | undefined {
+  const upper = description.toUpperCase();
+  return q.all(db, "SELECT * FROM rules ORDER BY priority DESC, created_at").find((rule) => {
+    const pattern = String(rule.pattern).toUpperCase();
+    return rule.match_type === "equals" ? key === descriptionKey(rule.pattern) : upper.includes(pattern) || key.includes(pattern);
+  });
+}
+
+/** A rule pointing at a hidden category gives no category guess; the rule itself stays as it is. */
+export function ruleCategory(db: Db, rule: Row): string | null {
+  return rule.set_category_id && categoryVisible(db, rule.set_category_id) ? rule.set_category_id : null;
+}
+
+/** Ready to Assign, for money coming into an on-budget cash account. */
+export function inflowCategory(db: Db, amount: number, accountId: string | null | undefined): string | null {
+  return amount > 0 && accountId && inflowIsIncome(db, accountId) ? (readyToAssignId(db) ?? null) : null;
+}
+
+/**
+ * The payees that stand for this merchant: the payee given (an alias), plus the payees gmoney named from this
+ * description, today's readable name and the older style (the cleaned description itself), so a renamed name keeps
+ * its past.
+ */
+export function merchantIds(db: Db, input: { description: string; key: string; payeeId: string | null }): string[] {
+  const ids = new Set<string>(input.payeeId ? [input.payeeId] : []);
+  for (const p of q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", payeeNameFromDescription(input.description), input.key)) ids.add(p.id);
+  return [...ids];
+}
+
+/** The payees' default category, when it's one that can still be picked. */
+export function historyCategory(db: Db, payeeIds: string[], exceptId?: string): { categoryId: string; confidence: number } | null {
+  const d = payeeDefault(db, payeeIds, exceptId);
+  return d && categoryVisible(db, d.categoryId) ? d : null;
+}
+
+/** What the similar-rows guesser reads about a row; `ids` are its `merchantIds`. */
+export function similarInput(input: { description: string; payeeId: string | null; amount: number; accountId?: string | null }, ids: string[]): SimilarInput {
+  return { text: input.description, payeeId: input.payeeId ?? ids[0] ?? null, accountId: input.accountId ?? null, amount: input.amount };
 }
 
 /** True when money coming into this account is income to assign: an on-budget checking, savings or cash account. */
@@ -91,10 +121,12 @@ export function inflowIsIncome(db: Db, accountId: string): boolean {
  * deleted, not split (a split has no one category), not transfers and not starting balances. Inflows to on-budget
  * cash accounts are left out too: they're Ready to Assign by default, not something the payee says about
  * spending. Confidence is the share of those last 3 rows that agree with the default. Null without history.
+ * `exceptId` leaves one row out, for asking about that row without it counting as its own evidence.
  */
-export function payeeDefault(db: Db, payeeIds: string[]): { categoryId: string; confidence: number } | null {
+export function payeeDefault(db: Db, payeeIds: string[], exceptId?: string): { categoryId: string; confidence: number } | null {
   if (!payeeIds.length) return null;
-  return defaultOf(countedHistory(db, `t.payee_id IN (${payeeIds.map(() => "?").join(", ")})`, payeeIds).map((r) => r.category_id));
+  const where = `t.payee_id IN (${payeeIds.map(() => "?").join(", ")})${exceptId ? " AND t.id != ?" : ""}`;
+  return defaultOf(countedHistory(db, where, exceptId ? [...payeeIds, exceptId] : payeeIds).map((r) => r.category_id));
 }
 
 /** Every payee's default at once (for the payee list): payee id to its default category. */
