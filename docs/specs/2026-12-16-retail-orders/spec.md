@@ -74,7 +74,8 @@ CREATE TABLE retail_orders (
   refunded INTEGER NOT NULL DEFAULT 0,
   digital INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'open', -- open | matched (every item covered by an accepted charge) | ignored
-  raw TEXT,                            -- the row(s) as received, never edited
+  last4 TEXT,                          -- the card, when the source names one
+  source_rows TEXT,                    -- the row(s) as received, never edited
   batch_id TEXT REFERENCES import_batches(id),
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
 );
@@ -95,6 +96,7 @@ CREATE TABLE retail_items (
 CREATE TABLE retail_charges (          -- one card charge or refund, reported by a source or inferred
   id TEXT PRIMARY KEY,
   retailer TEXT NOT NULL,
+  order_id TEXT REFERENCES retail_orders(id), -- NULL for a charge covering several orders
   date TEXT NOT NULL,
   amount INTEGER NOT NULL,             -- negative = charge, positive = refund, as in transactions
   last4 TEXT,
@@ -123,8 +125,8 @@ CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(r
 ```
 
 Every column gets a debug-bundle rule (`packages/fileimport/src/bundle.ts` `RULES`): item and order names, order
-and product refs, `product_key` (it can be a product name), `shipment_ref`, `last4`, `reasons` and `raw` scrubbed as
-text, none of them kept; amounts scaled and dates shifted like the core's.
+and product refs, `product_key` (it can be a product name), `shipment_ref`, `last4` and `reasons` scrubbed, none of
+them kept, and `source_rows` left out whole; amounts scaled and dates shifted like the core's.
 Export, backup and migrations cover the tables like any other.
 
 ## Import
@@ -133,7 +135,7 @@ Export, backup and migrations cover the tables like any other.
 files above, by path inside the zip), its CSVs one by one, and the two extension CSVs by their headers (either order).
 It skips repeated header rows, returns money in cents and dates as days in the user's time zone, marks orders `digital`
 from the zip's `Digital Content Orders.csv`, or in the extension's orders file when the order has no tax, no shipping
-and no `to` recipient, and keeps in `raw` only the columns it reads, so no name or address is stored.
+and no `to` recipient, and keeps in an order's `raw` rows (stored as `source_rows`) only the columns it reads, so no name or address is stored.
 
 The core owns the plain types (`RetailOrder` with its items, `RetailRefund`; the parser returns them) and exports
 `previewRetailOrders(ledger, input)`, which writes nothing, and `importRetailOrders(ledger, input)`, which writes one
