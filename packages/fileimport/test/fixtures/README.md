@@ -30,6 +30,9 @@ Synthetic files, written by hand to match the formats and the quirks banks are k
 | `card-list-pasted.csv` | A card site's transaction list as the app turns a paste of it into CSV (labels repeated on every card, see `apps/web/src/pasteTable.ts`): `Mar 19, 2026` dates, pending and scheduled rows to skip, purchases positive and payments and refunds negative, extra description lines in a Memo column |
 | `brokerage-activity-quantity.csv` | A brokerage's activity table (as pasted from its site): trades and reinvested dividends carry a quantity and are left out, cash dividends and transfers stay |
 
+`retail/` holds made-up Amazon order exports for `../retail.test.ts`: the Order History Reporter extension's orders and
+items files, and the three files read from the Request Your Data zip.
+
 ## Adding a real file
 
 1. Run `pnpm gmoney scrub <your file>`. It writes a `.scrubbed` copy with account numbers, ids, names, merchants, dates and

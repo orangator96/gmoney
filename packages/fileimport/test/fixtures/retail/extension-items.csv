@@ -1,0 +1,6 @@
+order id,order url,order date,quantity,description,item url,unit price,total price,subscribe & save,ASIN
+112-0000001-0000001,https://example.invalid/1,2026-03-02,1,Desk lamp,https://example.invalid/a,$24.00,$24.00,0,B000000001
+112-0000001-0000001,https://example.invalid/1,2026-03-02,2,"12"" ruler, steel
+second line",https://example.invalid/b,$3.00,$6.00,0,B000000002
+order id,order url,order date,quantity,description,item url,unit price,total price,subscribe & save,ASIN
+112-0000002-0000002,https://example.invalid/2,2026-03-05,1,Garden hose,https://example.invalid/c,"$1,018.80",,0,
