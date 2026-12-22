@@ -288,6 +288,13 @@
       "w": 1330,
       "x": 45446,
       "y": 0
+    },
+    "PayeeQuestion.dc.html": {
+      "h": 700,
+      "title": "Transactions: one bank name, two payees",
+      "w": 1400,
+      "x": 46786,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -381,7 +388,8 @@
     "AmazonReview.dc.html",
     "AmazonSplit.dc.html",
     "AmazonDetails.dc.html",
-    "AmazonPhone.dc.html"
+    "AmazonPhone.dc.html",
+    "PayeeQuestion.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
