@@ -8,11 +8,12 @@ import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { Header, TabsRow } from "./Header.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
+import type { ShortcutsHandle } from "./Shortcuts.tsx";
 import { blocked, canCategorize, needsApprove, pickable, ruleRow } from "./rowState.ts";
 import { RuleIdeas } from "./RuleIdeas.tsx";
 import { useCanEdit } from "../access.ts";
 import { TransactionDetail } from "./TransactionDetail.tsx";
-import { TransactionList, useRowWindow, type FilterColumn } from "./TransactionList.tsx";
+import { TransactionList, useRowWindow, type FilterColumn, type TableLayout } from "./TransactionList.tsx";
 import { transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
@@ -20,12 +21,10 @@ const DENSITY_KEY = "gmoney.transactions.density";
 /** Fetch the next page when the rendered rows come this close to the end of what's loaded. */
 const LOAD_AHEAD = 50;
 
-/** Where the add row has no room (the table beside the sidebar gets too narrow), a form takes its place. */
-const NARROW = "(max-width: 1099px)";
 /** Where the details panel fits beside the table; below this it floats over the list. */
-const WIDE = "(min-width: 1280px)";
-/** Where the table has no room for an account column. */
-const SMALL = "(max-width: 760px)";
+const WIDE = "(min-width: 1400px)";
+/** Where the table has room for the Account column and the add row; narrower, adding takes a form. */
+const MID = "(min-width: 1280px)";
 
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
@@ -138,12 +137,12 @@ export function TransactionsView(p: {
   const savedRef = useRef<Tx[]>([]);
   savedRef.current = saved;
   const savedQuery = useRef<TxQuery | null>(null);
-  const narrow = useMedia(NARROW);
   const wide = useMedia(WIDE);
-  const small = useMedia(SMALL);
+  const mid = useMedia(MID);
   const loadPayees = () => {
     api.payees().then(setPayees).catch(() => {});
   };
+  const shortcuts = useRef<ShortcutsHandle>(null);
   const openAdd = () => {
     // The add row needs the table's full width. Details opened while adding float over it instead (`docked`).
     setDetailOpen(false);
@@ -442,7 +441,10 @@ export function TransactionsView(p: {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // View only: moving, searching and details still work; nothing that changes a row.
     if (!canEdit && ["n", "a", "Enter", "c", "s", "x", "e"].includes(k)) return;
-    if (k === "/") searchBox.current?.focus();
+    // An open list of shortcuts closes itself on Escape, so nothing behind it should.
+    if (k === "Escape" && shortcuts.current?.isOpen()) return;
+    if (k === "?") shortcuts.current?.toggle();
+    else if (k === "/") searchBox.current?.focus();
     else if (k === "n") {
       openAdd();
     } else if (adding) {
@@ -491,9 +493,11 @@ export function TransactionsView(p: {
   const cursorRow = rows.find((t) => t.id === cursor) ?? pinnedRows.find((t) => t.id === cursor) ?? null;
   // The one place that decides whether the details panel sits beside the table or floats over it.
   const docked = wide && detailOpen && !!cursorRow && !adding;
-  // The docked panel names the account, so the table drops the column (and `cols` with it, or a gap is left in its place).
-  const accountColumn = !p.account && !docked && !small;
-  const cols = (accountColumn ? 7 : 6) + 2;
+  const layout: TableLayout = docked ? "docked" : wide ? "full" : mid ? "mid" : "narrow";
+  // The docked panel names the account, so the table drops that column, and the details button with it. `cols` counts
+  // them, or a gap is left in their place; Row.tsx counts the same way.
+  const accountColumn = !p.account && (layout === "full" || layout === "mid");
+  const cols = 7 + (accountColumn ? 1 : 0) + (docked ? 0 : 1);
   // No row under the cursor (an empty list, a new search): nothing to show details for.
   useEffect(() => {
     if (detailOpen && !cursorRow) setDetailOpen(false);
@@ -504,6 +508,8 @@ export function TransactionsView(p: {
       key={t.id}
       t={t}
       showAccount={accountColumn}
+      showDetails={!docked}
+      compact={compact}
       categories={p.categories}
       accounts={p.accounts}
       suggestion={suggestionFor.get(t.id) ?? pointedAt.get(t.id)}
@@ -524,7 +530,7 @@ export function TransactionsView(p: {
   );
 
   return (
-    <section className="transactions">
+    <section className="transactions tw:flex tw:flex-col tw:gap-4">
       <Header
         account={p.account}
         onAccountDetails={p.onAccountDetails}
@@ -534,6 +540,7 @@ export function TransactionsView(p: {
         onSearch={p.onSearch}
         total={total}
         matching={searching || filtered}
+        onAdd={openAdd}
       />
 
       <TabsRow
@@ -549,7 +556,7 @@ export function TransactionsView(p: {
         busy={!!progress}
         compact={compact}
         onDensity={density}
-        onAdd={openAdd}
+        shortcuts={shortcuts}
       />
       <FilterChips
         filters={p.filters}
@@ -577,6 +584,7 @@ export function TransactionsView(p: {
           rows={rows}
           window={rowWindow}
           compact={compact}
+          layout={layout}
           cols={cols}
           accountColumn={accountColumn}
           tab={p.tab}
@@ -593,7 +601,7 @@ export function TransactionsView(p: {
           allChecked={allLoadedChecked}
           onCheckAll={() => setSel(allLoadedChecked ? NO_SELECTION : { kind: "ids", ids: new Set(rows.map((t) => t.id)) })}
           addRow={
-            adding ? !narrow && <AddRow accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} cols={cols} showAccount={accountColumn} focusTick={focusTick} onSaved={onSaved} onClose={closeAdd} /> : null
+            adding ? mid && <AddRow accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} cols={cols} showAccount={accountColumn} focusTick={focusTick} onSaved={onSaved} onClose={closeAdd} /> : null
           }
           pinned={pinnedRows}
           renderRow={renderRow}
@@ -620,7 +628,7 @@ export function TransactionsView(p: {
       )}
       </div>
 
-      {adding && narrow && (
+      {adding && !mid && (
         <AddForm accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} showAccount={!p.account} onSaved={onSaved} onClose={closeAdd} />
       )}
 

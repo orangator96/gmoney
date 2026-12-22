@@ -2,10 +2,20 @@ import { categoryLabel as pathOf, money, shortCategoryLabel, type Account, type 
 import { useCanEdit } from "../access.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
-import { DuplicateQuestion, reasonsTitle } from "./RowQuestions.tsx";
+import { cn } from "../ui/cn.ts";
 import { SourceMark } from "./SourceMark.tsx";
 import { transferAccounts } from "./transfers.ts";
-import type { Run } from "./types.ts";
+
+/** The category as a control: plain until pointed at or focused, dashed when guessed, outlined when empty. */
+const CONTROL =
+  "tw:m-0 tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:cursor-pointer tw:items-center tw:gap-2 tw:rounded-md tw:border tw:border-transparent tw:bg-transparent tw:px-2 tw:py-0 tw:text-left tw:text-sm tw:pointer-coarse:h-11 tw:[&>.source-mark]:m-0 tw:[&>.source-mark]:flex-none";
+const SETTLED = "tw:hover:border-input tw:focus-visible:border-input";
+const GUESS = "tw:border-dashed tw:border-input";
+const EMPTY = "tw:border-input tw:text-muted-foreground";
+/** Text that isn't a control, lined up with the text inside one. */
+const TEXT = "tw:block tw:truncate tw:px-2 tw:border tw:border-transparent";
+
+const splitNames = (t: Tx, categories: Category[]) => t.splits.map((x) => categories.find((c) => c.id === x.category_id)?.name ?? x.category ?? "?").join(" · ");
 
 export function CategoryCell(p: {
   t: Tx;
@@ -18,64 +28,64 @@ export function CategoryCell(p: {
   onPick: (categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
   onTransfer: (accountId: string, opts: { approve: boolean; next?: boolean }) => void;
   onSplit: () => void;
-  run: Run;
 }) {
-  const { t, suggestion: s, run } = p;
+  const { t } = p;
   const canEdit = useCanEdit();
-  // Asked on both rows of a pair, each naming the other one; either answer settles it for both.
-  const other = s && (s.transaction.id === t.id ? s.other : s.transaction);
-  if (t.is_starting_balance) return <span className="muted">Starting balance</span>;
-  if (t.transfer_peer_id) return <span className="transfer">⇄ Transfer with {t.transfer_account}</span>;
+  if (t.is_starting_balance) return <span className={cn(TEXT, "tw:text-muted-foreground")}>Starting balance</span>;
+  if (t.transfer_peer_id)
+    return (
+      <span className={cn(TEXT, "tw:text-secondary-foreground")} title={`Transfer with ${t.transfer_account}`}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="tw:mr-2 tw:align-[-2px]">
+          <path d="M4 8h15l-4-4M20 16H5l4 4" />
+        </svg>
+        Transfer
+      </span>
+    );
+  const cat = p.categories.find((c) => c.id === t.category_id);
   if (!canEdit) {
     if (t.tracking) return null;
-    const names = t.splits.length ? t.splits.map((x) => p.categories.find((c) => c.id === x.category_id)?.name ?? x.category ?? "?").join(" · ") : null;
-    const own = p.categories.find((c) => c.id === t.category_id);
-    return names ? <span>Split into {t.splits.length} · {names}</span> : <span className={own ? "" : "muted"}>{own ? shortCategoryLabel(own) : "Uncategorized"}</span>;
+    if (t.splits.length) return <span className={TEXT}>Split into {t.splits.length} · {splitNames(t, p.categories)}</span>;
+    return <span className={cn(TEXT, !cat && "tw:text-muted-foreground")}>{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>;
   }
-  if (s?.kind === "transfer")
-    return (
-      <div className="inline-q">
-        <span className="transfer" title={reasonsTitle(s)}>
-          ↔ Matches {money(other!.amount)} in {other!.account}
-        </span>
-        <button className="primary small" onClick={() => run({ type: "acceptSuggestion", suggestionId: s.id }, "Linked as a transfer. Similar ones will link automatically.")}>
-          Confirm
-        </button>
-        <button className="small" onClick={() => run({ type: "rejectSuggestion", suggestionId: s.id }, "Not a transfer")}>
-          Not a transfer
-        </button>
-      </div>
-    );
-  if (s?.kind === "duplicate") return <DuplicateQuestion s={s} other={other!} run={run} />;
+  // While a transfer or duplicate question is open under the row, the category can't be edited.
+  if (p.suggestion) return t.tracking || !cat ? null : <span className={cn(TEXT, "tw:text-muted-foreground")}>{shortCategoryLabel(cat)}</span>;
   // A tracking account takes no category: whatever was stored from before stays out of sight.
   if (t.tracking) return null;
-  if (t.splits.length)
+  if (t.splits.length) {
+    const text = `Split into ${t.splits.length} · ${splitNames(t, p.categories)}`;
     return (
-      <button className="link" onClick={p.onSplit}>
-        Split into {t.splits.length} · {t.splits.map((x) => p.categories.find((c) => c.id === x.category_id)?.name ?? x.category ?? "?").join(" · ")}
+      <button type="button" className={cn(CONTROL, SETTLED)} onClick={p.onSplit} title={text}>
+        <span className="tw:truncate">{text}</span>
       </button>
     );
+  }
   const sp = p.splitProposal;
   if (sp?.parts && !t.category_id && !t.approved) {
     const names = sp.parts.map((x) => x.categoryPath?.split(" › ").pop() ?? "?");
     const detail = sp.parts.map((x, i) => `${names[i]} ${money(x.amount)}`).join(", ");
+    const why = `Split guessed by Glen: ${detail}. Approve to keep it, S to adjust.`;
     return (
-      <div className="cat">
-        <button data-picker-toggle className="cat-button guessed" onClick={p.onSplit} title={`Split guessed by Glen: ${detail}. Approve to keep it, S to adjust.`}>
-          <SourceMark source="model" label={`Split guessed by Glen: ${detail}. Approve to keep it, S to adjust.`} />
-          {names.join(" · ")}
-        </button>
-      </div>
+      <button type="button" data-picker-toggle className={cn(CONTROL, GUESS)} onClick={p.onSplit} title={why}>
+        <SourceMark source="model" label={why} />
+        <span className="tw:truncate">{names.join(" · ")}</span>
+      </button>
     );
   }
-  const cat = p.categories.find((c) => c.id === t.category_id);
   const guessed = t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <div className="cat">
-      <button data-picker-toggle className={`cat-button ${cat ? "" : "none"} ${guessed ? "guessed" : ""} ${cat && !cat.visible ? "hidden-cat" : ""}`} onClick={() => p.onPicking(!p.picking)} title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Change the category (C)"}>
+      <button
+        type="button"
+        data-picker-toggle
+        className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
+        onClick={() => p.onPicking(!p.picking)}
+        title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
+      >
         {guessed && <SourceMark source={t.category_source!} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
-        {cat ? shortCategoryLabel(cat) : "Uncategorized"}
-        {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}
+        <span className="tw:truncate">
+          {cat ? shortCategoryLabel(cat) : "Choose"}
+          {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}
+        </span>
       </button>
       {p.picking && (
         <CategoryPicker

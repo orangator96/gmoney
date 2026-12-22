@@ -1,17 +1,21 @@
-import type { RefObject } from "react";
+import type { Ref, RefObject } from "react";
 import { useCanEdit } from "../access.ts";
 import { money, num, type Account, type TxList } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { SUBTYPES } from "../AccountDetailsDialog.tsx";
+import { Button } from "../ui/button.tsx";
+import { Kbd } from "../ui/kbd.tsx";
+import { Tabs, type TabItem } from "../ui/tabs.tsx";
+import { Shortcuts, type ShortcutsHandle } from "./Shortcuts.tsx";
 
-const TABS: { key: TxList; label: string }[] = [
+const TABS: TabItem<TxList>[] = [
   { key: "review", label: "To review" },
   { key: "all", label: "All" },
   { key: "uncategorized", label: "Uncategorized" },
   { key: "transfers", label: "Transfers" },
 ];
 
-/** The screen's title, an account's page's balance line, and the search box. */
+/** The screen's title and count, an account's page's balance line, the search box and the add button. */
 export function Header(p: {
   account?: Account;
   onAccountDetails?: (id: string) => void;
@@ -22,37 +26,43 @@ export function Header(p: {
   total: number;
   /** A search or a column filter is on. */
   matching: boolean;
+  onAdd: () => void;
 }) {
   const canEdit = useCanEdit();
   return (
-    <header className="page">
-      <div>
-        <div className="page-title">
-          <h1>{p.account?.name ?? "Transactions"}</h1>
+    <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+      <div className="tw:min-w-0">
+        <div className="tw:flex tw:items-baseline tw:gap-3">
+          <h1 className="tw:m-0 tw:text-xl tw:font-bold">{p.account?.name ?? "Transactions"}</h1>
+          <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
+            {num(p.total)}
+            {p.matching && " matching"}
+          </span>
           {canEdit && p.account && p.onAccountDetails && (
-            <button className="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
+            <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
               Account details
-            </button>
+            </Button>
           )}
         </div>
         {p.account && (
-          <p className="sub">
+          <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">
             {accountIdentity(p.account)}
             {money(p.account.balance)} including pending · bank reports {p.account.bank_balance == null ? "no balance" : money(p.account.bank_balance)}
             {p.account.bank_balance_date ? ` as of ${showDate(p.account.bank_balance_date)}` : ""}
           </p>
         )}
       </div>
-      <div className="search-wrap">
-        <label className="search">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <div className="tw:ml-auto tw:flex tw:max-w-full tw:min-w-0 tw:items-center tw:gap-3">
+        <label className="tw:flex tw:h-8 tw:w-72 tw:min-w-0 tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-3 tw:text-muted-foreground tw:focus-within:border-primary tw:pointer-coarse:h-11">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="tw:flex-none">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>
           <input
             ref={p.searchBox}
             aria-label="Search transactions"
-            placeholder="Search payee, amount, memo"
+            placeholder="Search"
+            className="tw:w-full tw:min-w-0 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground tw:outline-none"
             value={p.text}
             onChange={(e) => p.setText(e.target.value)}
             onKeyDown={(e) => {
@@ -64,16 +74,25 @@ export function Header(p: {
               }
             }}
           />
+          <Kbd aria-hidden="true">/</Kbd>
         </label>
-        <span className="match-total" aria-live="polite">
-          {num(p.total)} {p.matching ? "matching" : p.total === 1 ? "transaction" : "transactions"}
-        </span>
+        {canEdit && (
+          <Button variant="primary" size="control" aria-label="Add transaction" title="Add a transaction by hand (N)" onClick={p.onAdd}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add
+            <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
+              N
+            </Kbd>
+          </Button>
+        )}
       </div>
     </header>
   );
 }
 
-/** The tabs, the review shortcuts, row height, and the add button with the keys. */
+/** The tabs, and the list's own tools at the right: the review actions, row height, the keyboard shortcuts. */
 export function TabsRow(p: {
   tab: TxList;
   onTab: (t: TxList) => void;
@@ -87,67 +106,53 @@ export function TabsRow(p: {
   busy: boolean;
   compact: boolean;
   onDensity: (compact: boolean) => void;
-  onAdd: () => void;
+  shortcuts: Ref<ShortcutsHandle>;
   /** A tracking account's own list, where nothing is ever uncategorized. */
   tracking: boolean;
 }) {
   const canEdit = useCanEdit();
+  const items = TABS.filter((tab) => !(p.tracking && tab.key === "uncategorized")).map((tab) => ({
+    ...tab,
+    count: tab.key === "review" ? p.counts?.review : tab.key === "uncategorized" ? p.counts?.uncategorized : undefined,
+  }));
+  const density = (compact: boolean, label: string, title: string, lines: string) => (
+    <Button
+      variant="icon"
+      size="control"
+      aria-label={label}
+      aria-pressed={p.compact === compact}
+      title={title}
+      className="tw:aria-pressed:bg-sidebar-accent tw:aria-pressed:text-sidebar-accent-foreground"
+      onClick={() => p.onDensity(compact)}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={lines} />
+      </svg>
+    </Button>
+  );
   return (
-    <div className="tabs-row">
-      <div className="tabs" role="tablist" aria-label="Which transactions">
-        {TABS.filter((tab) => !(p.tracking && tab.key === "uncategorized")).map((tab) => {
-          const n = tab.key === "review" ? p.counts?.review : tab.key === "uncategorized" ? p.counts?.uncategorized : undefined;
-          return (
-            <button
-              key={tab.key}
-              role="tab"
-              aria-selected={p.tab === tab.key}
-              onClick={() => p.onTab(tab.key)}
-            >
-              {tab.label}
-              {n ? <span className="n"> · {n}</span> : null}
-            </button>
-          );
-        })}
-      </div>
-      {canEdit && p.tab === "review" && p.checkedCount === 0 && (p.duplicateRows > 1 || p.approvable > 0) && (
-        <span className="approve-all review-actions">
-          {p.duplicateRows > 1 && (
-            <button className="small" disabled={p.busy} onClick={p.onSelectDuplicates} title="Check every row asking “Same as …?”; uncheck any that aren't, then Merge">
-              Select duplicates · {num(p.duplicateRows)}
-            </button>
-          )}
-          {p.approvable > 0 && (
-            <button className="small" disabled={p.busy} onClick={p.onApproveAll} title="Approve every row that needs no decision first">
-              Approve all · {num(p.approvable)}
-            </button>
-          )}
-        </span>
-      )}
-      <div className="density" role="group" aria-label="Row height">
-        <button className="small" aria-pressed={!p.compact} onClick={() => p.onDensity(false)} title="Bank description and notes under each row">
-          Comfortable
-        </button>
-        <button className="small" aria-pressed={p.compact} onClick={() => p.onDensity(true)} title="One line per row; the bank description shows on hover">
-          Compact
-        </button>
-      </div>
-      <div className="keys" aria-label="Keyboard shortcuts">
-        {canEdit && <button type="button" className="add-button" onClick={p.onAdd} title="Add a transaction by hand (N)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Add transaction <kbd>N</kbd>
-        </button>}
-        <span><kbd>J</kbd> <kbd>K</kbd> move</span>
-        {canEdit && <span><kbd>C</kbd> category</span>}
-        {canEdit && <span><kbd>A</kbd> approve</span>}
-        {canEdit && <span><kbd>Enter</kbd> pick and approve</span>}
-        {canEdit && <span><kbd>S</kbd> split</span>}
-        {canEdit && <span><kbd>X</kbd> select</span>}
-        <span><kbd>D</kbd> details</span>
-        {canEdit && <span><kbd>E</kbd> edit</span>}
-        <span><kbd>/</kbd> search</span>
+    <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+      <Tabs label="Which transactions" items={items} value={p.tab} onChange={p.onTab} />
+      <div className="tw:ml-auto tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+        {canEdit && p.tab === "review" && p.checkedCount === 0 && (
+          <>
+            {p.duplicateRows > 1 && (
+              <Button variant="ghost" size="control" disabled={p.busy} onClick={p.onSelectDuplicates} title="Check every row asking “Same as …?”; uncheck any that aren't, then Merge">
+                Select duplicates {num(p.duplicateRows)}
+              </Button>
+            )}
+            {p.approvable > 0 && (
+              <Button variant="outline" size="control" disabled={p.busy} onClick={p.onApproveAll} title="Approve every row that needs no decision first">
+                Approve all {num(p.approvable)}
+              </Button>
+            )}
+          </>
+        )}
+        <div className="tw:flex tw:gap-1" role="group" aria-label="Row height">
+          {density(false, "Comfortable", "Comfortable: the bank's description under each payee", "M4 5h16v5H4zM4 14h16v5H4z")}
+          {density(true, "Compact", "Compact: one line per row; the bank's description shows on hover", "M4 6h16M4 12h16M4 18h16")}
+        </div>
+        <Shortcuts ref={p.shortcuts} />
       </div>
     </div>
   );
