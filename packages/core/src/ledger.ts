@@ -12,6 +12,7 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
+import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
@@ -567,6 +568,11 @@ export class Ledger {
   }
 
   /** How many transactions each list holds, for the tabs and the sidebar's count. */
+  /** What each way of guessing would pick for the row now (compare-guesses.ts). Read only. */
+  compareGuesses(id: string): WayResult[] | undefined {
+    return compareGuesses(this, id);
+  }
+
   transactionCounts(accountId?: string): { review: number; uncategorized: number } {
     const acct = accountId ? " AND t.account_id = ?" : "";
     const args = accountId ? [accountId] : [];
