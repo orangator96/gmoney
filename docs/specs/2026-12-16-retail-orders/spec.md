@@ -1,7 +1,10 @@
 # Retail orders: match store orders to card charges and suggest splits
 
 BACKLOG item: "Retail orders, Amazon first". Builds after user-defined categories and manual accounts (both above
-it in BACKLOG.md). Mockup: none yet; task 1 adds `docs/mockups/OrderMatch.dc.html` before any UI is built.
+it in BACKLOG.md). Mockups: none yet; they are approved before any UI is built.
+
+Revised December 22, 2026 to build on proposals (migration 17), which arrived after the first draft: an order's
+suggestion is a proposal, not a second mechanism.
 
 ## Goal
 
@@ -99,7 +102,7 @@ CREATE TABLE retail_charges (          -- one card charge or refund, reported by
   transaction_id TEXT REFERENCES transactions(id),
   state TEXT NOT NULL DEFAULT 'open',  -- open | suggested | accepted | dismissed
   score REAL, reasons TEXT,
-  suggestion TEXT,                     -- JSON: [{ categoryId, amount, itemIds, memo }]; sums to amount
+  proposal_id TEXT REFERENCES proposals(id), -- the suggestion this charge made
   batch_id TEXT REFERENCES import_batches(id),
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
 );
@@ -120,25 +123,32 @@ CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(r
 ```
 
 Every column gets a debug-bundle rule (`packages/fileimport/src/bundle.ts` `RULES`): item and order names, order
-and product refs, `product_key` (it can be a product name), `shipment_ref`, `last4`, `reasons`, `raw` and
-`suggestion` memos scrubbed as text, none of them kept; amounts scaled and dates shifted like the core's.
+and product refs, `product_key` (it can be a product name), `shipment_ref`, `last4`, `reasons` and `raw` scrubbed as
+text, none of them kept; amounts scaled and dates shifted like the core's.
 Export, backup and migrations cover the tables like any other.
 
 ## Import
 
-`packages/fileimport` gains a retail parser: accept the Request Your Data zip whole (read only the three files
-above, by path inside the zip) or its CSVs one by one, and detect the two extension CSVs by their headers (either order), skip
-repeated header rows, parse money with the existing value helpers, mark orders as `digital` from the zip's
-`Digital Content Orders.csv`, or in the extension's files when the order has no tax, no shipping and no `to`
-recipient (Kindle and other digital orders have none). Import is one undoable `import_batch` (order and item rows written through the ledger's row helpers) with a preview (orders, items, date
-range, how many are new). Re-importing the same orders updates them by `(retailer, order_ref)`; an item set is
-replaced only when the order is unmatched and the new source has at least as much detail (the extension's items
-never replace the zip's). Never special-case one user's file: fix the general rule and add a
-scrubbed file to `test/fixtures`.
+`packages/fileimport` parses, the core stores. `parseRetailFile` reads the Request Your Data zip whole (only the three
+files above, by path inside the zip), its CSVs one by one, and the two extension CSVs by their headers (either order).
+It skips repeated header rows, returns money in cents and dates as days in the user's time zone, marks orders `digital`
+from the zip's `Digital Content Orders.csv`, or in the extension's orders file when the order has no tax, no shipping
+and no `to` recipient, and keeps in `raw` only the columns it reads, so no name or address is stored.
+
+The core owns the plain types (`RetailOrder` with its items, `RetailRefund`; the parser returns them) and exports
+`previewRetailOrders(ledger, input)`, which writes nothing, and `importRetailOrders(ledger, input)`, which writes one
+`import_batch` through the row helpers. Both take `{ retailer, orders, refunds }` and decide what is new, updated,
+unchanged or skipped with the same function, so the preview can't disagree with the import. Re-importing updates orders
+by `(retailer, order_ref)`; an item set is replaced only when the order is unmatched and the new source has at least as
+much detail (the extension's items never replace the zip's). Undoing an import also removes the open links and
+suggestions made from it, and is refused with a clear message if a charge from it was accepted. Never special-case one
+user's file: fix the general rule and add a made-up file to `test/fixtures/retail`.
 
 ## Matching
 
-Runs after an order import and after every bank import (orders wait, like transfers waiting for their other side).
+Runs after an order import and after every bank import (orders wait, like transfers waiting for their other side), as
+a durable ledger subscriber: it names its event types, never one it writes itself, runs once per batch and returns at
+once when no order is open. Rows of tracking-only accounts are skipped.
 Candidates are bank transactions whose cleaned description matches the retailer (payee or description key contains
 `AMAZON` or `AMZN`, configurable list per retailer), not already linked, not deleted, and not split or categorized
 by the user.
@@ -179,33 +189,47 @@ shows, as `match_suggestions` do today.
 For a linked charge, each item's part is its estimated charge scaled to the transaction amount, rounded by largest
 remainder so the parts sum to the cent. Category per item, first that applies: the product's learned category
 (`retail_product_categories`), then a rule matching the item name, then the payee's usual category, else none.
-Parts with the same category merge; each part's memo lists its item names (500 characters, cut with "…"). One
-category for the whole charge is a category guess with `category_source = 'order'` and the item names as the
-suggested memo; several categories store the parts in `suggestion`. Items with no category leave a part without one,
-which the user fills in.
+Parts with the same category merge; each part's memo lists its item names (the proposals' 200-character cap, cut with
+"…"). The suggestion is a proposal: one category for the whole charge is a category proposal (no memo, since the Order
+section shows the items), several are a split proposal.
 
-## Review and commands
+## Proposals from orders
 
-- The To review row shows "Amazon order 112-… · 3 items" and the suggested parts. Enter or A accepts: one new
-  command `acceptOrderMatch { chargeId, version, transactionVersion }` runs the existing `split` (or `categorize`)
-  and `approve` with their version checks, sets the memo only when empty, marks the charge `accepted` and teaches
-  `retail_product_categories`. S opens the split editor pre-filled; saving it accepts too (learning from the
-  user's edited parts). X dismisses the match (`dismissOrderMatch`); the order goes back to open and never re-pairs
-  with that transaction.
-- A user edit to the transaction's category or splits after a suggestion was made drops the suggestion (the user's
-  choice wins); a later bank change to the amount re-runs matching for that transaction only.
-- The details panel gets an Order section: order number with a link to the retailer's order page, items with
-  prices, which of them this charge paid for, and the other charges of the same order.
-- Every write (import rows, the matcher's `retail_charges` and `retail_charge_items` rows, accept, dismiss, and the
-  learning in `retail_product_categories`; every table has a single `id` key for that reason) goes through the ledger's undoable row helpers (`insertRow`, `updateRow`,
-  `deleteRow`), so undoing an accept also takes back what it taught and reopens the suggestion. `retail_orders` and
-  `retail_charges` join `transactions` and `accounts` as tables whose `version` `updateRow` bumps, so a stale accept
-  or dismiss gets a 409.
+Proposals get an origin kind `order` that only core code can set, never MCP or the API. It differs:
+
+- It may replace a category gmoney guessed (otherwise refused as `has_category`), never one the user chose or
+  approved. Dismissing it restores the earlier guess.
+- It supersedes an open proposal from another origin, since an order is stronger evidence, and no other origin replaces
+  it.
+- The open and per-day caps don't apply, or a first import would stop partway.
+- `dismissed_before` doesn't apply. A dismissed charge and transaction pair is remembered in `retail_charges`, so a
+  different order can still be suggested.
+- A split part may have no category, which is common before anything is learned. Accepting is refused until every part
+  has one, and the split editor opens already filled in.
+
+## Review
+
+- The To review row shows the order and the suggested parts. Approving accepts, the split editor opens pre-filled, and
+  dismissing works as for any proposal. There are no retail accept or dismiss commands.
+- Accepting, dismissing and learning happen inside the user's own action, not in a subscriber, so one undo takes all of
+  it back. Where proposals settle or are dismissed, they call a small retail settle module that doesn't import
+  `proposals.ts`, so no import loop appears. Accepting marks the charge `accepted` and teaches the products. If the user
+  picks something else, the order link stays and it teaches only what is certain: every item when there is one category
+  for the whole charge, or the items of a part whose amount is unchanged. Dismissing unlinks the charge and reopens the
+  order.
+- A later bank change to the amount re-runs matching for that transaction only.
+- The details panel gets an Order section: order number with a link to the retailer's order page, items with prices,
+  which of them this charge paid for, and the other charges of the same order.
+- Every write goes through the ledger's undoable row helpers (`insertRow`, `updateRow`, `deleteRow`; every table has a
+  single `id` key for that reason). `retail_orders` and `retail_charges` join the tables whose `version` `updateRow`
+  bumps.
 - Events: `retail.imported`, `retail.matched`, `retail.accepted`, `retail.dismissed`, mapped in `history.ts`
-  ("Matched to Amazon order 112-…", "Split from Amazon order") and read through `eventStands`, so undone ones
-  drop out. Their data keys get scrub rules.
-- API: `POST /api/retail/import` (through the existing file-import staging), `GET /api/retail/orders?status=`,
-  and the transaction detail response gains `order`.
+  ("Matched to Amazon order 112-…", "Split from Amazon order") and read through `eventStands`, so undone ones drop out.
+  Their data keys get scrub rules.
+- API: `POST /api/retail/import` (through the existing file-import staging), `GET /api/retail/orders?status=`, and the
+  transaction detail response gains `order`.
+- Screens needing approved mockups first: the import preview (based on the Empower import's), the gift card offer and
+  the details panel's Order section.
 
 ## Gift card balance as an account
 
@@ -226,8 +250,9 @@ Without the account the gift card part is just left out, and the card part's spl
 - Matcher, more: an order with unknown `gift_card` (zip only) uses only the subset tier; several digital orders in
   one charge; a dismissed pairing is never proposed again; tier 2b is skipped for an order with a known gift card.
 - Splits: rounding to the cent, merge by category, learned category beats rule, user edit drops the suggestion.
-- Commands: accept and dismiss with stale `version` or `transactionVersion` give 409; undo of accept restores the
-  learned count and reopens the suggestion; undo of dismiss reopens it.
+- Proposals: the `order` origin can't be set from outside and follows the differences above; approving with a part
+  without a category is refused; undo of accept restores the learned count and reopens the suggestion; undo of dismiss
+  reopens it.
 - Import: re-import updates by `(retailer, order_ref)` and keeps a matched order's items; an extension import fills
   a zip order's unknown `gift_card` and keeps its items; a zip import over an extension order keeps its `gift_card`; gift card rows and their
   scaled split.

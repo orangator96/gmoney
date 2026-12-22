@@ -1,0 +1,7 @@
+order id,order url,items,to,date,total,shipping,shipping_refund,gift,tax,refund,payments
+112-0000001-0000001,https://example.invalid/1,"Desk lamp; 12"" ruler",Sam Sample,2026-03-02,$38.11,$5.99,,,$2.13,,2026-03-02: $38.11
+112-0000002-0000002,https://example.invalid/2,Garden hose,Sam Sample,2026-03-05,$15.00,,,Gift Card: $5.00,$1.20,$4.00,2026-03-05: $15.00
+order id,order url,items,to,date,total,shipping,shipping_refund,gift,tax,refund,payments
+D01-0000003-0000003,https://example.invalid/3,A made-up novel,,2026-03-07,$7.99,,,,,,2026-03-07: $7.99
+112-0000004-0000004,https://example.invalid/4,Tent,Sam Sample,2026-03-09,,,,,,,
+112-0000005-0000005,https://example.invalid/5,Broken row,Sam Sample,someday,$1.00,,,,,,
