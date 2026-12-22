@@ -1,6 +1,7 @@
 import { num, type Category } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
+import { Button } from "../ui/button.tsx";
 
 /** The bar over the list while rows are checked: what to do with them, or how far it has got. */
 export function BulkBar(p: {
@@ -20,38 +21,46 @@ export function BulkBar(p: {
   onCategory: (categoryId: string | null, create?: NewCategory) => void;
   onClear: () => void;
 }) {
+  // On the dark bar: the main action is light, the others outlined or bare in the bar's own color.
+  const main = "tw:bg-card tw:text-foreground";
+  const plain = "tw:border-current tw:bg-transparent tw:text-inherit tw:enabled:hover:bg-transparent tw:enabled:hover:opacity-80";
+  const bare = "tw:text-inherit tw:enabled:hover:bg-transparent tw:enabled:hover:underline";
   return (
-    <div className="bulk-bar" role="region" aria-label="Selected transactions">
+    <div
+      className="bulk-bar tw:flex tw:min-h-12 tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-2xl tw:bg-foreground tw:py-2 tw:pr-2 tw:pl-4 tw:text-background tw:shadow-lg"
+      role="region"
+      aria-label="Selected transactions"
+    >
       {p.progress ? (
-        <span>
+        <span className="tw:pr-2">
           {p.progress.verb} {num(p.progress.done)} of {num(p.progress.of)}…
         </span>
       ) : (
         <>
-          <span>{num(p.checkedCount)} selected</span>
+          <span className="tw:mr-2 tw:font-semibold">{num(p.checkedCount)} selected</span>
           {p.offerAllMatching && (
-            <button className="link" onClick={p.onSelectAll}>
+            <Button variant="ghost" size="control" className={bare} onClick={p.onSelectAll}>
               Select all {num(p.total)} matching
-            </button>
+            </Button>
           )}
           {p.duplicates !== 0 && (
-            <button className="primary" onClick={p.onMerge} title="Merge each checked row with the earlier row it duplicates">
+            <Button variant="primary" size="control" className={main} onClick={p.onMerge} title="Merge each checked row with the earlier row it duplicates">
               {/* A whole-list selection doesn't know its duplicates until it's resolved: no number then. */}
               Merge {p.duplicates < 0 ? "duplicates" : p.duplicates === 1 ? "1 duplicate" : `${num(p.duplicates)} duplicates`}
-            </button>
+            </Button>
           )}
-          <button className={p.duplicates !== 0 ? "" : "primary"} onClick={p.onApprove}>
+          <Button variant={p.duplicates !== 0 ? "outline" : "primary"} size="control" className={p.duplicates !== 0 ? plain : main} onClick={p.onApprove}>
             Approve {p.checkedCount === 1 ? "it" : `all ${num(p.checkedCount)}`}
-          </button>
+          </Button>
           <span className="bulk-pick">
-            <button data-picker-toggle onClick={() => p.setPicking(!p.picking)}>
+            <Button variant="outline" size="control" className={plain} data-picker-toggle onClick={() => p.setPicking(!p.picking)}>
               Set category…
-            </button>
+            </Button>
             {p.picking && <CategoryPicker categories={p.categories} onPick={(id, _opts, create) => p.onCategory(id, create)} onClose={() => p.setPicking(false)} />}
           </span>
-          <button className="link" onClick={p.onClear}>
+          <Button variant="ghost" size="control" className={bare} onClick={p.onClear}>
             Clear
-          </button>
+          </Button>
         </>
       )}
     </div>

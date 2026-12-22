@@ -6,12 +6,12 @@ import { cn } from "../ui/cn.ts";
 import { SourceMark } from "./SourceMark.tsx";
 import { transferAccounts } from "./transfers.ts";
 
-/** The category as a control: plain until pointed at or focused, dashed when guessed, outlined when empty. */
-const CONTROL =
+/** The category as a control, here and in the details panel: plain until pointed at or focused, dashed when guessed, outlined when empty. */
+export const CONTROL =
   "tw:m-0 tw:flex tw:h-7 tw:w-full tw:min-w-0 tw:cursor-pointer tw:items-center tw:gap-2 tw:rounded-md tw:border tw:border-transparent tw:bg-transparent tw:px-2 tw:py-0 tw:text-left tw:text-sm tw:pointer-coarse:h-11 tw:[&>.source-mark]:m-0 tw:[&>.source-mark]:flex-none";
-const SETTLED = "tw:hover:border-input tw:focus-visible:border-input";
-const GUESS = "tw:border-dashed tw:border-input";
-const EMPTY = "tw:border-input tw:text-muted-foreground";
+export const SETTLED = "tw:hover:border-input tw:focus-visible:border-input";
+export const GUESS = "tw:border-dashed tw:border-input";
+export const EMPTY = "tw:border-input tw:text-muted-foreground";
 /** Text that isn't a control, lined up with the text inside one. */
 const TEXT = "tw:block tw:truncate tw:px-2 tw:border tw:border-transparent";
 

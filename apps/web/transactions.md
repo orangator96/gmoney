@@ -9,7 +9,7 @@
   | `Header.tsx`, `Shortcuts.tsx` | title, count, search, Add; tabs, review actions, row height; the shortcuts popover |
   | `TransactionList.tsx` | the table, its column widths and filters, and `useRowWindow` (only visible rows are drawn) |
   | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
-  | `CategoryCell.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask |
+  | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
   | `rowState.ts`, `transfers.ts`, `types.ts` | what a row's state allows and how its payee reads; transfer wording; command types |
@@ -22,6 +22,8 @@
   screen; they wait in To review.
 - Under 1280px the add row becomes a small form: narrower than that, its fields are too small to read. Opening it closes the
   details panel, and details opened while adding float over the table, which keeps its width.
+- The add row is two `<tr>`s, Memo on the second. Tab is handled so it still reaches Memo straight after the category (`tabThrough` in
+  `AddRow.tsx`): a new control in either line has to be an `input`, `select` or `button` to be in that order.
 - `TransactionsView.tsx` alone decides the table's layout (`docked`, `full` from 1400px, `mid` from 1280px, else `narrow`), and so whether
   the details panel sits beside the table (`.with-panel`) or floats. Don't restate it as a media query or `:has()`: the two drift apart.
   Docked, the table drops the Account column and the details button. A column that goes away is not rendered, never hidden with CSS, or

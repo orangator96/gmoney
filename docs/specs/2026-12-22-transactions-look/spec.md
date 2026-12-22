@@ -56,7 +56,7 @@ So docking moves from 1280 to 1400px, the add form's limit from 1100 to 1280px, 
    the row's `<tbody>` with a `colSpan`; the board overlays it only because of how the canvas works. Every answer offered today stays. A warning from the bank
    keeps its amber background.
 7. **"Entered by hand"** goes from the row. The details panel still says it.
-8. **Add row.** Two lines: the fields in their columns, then Memo under payee and category with Cancel, "Save, add another" and Save at the right. The hint line goes: the
+8. **Add row.** Two lines: the fields in their columns, then Memo under payee and category (under payee alone where there is no Account column, to leave the buttons room) with Cancel, "Save, add another" and Save at the right. The hint line goes: the
    keys are on the buttons. An error shows on the second line, before the buttons.
 9. **Details panel.** Payee, amount, date and account on top; then the fields, As downloaded, History; then Approve and Split, and the quieter actions below
    (use the bank's description, and Delete on a hand-entered row). "Never changed by gmoney" goes.
