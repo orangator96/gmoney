@@ -63,6 +63,8 @@ Transactions add row, add form, filter popovers and picker still take their look
 - Give an effect a body in braces unless it returns a clean-up. `useEffect(() => el.scrollIntoView())` crashed the screen: Chrome
   150 and later return a Promise from scrolling, and React calls whatever an effect returns.
 - The bank's original is always visible next to the user's version.
+- Today asks `POST /today/visit` when shown in a visible tab. The ids it returns go into `NewRowsContext`, which is what
+  tags rows "New" in the lists; a reload on another page shows no tags.
 - A row in a tracking-only account (`Tx.tracking`) shows no category, picker, split or guess mark, and being new doesn't make it wait
   (`needsApprove` in `rowState.ts`). Its one split control is "Remove split", when the stored split stops adding up. The add row has no
   category field there, and its account's list has no Uncategorized tab.

@@ -23,7 +23,8 @@ transactions since the person's previous visit: the account's name, what arrived
 nothing new. There is no dismiss button and no review.
 
 - **What arrived**: counts by kind read from the bank's description ("3 dividends · 1 purchase"). If any new row's kind
-  isn't clear, the line is plain "4 transactions".
+  isn't clear, the line is plain "4 transactions". The words are dividend or div, interest, contribution or contrib, purchase,
+  buy or bought, sale, sell, sold or redemption, and fee; a reinvestment is a purchase; a description naming two kinds isn't clear.
 - **Amount**: money in only, in the money-in color, empty when there is none. A reinvested dividend would net to zero.
 - **A click** opens the account, with the new rows tagged "New".
 
