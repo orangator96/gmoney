@@ -295,7 +295,7 @@ function CategoryBox({ f }: { f: Fields }) {
           }}
         >
           {f.fromPayee && <SourceMark source="history" label="From the payee" />}
-          <span className="tw:truncate">{name ?? "Choose"}</span>
+          <span className="tw:truncate">{name ?? "Uncategorized"}</span>
         </button>
         {picking && (
           <CategoryPicker
@@ -307,6 +307,10 @@ function CategoryBox({ f }: { f: Fields }) {
               window.setTimeout(() => f.memoRef.current?.focus(), 0);
             }}
             onClose={() => setPicking(false)}
+            onSkip={() => {
+              setPicking(false);
+              window.setTimeout(() => f.memoRef.current?.focus(), 0);
+            }}
           />
         )}
       </div>

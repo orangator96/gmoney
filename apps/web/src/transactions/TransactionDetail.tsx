@@ -425,7 +425,7 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx
     <span className="cat-wrap tw:w-full">
       <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
         {guessed && <SourceMark source={t.category_source!} />}
-        <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Choose"}</span>
+        <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
       </button>
       {picking && (
         <CategoryPicker

@@ -20,7 +20,7 @@ interface change.
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
   its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
   similar model is built without it (never cached).
-- **Read helpers** (`txquery`, `summary`, `balances`): a transaction query, or an account and dates, in; pages, totals or
+- **Read helpers** (`txquery`, `summary`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
@@ -157,6 +157,8 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - **Reset codes**: from the shell (`createResetCode`) or by the server owner for someone else (`createResetLink`,
   `reset_codes.created_by`). Only the second makes `useResetCode` remove passkeys, passwords, recovery codes and tokens.
   The person is told through `pendingResetLink` and `resets` (read from `auth_log`, which must stay).
+- `visits` (per person and household) drives what Today calls new. `recordVisit` starts a new visit only after
+  `VISIT_GAP_MS` away. The core's read helpers are passed the time and never read `users.db`.
 - A removed person keeps their `users` row (`removed_at`); `owner`, `byName` and `list` skip it, `byId` doesn't.
 - AI providers live in `users.db`, never in a household; consent stays per household, tied to the provider's `consent_epoch`. A provider's
   key never enters the event log.

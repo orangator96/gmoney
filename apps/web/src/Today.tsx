@@ -1,4 +1,5 @@
-import { money, type Account, type State } from "./api.ts";
+import { money, type Account, type InvestmentNews, type State } from "./api.ts";
+import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
 import { useCanEdit } from "./access.ts";
 import { checkedAgainstBank, offFromBank } from "./AccountsNav.tsx";
 import { daysAgo, localToday, relativeDay, showDate } from "./dates.ts";
@@ -12,7 +13,7 @@ import { cn } from "./ui/cn.ts";
  * total doesn't agree with the bank, and how fresh each bank connection and file is. The mockup's budget and
  * "coming up" cards wait for the budget engine, and "Ask about your money" for the AI features.
  */
-export function Today(p: { state: State; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean }) {
+export function Today(p: { state: State; news: InvestmentNews[]; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean }) {
   const { state } = p;
   const now = new Date();
   const failed = state.sources.filter((s) => s.last_error);
@@ -36,6 +37,8 @@ export function Today(p: { state: State; review: () => void; openAccount: (id: s
         <ReviewCard counts={state.reviewCounts} onReview={p.review} />
         <MatchCard accounts={state.accounts} openAccount={p.openAccount} />
       </section>
+
+      <InvestmentNewsCard news={p.news} openAccount={p.openAccount} />
 
       <ConnectionsCard state={state} now={now} settings={p.settings} pickFile={p.pickFile} />
     </div>

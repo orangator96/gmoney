@@ -36,6 +36,7 @@ describe("web types match the core's", () => {
     fits<web.ImportCategoryItem, core.ImportCategoryItem>();
     fits<web.ImportCategorySetting, core.ImportCategorySetting>();
     fits<web.Category, core.CategoryNode>();
+    fits<web.InvestmentNews, core.InvestmentActivity>();
     fits<web.TxList, core.TransactionList>();
     fits<web.TxQuery, core.TransactionQuery>();
     fits<web.ReviewProposal, core.ProposalView>();
