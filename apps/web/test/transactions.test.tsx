@@ -236,7 +236,7 @@ it("shows a tracking account's new rows with no category and nothing to approve,
   press("d");
   const panel = await screen.findByRole("complementary", { name: "Transaction details" });
   expect(within(panel).queryByText("Category")).toBeNull();
-  expect(panel.textContent).toContain("Nothing to review");
+  expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Remove split" }));
   await sent({ type: "categorize", id: "t2", categoryId: null });
 });
@@ -257,14 +257,12 @@ it("adds a row to a tracking account with no category field, and sends none", as
   }
 });
 
-it("says a tracking row with an open question is to review, without offering Approve", async () => {
+it("offers no Approve in the details of a tracking row with an open question", async () => {
   rows = [tx("t1", "Corner Grocer", -4512, { tracking: true, to_review: true })];
   await open();
   press("j");
   press("d");
   const panel = await screen.findByRole("complementary", { name: "Transaction details" });
-  expect(panel.textContent).toContain("To review");
-  expect(panel.textContent).not.toContain("Nothing to review");
   expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
 });
 
@@ -330,4 +328,34 @@ it("puts a transfer match and the waiting note on a line under the row, with the
   await sent({ type: "acceptSuggestion", suggestionId: "s2" });
   fireEvent.click(within(screen.getByText("Transfer? waiting").closest("div")!).getByRole("button", { name: "Not a transfer" }));
   await sent({ type: "acceptSuggestion" }, { type: "notTransfer", id: "t2" });
+});
+
+it("offers Approve in the details only while the row needs it, and shows the bank's mark there", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { approved: true, cleared: "reconciled" })];
+  await open();
+  press("j");
+  press("d");
+  const panel = within(await screen.findByRole("complementary", { name: "Transaction details" }));
+  expect(panel.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(panel.getByRole("button", { name: "Split" })).toBeTruthy();
+  expect(panel.getByRole("img", { name: "Reconciled" })).toBeTruthy();
+});
+
+it("tabs through the add row as it reads, with Memo after the category, and saves and keeps adding from its button", async () => {
+  // Wide enough for the add row: narrower, adding takes a form.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+  await open();
+  press("n");
+  const category = screen.getByRole("button", { name: "Category" });
+  const memo = screen.getByRole("textbox", { name: "Memo" });
+  category.focus();
+  fireEvent.keyDown(category, { key: "Tab" });
+  expect(document.activeElement).toBe(memo);
+  fireEvent.keyDown(memo, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(category);
+  fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "3.00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save, add another" }));
+  await sent({ type: "addTransaction", amount: -300 });
+  expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
 });
