@@ -476,6 +476,8 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
+| Renaming every row with the same bank description without asking | One description can mean two payees, so naming one odd row renamed all the usual ones (`docs/specs/2026-12-22-payee-learning/`). |
+| A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |

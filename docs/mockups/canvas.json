@@ -289,6 +289,13 @@
       "x": 45446,
       "y": 0
     },
+    "PayeeQuestion.dc.html": {
+      "h": 700,
+      "title": "Transactions: one bank name, two payees",
+      "w": 1400,
+      "x": 46786,
+      "y": 0
+    },
     "Backups.dc.html": {
       "h": 1000,
       "title": "Settings: Backups and data",
@@ -396,6 +403,7 @@
     "AmazonSplit.dc.html",
     "AmazonDetails.dc.html",
     "AmazonPhone.dc.html",
+    "PayeeQuestion.dc.html",
     "Backups.dc.html",
     "BackupsStates.dc.html"
   ],
