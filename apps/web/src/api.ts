@@ -196,7 +196,7 @@ export type HistoryBody =
   | { kind: "transfer_side_added"; otherAccount: string | null }
   | { kind: "starting_balance"; amount: number }
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
-  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name"; rulePattern?: string }
+  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string } }
   | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
@@ -213,6 +213,7 @@ export type HistoryBody =
   | { kind: "removed" }
   | { kind: "restored" }
   | { kind: "payee_set"; payee: string }
+  | { kind: "payee_restored"; payee: string }
   | { kind: "categorized"; category: string | null }
   | { kind: "category_moved"; from: string | null; to: string | null }
   | { kind: "split"; parts?: number }

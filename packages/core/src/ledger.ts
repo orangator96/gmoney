@@ -362,10 +362,6 @@ export class Ledger {
     return q.get(this.db, "SELECT * FROM accounts WHERE id = ?", id);
   }
 
-  findPayeeByAlias(description: string): Row | undefined {
-    return q.get(this.db, "SELECT p.* FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", descriptionKey(description));
-  }
-
   ensurePayee(name: string): string {
     const clean = name.trim();
     const existing = q.get(this.db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE", clean);

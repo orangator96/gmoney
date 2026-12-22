@@ -7,6 +7,7 @@ import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
+import { PayeeLookup } from "./payee-split.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
 
 export interface CategoryGuess {
@@ -30,7 +31,7 @@ export interface CategoryGuess {
  */
 export function categorize(
   ledger: Ledger,
-  input: { description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null },
+  input: { description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean },
   similar?: SimilarModel,
 ): CategoryGuess {
   const db = ledger.db;
@@ -56,7 +57,7 @@ export function categorize(
   // The merchant's history: the payee given (an alias), plus the payees gmoney named from this description,
   // today's readable name and the older style (the cleaned description itself), so a renamed name keeps its past.
   const ids = new Set<string>(input.payeeId ? [input.payeeId] : []);
-  for (const p of q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", payeeNameFromDescription(input.description), input.key)) ids.add(p.id);
+  if (!input.onePayee) for (const p of q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", payeeNameFromDescription(input.description), input.key)) ids.add(p.id);
   const d = payeeDefault(db, [...ids]);
   if (d && categoryVisible(db, d.categoryId)) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
@@ -152,28 +153,32 @@ function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
  * key (a rename), `onlyPayeeId` to one payee's rows (a category picked for that payee), `onlyAccountId` to one account's
  * (it went on budget); `skipId` leaves out the row the user just edited. Returns how many rows changed.
  */
-export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPayeeId?: string; onlyAccountId?: string; skipId?: string } = {}): number {
+export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPayeeId?: string; onlyAccountId?: string; skipId?: string; /** told each row that changed, and whether its payee did */ changed?: (id: string, payeeMoved: boolean) => void } = {}): number {
   const db = ledger.db;
   const base = "SELECT * FROM transactions WHERE deleted = 0 AND approved = 0 AND is_starting_balance = 0 AND bank_description IS NOT NULL";
   const rows = (opts.onlyPayeeId ? q.all(db, `${base} AND payee_id = ?`, opts.onlyPayeeId) : q.all(db, base)).filter(
     (t) => t.id !== opts.skipId && (!opts.onlyAccountId || t.account_id === opts.onlyAccountId) && (!opts.onlyKey || descriptionKey(t.bank_description) === opts.onlyKey),
   );
   if (!rows.length) return 0;
-  let changed = 0;
+  let count = 0;
   const similar = similarModel(ledger);
+  const payees = new PayeeLookup(ledger);
   for (const t of rows) {
     const key = descriptionKey(t.bank_description);
-    const alias = ledger.findPayeeByAlias(t.bank_description);
-    // The row's own payee counts too: one the user picked or merged into keeps its history.
-    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: alias?.id ?? t.payee_id ?? null, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id) }, similar);
+    const named = payeeSetByUser(ledger, t.id);
+    const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
+    // The row's own payee counts too: one the user picked or merged into keeps its history. On a split description a
+    // row a person named keeps it, and only one payee's history is used.
+    const payee = alias?.split && named ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
+    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split }, similar);
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
-    if (!payeeSetByUser(ledger, t.id)) {
+    if (!named) {
       const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;
-        extra.payee_by = alias ? "alias" : guess.payee ? "rule" : "name";
+        extra.payee_by = alias ? alias.by : guess.payee ? "rule" : "name";
         if (!alias && guess.payee) extra.rule_id = guess.ruleId;
       }
     }
@@ -200,8 +205,9 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
 
     if (Object.keys(patch).length) {
       ledger.updateRow("transactions", t.id, patch, "transaction.reguessed", { extra });
-      changed++;
+      opts.changed?.(t.id, "payee_id" in patch);
+      count++;
     }
   }
-  return changed;
+  return count;
 }

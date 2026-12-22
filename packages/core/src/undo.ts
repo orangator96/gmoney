@@ -51,6 +51,22 @@ export function eventStands(db: Db, entityId: string, type: string): boolean {
   return e.type === type || !!JSON.parse(e.data as string).redo;
 }
 
+/**
+ * An entity's events of these types that still stand (not undone, or redone), oldest first. Unlike `eventStands` it
+ * answers for each event, so a chain of them can be followed.
+ */
+export function standingEvents(db: Db, entityId: string, types: string[]): Row[] {
+  const undos = new Map<number, number[]>();
+  for (const u of q.all(db, "SELECT seq, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND type = 'undo.applied'", entityId)) {
+    undos.set(u.undoes, [...(undos.get(u.undoes) ?? []), u.seq]);
+  }
+  // An event stands unless an undo of it stands; a redo is the undo of that undo.
+  const stands = (seq: number): boolean => !(undos.get(seq) ?? []).some(stands);
+  return q
+    .all(db, `SELECT seq, type, data, action_id FROM events WHERE entity_id = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`, entityId, ...types)
+    .filter((e) => stands(e.seq));
+}
+
 /** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
 export function payeeSetByUser(ledger: Ledger, id: string): boolean {
   return eventStands(ledger.db, id, "transaction.payee_set");

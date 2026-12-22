@@ -12,6 +12,7 @@ import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers } from "./transfers.ts";
+import { PayeeLookup } from "./payee-split.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
 
 interface Ctx {
@@ -32,6 +33,8 @@ interface Ctx {
   behavior: Map<string, { same: number; changed: number }>;
   /** the similar-rows guesser, built the first time a row needs it and kept for the batch */
   similar?: SimilarModel;
+  /** bank description to payee; reads the rows of split descriptions once per batch */
+  lookup?: PayeeLookup;
   /** every payee's name in capitals, read once per batch and added to as the batch creates payees (resolvePayee) */
   payees?: { id: string; name: string; words: number }[];
 }
@@ -40,6 +43,10 @@ function batchPayees(ctx: Ctx) {
   return (ctx.payees ??= q
     .all(ctx.ledger.db, "SELECT id, name FROM payees WHERE name != 'Starting Balance'")
     .map((p) => { const name = String(p.name).toUpperCase(); return { id: p.id as string, name, words: name.split(" ").length }; }));
+}
+
+function batchPayeeLookup(ctx: Ctx): PayeeLookup {
+  return (ctx.lookup ??= new PayeeLookup(ctx.ledger));
 }
 
 function batchSimilar(ctx: Ctx): SimilarModel {
@@ -495,7 +502,7 @@ function reguessIfWaiting(ctx: Ctx, txId: string) {
   if (!t || t.deleted || t.approved || t.is_starting_balance || t.transfer_peer_id || t.bank_description == null) return;
   if (t.category_source != null && t.category_source !== "imported" && t.category_source !== "similar") return;
   if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", txId)) return;
-  reguessTransaction(ctx.ledger, t, batchSimilar(ctx));
+  reguessTransaction(ctx.ledger, t, batchSimilar(ctx), undefined, batchPayeeLookup(ctx));
 }
 
 /** The bank owns date, amount, description and pending. The user owns everything else. */
@@ -526,11 +533,11 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
     if (!tx.user_touched) {
       // The pending description was often truncated; re-derive payee and category from the full one.
       const key = descriptionKey(row.description);
-      const alias = ctx.ledger.findPayeeByAlias(row.description);
-      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id) }, batchSimilar(ctx));
+      const alias = batchPayeeLookup(ctx).find({ id: tx.id, description: row.description, date: row.date, amount: row.amount });
+      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split }, batchSimilar(ctx));
       const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee);
       patch.payee_id = alias?.id ?? resolved!.id;
-      extra.payee_by = alias ? "alias" : guess.payee ? "rule" : "name";
+      extra.payee_by = alias ? alias.by : guess.payee ? "rule" : "name";
       if (resolved?.created && !guess.payee) ctx.newPayees.set(resolved.id, tx.id);
       if (guess.ruleId && (guess.payee || guess.source === "rule")) extra.rule_id = guess.ruleId;
       if (guess.source === "similar" && !patch.transfer_like) extra.similar_count = guess.similarCount;
@@ -575,8 +582,8 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const { ledger } = ctx;
   const id = ledger.id();
   const transferLike = readsLikeTransfer(row.description, row.amount, accountType(ctx, accountId));
-  const alias = ledger.findPayeeByAlias(row.description);
-  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null }, batchSimilar(ctx));
+  const alias = batchPayeeLookup(ctx).find({ description: row.description, date: row.date, amount: row.amount });
+  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split }, batchSimilar(ctx));
   const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee);
   const payeeId = alias?.id ?? resolved!.id;
   if (resolved?.created && !guess.payee) ctx.newPayees.set(payeeId, id);
@@ -609,7 +616,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
       description: row.description,
       pending: row.pending ? 1 : 0,
       payee_id: payeeId,
-      payee_by: alias ? "alias" : guess.payee ? "rule" : "name",
+      payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
       category_id: category,
       category_source: category ? guess.source : null,
       category_confidence: category ? guess.confidence : null,
