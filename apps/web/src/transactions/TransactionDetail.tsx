@@ -533,6 +533,12 @@ function phrase(b: HistoryBody): string {
       return `changed the ${b.changes.map((c) => c.field).join(" and ")}`;
     case "deleted":
       return "deleted it";
+    case "order_matched":
+      return "matched to an order";
+    case "order_accepted":
+      return "kept the order match";
+    case "order_dismissed":
+      return "dismissed the order match";
     default:
       return "a change";
   }
@@ -607,6 +613,12 @@ export function sentence(e: HistoryEntry): ReactNode {
       return e.proposal === "payee_merge" ? `${you} kept them separate` : `${you} dismissed Glen's guess`;
     case "proposal_changed":
       return `${you} changed Glen's guess`;
+    case "order_matched":
+      return `Matched to order ${e.orders.join(", ")}`;
+    case "order_accepted":
+      return `${you} kept the match to order ${e.orders.join(", ")}`;
+    case "order_dismissed":
+      return `${you} dismissed the match to order ${e.orders.join(", ")}`;
     case "posted":
       return e.description ? <>Posted. The bank's description is now {mono(e.description)}</> : "Posted";
     case "bank_changed":

@@ -1,5 +1,6 @@
 import { q, type Db, type Row } from "./db.ts";
-import { refuseRetailUndo } from "./retail-orders.ts";
+import { prepareRetailUndo } from "./retail-orders.ts";
+import { releaseTransaction } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
@@ -14,7 +15,7 @@ import { applyAiCommand } from "./ai.ts";
 import { setImportCategories } from "./import-categories.ts";
 import { mergePayees } from "./payee-merge.ts";
 import { applyChanges } from "./bulk-edit.ts";
-import { acceptProposal, dismissProposals, proposeItems, settleProposals, staleReason } from "./proposals.ts";
+import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
 
 /** Apply one command. Runs inside the ledger's transaction; throws to abort. */
@@ -43,6 +44,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       let version = cmd.version;
       if (sp && !t.approved && !staleReason(ledger, sp)) {
         if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+        refuseUnfilled(sp);
         const splits = JSON.parse(String(sp.parts)).map((x: any) => ({ categoryId: x.category_id, amount: x.amount, ...(x.memo ? { memo: x.memo } : {}) }));
         version = (applyCommand(ledger, { type: "split", id: t.id, version: t.version, splits }) as { version: number }).version;
       }
@@ -624,6 +626,7 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
     }
     ledger.deleteRow("match_suggestions", s.id, "suggestion.deleted_with_account");
   }
+  for (const t of q.all(db, inAccount, a.id)) releaseTransaction(ledger, t.id);
   for (const p of q.all(db, `SELECT id FROM proposals WHERE transaction_id IN (${inAccount})`, a.id)) ledger.deleteRow("proposals", p.id, "proposal.deleted_with_account");
   for (const s of q.all(db, `SELECT id FROM splits WHERE transaction_id IN (${inAccount})`, a.id)) ledger.deleteRow("splits", s.id, "split.deleted_with_account");
   // Records of this account, and any record elsewhere that a row here had absorbed (none expected; the FK needs it gone).
@@ -643,7 +646,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const batch = q.get(db, "SELECT * FROM import_batches WHERE id = ?", batchId);
   if (!batch) throw new CommandError("Batch not found", "not_found");
   if (batch.undone) throw new CommandError("This import was already undone");
-  refuseRetailUndo(db, batchId);
+  prepareRetailUndo(ledger, batchId);
   const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
   let reverted = 0;
   let kept = 0;
@@ -680,7 +683,10 @@ function undoBatch(ledger: Ledger, batchId: string) {
   kept = keptTx.size;
   // Links made after the import (by the user, or by a later sync) aren't in this batch's events:
   // free the other side of any transfer, and close suggestions, that point at a row the undo removed.
-  for (const id of removedTx) retireLinks(ledger, id);
+  for (const id of removedTx) {
+    retireLinks(ledger, id);
+    releaseTransaction(ledger, id);
+  }
   // Rows the undo kept (the user had touched them) still count, so the restored starting balances may be off.
   for (const a of q.all(db, "SELECT DISTINCT account_id FROM transactions WHERE created_batch_id = ? OR id IN (SELECT transaction_id FROM imported_records WHERE batch_id = ?)", batchId, batchId)) {
     recomputeStartingBalance(ledger, a.account_id as string);

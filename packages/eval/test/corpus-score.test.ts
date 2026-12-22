@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeCases, household } from "@gmoney/corpus";
+import { edgeCases, household, storeOrders } from "@gmoney/corpus";
 import { headline, replay } from "../src/index.ts";
 
 // Regression guard: the import engine must stay perfect on the corpus.
@@ -24,6 +24,14 @@ describe("engine against the corpus", () => {
       const r = await replay(s, { tailDays: 7 });
       expect(perfect(headline(r.score))).toEqual(zero);
       expect(r.score.duplicateSuggestions.wrong).toBe(0);
+    });
+  }
+
+  for (const every of [1, 2, 3, 5]) {
+    it(`store orders matched with no wrong link, synced every ${every} day(s)`, async () => {
+      const r = await replay(storeOrders(), { tailDays: 7, every });
+      expect(perfect(headline(r.score))).toEqual(zero);
+      expect(r.score.orders).toEqual({ expected: 7, linked: 7, wrong: [] });
     });
   }
 

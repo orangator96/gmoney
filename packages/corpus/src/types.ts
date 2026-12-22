@@ -62,8 +62,25 @@ export interface TruthTx {
   transferPeer?: string;
   /** mixed purchase that should be split by the user */
   needsSplit?: boolean;
+  /** names of the store order items this charge or refund is for, when gmoney should be able to tell */
+  orderItems?: string[];
   /** short note on why this case is interesting */
   note?: string;
+}
+
+/** One order as a store's export gives it, in cents (the shape the core imports). */
+export interface ScenarioOrder {
+  orderRef: string;
+  date: string;
+  total: number | null;
+  tax: number | null;
+  shipping: number | null;
+  giftCard: number | null;
+  refunded: number;
+  digital: boolean;
+  cancelled: boolean;
+  items: { name: string; quantity: number; amount: number; total: number | null; shipmentRef?: string }[];
+  raw: Record<string, string>[];
 }
 
 export interface Scenario {
@@ -75,6 +92,8 @@ export interface Scenario {
   accounts: ScenarioAccount[];
   rows: SourceRow[];
   truth: TruthTx[];
+  /** store order files the user imports, each on its day */
+  orderFiles?: { availableFrom: string; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
   /** the edge cases this scenario exercises, for reporting */
   tags: string[];
 }

@@ -1,3 +1,4 @@
+import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -536,7 +537,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       // A similar-rows or imported guess never replaces Glen's model guess (its proposal stays open).
       const keepsModel = tx.category_source === "model" && (guess.source === "similar" || guess.source === "imported");
       // A tracking row gets no guess, and keeps the one stored from before.
-      if (tx.category_source !== "user" && !tx.transfer_peer_id && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id)) {
+      if (tx.category_source !== "user" && !tx.transfer_peer_id && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id) && !hasOrderSuggestion(ctx.ledger.db, tx.id)) {
         const category = patch.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
         patch.category_id = category;
         patch.category_source = category ? guess.source : null;

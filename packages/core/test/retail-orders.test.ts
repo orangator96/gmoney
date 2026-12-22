@@ -73,7 +73,7 @@ describe("importing store orders", () => {
     const tx = q.get(l.db, "SELECT id FROM transactions") as { id: string };
     q.run(
       l.db,
-      "INSERT INTO retail_charges (id, retailer, order_id, date, amount, kind, transaction_id, state, created_at, updated_at) VALUES ('c', 'amazon', ?, '2026-03-04', -3000, 'inferred', ?, 'suggested', '', '')",
+      "INSERT INTO retail_charges (id, retailer, order_id, date, amount, kind, transaction_id, state, created_at, updated_at) VALUES ('c', 'amazon', ?, '2026-03-04', -3000, 'inferred', ?, 'accepted', '', '')",
       stored(l).id as string,
       tx.id,
     );

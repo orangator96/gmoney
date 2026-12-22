@@ -82,6 +82,26 @@ interface change.
 - Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
 - `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
+**Matching orders to charges** (`retail-match.ts`; what follows a match is `retail-settle.ts`)
+- A durable subscriber, `retail-match`, after each bank or order import. `matchRetail` is exported and returns the ambiguous
+  candidates, which are not stored: when two things fit one charge, or one fits two, nothing is linked or suggested.
+- Every run plans all undecided matches afresh and changes only what differs, so a second look-alike charge takes back
+  an earlier suggestion. Accepted matches are never touched. An approved or user-categorized row still counts as a
+  candidate, so it can make a match ambiguous, but is never linked.
+- A charge is `suggested`, `accepted` or `dismissed` (only the memory that an order and a transaction don't belong
+  together); `open` is a refund a file reported that has no transaction yet. A charge over several orders has no
+  `order_id`: find its orders through `retail_charge_items` (`ordersOfCharge`, `chargesOfOrder`).
+- Anything that removes or merges a transaction, or deletes its proposals, calls `releaseTransaction` first (the foreign
+  keys require it).
+- Accepting and learning happen in the user's own action (`settleRetail`, called by `settleProposals`, also for a charge
+  with no proposal), so one Undo takes it back. `retail-settle.ts` imports no `proposals.ts`.
+- `proposeFromOrder` is the only maker of `order` proposals. They replace gmoney's guesses (never the user's), have no
+  caps, and a split may hold a part with no category, which blocks approving until filled. While one is open, re-guessing
+  and bank updates leave the row's category alone (`hasOrderSuggestion`).
+- A deleted category's learned products move with the merge, or are forgotten when there is nowhere to move them.
+- An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
+  from it was accepted.
+
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or

@@ -201,6 +201,7 @@ export type HistoryBody =
   | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
   | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; orders: string[] }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
@@ -343,7 +344,7 @@ export interface ReviewProposal {
   kind: string;
   transactionId: string | null;
   categoryPath: string | null;
-  parts: { categoryId: string; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  parts: { categoryId: string | null; categoryPath: string | null; amount: number; memo: string | null }[] | null;
   /** Rule ideas (kind "rule"): what to match, how, the payee to set, and how many existing transactions match.
    * matchType is also payee_merge's "same", "prefix" or "fuzzy". */
   pattern?: string | null;
