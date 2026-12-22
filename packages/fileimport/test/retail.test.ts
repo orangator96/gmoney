@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseRetailFile } from "../src/index.ts";
 
@@ -10,21 +10,25 @@ const read = (name: string) => parseRetailFile(fixture(name), opts)!;
 const byRef = (name: string, end: string) => read(name).orders.find((o) => o.orderRef.endsWith(end))!;
 
 /** A zip with each entry deflated, as far as the reader looks. */
-function zip(files: Record<string, Uint8Array>): Uint8Array {
+function zip(files: Record<string, Uint8Array> | [string, Uint8Array][], { method = 8, flags = 0 } = {}): Uint8Array {
   const locals: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
-  for (const [path, data] of Object.entries(files)) {
+  const list = Array.isArray(files) ? files : Object.entries(files);
+  for (const [path, data] of list) {
     const name = Buffer.from(path);
-    const packed = deflateRawSync(data);
+    const packed = method === 8 ? deflateRawSync(data) : Buffer.from(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc32(data), 14);
     local.writeUInt32LE(packed.length, 18);
     local.writeUInt16LE(name.length, 26);
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(8, 10);
+    entry.writeUInt16LE(flags, 8);
+    entry.writeUInt16LE(method, 10);
+    entry.writeUInt32LE(crc32(data), 16);
     entry.writeUInt32LE(packed.length, 20);
     entry.writeUInt16LE(name.length, 28);
     entry.writeUInt32LE(offset, 42);
@@ -35,7 +39,7 @@ function zip(files: Record<string, Uint8Array>): Uint8Array {
   const directory = Buffer.concat(central);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt16LE(list.length, 10);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
 }
@@ -50,7 +54,7 @@ describe("the extension's orders file", () => {
   it("marks digital and cancelled orders, and lists a row it can't read", () => {
     expect(byRef("extension-orders.csv", "3")).toMatchObject({ total: 799, digital: true, cancelled: false });
     expect(byRef("extension-orders.csv", "4")).toMatchObject({ total: null, digital: false, cancelled: true });
-    expect(read("extension-orders.csv").skipped).toEqual([{ line: 7, reason: "Couldn't read the order date" }]);
+    expect(read("extension-orders.csv").skipped).toEqual([{ row: 7, reason: "Couldn't read the order date (order 112-0000005-0000005)" }]);
   });
   it("keeps no recipient", () => expect(JSON.stringify(read("extension-orders.csv").orders)).not.toContain("Sam Sample"));
 });
@@ -97,6 +101,44 @@ describe("Amazon's Request Your Data files", () => {
     expect(() => parseRetailFile(zip({ "photos/a.csv": new Uint8Array(1) }), opts)).toThrow(/no Amazon order files/);
     expect(() => parseRetailFile(zip({ "Your Amazon Orders/Order History.csv": new Uint8Array(9) }).subarray(0, 40), opts)).toThrow(/damaged/);
   });
+});
+
+const text = (name: string) => new TextDecoder().decode(fixture(name));
+const bytes = (s: string) => new TextEncoder().encode(s);
+const HISTORY = "Your Amazon Orders/Order History.csv";
+
+describe("what can't be read", () => {
+  it("leaves out an order with an unreadable row, and says which", () => {
+    const file = parseRetailFile(bytes(text("zip-order-history.csv").replace("20.60", "lots")), opts)!;
+    expect(file.orders.map((o) => o.orderRef.slice(-1))).toEqual(["7", "8"]);
+    expect(file.skipped).toEqual([{ file: "Order History.csv", row: 3, reason: "Couldn't read the total amount (order 112-0000006-0000006)" }]);
+    const items = parseRetailFile(bytes(text("extension-items.csv").replace("$3.00,$6.00", "?,?")), opts)!;
+    expect(items.orders.map((o) => o.orderRef.slice(-1))).toEqual(["2"]);
+  });
+  it("refuses a zip whose columns changed, rather than finding nothing", () => {
+    const renamed = bytes(text("zip-order-history.csv").replace("Website", "Site"));
+    expect(() => parseRetailFile(zip({ [HISTORY]: renamed }), opts)).toThrow(/Order History.csv.*columns/);
+    expect(parseRetailFile(renamed, opts)).toBeNull();
+  });
+  it("refuses two files of a kind, too much data and an encrypted zip", () => {
+    const history = fixture("zip-order-history.csv");
+    expect(() => parseRetailFile(zip([[HISTORY, history], [`copy/${HISTORY}`, history]]), opts)).toThrow(/two files/);
+    const huge = new Uint8Array(80 * 1024 * 1024);
+    expect(() => parseRetailFile(zip({ [HISTORY]: huge, "Your Returns & Refunds/Refund Details.csv": huge }), opts)).toThrow(/damaged or too unusual/);
+    expect(() => parseRetailFile(zip({ [HISTORY]: history }, { flags: 1 }), opts)).toThrow(/damaged or too unusual/);
+  });
+});
+
+it("reads an uncompressed zip, and the digital list on its own", () => {
+  expect(parseRetailFile(zip({ [HISTORY]: fixture("zip-order-history.csv") }, { method: 0 }), opts)!.orders).toHaveLength(3);
+  expect(read("zip-digital-content-orders.csv")).toMatchObject({ orders: [], digitalRefs: ["D01-0000011-0000011"] });
+});
+
+it("marks an order on the digital list, and keeps only the columns it reads", () => {
+  const listed = bytes("OrderId,Product Name,Order Date\n112-0000006-0000006,Notebook,2026-04-01\n");
+  const file = parseRetailFile(zip({ [HISTORY]: fixture("zip-order-history.csv"), "Digital Content Orders.csv": listed }), opts)!;
+  expect(file.orders.map((o) => o.digital)).toEqual([true, false, false]);
+  expect(Object.keys(byRef("extension-orders.csv", "1").raw[0])).toEqual(["order id", "date", "total", "shipping", "gift", "tax", "refund"]);
 });
 
 it("leaves a bank's file alone", () => {

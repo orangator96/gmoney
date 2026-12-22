@@ -54,7 +54,8 @@ export interface RetailFile {
   refunds: RetailRefund[];
   /** Orders listed as digital (the zip's own list), which may include ones not in `orders` */
   digitalRefs: string[];
-  skipped: { line: number; reason: string }[];
+  /** What was left out. `row` counts records of that file (the header is 1); an order with an unreadable row is left out whole. */
+  skipped: { file?: string; row: number; reason: string }[];
 }
 
 export interface RetailOptions {
@@ -72,15 +73,16 @@ const SIGNATURES: [Kind, string[]][] = [
   ["extension-orders", ["orderid", "date", "total", "shipping", "gift", "tax", "refund", "payments"]],
   ["zip-orders", ["orderid", "orderdate", "unitprice", "totalamount", "orderstatus", "website", "productname"]],
   ["zip-refunds", ["orderid", "refundamount", "refunddate"]],
+  ["zip-digital", ["orderid", "orderdate", "productname"]],
 ];
 
 // The columns each reader looks at, and so all that `raw` keeps.
 const KEPT: Record<"extension-orders" | "extension-items" | "zip-orders", string[]> = {
-  "extension-orders": ["orderid", "date", "total", "shipping", "shippingrefund", "gift", "tax", "refund", "payments"],
+  "extension-orders": ["orderid", "date", "total", "shipping", "gift", "tax", "refund"],
   "extension-items": ["orderid", "orderdate", "quantity", "description", "unitprice", "totalprice", "asin"],
   "zip-orders": [
     "orderid", "orderdate", "shipdate", "unitprice", "unitpricetax", "originalquantity", "quantity", "shipmentitemsubtotal",
-    "shipmentitemsubtotaltax", "shippingcharge", "totaldiscounts", "totalamount", "paymentmethodtype", "orderstatus", "website", "asin", "productname",
+    "shippingcharge", "totaldiscounts", "totalamount", "paymentmethodtype", "orderstatus", "website", "asin", "productname",
   ],
 };
 
@@ -90,9 +92,15 @@ const ZIP_FILES: [Kind, RegExp][] = [
   ["zip-digital", /(^|\/)Digital Content Orders\.csv$/i],
 ];
 
+const ZIP_NAMES: Record<string, string> = {
+  "zip-orders": "Order History.csv",
+  "zip-refunds": "Refund Details.csv",
+  "zip-digital": "Digital Content Orders.csv",
+};
+
 interface Table {
   headers: string[];
-  rows: { line: number; get: (column: string) => string; kept: (columns: string[]) => Record<string, string> }[];
+  rows: { row: number; get: (column: string) => string; kept: (columns: string[]) => Record<string, string> }[];
 }
 
 function readTable(bytes: Uint8Array): Table | null {
@@ -105,12 +113,19 @@ function readTable(bytes: Uint8Array): Table | null {
     if (cells.length === head.length && cells.every((c, j) => norm(c) === headers[j])) return [];
     const get = (column: string) => cells[index.get(column) ?? -1] ?? "";
     const kept = (columns: string[]) => Object.fromEntries(columns.filter((c) => index.has(c)).map((c) => [head[index.get(c)!], get(c)]));
-    return [{ line: i + 2, get, kept }];
+    return [{ row: i + 2, get, kept }];
   });
   return { headers, rows };
 }
 
-const kindOf = (headers: string[]): Kind | undefined => SIGNATURES.find(([, needed]) => needed.every((n) => headers.includes(n)))?.[0];
+const has = (headers: string[], kind: Kind) => SIGNATURES.find(([k]) => k === kind)![1].every((n) => headers.includes(n));
+
+/** What a lone CSV is, by its headers. */
+function kindOf(headers: string[]): Kind | undefined {
+  const kind = SIGNATURES.find(([k]) => has(headers, k))?.[0];
+  // The order history with a column renamed must not pass for the list of digital orders.
+  return kind === "zip-digital" && headers.includes("shipmentitemsubtotal") ? undefined : kind;
+}
 
 /** A money cell: "" is null, anything unreadable is undefined. */
 function money(text: string): number | null | undefined {
@@ -135,17 +150,24 @@ function optional(text: string, what: string): number | null {
 
 const orZero = (text: string, what: string) => Math.abs(optional(text, what) ?? 0);
 
-/** Runs `read` on each row, listing the ones it can't read instead of failing the file. */
-function eachRow(table: Table, out: RetailFile, read: (row: Table["rows"][number]) => void) {
+/**
+ * Runs `read` on each row, listing the ones it can't read instead of failing the file. Returns the orders those rows
+ * belong to: what was read of them would add up to less than was charged.
+ */
+function eachRow(table: Table, out: RetailFile, read: (row: Table["rows"][number]) => void, file?: string): Set<string> {
+  const short = new Set<string>();
   for (const row of table.rows) {
     try {
       required(row.get("orderid") || null, "order number");
       read(row);
     } catch (e) {
       if (!(e instanceof Unreadable)) throw e;
-      out.skipped.push({ line: row.line, reason: e.message });
+      const ref = row.get("orderid");
+      if (ref) short.add(ref);
+      out.skipped.push({ ...(file ? { file } : {}), row: row.row, reason: ref ? `${e.message} (order ${ref})` : e.message });
     }
   }
+  return short;
 }
 
 const emptyOrder = (orderRef: string, date: string): RetailOrder => ({
@@ -175,7 +197,7 @@ function extensionOrders(table: Table, out: RetailFile) {
 
 function extensionItems(table: Table, out: RetailFile) {
   const orders = new Map<string, RetailOrder>();
-  eachRow(table, out, ({ get, kept }) => {
+  const short = eachRow(table, out, ({ get, kept }) => {
     const ref = get("orderid");
     const date = required(parseDateAs(get("orderdate"), "YMD"), "order date");
     const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
@@ -187,7 +209,7 @@ function extensionItems(table: Table, out: RetailFile) {
     order.items.push({ ...(get("asin") ? { productRef: get("asin") } : {}), name, quantity, amount, total: null });
     order.raw.push(kept(KEPT["extension-items"]));
   });
-  out.orders.push(...orders.values());
+  out.orders.push(...[...orders.values()].filter((o) => !short.has(o.orderRef)));
 }
 
 function dayIn(timeZone: string) {
@@ -204,7 +226,7 @@ function dayIn(timeZone: string) {
 function zipOrders(table: Table, out: RetailFile, day: (s: string) => string | null) {
   const orders = new Map<string, RetailOrder>();
   const giftCard = new Map<string, Set<string>>();
-  eachRow(table, out, ({ get, kept }) => {
+  const short = eachRow(table, out, ({ get, kept }) => {
     // Cancelled rows, other countries' sites and Whole Foods aren't orders to match.
     if (/^cancel/i.test(get("orderstatus"))) return;
     if (!/^amazon\.com$/i.test(get("website"))) return;
@@ -234,8 +256,9 @@ function zipOrders(table: Table, out: RetailFile, day: (s: string) => string | n
     order.shipping! += shipping;
     order.raw.push(kept(KEPT["zip-orders"]));
     giftCard.set(ref, (giftCard.get(ref) ?? new Set()).add(get("paymentmethodtype")));
-  });
+  }, "Order History.csv");
   for (const [ref, order] of orders) {
+    if (short.has(ref)) continue;
     const methods = [...giftCard.get(ref)!].join(" and ");
     const cards = new Set([...methods.matchAll(/-\s*(\d{4})\b/g)].map((m) => m[1]));
     const usedGift = /gift\s*(certificate|card)/i.test(methods);
@@ -251,7 +274,7 @@ function zipRefunds(table: Table, out: RetailFile, day: (s: string) => string | 
     const amount = Math.abs(required(money(get("refundamount")), "refund amount"));
     const date = required(day(get("refunddate")), "refund date");
     if (amount) out.refunds.push({ orderRef: get("orderid"), date, amount });
-  });
+  }, "Refund Details.csv");
 }
 
 /**
@@ -272,11 +295,14 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
   };
 
   if (looksLikeZip(bytes)) {
-    const entries = readZip(bytes, (path) => ZIP_FILES.some(([, re]) => re.test(path)));
+    const entries = readZip(bytes, (path) => ZIP_FILES.find(([, re]) => re.test(path))?.[0]);
     if (!entries.length) throw new Error("This zip has no Amazon order files in it. Add the zip from Amazon's \"Request Your Data\".");
-    for (const entry of entries) {
-      const table = readTable(entry.data);
-      if (table) read(ZIP_FILES.find(([, re]) => re.test(entry.path))![0], table);
+    for (const { kind, data } of entries) {
+      const table = readTable(data);
+      // The digital list is only read for its order numbers.
+      if (!table || !(kind === "zip-digital" ? table.headers.includes("orderid") : has(table.headers, kind)))
+        throw new Error(`"${ZIP_NAMES[kind]}" in this zip doesn't have the columns gmoney knows. Amazon may have changed its export.`);
+      read(kind, table);
     }
   } else {
     const table = readTable(bytes);

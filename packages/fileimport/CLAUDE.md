@@ -21,6 +21,9 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 - It reports what one file says. The extension's two files are halves of the same orders (totals in one, items in the
   other); joining them belongs to whoever stores them.
 - `raw` keeps only the columns read: the exports also hold names and addresses, which must never be stored.
+- An order with a row that can't be read is left out whole and listed in `skipped`: a partial total would be matched as
+  if it were the charge.
+- A zip is untrusted: only the three named files are unpacked, one of each, within one size limit (`zip.ts`).
 - `giftCard: null` means the amount isn't known, which is different from 0.
 
 **`makeDebugBundle`** (`bundle.ts`): a scrubbed, gzipped copy of a household's database. Throws `BundleError`.
