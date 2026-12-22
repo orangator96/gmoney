@@ -29,9 +29,12 @@ import-loop build (`docs/specs/2026-12-22-core-import-loop`), which moves the fi
       route takes a larger file than a bank export: the Amazon zip can pass 20 MB.
 
 ## Web
-- [ ] Mockups (made-up store orders), approved before any code: the import preview, the To review row and split editor
-      for an order, and the details panel's Order section.
-- [ ] Build them.
+- [x] Mockups (made-up store orders): the import preview, the To review row and split editor for an order, and the
+      details panel's Order section.
+- [ ] Build them from the `Amazon*` boards. The split editor keeps each part's item names as its memo when it saves,
+      its add button reads "+ Add", and an empty category reads "Uncategorized".
+- [ ] Mockup of the list of imported orders, approved before any code.
+- [ ] Build the list, with its links from the import screen and the Order section.
 
 ## Gift card account (last)
-- [ ] Mockup of the offer, then the account and its rows through the normal importer.
+- [ ] Build the approved offer (on the import preview board), then the account and its rows through the normal importer.
