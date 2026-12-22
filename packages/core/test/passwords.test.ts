@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "../src/passwords.ts";
+import { Users } from "../src/users.ts";
 
 describe("passwords", () => {
   it("hashes to a PHC argon2id string and verifies", async () => {
@@ -24,5 +25,18 @@ describe("passwords", () => {
 describe("stored hashes", () => {
   it("still verify: this one was made before hashing moved into core", async () => {
     expect(await verifyPassword("made-up password", "$argon2id$v=19$m=19456,t=2,p=1$lYZV4feslunfmvAKyQDxhQ$YfXUXPhi2eRnlpZuLn/owCPNj/SNlD2aw9cVkBs2h+Q")).toBe(true);
+  });
+});
+
+describe("the owner's password set from the shell", () => {
+  it("keeps passkeys, and fails clearly with no owner", async () => {
+    const users = Users.memory();
+    const hash = await hashPassword("made-up password");
+    expect(() => users.resetOwnerPassword(hash)).toThrow(expect.objectContaining({ code: "not_found" }));
+    const passkey = { id: "cred1", publicKey: new Uint8Array([1]), counter: 0, rpId: "localhost", label: "Laptop" };
+    const owner = users.createOwner("Alex", [], { passkey });
+    expect(users.resetOwnerPassword(hash).id).toBe(owner.id);
+    expect(users.passkeys(owner.id)).toHaveLength(1);
+    expect(users.passwordHash(owner.id)).toBe(hash);
   });
 });
