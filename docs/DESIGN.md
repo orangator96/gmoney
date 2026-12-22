@@ -479,10 +479,12 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
-| Renaming every row with the same bank description without asking | One description can mean two payees, so naming one odd row renamed all the usual ones (`docs/specs/2026-12-22-payee-learning/`). |
+| Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. "Only this one" in the toast covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
+| Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
+| Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |
 | Extend or fork Actual Budget | Its bank-sync matching needs exact amounts and ignores descriptions, and its local-first CRDT sync is built around offline use. Import and matching are the hard part, so gmoney owns that engine. Actual's MIT code stays a reference. |
 | Build on an existing open-source ledger such as GnuCash | None of them solve automated import, deduplication and transfer matching, which is where the work is. |

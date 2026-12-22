@@ -21,7 +21,7 @@ reason when it abstains.
 A new read helper, exported from `src/index.ts` and reached as `ledger.compareGuesses(id)`:
 
 ```ts
-type GuessWay = "rule" | "inflow" | "history" | "imported" | "similar" | "model";
+type GuessWay = "rule" | "inflow" | "history" | "imported" | "similar" | "model" | "order";
 interface WayResult {
   way: GuessWay;
   /** what it picks now, or null */
@@ -62,7 +62,10 @@ Rules:
    `categorize` it still stops the search, as today.
 6. **Inflow and imported** are in the list only when they have a pick or were used. Similar and model are always in it. Similar is `off` when it's
    switched off in Settings.
-7. **Model** is the row's newest category proposal, whatever became of it. No model is called and nothing leaves the machine.
+7. **Model** is the row's newest category proposal that isn't from a store order, whatever became of it. No model is called and
+   nothing leaves the machine. **Order** is the same for a store order's (`order` origin), listed only when it has a pick or was
+   used. An order's split suggestion has no one category, so it has no line. Both set `category_source = 'model'`, so `used` follows
+   the proposal that put the row's category there.
 8. The payee and imported category are worked out as `reguessWaiting` does (the alias, else the row's own payee).
 9. An empty list for a row with nothing to guess: a tracking-only account, a linked transfer, a starting balance, a deleted row, or one with
    no bank description. A row that only reads like a transfer gets the full list, though nothing but a rule is used on it.
@@ -86,7 +89,7 @@ In the details panel, after History:
   or a row with no bank description.
 - Opening it fetches the guesses and shows a box: `SourceMark`, the way's name, its pick, and "Used" (`StatusWord`, outlined) on the
   one that was used. "Hide guesses" closes it. It closes when another row is selected, and fetches again when the row's version changes.
-- Names: Rule, Money in, Last time, From the file, Similar rows, Glen.
+- Names: Rule, Money in, Last time, From the file, Similar rows, Glen, Amazon order.
 - A pick is the category's short label, with the full path in its `title`. Similar adds a second line, "94%, 12 rows".
 - No pick is quiet text: "No match", "No history", "Off", "No suggestion", "Too few approved rows" with "18 of 30" under it, "Too few similar rows" with
   "2 of 3", "Not sure enough" with "Dining out 62%, needs 80%". The numbers come from `detail`, never
