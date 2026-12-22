@@ -1,9 +1,9 @@
 import { q } from "./db.ts";
-import { applyCommand, setPayeeOn } from "./commands.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
+import { setPayeeOn } from "./set-payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
-import { CommandError, type BulkChange, type BulkResult } from "./types.ts";
+import { CommandError, type BulkChange, type BulkResult, type Command } from "./types.ts";
 
 /** At most this many transactions in one bulk change. */
 export const BULK_MAX = 500;
@@ -43,7 +43,7 @@ function check(changes: unknown): BulkChange[] {
  * take the change (a transfer or a split can't take a category). Then each row goes through the same commands the
  * Transactions screen uses, in this order: payee, category, memo, approve.
  */
-export function applyChanges(ledger: Ledger, cmd: { changes: unknown }): BulkResult {
+export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cmd: Command) => unknown): BulkResult {
   const changes = check(cmd.changes);
   const db = ledger.db;
   const skipped: { id: string; reason: string }[] = [];
@@ -99,12 +99,12 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown }): BulkRes
     }
     if (c.categoryId) {
       const r = row();
-      if (!same(r.category_id, c.categoryId.to) || r.category_source !== "user") applyCommand(ledger, { type: "categorize", id: c.id, version: r.version, categoryId: c.categoryId.to });
+      if (!same(r.category_id, c.categoryId.to) || r.category_source !== "user") run({ type: "categorize", id: c.id, version: r.version, categoryId: c.categoryId.to });
       const payeeId = row().payee_id as string | null;
       if (c.categoryId.to && payeeId) categorizedPayees.add(payeeId);
     }
-    if (c.memo) applyCommand(ledger, { type: "setMemo", id: c.id, version: row().version, memo: c.memo.to });
-    if (c.approve) applyCommand(ledger, { type: "approve", id: c.id, version: row().version });
+    if (c.memo) run({ type: "setMemo", id: c.id, version: row().version, memo: c.memo.to });
+    if (c.approve) run({ type: "approve", id: c.id, version: row().version });
   }
   return { applied: todo.length, unchanged, skipped, categorizedPayees: [...categorizedPayees] };
 }

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { openDb, q, type Db, type Row } from "./db.ts";
 import { descriptionKey } from "./payee.ts";
-import { linkTransfer, runImport } from "./importer.ts";
+import { runImport } from "./importer.ts";
+import { linkTransfer } from "./transfers.ts";
 import { applyCommand } from "./commands.ts";
 import { payeeDefaults, reguessWaiting } from "./categorize.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
@@ -10,9 +11,10 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
-import { importLabel, importedHint, listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
+import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
+import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
-import { eventStands, hasReversible } from "./undo.ts";
+import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
@@ -743,11 +745,6 @@ export type TransactionView = Row & {
   /** category_source "imported": the source's name and its own category, for the mark's tooltip */
   category_hint: { label: string; text: string } | null;
 };
-
-/** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
-export function payeeSetByUser(ledger: Ledger, id: string): boolean {
-  return eventStands(ledger.db, id, "transaction.payee_set");
-}
 
 function decorate(ledger: Ledger, t: Row): TransactionView {
   const splits = q.all(ledger.db, "SELECT s.*, c.name AS category FROM splits s LEFT JOIN categories c ON c.id = s.category_id WHERE s.transaction_id = ?", t.id);
