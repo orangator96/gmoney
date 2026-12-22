@@ -5,14 +5,14 @@ Three pull requests, in this order. Sonnet builds; Opus reviews the first two (m
 
 ## 1. Core
 
-- [ ] `undoBatch`: use the event's `pk`; `ensureStartingBalance`: ignore a deleted starting balance. A failing test first for each
+- [ ] The three guards in existing code, and `undoBatch` using the event's `pk`. A failing test first for each; the scorecard's tables stay the same
 - [ ] Types, `planHistory` and the matching, with the edge cases that need no writing
 - [ ] `importHistory`: older rows, matched rows, records, leftovers
 - [ ] Transfers, then starting balances, then aliases and the one `reguessWaiting`
-- [ ] `undoBatch` for matched rows and their splits
+- [ ] Which rows `undoBatch` keeps for a `history:` batch
 - [ ] `history.ts` lines for the new events; `historyAccounts`
 - [ ] The ten-year made-up history test (acceptance 1 to 3)
-- [ ] `packages/core/CLAUDE.md`: the interface, and the traps (never `setPayeeOn`, never `user_touched`, actor `sync`)
+- [ ] `packages/core/CLAUDE.md`: the interface, and the traps (never `setPayeeOn`, never `user_touched`, actor `sync`, what the `history:` prefix means)
 - [ ] `docs/DESIGN.md`, "Import and matching": how history import differs from the importer
 
 ## 2. File reading

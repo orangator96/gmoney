@@ -49,12 +49,13 @@ both. The amount is inflow minus outflow. Years of dates leave one format; if tw
    An imported row can't be deleted, so adding them unasked would leave the account wrong for good. Leaving out loses nothing: the
    same file can be imported again with the other answer.
 4. **Its own matching, in one pass.** The importer decides row by row and asks when unsure, which for years of overlap would mean thousands of
-   questions, because YNAB has payee names, not bank text. With both full lists in hand, pairs can be settled together. The importer isn't
-   changed, so the scorecard can't move.
+   questions, because YNAB has payee names, not bank text. With both full lists in hand, pairs can be settled together. How the importer matches doesn't change; it gains two
+   small guards (below), and the scorecard's tables must stay the same.
 5. **A transfer inside a split is taken apart** when the row is older than gmoney's history: the transfer part becomes its own row, linked to
    its other side, and the rest stays together. gmoney's splits can't hold a transfer. The imported record keeps the lines as they were.
 6. **A transfer with a category keeps the category.** YNAB allows that only between a budget and a tracking account (a mortgage payment). Linking
-   would clear it and drop years of payments from spending. Both sides are set to `transfer_state = 'declined'` and stay unlinked.
+   would clear it and drop years of payments from spending. Both sides are set to `transfer_state = 'declined'` and stay unlinked. If either is already
+   linked in gmoney or has an open transfer suggestion, that stands: neither side's state changes.
 7. **Nothing is learned from the transfers.** Rows are written under the actor `sync`, with the person in `started_by`, like every import. Under a person,
    `transfer.linked` would start linking other open suggestions by itself.
 
@@ -84,9 +85,9 @@ interface HistoryRow {
   raw: unknown;
 }
 interface HistoryPlan {
-  accounts: { older: number; matched: number; known: number; leftovers: { date: string; payee: string; amount: number }[] }[];
+  accounts: { older: number; matched: number; known: number; changed: number; leftovers: { date: string; payee: string; amount: number }[] }[];
 }
-interface HistoryResult extends HistoryPlan { batchId: string; added: number }
+interface HistoryResult extends HistoryPlan { batchId: string; added: number; summary: ImportSummary }
 ```
 
 Bad input (an unknown account or category, splits that don't add up, an amount that isn't whole cents) throws `CommandError` before anything is
@@ -94,75 +95,105 @@ written. It may import `importer.ts` for `fingerprintFor`, but never `ledger.ts`
 
 ### Sorting the rows, per account
 
-Source: `file:<origin>:<accountId>`. **Known**: rows whose fingerprint this source already has. The description in a fingerprint is the
-payee as written, and the occurrence number is counted over the whole file, in file order. Known rows are never touched again, so a later export can't undo
+A record's source is `history:<origin>:<accountId>`. The prefix `history:` is how the rest of the core tells such a record from a bank's.
+**Known**: rows whose fingerprint this source already has. It is `<origin>:` followed by `fingerprintFor` with the payee as the description, so it can never equal a
+bank row's. The occurrence number is counted over the whole file, in file order. Known rows are never touched again, so a later export can't undo
 the user's edits.
 
 The rest is matched against the account's gmoney rows, leaving out deleted, pending and starting balance rows and any row whose record from
 this source is known from this file. A pair always has the same signed amount, to the cent.
 
-1. **Alike:** at most 10 days apart and a similarity of 0.5 or more between the YNAB payee and the row's description or payee (`similarity`). Closest date first, then
+1. **Alike:** at most 10 days apart and a similarity of 0.5 or more between the YNAB payee and the row's description or payee (`similarity`, both sides through `descriptionKey` first). Closest date first, then
    the higher similarity, then the older row. Each row is used once. Transfer rows skip this step.
 2. **By count:** for what's left, group rows of one amount where each is within 3 days of a row from the other list. If a group has as many rows
-   on both sides, pair them in date order.
-3. Anything still unpaired is **older** when it's dated before the account's first bank or hand-entered row, and a **leftover** otherwise. Rows that
-   only have records from this source don't count as that first row, so an account that lives only in YNAB has no leftovers and a newer export simply adds to it.
+   on both sides, pair them in date order. The names may share nothing ("AMZN MKTP" and a store's full name), and that is accepted: both lists claim to be
+   everything in that account in those days, and only the user's own fields can come out wrong, never money.
+3. **Changed since an earlier export:** a row still unpaired, when an earlier record of this source that isn't in this file is within 10 days with the same sign and an alike payee.
+   It is always added, unapproved, with an open `duplicate` suggestion to the earlier row, whatever was chosen for leftovers. Each earlier record is used once.
+   A row deleted in YNAB, with nothing in its place, stays as it is.
+4. Anything else is **older** or a **leftover**, by the account's boundary. Older means dated before it:
+   - the account has a starting balance: `starting_balance_from`, and nothing else. It can be earlier than the first bank row, and only rows before it are taken out of the balance;
+   - otherwise: its first row with a bank record (one whose source isn't `history:`);
+   - neither: no boundary, everything is older. So an account that lives only in YNAB has no leftovers, and a newer export simply adds to it.
 
 ### Writing
 
-**Older rows**: a transaction with the YNAB payee (`ensurePayee`), category or splits, memo and cleared state; `bank_description` null; `approved = 1`;
+**Older rows**: a transaction with the YNAB payee (`ensurePayee`; null when blank), category or splits, memo and cleared state; `bank_description` null; `approved = 1`;
 `manual = 0`; `user_touched = 0`. A row with no category stays uncategorized and approved. Tracking-only accounts get no category or splits. Event
 `transaction.history_added`.
 
-**Leftovers**, when asked for: the same with `approved = 0`, plus an open `duplicate` suggestion when an unpaired row of the same amount is within 3 days.
+**Leftovers**, when asked for: the same with `approved = 0` (1 in a tracking-only account, where nothing waits for approval), plus an open `duplicate` suggestion when an unpaired row of the same amount is within 3 days.
 
-**Matched rows**: one `updateRow`, event `transaction.history_matched`, holding only the fields that change.
+**Matched rows**: `updateRow`, event `transaction.history_matched`, holding only the fields that change. Approval is decided last, after the transfers, in a second
+update of the same type.
 
 | Field | Taken from YNAB when |
 | --- | --- |
 | Payee | the user hasn't named it (`payeeSetByUser`) and it isn't a transfer |
 | Category or splits | the row has no splits, no linked transfer, isn't tracking only, and is unapproved or has no category; never over `category_source = 'user'`. A split holding a transfer is left out |
 | Memo | the row has none |
-| Approved | it has a category, splits or a linked transfer after this, no `needs_review` and no open suggestion |
+| Approved | it has a category, splits or a linked transfer by then, no `needs_review` and no open suggestion |
 
 Date, amount, bank description and cleared never change. Open proposals about a row that changed are settled (`settleProposals`).
 
 **Records**: every added or matched row gets an `imported_records` row (`external_id` null, `match_kind` `new` or `history`, `raw` as
-`{ account, lines }`, `source_category` and `category_key = origin`).
+`{ account, lines }`, `source_category` and `category_key = origin`). When a split is taken apart, every part gets a record with its own amount and the *original* row's
+fingerprint, so the row is known next time. It counts once in `older`; `added` counts transactions.
 
 **Transfers**, after all accounts: pair each row's `transferTo` with a row there that points back, the opposite amount, closest date within 7 days,
 each used once. Link the two transactions with `linkTransfer`, unless one is already linked, has splits or has a category the user set. An open transfer
-suggestion for exactly that pair is accepted; any other open suggestion on either row means no link. An older row whose other account isn't being imported gets
-`transfer_state = 'awaiting'`: it isn't spending, and since it's approved it isn't in To review.
+suggestion for exactly that pair is accepted; any other open suggestion on either row means no link. A transfer whose other side isn't
+found, for any reason (the account is skipped, a leftover left out, a matched split), keeps `transfer_state = 'none'` with `transfer_like = 1`: it pairs by itself if the other
+side arrives later. Until then it counts as uncategorized, as an unlinked transfer does today, so the result says how many there are. Not `awaiting`: every sync would look at each of them again.
 
 **Starting balances**, last, once per account:
 - The account has one: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.
 - It has none and YNAB has one: insert it with `is_starting_balance = 1`, `startingBalanceCategory`, approved, reconciled, event
-  `transaction.starting_balance`, dated the day before the first YNAB row. Its amount is YNAB's minus the posted gmoney rows dated before that first row. Set
+  `transaction.starting_balance` with `{ accountId, amount }` (the recompute reads that amount), dated the day before the first YNAB row (the opening balance itself, when there are no others). Its amount is YNAB's minus the posted gmoney rows dated before that first row. Set
   `starting_balance_from` to the first YNAB row's date with `updateRow`.
 
 **Learning the names.** For each cleaned bank description (`descriptionKey`) with at least two matched rows that all got the same YNAB payee and no alias yet,
 write the alias directly (`insertRow` into `payee_aliases`, `{ pk: "key" }`). Then call `reguessWaiting` once. Never use `setPayeeOn` here: it marks
 each row as edited and guesses again every time. No look-alike payee questions.
 
+### Guards in existing code
+
+Each comes with a test that fails first.
+
+- `applyBankUpdate` names and categorizes a row again when its description changes, unless `user_touched`. A row with a live `history:` record must be left alone the
+  same way: those are the user's choices, and the first bank copy of a YNAB row always changes its description. `user_touched` itself stays 0, or the import couldn't be undone.
+- "Entered by hand" means `manual = 1` and no record from a *bank*. `requireHandEntered`, `hand_entered` in `decorate` and the `manual` case in `findCandidates` ignore `history:`
+  records, so a matched hand-entered row can still be edited or deleted, and the bank's copy still matches and clears it.
+- `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one.
+
 ### Undo
 
-`undoBatch` puts it all back. Three things in it need fixing first, each with a test:
-- It assumes every table's key is `id`. Use the event's `pk`, or an alias makes the undo fail.
-- It skips a row that is `user_touched`, even one the user edited *before* the import. For a `transaction.history_matched` event, skip only when a person
-  changed the row after the batch. When a row is skipped, its splits from the batch stay too.
-- `ensureStartingBalance` counts a deleted starting balance as one. After an undo, a bank connected later must still be able to set it.
+`undoBatch` assumes every table's key is `id`. Use the event's `pk`, or an alias makes the undo fail. For a `history:` batch it also decides differently which rows to keep; other
+imports undo as today.
+
+- **Kept:** a row that a person changed *after* the batch (an event by a person with a later `seq`; `user_touched` alone doesn't count, since it may be older), an added row that a
+  record from another source is on (the bank has it too, and the next sync wouldn't bring it back), and the other side of a kept row the batch linked.
+- A kept row keeps everything the batch gave it: fields, splits, link and imported record. Without the record the starting balance would stop counting it.
+- Every other row goes back, through all of the batch's events on it, whatever `user_touched` says.
+- An alias changed since is kept.
+- Afterwards the starting balances are recomputed. An account that lost the batch's starting balance and has a bank balance gets one from that (`ensureStartingBalance`).
 
 New accounts and categories are made by ordinary commands before the batch, so they stay, empty, after an undo.
+
+### The batch
+
+One batch covers every account: `import_batches.source` is `history:<origin>`. Its stored summary is an `ImportSummary`, so Recent imports reads it unchanged: `received`, `created` (added),
+`autoMatched` (matched), `unchanged` (known), `duplicateSuggestions`, `transfersAutoLinked` (linked), `notes`, and 0 for the rest.
 
 ## File import: `packages/fileimport`
 
 - `src/ynab.ts`: `parseYnab(text)` returns null when the header isn't a register, otherwise accounts, rows, categories with counts, the date formats that fit and notes. Pure.
   The plan file (`Month` and `Category Group/Category` headers) throws "This is YNAB's plan. Drop in the file that ends in “Register” instead." A
   zip (`PK` at the start) throws "Unzip this file first, then drop in the one that ends in “Register”." A line with an unreadable date or amount is left out and
-  counted, as is a line of zero.
+  counted, as is a transaction of zero (a zero part inside a split is dropped after the split is put together).
 - `src/ynab-service.ts`: preview and commit, called by `FileImports` when `parseYnab` recognizes the file. No SQL of its own. `Preview` gains `ynab?: YnabPreview`, with
-  `statements` empty, `format` `"ynab"` and `ready` always false, so the dialog always opens unless every row is known (then `ready` is true and the notice says nothing is new).
+  `statements` empty, `format` `"ynab"` and `ready` always false, so the dialog always opens unless every row is known (then `ready` is true and the notice says nothing is new). Leftovers that were left out aren't known, so
+  the dialog opens again for them, on purpose.
 
 ```ts
 interface YnabPreview {
@@ -178,22 +209,22 @@ interface YnabPreview {
   categories?: Record<string, string | null> }                                             // by source text; null: no category
 ```
 
-- **Which account:** the one an earlier import used (the account name in its records' `raw`, read through a new `Ledger.historyAccounts(origin)`); else the open account
-  with the same name; else the one with the most rows of equal amount within 3 days, when that is at least 10 rows and half of the YNAB rows since that account's
+- **Which account:** the one an earlier import used (the account name in its records' `raw`, read through a new `Ledger.historyAccounts(origin)`); else the account
+  with the same name, open or closed (after an undo, a closed one it made is still there); else the one with the most rows of equal amount within 3 days, when that is at least 10 rows and half of the YNAB rows since that account's
   history starts; else a new one. An account is offered once. Two YNAB accounts sent to the same one is refused.
 - **New accounts:** type from `guessAccountType`, else checking. Tracking only when the type is investment or loan and no row has a category. Closed when the YNAB
   balance is zero and its last row is more than a year older than the file's last.
 - **Categories:** only those that rows use. An earlier answer first (`import_category_maps`, key `ynab`); then the same group and name; then one category with
   that name, ignoring case; else a new one under its group, which is made too if needed. `Inflow: Ready to Assign` and the older `Inflow: To be Budgeted` are
-  the category with the role. `Hidden Categories` become hidden, top-level categories. Names over `MAX_NAME` are cut.
+  the category with the role. `Hidden Categories` become hidden, top-level categories. Names over `MAX_NAME` are cut; one that then equals a sibling uses that sibling.
 - **Commit:** `createAccount` (then `updateAccount` for closed), `createCategory`, `setImportCategories` (key and label `ynab` / "YNAB", mode `map`), then
-  `importHistory`. No `import_profiles` row, or the app would remind them to download from YNAB again.
+  `importHistory`. It returns `{ fileName, results: [], history: { batchId, added, matched, known, changed, leftOut, unpairedTransfers } }`, from which the web writes its notice. No `import_profiles` row, or the app would remind them to download from YNAB again.
 - **Debug bundle and scrubbing:** `raw`'s new shape and the new event keys need rules. `gmoney scrub` must give an account the same made-up name in the Account column and
   after `Transfer : `, and keep `Split (1/2)`, `Starting Balance` and the Inflow categories readable.
 
 ## Server and web
 
-The routes don't change. `apps/web/src/YnabImport.tsx` is the dialog on the board, opened by `App.tsx` when a preview has `ynab`. It uses the
+The routes don't change; the commit's answer gains `history`. `apps/web/src/YnabImport.tsx` is the dialog on the board, opened by `App.tsx` when a preview has `ynab`. It uses the
 components in `src/ui` (`docs/agents/ui.md`) and the category picker the import dialog already has, plus "No category".
 
 - **Loading:** changing an account or type asks for a new preview; the numbers stay, dimmed, until it arrives. **Error:** in words above the buttons, with everything
@@ -215,17 +246,25 @@ components in `src/ui` (`docs/agents/ui.md`) and the category picker the import 
 | YNAB dated 2 days before the bank's first row, the bank's copy 1 day after it | Matched, not added as older |
 | Bank account with a starting balance | Total unchanged to the cent |
 | gmoney rows older than YNAB's first, no starting balance | The total is YNAB's opening balance plus every row since it |
+| Coverage starts 10/01, first bank row 10/10, YNAB row 10/05 | A leftover; total unchanged |
+| One early hand-entered row, no starting balance | It isn't the boundary |
+| Amount changed in YNAB between exports | One new row with a duplicate suggestion |
+| Export imported again with a taken-apart split | Nothing new |
+| Bank copy arrives for an added row | Payee, category and approval unchanged |
+| Matched hand-entered row, then the bank's copy | Editable until then; then matched and cleared |
+| Undo after a bank copy matched an added row | Row kept, total still the bank's |
+| Undo with one side of a linked pair edited | Both sides kept, still linked |
 | Matched row the user categorized, named or approved | Those fields unchanged |
 | Card payment, both sides older; one side matched, one older | Linked, no category, not counted as spending |
 | Paycheck split with a part sent to savings | Two rows that add up to the original, one linked |
 | Mortgage payment with a category, to a tracking account | Category kept, not linked |
 | Pending row of the same amount | Not matched |
-| Undo, with one row edited after the import | Everything back except that row |
+| Undo, with one row edited after the import | Everything back except that row; totals still the bank's |
 
 ## Acceptance criteria
 
 1. The table above, plus a test over a made-up ten-year history: with leftovers left out, every account that had a starting balance keeps its total, every new account
-   ends at YNAB's total, and older + matched + known + leftovers equals the rows read, for every account.
+   ends at YNAB's total, and older + matched + known + changed + leftovers equals the rows read, for every account.
 2. Undoing that import leaves every account total, category, payee, memo and approval as before, and a second import then gives the same result as the first.
 3. 20,000 rows import in under a minute on a laptop: rows, payees and records are read once per account, never per row.
 4. `pnpm typecheck` and `pnpm test` pass; the scorecard is clean and its tables are the same as `main` at `--every 1`, `2`, `3` and `5`.
