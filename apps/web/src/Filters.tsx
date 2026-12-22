@@ -91,6 +91,7 @@ function Popover(p: { title: string; align?: "left" | "right"; onClose: () => vo
   }, []);
   const key = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
+      e.preventDefault(); // so a dialog around it stays open
       e.stopPropagation();
       p.onClose();
     } else if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {

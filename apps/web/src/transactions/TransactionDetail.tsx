@@ -24,6 +24,8 @@ import type { Batch, Run } from "./types.ts";
  */
 export function TransactionDetail(p: {
   t: Tx;
+  /** On a phone it fills the screen: its own bar with the way back, and the actions in a bar at the bottom. */
+  full?: boolean;
   categories: Category[];
   /** Open accounts, offered as transfers in the category picker. */
   accounts: Account[];
@@ -88,8 +90,45 @@ export function TransactionDetail(p: {
   const heading = "tw:m-0 tw:text-xs tw:font-semibold tw:text-muted-foreground";
   const quiet = "tw:m-0 tw:text-muted-foreground";
 
+  const approvable = needsApprove(ruleRow(t, false));
+  const splittable = !starting && p.onSplit;
+  const quieter = !starting && !!description && description !== t.payee;
+  const deletable = t.hand_entered && t.cleared !== "reconciled";
+  // On a phone the keys aren't named on the buttons, and they're a finger tall.
+  const actions = (approvable || splittable) && (
+    <div className="tw:flex tw:gap-2">
+      {approvable && (
+        <Button variant="primary" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Approve" onClick={p.onApprove}>
+          Approve
+          {!p.full && (
+            <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
+              A
+            </Kbd>
+          )}
+        </Button>
+      )}
+      {splittable && (
+        <Button variant="outline" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Split" onClick={p.onSplit!}>
+          Split
+          {!p.full && <Kbd aria-hidden="true">S</Kbd>}
+        </Button>
+      )}
+    </div>
+  );
+  const close = (
+    <Button variant="icon" size="control" className={p.full ? "close tw:w-11 tw:px-0" : "close tw:-mr-2 tw:w-8 tw:px-0"} aria-label={p.full ? "Back" : "Close"} title="Close (Esc)" onClick={p.onClose}>
+      <svg className="x" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
+      <svg className="back" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </svg>
+    </Button>
+  );
+
   return (
-    <aside className="tx-detail" aria-label="Transaction details">
+    <aside className={p.full ? "tx-detail full" : "tx-detail"} aria-label="Transaction details">
+      {p.full && <div className="tw:-m-4 tw:mb-0 tw:flex tw:h-14 tw:flex-none tw:items-center tw:border-b tw:border-border tw:bg-sidebar tw:px-1">{close}</div>}
       <header className="tw:flex tw:items-start tw:gap-2">
         <div className="tw:min-w-0 tw:flex-1">
           <h2 className="tw:m-0 tw:text-xl tw:font-bold tw:[overflow-wrap:anywhere]">{payeeName(t)}</h2>
@@ -98,14 +137,7 @@ export function TransactionDetail(p: {
           </div>
         </div>
         <div className={cn("tw:text-xl tw:font-bold tw:whitespace-nowrap tw:tabular-nums", t.amount < 0 ? "tw:text-destructive" : "tw:text-success")}>{money(t.amount)}</div>
-        <Button variant="icon" size="control" className="close tw:-mr-2 tw:w-8 tw:px-0 tw:max-[640px]:-order-1 tw:max-[640px]:mr-0" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
-          <svg className="x" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-          <svg className="back" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 12H5M11 6l-6 6 6 6" />
-          </svg>
-        </Button>
+        {!p.full && close}
       </header>
 
       {gone ? (
@@ -187,43 +219,33 @@ export function TransactionDetail(p: {
           </section>
 
           {canEdit && (
-            <div className="tw:flex tw:flex-col tw:gap-2">
-              <div className="tw:flex tw:gap-2">
-                {needsApprove(ruleRow(t, false)) && (
-                  <Button variant="primary" size="control" className="tw:flex-1" aria-label="Approve" onClick={p.onApprove}>
-                    Approve
-                    <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
-                      A
-                    </Kbd>
-                  </Button>
-                )}
-                {!starting && p.onSplit && (
-                  <Button variant="outline" size="control" className="tw:flex-1" aria-label="Split" onClick={p.onSplit}>
-                    Split
-                    <Kbd aria-hidden="true">S</Kbd>
-                  </Button>
-                )}
-              </div>
-              {!starting && description && description !== t.payee && (
-                <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
-                  Use the bank's description as payee
-                </Button>
+            <>
+              {!p.full && actions}
+              {(quieter || deletable) && (
+                <div className="tw:flex tw:flex-col tw:gap-2">
+                  {quieter && (
+                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
+                      Use the bank's description as payee
+                    </Button>
+                  )}
+                  {deletable && (
+                    <Button
+                      variant="ghost"
+                      size="control"
+                      className="tw:text-destructive"
+                      onClick={async () => {
+                        // No question first: the toast offers Undo (and so does Ctrl+Z).
+                        const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${t.payee ?? "the transaction"}`);
+                        if (r) p.onClose();
+                      }}
+                    >
+                      Delete transaction
+                    </Button>
+                  )}
+                </div>
               )}
-              {t.hand_entered && t.cleared !== "reconciled" && (
-                <Button
-                  variant="ghost"
-                  size="control"
-                  className="tw:text-destructive"
-                  onClick={async () => {
-                    // No question first: the toast offers Undo (and so does Ctrl+Z).
-                    const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${t.payee ?? "the transaction"}`);
-                    if (r) p.onClose();
-                  }}
-                >
-                  Delete transaction
-                </Button>
-              )}
-            </div>
+              {p.full && actions && <div className="tw:sticky tw:-bottom-4 tw:-mx-4 tw:-mb-4 tw:mt-auto tw:border-t tw:border-border tw:bg-card tw:p-4">{actions}</div>}
+            </>
           )}
         </>
       )}
@@ -347,6 +369,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
               cancelled.current = true;
               setText(t.payee ?? "");
               setEditing(false);
+              e.preventDefault(); // a dialog around it stays open
               e.stopPropagation();
             }
           }}
@@ -473,6 +496,7 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
               e.currentTarget.blur();
             } else if (e.key === "Escape") {
               cancelled.current = true;
+              e.preventDefault(); // a dialog around it stays open
               e.stopPropagation();
               e.currentTarget.blur();
             }
