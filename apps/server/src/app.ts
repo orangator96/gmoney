@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
-import { BundleError, FileImports, ImportError, makeDebugBundle, type Choices, type DebugBundle } from "@gmoney/fileimport";
+import { BundleError, FileImports, ImportError, MAX_RETAIL_BYTES, RetailImports, makeDebugBundle, type Choices, type DebugBundle } from "@gmoney/fileimport";
 import { bodyLimit } from "hono/body-limit";
 import { AiError } from "@gmoney/ai";
 import { AI_ONLY_COMMANDS, createAiRoutes, type AiRouteOptions } from "./ai.ts";
@@ -18,6 +18,18 @@ export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|
 /** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/];
 const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
+
+const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
+
+/** The zone the client named, if it is one; the server's own otherwise. */
+function timeZoneOr(name: string | undefined): string {
+  try {
+    if (name) return new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone;
+  } catch {
+    // not a zone
+  }
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
 
 /**
  * The HTTP API over the ledger core. Apps read through GET routes and change data only
@@ -41,6 +53,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     await next();
   });
   const files = new FileImports(ledger);
+  const orderFiles = new RetailImports(ledger);
   // Once per start: rows still waiting for review pick up anything this version guesses or names better. Skipped
   // for a debug bundle, whose rows should stay as they were when it was made; a failure here never blocks the app.
   if (opts.refreshWaiting !== false) {
@@ -331,6 +344,21 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   // What each source's own categories (a file's Category column) do, with the categories its rows carry. Changing one is the setImportCategories command.
   api.get("/import/categories", (c) => c.json(ledger.listImportCategories()));
   api.get("/import/reminders", (c) => c.json(files.reminders()));
+
+  // ---------- store orders (docs/specs/2026-12-16-retail-orders) ----------
+  // Upload one order file as the request body, with its name in ?name= and the browser's time zone in ?tz=. A second
+  // file of the same export goes to the same upload with ?add=<token>. The answer previews everything uploaded so far.
+  api.post("/retail/import", bodyLimit({ maxSize: MAX_RETAIL_BYTES, onError: (c) => c.json({ error: "This file is over 100 MB, which is more than any order history should be." }, 413) }), async (c) => {
+    const name = (c.req.query("name") ?? "upload").slice(0, 200);
+    const preview = orderFiles.add(new Uint8Array(await c.req.arrayBuffer()), name, { timeZone: timeZoneOr(c.req.query("tz")), addTo: c.req.query("add") || undefined });
+    return preview ? c.json(preview) : c.json({ error: "This isn't an Amazon order file.", code: "not_orders" }, 400);
+  });
+  api.post("/retail/import/:token/commit", (c) => c.json(orderFiles.commit(c.req.param("token"), { actor: actorOf(c) })));
+  api.get("/retail/orders", (c) => {
+    const status = c.req.query("status");
+    if (status && !ORDER_STATUSES.includes(status)) return c.json({ error: `status must be one of ${ORDER_STATUSES.join(", ")}` }, 400);
+    return c.json(listRetailOrders(ledger.db, { status: status as RetailOrderStatus | undefined }));
+  });
 
   // Debug bundle: a scrubbed copy of the database for reproducing a problem. Kept in memory for 30 minutes so it
   // can be downloaded whole, or read in base64 parts by something that can only fetch text (a browser script).

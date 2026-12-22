@@ -2,6 +2,7 @@ import { categoryVisible, readyToAssignId } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
+import { CommandError, ConflictError } from "./types.ts";
 
 /**
  * What happens to an order's match after it's made: the user's choice accepts or dismisses it and teaches what the
@@ -194,28 +195,49 @@ export function releaseOrders(ledger: Ledger, orderIds: string[], opts: { forget
   });
 }
 
-/** The user dismissed an order's suggestion: unlink, and remember that these two don't go together. */
-export function dismissOrderSuggestion(ledger: Ledger, p: Row) {
+/**
+ * "These two don't go together", suggested or already accepted: unlinks, forgets what accepting it taught, and remembers
+ * the order and transaction so they're never paired again. What the user filed the row under stays.
+ */
+function unpair(ledger: Ledger, c: Row) {
   const db = ledger.db;
-  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE proposal_id = ? AND state = 'suggested'", p.id)) {
-    const orders = ordersOfCharge(db, c);
-    dropChargeItems(ledger, c.id);
-    if (c.order_id && c.kind === "inferred") {
-      ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed");
-    } else {
-      const now = ledger.now();
-      for (const orderId of orders) {
-        ledger.insertRow(
-          "retail_charges",
-          { id: ledger.id(), retailer: c.retailer, order_id: orderId, date: c.date, amount: c.amount, kind: "inferred", transaction_id: c.transaction_id, state: "dismissed", created_at: now, updated_at: now },
-          "retail.dismissed",
-        );
-      }
-      if (c.kind === "reported") ledger.updateRow("retail_charges", c.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
-      else ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
-    }
+  const orders = ordersOfCharge(db, c);
+  dropChargeItems(ledger, c.id);
+  for (const r of q.all(db, "SELECT id FROM retail_product_categories WHERE charge_id = ?", c.id)) ledger.deleteRow("retail_product_categories", r.id, "retail_product.removed");
+  if (c.order_id && c.kind === "inferred") {
+    ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed");
+    return;
   }
+  const now = ledger.now();
+  for (const orderId of orders) {
+    ledger.insertRow(
+      "retail_charges",
+      { id: ledger.id(), retailer: c.retailer, order_id: orderId, date: c.date, amount: c.amount, kind: "inferred", transaction_id: c.transaction_id, state: "dismissed", created_at: now, updated_at: now },
+      "retail.dismissed",
+    );
+  }
+  if (c.kind === "reported") ledger.updateRow("retail_charges", c.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
+  else ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
+}
+
+/** The user dismissed an order's suggestion (the proposal is already marked dismissed). */
+export function dismissOrderSuggestion(ledger: Ledger, p: Row) {
+  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE proposal_id = ? AND state = 'suggested'", p.id)) unpair(ledger, c);
   restoreGuess(ledger, p);
+}
+
+/** "Not this order": the `dismissOrderMatch` command, on a suggested or an accepted charge. */
+export function dismissOrderCharge(ledger: Ledger, chargeId: string, version: number) {
+  const db = ledger.db;
+  const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state IN ('suggested', 'accepted')", chargeId);
+  if (!c || !c.transaction_id) throw new CommandError("That order is no longer matched to this transaction", "not_found");
+  if (c.version !== version) throw new ConflictError(c);
+  const p = c.state === "suggested" && c.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", c.proposal_id) : undefined;
+  if (p) {
+    ledger.updateRow("proposals", p.id, { status: "dismissed", resolved_at: ledger.now() }, "proposal.dismissed");
+    dismissOrderSuggestion(ledger, p);
+  } else unpair(ledger, c);
+  return { transactionId: c.transaction_id as string };
 }
 
 /**

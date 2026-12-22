@@ -4,6 +4,7 @@ import { openDb, q, type Db, type Row } from "./db.ts";
 import { descriptionKey } from "./payee.ts";
 import { runImport } from "./importer.ts";
 import { subscribeRetailMatch } from "./retail-match.ts";
+import { rowOrder, transactionOrder, type TransactionOrder } from "./retail-view.ts";
 import { linkTransfer } from "./transfers.ts";
 import { applyCommand } from "./commands.ts";
 import { payeeDefaults, reguessWaiting } from "./categorize.ts";
@@ -436,7 +437,7 @@ export class Ledger {
         raw: parseJson(r.raw),
       }));
     const { entries, cut } = buildHistory(this, id);
-    return { transaction, mergedInto: into ?? null, records, history: entries, ...(cut ? { historyCut: true } : {}) };
+    return { transaction, mergedInto: into ?? null, records, history: entries, ...(cut ? { historyCut: true } : {}), order: transactionOrder(this.db, id) };
   }
 
   listTransactions(filter: TransactionQuery & { limit?: number } = {}) {
@@ -701,7 +702,7 @@ export class Ledger {
   }
 }
 
-export type TransactionDetail = TransactionDetailData<TransactionView>;
+export type TransactionDetail = TransactionDetailData<TransactionView> & { order: TransactionOrder | null };
 
 function parseJson(s: unknown): unknown | null {
   if (typeof s !== "string") return null;
@@ -750,6 +751,8 @@ export type TransactionView = Row & {
   records: Row[];
   /** category_source "imported": the source's name and its own category, for the mark's tooltip */
   category_hint: { label: string; text: string } | null;
+  /** A store order matched to this row: what was bought, and whether the match still waits for the user. */
+  store_order: { suggested: boolean; items: string[] } | null;
 };
 
 function decorate(ledger: Ledger, t: Row): TransactionView {
@@ -777,6 +780,7 @@ function decorate(ledger: Ledger, t: Row): TransactionView {
     transfer_account: peer?.account ?? null,
     records,
     category_hint: hint && hintLabel ? { label: hintLabel, text: hint.text } : null,
+    store_order: rowOrder(ledger.db, t.id),
   };
 }
 

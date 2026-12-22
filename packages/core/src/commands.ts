@@ -1,7 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
-import { dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
@@ -511,6 +511,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals":
       return dismissProposals(ledger, cmd);
+    case "dismissOrderMatch": {
+      const r = dismissOrderCharge(ledger, cmd.chargeId, cmd.version);
+      // The charge and the order are free again: either may now have one other explanation.
+      matchRetail(ledger);
+      return r;
+    }
 
     case "undoBatch":
       return undoBatch(ledger, cmd.batchId);

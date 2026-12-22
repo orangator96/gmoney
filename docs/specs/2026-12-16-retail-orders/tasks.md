@@ -32,18 +32,20 @@ Known gaps:
 - A refund's suggestion uses the product's learned category now, not the categories the purchase was approved with.
 - A refund to a gift card can't be told from one to a card until the zip's disbursement type is stored (gift card
   account).
-- A suggestion for one item with no category yet has no proposal, so there is nothing to dismiss from To review; the
-  screens need a way to unlink it.
+- A suggestion for one item with no category yet has no proposal, so it can only be taken off from the details panel
+  ("Not this order").
 
 ## Server
-- [ ] "Recent imports", in the web and the CLI, describes an order import (its summary isn't a bank import's).
-- [ ] `POST /api/retail/import`, `GET /api/retail/orders`, `order` in the transaction detail response. The import
+- [x] "Recent imports", in the web and the CLI, describes an order import (its summary isn't a bank import's).
+- [x] `dismissOrderMatch` ("Not this order"), `store_order` on rows, `order` in the detail.
+- [x] `POST /api/retail/import`, `GET /api/retail/orders`, `order` in the transaction detail response. The import
       route takes a larger file than a bank export: the Amazon zip can pass 20 MB. It still needs a size cap: one huge
       CSV cell within the parser's limits can use about 1.3 GB of memory.
 
 ## Web
 - [x] Mockups (made-up store orders): the import preview, the To review row and split editor for an order, and the
       details panel's Order section.
+- [ ] "Not this order" at the bottom of the Order section (`dismissOrderMatch`).
 - [ ] Build them from the `Amazon*` boards. The split editor keeps each part's item names as its memo when it saves,
       its add button reads "+ Add", and an empty category reads "Uncategorized". A split part from an order may have no category
       (`categoryId` null), which the row and editor show that way.

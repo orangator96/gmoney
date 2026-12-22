@@ -109,6 +109,11 @@ interface change.
   merge, or are forgotten when there is nowhere to move them.
 - Whether an order is matched is never stored: `orderMatched` works it out from accepted charges. `status` holds only
   what someone sets (`ignored`).
+- "These two don't go together" has one path (`unpair` in `retail-settle.ts`), for a dismissed order proposal and for
+  the `dismissOrderMatch` command, which also takes an accepted match off: it forgets what accepting taught, leaves
+  the row's category and splits, and runs the matcher.
+- What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
+  and each row's `store_order`. Read only.
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
   from it was accepted.
 

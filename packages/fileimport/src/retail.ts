@@ -73,20 +73,26 @@ interface Table {
 const MAX_LINES = 200_000;
 const MAX_CELLS = 3_000_000;
 const MAX_SKIPPED = 100;
+// An order file is read whole into memory, so its size and each cell's are held far below what a bank export may be.
+const MAX_CHARS = 30 * 1024 * 1024;
+const MAX_CELL = 20_000;
+const TOO_LARGE = "This order file is far larger than any order history, so it wasn't read.";
 
 const headersOf = (text: string) => (parseCsvRows(text.slice(0, 10_000), ",")[0] ?? []).map(norm);
 
 function readTable(text: string): Table | null {
+  if (text.length > MAX_CHARS) throw new Error(TOO_LARGE);
   let lines = 0;
   let cells = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\n" || c === "\r") lines++;
     else if (c !== ",") continue;
-    if (++cells > MAX_CELLS || lines > 2 * MAX_LINES) throw new Error("This order file is far larger than any order history, so it wasn't read.");
+    if (++cells > MAX_CELLS || lines > 2 * MAX_LINES) throw new Error(TOO_LARGE);
   }
   const [head, ...rest] = parseCsvRows(text, ",");
   if (!head) return null;
+  if ([head, ...rest].some((cells) => cells.some((c) => c.length > MAX_CELL))) throw new Error(TOO_LARGE);
   const headers = head.map(norm);
   const index = new Map(headers.map((h, i) => [h, i]));
   const rows = rest.flatMap((cells, i) => {

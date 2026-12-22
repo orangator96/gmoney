@@ -1,0 +1,139 @@
+// Store order files as the app takes them in (docs/specs/2026-12-16-retail-orders): stage an upload, preview what it
+// would add, then commit. The staging works like a bank file's, but keeps only what was read, never the file.
+import { importRetailOrders, previewRetailOrders, retailChargesToReview, type Ledger, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
+import { parseRetailFile, type RetailFile } from "./retail.ts";
+import { ImportError } from "./service.ts";
+import { sha } from "./values.ts";
+
+export interface RetailPreview {
+  token: string;
+  fileNames: string[];
+  /** Order dates the files cover */
+  from: string | null;
+  to: string | null;
+  added: number;
+  updated: number;
+  unchanged: number;
+  cancelled: number;
+  /** The newest few orders that weren't cancelled. `total` is the whole order, or its items' prices when no file says. */
+  newest: { date: string; items: string[]; total: number }[];
+  /** Rows of the files that couldn't be read, and orders that couldn't be stored */
+  skipped: { file?: string; row?: number; reason: string }[];
+}
+
+export interface RetailImported {
+  /** null when nothing was new */
+  batchId: string | null;
+  added: number;
+  updated: number;
+  unchanged: number;
+  cancelled: number;
+  /** Charges now waiting for the user's yes */
+  toReview: number;
+}
+
+interface Upload {
+  /** By the file's content, so adding the same one twice adds nothing */
+  files: Map<string, { name: string; parsed: RetailFile }>;
+  at: number;
+}
+
+const TTL_MS = 30 * 60_000;
+/** The zip also holds folders gmoney never reads, so it can be far larger than a bank export. */
+export const MAX_RETAIL_BYTES = 100 * 1024 * 1024;
+const MAX_UPLOADS = 5;
+const MAX_FILES = 6;
+const NEWEST = 4;
+
+const refundKey = (r: RetailRefund) => `${r.orderRef}|${r.date}|${r.amount}`;
+
+/** One input from several files. A refund two files both list counts once; one a file lists twice counts twice. */
+function combine(files: RetailFile[]): RetailInput {
+  const refunds = new Map<string, RetailRefund[]>();
+  for (const f of files) {
+    const mine = new Map<string, RetailRefund[]>();
+    for (const r of f.refunds) mine.set(refundKey(r), [...(mine.get(refundKey(r)) ?? []), r]);
+    for (const [k, list] of mine) if (list.length > (refunds.get(k)?.length ?? 0)) refunds.set(k, list);
+  }
+  return { retailer: "amazon", orders: files.flatMap((f) => f.orders), refunds: [...refunds.values()].flat() };
+}
+
+/** The files may each know half of an order: the total in one, the items in the other. */
+function newest(orders: RetailOrder[]) {
+  const byRef = new Map<string, { date: string; total: number | null; items: string[]; sum: number; cancelled: boolean }>();
+  for (const o of orders) {
+    const cur = byRef.get(o.orderRef) ?? { date: o.date, total: null, items: [], sum: 0, cancelled: false };
+    byRef.set(o.orderRef, cur);
+    cur.total ??= o.total;
+    cur.cancelled ||= o.cancelled;
+    if (o.items.length > cur.items.length) {
+      cur.items = o.items.map((i) => i.name);
+      cur.sum = o.items.reduce((s, i) => s + (i.total ?? i.amount), 0);
+    }
+  }
+  return [...byRef.values()]
+    .filter((o) => !o.cancelled)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, NEWEST)
+    .map((o) => ({ date: o.date, items: o.items, total: o.total ?? o.sum }));
+}
+
+export class RetailImports {
+  private uploads = new Map<string, Upload>();
+
+  constructor(private ledger: Ledger) {}
+
+  private get(token: string) {
+    const u = this.uploads.get(token);
+    if (!u || Date.now() - u.at > TTL_MS) throw new ImportError("That upload has expired. Drop the files in again.", "not_found");
+    return u;
+  }
+
+  /**
+   * Reads one file and previews it, together with the files already under `addTo`. Null when it isn't an order file,
+   * so it can be read as a bank file.
+   */
+  add(bytes: Uint8Array, fileName: string, opts: { timeZone: string; addTo?: string }): RetailPreview | null {
+    if (bytes.length > MAX_RETAIL_BYTES) throw new ImportError("This file is over 100 MB, which is more than any order history should be.");
+    if (!bytes.length) throw new ImportError("This file is empty.");
+    for (const [k, v] of this.uploads) if (Date.now() - v.at > TTL_MS) this.uploads.delete(k);
+    const upload = opts.addTo ? this.get(opts.addTo) : { files: new Map(), at: 0 };
+    let parsed: RetailFile | null;
+    try {
+      parsed = parseRetailFile(bytes, { timeZone: opts.timeZone });
+    } catch (e) {
+      throw new ImportError((e as Error).message);
+    }
+    if (!parsed) return null;
+    const hash = sha(Buffer.from(bytes).toString("latin1"));
+    if (!upload.files.has(hash) && upload.files.size >= MAX_FILES) throw new ImportError("That's more order files than one import takes. Import these first.");
+    upload.files.set(hash, { name: fileName, parsed });
+    upload.at = Date.now();
+    const token = opts.addTo ?? this.ledger.id();
+    this.uploads.set(token, upload);
+    while (this.uploads.size > MAX_UPLOADS) this.uploads.delete(this.uploads.keys().next().value!);
+    return this.preview(token);
+  }
+
+  preview(token: string): RetailPreview {
+    const files = [...this.get(token).files.values()];
+    const input = combine(files.map((f) => f.parsed));
+    const r = previewRetailOrders(this.ledger, input);
+    return {
+      token,
+      fileNames: files.map((f) => f.name),
+      from: r.from,
+      to: r.to,
+      ...r.orders,
+      newest: newest(input.orders),
+      skipped: [...files.flatMap((f) => f.parsed.skipped), ...r.skipped.map((s) => ({ reason: s.orderRef ? `${s.reason} (order ${s.orderRef})` : s.reason }))],
+    };
+  }
+
+  commit(token: string, opts: { actor?: string } = {}): RetailImported {
+    const files = [...this.get(token).files.values()];
+    const r = importRetailOrders(this.ledger, combine(files.map((f) => f.parsed)), { actor: opts.actor, label: files.map((f) => f.name).join(", ").slice(0, 200) });
+    this.uploads.delete(token);
+    return { batchId: r.batchId, ...r.orders, toReview: retailChargesToReview(this.ledger.db) };
+  }
+}

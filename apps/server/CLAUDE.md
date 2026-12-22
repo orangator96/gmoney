@@ -44,5 +44,9 @@ people's scripts depend on it.
 - A household whose migration needs a decision answers 503 `migration_blocked`; the others keep working.
 - `/api/ai` is the only way to change AI settings. Its provider routes act for the signed-in user.
 
+**Store orders:** `POST /api/retail/import` (and `/:token/commit`) takes order files, with its own 100 MB cap;
+`GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
+`/api/commands`).
+
 **`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.

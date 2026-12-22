@@ -377,7 +377,8 @@ async function main() {
     }
 
     case "batches": {
-      console.table(ledger.listBatches().map((b) => ({ started: b.started_at, source: b.source, created: b.summary?.created, matched: b.summary?.autoMatched, undone: !!b.undone })));
+      // An order import counts orders, not transactions.
+      console.table(ledger.listBatches().map((b) => ({ started: b.started_at, source: b.source, created: b.summary?.created, matched: b.summary?.autoMatched, orders: b.summary?.orders && `${b.summary.orders.added} new, ${b.summary.orders.updated} updated`, undone: !!b.undone })));
       return;
     }
 

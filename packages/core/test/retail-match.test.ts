@@ -537,3 +537,54 @@ describe("suggestions from orders", () => {
     expect(learned(l)).toEqual([]);
   });
 });
+
+describe("dismissOrderMatch", () => {
+  const dismiss = (l: Ledger, id: string) => {
+    const { order: o } = l.transactionDetail(id)!;
+    return l.execute({ type: "dismissOrderMatch", chargeId: o!.chargeId, version: o!.version });
+  };
+
+  it("takes back a suggestion, restores the guess, and never offers that order again", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    teach(l, "B1", home);
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    expect(tx(l, id).category_id).toBe(home);
+    dismiss(l, id);
+    expect(tx(l, id).category_id).toBeNull();
+    expect(l.transactionDetail(id)!.order).toBeNull();
+    expect(proposal(l, id)).toBeUndefined();
+    matchRetail(l);
+    expect(l.transactionDetail(id)!.order).toBeNull();
+    // Another order can still explain the charge, but now two would: the dismissed one doesn't count.
+    orders([order("112-2", 2000, [item("Kettle", 2000)])]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+  });
+
+  it("works on a suggestion of one item with no category, which has no proposal", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    expect(proposal(l, id)).toBeUndefined();
+    dismiss(l, id);
+    matchRetail(l);
+    expect(paid(l, id)).toEqual([]);
+  });
+
+  it("after approval, forgets what that taught and leaves the user's category", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: home });
+    expect(learnedCategory(l.db, "amazon", "B1")).toBe(home);
+    const { actionId } = dismiss(l, id);
+    expect(learnedCategory(l.db, "amazon", "B1")).toBeNull();
+    expect(matched(l)).toEqual([false]);
+    expect(tx(l, id).category_id).toBe(home);
+    l.execute({ type: "undoAction", actionId });
+    expect(learnedCategory(l.db, "amazon", "B1")).toBe(home);
+    expect(matched(l)).toEqual([true]);
+  });
+});
