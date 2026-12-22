@@ -673,6 +673,22 @@ describe("transfers that are decided, or wait", () => {
     expect(r.unpairedTransfers).toBe(0);
     expect(rows(chk)[0].transfer_peer_id).toBe(rows(card)[0].id);
   });
+  it("links two equal parts seen earlier to two rows, not one twice", () => {
+    const paid = () => row("2026-10-05", -10000, "Card", { splits: [{ amount: -5000, memo: null, transferTo: 1 }, { amount: -5000, memo: null, transferTo: 1 }] });
+    bring([one(chk, [paid()]), one(card, [])]);
+    const r = bring([one(chk, [paid()]), one(card, [back(), back()])]);
+    expect(r.unpairedTransfers).toBe(0);
+    expect(rows(chk).filter((t) => t.transfer_peer_id)).toHaveLength(2);
+    expect(rows(card).filter((t) => t.transfer_peer_id)).toHaveLength(2);
+  });
+
+  it("links a side seen earlier that is still awaiting its other one", () => {
+    sync(chk, [bankRow("2026-10-05", -5000, "ONLINE TRANSFER")]);
+    bring([one(chk, [out()]), one(card, [])]);
+    expect(rows(chk)[0].transfer_state).toBe("awaiting");
+    bring([one(chk, [out()]), one(card, [back()])]);
+    expect(rows(chk)[0].transfer_peer_id).toBe(rows(card)[0].id);
+  });
 });
 
 describe("an order's suggestion on a matched row", () => {
