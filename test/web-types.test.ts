@@ -1,0 +1,53 @@
+/**
+ * The web app keeps its own copies of what the server sends, since it imports no other module. Each line stops
+ * type-checking when something the server can send no longer fits the web's copy (the web may leave fields out),
+ * so the check is `pnpm typecheck`, not the test run.
+ *
+ * Only the types listed are checked. Not yet checkable: Tx, TxPage and TransactionDetail, because core types a
+ * transaction loosely (`Row & {…}`), without fields the web declares.
+ */
+import { describe, it } from "vitest";
+import type * as web from "../apps/web/src/api.ts";
+import type * as core from "../packages/core/src/index.ts";
+import type * as files from "../packages/fileimport/src/index.ts";
+import type * as auth from "../apps/web/src/auth.ts";
+
+const fits = <Web, _Core extends Web>() => {};
+type ApiLess<T> = T extends unknown ? Omit<T, "who"> : never;
+
+describe("web types match the core's", () => {
+  it("(checked by the type checker)", () => {
+    fits<web.HistoryBody, core.HistoryBody>();
+    // The server turns core's ids into `who` (and `startedBy` into `imported`).
+    fits<ApiLess<web.HistoryEntry>, core.HistoryEntry>();
+    fits<web.DetailRecord, core.DetailRecord>();
+    fits<web.FacetColumn, core.FacetColumn>();
+    fits<web.FacetOption, core.FacetOption>();
+    fits<web.SelectionRow, core.SelectionRow>();
+    fits<web.BulkResult, core.BulkResult>();
+    fits<web.SchemeNode, core.SchemeNode>();
+    fits<web.CategoryScheme, core.CategoryScheme>();
+    fits<web.Household, core.Household>();
+    fits<web.MemberRole, core.Role>();
+    fits<Omit<web.Member, "you">, core.Member>();
+    fits<auth.Role, core.Role>();
+    fits<auth.PendingInvite, core.InviteInfo>();
+    fits<auth.Removal["shared"][number], core.NeedsOwner>();
+    fits<web.ImportCategoryItem, core.ImportCategoryItem>();
+    fits<web.ImportCategorySetting, core.ImportCategorySetting>();
+    fits<web.Category, core.CategoryNode>();
+    fits<web.TxList, core.TransactionList>();
+    fits<web.TxQuery, core.TransactionQuery>();
+    fits<web.ReviewProposal, core.ProposalView>();
+    fits<web.MigrationIssue, core.MigrationIssue>();
+    fits<auth.TokenScope, core.TokenScope>();
+    fits<web.DateFormat, files.DateFormat>();
+    fits<web.AmountMapping, files.AmountMapping>();
+    fits<web.CsvMapping, files.CsvMapping>();
+    fits<web.StatementChoice, files.StatementChoice>();
+    fits<web.CategoriesPreview, files.CategoriesPreview>();
+    fits<web.StatementPreview, files.StatementPreview>();
+    fits<web.ImportPreview, files.Preview>();
+    fits<web.ImportProfile, files.ImportProfile>();
+  });
+});

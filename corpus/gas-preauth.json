@@ -1,0 +1,61 @@
+{
+  "name": "gas-preauth",
+  "description": "Gas station pre-authorizes $1.00, then posts the real amount with a new id.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00003",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-07",
+      "visibleUntil": "2026-10-08",
+      "date": "2026-10-07",
+      "amount": -100,
+      "description": "FUEL STOP #0412 SALEM",
+      "pending": true,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": null,
+      "date": "2026-10-07",
+      "amount": -4783,
+      "description": "FUEL STOP #0412 SALEM OR",
+      "pending": false,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-07",
+      "postDate": "2026-10-08",
+      "amount": -4783,
+      "payee": "Fuel Stop",
+      "category": "Gas"
+    }
+  ],
+  "tags": [
+    "pending-to-posted",
+    "preauth",
+    "amount-change"
+  ]
+}

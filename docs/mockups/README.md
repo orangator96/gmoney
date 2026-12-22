@@ -1,0 +1,64 @@
+# UX mockups
+
+The designs for gmoney's screens, one `.dc.html` file per board, plus `canvas.json`, which says where each board sits
+and what it's called. **These files are the source of truth.** The owner reviews and comments on them on a design
+canvas that is published from this folder. Never change the
+canvas without changing the files here.
+
+| Board | What it shows |
+| --- | --- |
+| `Main.dc.html` | Today: the home screen, with the sidebar of accounts grouped by type, on budget and tracking only |
+| `SidebarSpacing.dc.html` | The sidebar as built now (sizes, the bank line under an account's name) next to the earlier one, and the six-step spacing scale. The sidebar on the other boards is the earlier drawing |
+| `Transactions.dc.html` | *Replaced by `TransactionsNew`.* The transaction table: fast categorizing, approving, the review queue |
+| `TransactionsNew.dc.html`, `TransactionsNewDark.dc.html` | **Approved, not built yet** (`docs/specs/2026-12-22-transactions-look/`). The Transactions screen with the sidebar's spacing and components: the list with the details panel docked. A box means something is waiting for you: a dashed one is a guess, with the small icon the app already uses for where it came from, a solid one needs a category. A row entered by hand carries no "Entered by hand" line; the details panel says it |
+| `TransactionsNewAdd.dc.html`, `TransactionsNewAddDark.dc.html` | The same screen's review tab at full width: the add row, a question under its row, and the bar for selected rows |
+| `TransactionsNewPhone.dc.html` | The list, details and adding on a phone, light and dark |
+| `TransactionsRail.dc.html` | *Replaced by `TransactionsNew`.* The same with the sidebar collapsed to icons |
+| `TransactionsAdd.dc.html` | *Replaced by `TransactionsNew`.* Adding a transaction as a row in the table, editing a hand-entered row, and the cleared column |
+| `ClearedMarks.dc.html` | The Bank column: a word while uncleared or pending, blank once cleared (the word shows on hover, focus or the selected row), a lock when reconciled. Replaces the circles drawn on the other boards |
+| `TransactionDetail.dc.html` | *Replaced by `TransactionsNew`.* One transaction: the user's version next to what the bank sent, and its history |
+| `FindMatch.dc.html` | Finding the other side of a transfer that didn't pair on its own |
+| `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
+| `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
+| `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
+| `People.dc.html` | Settings, People (only whoever runs the server): who can sign in, inviting someone, handing the invite over by QR code, link or code, removing someone, resetting someone's sign-in |
+| `Households.dc.html` | Settings, Households: members and roles, adding people, leaving and removing, and the privacy line |
+| `Join.dc.html` | Opening an invite: a new person, opened while signed in, an invite that no longer works, typing a code, and "Start your own household" |
+| `SharingPhone.dc.html` | Handing over an invite, joining, members and starting a household at phone width |
+| `ApiTokens.dc.html` | Settings, API tokens: the list, making a token (access, households, expiry) and the copy-it-now dialog |
+| `Categories.dc.html` | Settings, Categories: the category tree, any depth, rename, hide, move and delete with a merge |
+| `AISettings.dc.html` | Settings, AI: connect a model (on your network or cloud), this computer and a local model download, a switch per feature with what it shares, the cloud consent dialog, the call log |
+| `AskGlen.dc.html` | Ask Glen: the right-hand panel opened from the top bar (welcome, an answer with a table, cited transactions and what Glen looked at, thinking, no model connected, a Not recommended model) |
+| `Budget.dc.html` | The envelope budget, with the budget style shown and changed in Settings |
+| `Phone.dc.html` | The phone layout. *Its transaction list is replaced by `TransactionsNewPhone`.* |
+| `NetWorth.dc.html` | Net worth and investments |
+| `Rebalance.dc.html` | The rebalancing module |
+| `Plan.dc.html` | Planning and forecasting |
+
+## Reading them
+
+Each file is an ordinary HTML page with inline styles, so its layout and words can be read as text. The files only
+render properly inside the design canvas (they load the canvas's own `support.js`), so there are no screenshots here
+yet.
+
+Glen's pictures are uploads on the canvas, so the files point at `/_blob/<id>` rather than at the repo:
+
+| Upload | Glen |
+| --- | --- |
+| `/_blob/71512361cd57790b5fdefe5c3360b31a` | waving (`apps/web/public/glen-wave.svg`) |
+| `/_blob/c293088b7a72f9f7adbb7ce5a06bc205` | with his books (`glen-books.svg`) |
+| `/_blob/ea34f1eefe1e4caa18a7936b6425e66e` | puzzled (`glen-puzzled.svg`) |
+
+Bank and account names are made up (Northwind, Riverstone, Riverbend, as in the test files): never put a real person's
+banks or accounts in these files.
+
+## Changing them
+
+1. Edit the files here, in a pull request like any other change, ideally together with the code that builds the
+   screen.
+2. Before publishing, check the canvas hasn't been edited by hand since the last publish: its files' sha256 (from the
+   canvas's file list) must match this folder's last published commit. If they differ, copy those edits into this
+   folder first, so a publish never overwrites them.
+3. Publish the changed files to the canvas as `project/<file name>` (a patch publish of just those files).
+
+Comments on the canvas come to Claude; the answer is a change here, then a publish.

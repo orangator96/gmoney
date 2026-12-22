@@ -1,0 +1,8 @@
+# packages/corpus: made-up banks
+
+Scenarios that say what really happened in some accounts and how a bank would have reported it each day. The scorecard and the mock
+SimpleFIN server replay them. Depends on nothing. Ready for Sonnet.
+
+- Add a scenario when a bank does something nobody has covered. Never change an existing one's truth to make the importer pass.
+- Banks, people and merchants are invented.
+- `pnpm corpus` writes the scenarios as JSON to `corpus/`. Tests: `pnpm test packages/corpus`, then `pnpm eval`.

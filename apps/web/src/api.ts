@@ -1,0 +1,894 @@
+// A small client for the ledger API. Everything that changes data goes through `command`.
+import { notifySignedOut } from "./auth.ts";
+
+export interface Account {
+  id: string;
+  name: string;
+  type: string;
+  version: number;
+  sort_order: number | null;
+  /** 1 when the account is part of the budget, 0 when it's tracking only (net worth) */
+  on_budget: number;
+  balance: number;
+  posted_balance: number;
+  bank_balance: number | null;
+  bank_balance_date: string | null;
+  unapproved: number;
+  /** 1 when a bank connection (SimpleFIN) keeps the account up to date */
+  synced: number;
+  /** When its bank connection last synced (a date or a moment), for a synced account */
+  last_sync_at?: string | null;
+  /** 1 when its bank connection's last sync failed */
+  sync_failed?: number;
+  /** 1 when files have been imported into it (an import profile exists) */
+  has_files: number;
+  last4?: string | null;
+  /** The bank's name; copied from the connection for a synced account */
+  institution?: string | null;
+  /** A kind within the type (roth_ira, mortgage...), see SUBTYPES in AccountDetailsDialog */
+  subtype?: string | null;
+  notes?: string | null;
+  opened_on?: string | null;
+  closed?: number;
+  closed_on?: string | null;
+  /** Cents */
+  credit_limit?: number | null;
+  /** Thousandths of a percent: 24.99% is 24990 */
+  interest_rate?: number | null;
+  /** Day of the month, 1 to 31 */
+  payment_due_day?: number | null;
+  created_at?: string;
+}
+
+/** One account for its details panel (GET /api/accounts/:id/detail). */
+export interface AccountDetail {
+  account: Account;
+  connections: { id: string; name: string; kind: string; last_sync_at: string | null; last_error: string | null; external_name: string | null; institution: string | null }[];
+  files: { id: string; format: string; institution: string | null; last_import_at: string | null; last_through: string | null }[];
+  transactions: number;
+  firstDate: string | null;
+  lastDate: string | null;
+  balance: number;
+}
+
+export interface ClosedAccount {
+  id: string;
+  name: string;
+  type: string;
+  version: number;
+  closed_on: string | null;
+  institution: string | null;
+  balance: number;
+}
+
+export interface Household {
+  id: string;
+  name: string;
+  autoSync: boolean;
+  createdAt: string;
+  origin?: string;
+  /** Your role in it. */
+  role?: MemberRole;
+}
+
+export type MemberRole = "owner" | "member" | "view-only";
+export interface Member {
+  userId: string;
+  name: string;
+  role: MemberRole;
+  version: number;
+  you: boolean;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  sort: number;
+  /** Its own flag. */
+  hidden: boolean;
+  /** Not hidden itself and no ancestor is hidden: the pickers list only these. */
+  visible: boolean;
+  /** 1 for top level. */
+  depth: number;
+  /** Names from the top. */
+  path: string[];
+  leaf: boolean;
+  role: string | null;
+  version: number;
+  /** Only with `GET /api/categories?usage=1`: its own rows, not its subtree's. */
+  usage?: { transactions: number; splits: number; rules: number };
+}
+
+/** A starter category tree (`GET /api/category-schemes`). */
+export interface SchemeNode {
+  name: string;
+  role?: "ready_to_assign";
+  children?: SchemeNode[];
+}
+export interface CategoryScheme {
+  id: string;
+  name: string;
+  description: string;
+  tree: SchemeNode[];
+}
+
+/** "Food › Dining out › Coffee" */
+export const categoryLabel = (c: Category) => c.path.join(" › ");
+
+/** The same, with the middle names left out when it is long: "Food › … › Coffee". Keep the full path in a `title`. */
+export function shortCategoryLabel(c: Category, max = 40): string {
+  const full = categoryLabel(c);
+  if (full.length <= max || c.path.length <= 2) return full;
+  return `${c.path[0]} › … › ${c.path[c.path.length - 1]}`;
+}
+
+export interface Split {
+  id: string;
+  category_id: string | null;
+  category: string | null;
+  amount: number;
+  memo: string | null;
+}
+
+export interface Tx {
+  id: string;
+  account_id: string;
+  account: string;
+  date: string;
+  amount: number;
+  version: number;
+  payee: string | null;
+  category_id: string | null;
+  category: string | null;
+  category_source: string | null;
+  category_confidence: number | null;
+  /** category_source "imported": the source's name and its own category, for the mark's tooltip */
+  category_hint?: { label: string; text: string } | null;
+  memo: string | null;
+  bank_description: string | null;
+  created_at: string;
+  pending: boolean;
+  approved: boolean;
+  changed_by_bank: boolean;
+  needs_review: string | null;
+  bank_conflict: Record<string, unknown> | null;
+  transfer_state: "none" | "awaiting" | "suggested" | "linked" | "declined";
+  transfer_peer_id: string | null;
+  transfer_account: string | null;
+  user_touched: boolean;
+  payee_by_user: boolean;
+  is_starting_balance: number;
+  cleared: "uncleared" | "cleared" | "reconciled";
+  manual: boolean;
+  /** Typed in by hand with no bank record: the user owns its date and amount. */
+  hand_entered: boolean;
+  splits: Split[];
+  /** In a tracking-only account: no category is shown or asked for, and being new isn't a reason to review it. */
+  tracking?: boolean;
+  /** In the To review list; on a tracking row that means something needs a decision. */
+  to_review?: boolean;
+}
+
+/** One thing a source downloaded for a transaction, as stored (the server's DetailRecord). */
+export interface DetailRecord {
+  id: string;
+  source: string;
+  sourceLabel: string;
+  externalId: string | null;
+  date: string;
+  amount: number;
+  description: string | null;
+  pending: boolean;
+  gone: boolean;
+  matchKind: string | null;
+  matchScore: number | null;
+  importedAt: string;
+  lastSeenAt: string;
+  raw: unknown | null;
+}
+
+/** One line of a transaction's history, built by the server only from recorded events. */
+export type HistoryEntry = { seq: number; at: string; by: "you" | "gmoney"; /** Someone else's name; null when it was you, or no person. */ who: string | null; /** The id of the API token that made the change, if one did. */ via: string | null } & (HistoryBody | { kind: "undone" | "redone"; items: HistoryBody[] });
+export type HistoryBody =
+  | { kind: "downloaded"; sourceLabel: string; pending?: boolean; description?: string; amount?: number; /** A person started this import; `who` names them. */ imported?: boolean }
+  | { kind: "added_by_you" }
+  | { kind: "transfer_side_added"; otherAccount: string | null }
+  | { kind: "starting_balance"; amount: number }
+  | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
+  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name"; rulePattern?: string }
+  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string } }
+  | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
+  | { kind: "payee_merged"; from: string; into: string }
+  | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "posted"; description?: string }
+  | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
+  | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
+  | { kind: "conflict_resolved"; tookBank: boolean }
+  | { kind: "matched"; sourceLabel: string; how: "fingerprint" | "auto" }
+  | { kind: "merged"; sourceLabel: string; how: "accepted" | "pending-replaced" }
+  | { kind: "record_gone"; sourceLabel: string }
+  | { kind: "pending_disappeared" }
+  | { kind: "removed" }
+  | { kind: "restored" }
+  | { kind: "payee_set"; payee: string }
+  | { kind: "categorized"; category: string | null }
+  | { kind: "category_moved"; from: string | null; to: string | null }
+  | { kind: "split"; parts?: number }
+  | { kind: "memo_set"; memo: string | null }
+  | { kind: "approved" }
+  | { kind: "transfer_linked"; otherAccount: string | null }
+  | { kind: "transfer_unlinked" }
+  | { kind: "not_transfer" }
+  | { kind: "reconciled" }
+  | { kind: "split_off" }
+  | { kind: "import_undone" }
+  | { kind: "cleared_set"; cleared: boolean }
+  | { kind: "manual_edited"; changes: { field: "date" | "amount"; before: unknown; after: unknown }[] }
+  | { kind: "deleted" };
+
+export interface TransactionDetail {
+  transaction: Tx & { deleted: boolean; manual: boolean; cleared: string };
+  mergedInto: string | null;
+  records: DetailRecord[];
+  history: HistoryEntry[];
+  historyCut?: boolean;
+}
+
+/** Which transactions a list shows (the Transactions screen's tabs). */
+export type TxList = "review" | "all" | "uncategorized" | "transfers";
+
+export interface PayeeInfo {
+  id: string;
+  name: string;
+  n: number;
+  defaultCategoryId: string | null;
+}
+
+/** What a transactions list is filtered by (the server's TransactionQuery). */
+export interface TxQuery {
+  show?: TxList;
+  accountId?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  payeeIds?: string[];
+  /** Category ids, "uncategorized", and "transfer:<accountId>". */
+  categoryIds?: string[];
+  accountIds?: string[];
+  amountDirection?: "in" | "out";
+  /** Integer cents, magnitudes. */
+  amountMin?: number;
+  amountMax?: number;
+  status?: "review" | "approved";
+  /** Only these rows (at most 50), ANDed with the rest. */
+  ids?: string[];
+}
+
+export type FacetColumn = "category" | "account" | "payee";
+export interface FacetOption {
+  id: string;
+  name?: string;
+  n: number;
+}
+
+/** The one query-string encoding the list and the facets share. */
+export function txQueryParams(query: TxQuery): URLSearchParams {
+  const qs = new URLSearchParams({ show: query.show ?? "all" });
+  if (query.accountId) qs.set("accountId", query.accountId);
+  if (query.search) qs.set("q", query.search);
+  if (query.dateFrom) qs.set("from", query.dateFrom);
+  if (query.dateTo) qs.set("to", query.dateTo);
+  for (const id of query.payeeIds ?? []) qs.append("payee", id);
+  for (const id of query.categoryIds ?? []) qs.append("category", id);
+  for (const id of query.accountIds ?? []) qs.append("account", id);
+  if (query.amountDirection) qs.set("dir", query.amountDirection);
+  if (query.amountMin !== undefined) qs.set("min", String(query.amountMin));
+  if (query.amountMax !== undefined) qs.set("max", String(query.amountMax));
+  if (query.status) qs.set("status", query.status);
+  for (const id of query.ids ?? []) qs.append("id", id);
+  return qs;
+}
+
+/** One page of a list: the rows, how many match in all, how many of those can be approved, and the server's next cursor. */
+export interface TxPage {
+  rows: Tx[];
+  total: number;
+  approvable: number;
+  next: string | null;
+}
+
+/** The facts the approve and categorize rules need about a row; resolved server-side for whole searches. */
+export interface SelectionRow {
+  id: string;
+  version: number;
+  approved: boolean;
+  changed_by_bank: boolean;
+  needs_review: string | null;
+  is_starting_balance: boolean;
+  transfer_peer_id: string | null;
+  category_id: string | null;
+  category_source: string | null;
+  has_splits: boolean;
+  in_suggestion: boolean;
+  tracking: boolean;
+}
+
+export type BatchResult = { ok: true; result: any } | { ok: false; status: 409 | 400; code?: string; error: string };
+
+/** A cursor for a loaded row, the same key the server pages by (date, created_at, id). */
+export const cursorOf = (t: Pick<Tx, "date" | "created_at" | "id">) =>
+  btoa(JSON.stringify([t.date, t.created_at, t.id])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+export interface Suggestion {
+  id: string;
+  kind: "duplicate" | "transfer";
+  score: number;
+  reasons: string[];
+  transaction: Tx;
+  other: Tx;
+}
+
+/** What the review route gives the app: the row lists (awaiting, changed by the bank, needs review) are left out. */
+export interface Review {
+  suggestions: Suggestion[];
+  unapproved: number;
+  /** Open assistant proposals; the screen shows them as Glen's guesses, not as a list of their own. */
+  proposals: ReviewProposal[];
+}
+
+export interface ReviewProposal {
+  id: string;
+  version: number;
+  kind: string;
+  transactionId: string | null;
+  categoryPath: string | null;
+  parts: { categoryId: string; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  /** Rule ideas (kind "rule"): what to match, how, the payee to set, and how many existing transactions match.
+   * matchType is also payee_merge's "same", "prefix" or "fuzzy". */
+  pattern?: string | null;
+  matchType?: string | null;
+  name?: string | null;
+  matches?: number | null;
+  reason: string | null;
+  /** payee_merge: the new payee (merged away), the existing one (kept) and how they look alike */
+  payee: string | null;
+  otherPayee: string | null;
+  origin: { kind: string; name: string; model: string | null };
+  stale: string | null;
+}
+
+export interface Source {
+  id: string;
+  kind: string;
+  name: string;
+  last_sync_at: string | null;
+  last_error: string | null;
+  account_count: number;
+}
+
+export interface FileAccount {
+  account_id: string;
+  account_name: string;
+  last_import_at: string | null;
+  last_through: string | null;
+  download_url: string | null;
+  /** 1 when a bank connection also keeps this account up to date: no file reminder needed. */
+  synced: number;
+}
+
+export type DateFormat = "YMD" | "MDY" | "DMY" | "MON_D_Y" | "D_MON_Y";
+export const DATE_FORMAT_LABELS: Record<DateFormat, string> = {
+  YMD: "2026-03-04 (year first)",
+  MDY: "03/04/2026 (month first)",
+  DMY: "04/03/2026 (day first)",
+  MON_D_Y: "Mar 4, 2026",
+  D_MON_Y: "4 Mar 2026",
+};
+
+export type AmountMapping =
+  | { mode: "signed"; column: number; outflow: "negative" | "positive" }
+  | { mode: "split"; debit: number; credit: number }
+  | { mode: "typed"; column: number; typeColumn: number; debitValues: string[] };
+
+export interface CsvMapping {
+  delimiter: string;
+  headerRow: number;
+  headers: string[];
+  date: { column: number; format: DateFormat };
+  amount: AmountMapping;
+  decimal: "." | ",";
+  description: number[];
+  memo?: number;
+  account?: number;
+  id?: number;
+  status?: number;
+  balance?: number;
+  /** Rows with a quantity here are trades inside a brokerage account and are left out */
+  quantity?: number;
+  /** The source's own category column; null is "don't read categories", undefined an older saved mapping */
+  category?: number | null;
+}
+
+export interface StatementPreview {
+  index: number;
+  account: { key: string; institution?: string; type?: string; typeWhy?: string; last4?: string; name?: string };
+  accountId: string | null;
+  accountName: string | null;
+  accountReason: string | null;
+  suggestedName: string;
+  suggestedType: string;
+  /** Why a new account gets its type, or that the chosen account's type doesn't fit the file */
+  typeNote: string | null;
+  invert: boolean;
+  review: { needed: boolean; reasons: string[] };
+  rows: number;
+  range: { start: string; end: string } | null;
+  skipped: { reason: string; count: number }[];
+  sample: { date: string; amount: number; description: string }[];
+  counts: { new: number; alreadyHave: number; possibleDuplicates: number } | null;
+}
+
+export interface ImportCategoryItem {
+  text: string;
+  count: number;
+  categoryId: string | null;
+  /** the setting has a row for it, even one that says "no guess" */
+  decided: boolean;
+}
+
+/** A CSV with a category column: what the file's own categories will do, and their pairing. mode null: not decided yet. */
+export interface CategoriesPreview {
+  key: string;
+  label: string;
+  mode: "map" | "ignore" | null;
+  version: number | null;
+  reason?: string;
+  items: ImportCategoryItem[];
+}
+
+/** Settings → Files from your bank: one per source. */
+export interface ImportCategorySetting {
+  key: string;
+  label: string;
+  mode: "map" | "ignore";
+  version: number;
+  categories: ImportCategoryItem[];
+}
+
+export interface ImportPreview {
+  token: string;
+  fileName: string;
+  format: "ofx" | "csv";
+  notes: string[];
+  ready: boolean;
+  statements: StatementPreview[];
+  categories?: CategoriesPreview;
+  csv?: { mapping: CsvMapping; mappingSource: "saved" | "detected" | "edited"; explain: string[]; dateOptions: DateFormat[]; headers: string[]; rawSample: string[][]; layout: string };
+}
+
+export interface StatementChoice {
+  accountId?: string | null;
+  newName?: string;
+  newType?: string;
+  invert?: boolean;
+  skip?: boolean;
+}
+export interface ImportChoices {
+  mapping?: CsvMapping;
+  statements?: StatementChoice[];
+  categories?: { mode: "map" | "ignore"; label?: string; map?: { sourceCategory: string; categoryId: string | null }[] };
+}
+
+export interface ImportProfile {
+  id: string;
+  format: "ofx" | "csv";
+  account_id: string;
+  account_name: string;
+  mapping: CsvMapping | null;
+  invert: boolean;
+  institution: string | null;
+  download_url: string | null;
+  last_import_at: string | null;
+  last_through: string | null;
+  version: number;
+}
+
+export interface State {
+  seq: number;
+  accounts: Account[];
+  /** Closed accounts: out of the sidebar, still named in filters and transfers, reopened in Settings */
+  closedAccounts?: ClosedAccount[];
+  categories: Category[];
+  sources: Source[];
+  fileAccounts: FileAccount[];
+  reviewCounts: Record<string, number>;
+}
+
+export interface MigrationIssue {
+  kind: "unreleased" | "newer" | "diverged";
+  versions: number[];
+  message: string;
+  env: string;
+}
+export interface MigrationInfo {
+  issues: MigrationIssue[];
+  build: { channel: "release" | "dev"; commit: string };
+}
+
+
+// ---------------------------------------------------------------- AI settings
+
+/** A model a provider lists; prices are US dollars per million tokens, present only when the provider reports them (OpenRouter). */
+export interface AiModelInfo {
+  id: string;
+  inPerM?: number;
+  outPerM?: number;
+}
+
+export interface AiProvider {
+  id: string;
+  name: string;
+  adapter: "openai" | "anthropic";
+  base_url: string;
+  location: "network" | "cloud";
+  has_key: boolean;
+  models: string[] | null;
+  prices: { input?: number; output?: number } | null;
+  limits: { callsPerDay?: number; tokensPerMonth?: number } | null;
+  version: number;
+  /** Models are set up once per server: yours, or shared with everyone by someone else. */
+  mine: boolean;
+  shared: boolean;
+  shared_by: string | null;
+  usable: boolean;
+  /** Models worth trying with this provider (cloud providers gmoney knows), with a few words on each. */
+  suggested: { model: string; why: string }[];
+}
+export interface AiFeature {
+  id: string;
+  name: string;
+  purpose: string;
+  trigger: "ask" | "auto";
+  available: boolean;
+  note: string | null;
+  manifestVersion: number;
+  dataClasses: { id: string; label: string; example: string }[];
+  enabled: boolean;
+  providerId: string | null;
+  model: string | null;
+  version: number | null;
+  consented: boolean;
+  rating: AiRating;
+  providerName: string | null;
+  providerSharedBy: string | null;
+  /** The provider was unshared or removed: the row says so, nothing is switched off. */
+  providerUnavailable: boolean;
+}
+/** How well a model suits a feature (Good, Okay, Not recommended), and where that came from. */
+export interface AiRating {
+  rating: "good" | "okay" | "not_recommended" | "unrated";
+  source: "your_run" | "benchmark_model" | "benchmark_class" | null;
+  accuracy: number | null;
+  why: string;
+  date: string | null;
+}
+export interface AiEvalMetrics {
+  cases: number;
+  passed: number;
+  accuracy: number;
+  confidentWrong: number;
+  invalid: number;
+  /** Part of invalid: questions the model didn't answer in time. Absent on older runs. */
+  timedOut?: number;
+  p50Ms: number;
+  p95Ms: number;
+  tokensIn: number;
+  tokensOut: number;
+  costPer100: number | null;
+}
+export interface AiEvalRun {
+  id: string;
+  feature: string;
+  providerId: string | null;
+  model: string;
+  location: string | null;
+  suite: string;
+  source: string;
+  startedAt: string;
+  finishedAt: string | null;
+  metrics: AiEvalMetrics;
+  gmoneyVersion: string | null;
+}
+export interface AiBenchmark {
+  class: "small" | "medium" | "large" | "fast-cloud" | "frontier-cloud";
+  provider: string;
+  model: string;
+  feature: string;
+  date: string;
+  gmoneyVersion: string;
+  metrics: Omit<AiEvalMetrics, "cases" | "passed">;
+}
+/** One transaction in a preview of Glen's proposed changes: what it is now and what it would become. */
+export interface PreviewRow {
+  id: string;
+  date: string;
+  amount: number;
+  account: string;
+  description: string | null;
+  currentPayee: string | null;
+  payee?: { from: string | null; to: string };
+  category?: { from: string | null; to: string | null; fromName: string | null; toName: string | null };
+  memo?: { from: string | null; to: string | null };
+  approve?: boolean;
+}
+export interface BulkResult {
+  applied: number;
+  unchanged: number;
+  skipped: { id: string; reason: string }[];
+}
+export interface AskAnswer {
+  text: string;
+  /** Changes Glen proposed; nothing has changed until the user applies them. */
+  changes?: { summary: string; rows: PreviewRow[] };
+  citations: string[];
+  tools: { name: string; dataClasses: string[] }[];
+  model: string;
+  location: "network" | "cloud";
+}
+export interface AiState {
+  providers: AiProvider[];
+  features: AiFeature[];
+  neverSent: string[];
+  settings: Record<string, string>;
+  serverOwner: boolean;
+}
+export interface AiProviderUsage {
+  usage: { household: string; day: string; calls: number; tokensIn: number; tokensOut: number }[];
+  today: { callsToday: number; tokensMonth: number };
+}
+export interface AiCall {
+  id: string;
+  feature: string;
+  provider_id: string | null;
+  model: string | null;
+  location: string | null;
+  started_at: string;
+  duration_ms: number | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost_estimate: number | null;
+  status: string;
+  error: string | null;
+  data_classes: string[];
+  has_body: boolean;
+  request_body?: string | null;
+  response_body?: string | null;
+  body_expires_at?: string | null;
+}
+export interface AiHardware {
+  memoryBytes: number;
+  cores: number;
+  cpuModel: string | null;
+  gpu: boolean | null;
+  class: "cloud" | "small" | "medium" | "large";
+  /** Fits in memory but runs too slowly to be useful (no graphics card, few cores). */
+  tooSlow: boolean;
+  advice: string;
+  suggested: { name: string; approxBytes: number } | null;
+  /** The suggested model is already in Ollama. */
+  suggestedInstalled: boolean;
+  installed: string[] | null;
+  /** Ollama runs outside gmoney's container, on hardware these numbers may not describe. */
+  ollamaElsewhere: boolean;
+  ollama: { baseUrl: string; version: string } | null;
+}
+export interface AiSpeed {
+  ok: boolean;
+  tokensPerSecond: number | null;
+  seconds: number;
+  message: string;
+  model: string;
+  verdict: { level: "fast" | "slow" | "too_slow"; message: string } | null;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public body: any) {
+    super(message);
+  }
+}
+
+// A 403 for your role means it changed under the open app (made view-only, say): the app reads it again.
+const refusals = new Set<() => void>();
+export const onRefused = (fn: () => void) => (refusals.add(fn), () => void refusals.delete(fn));
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && body.code === "signed_out") notifySignedOut();
+    if (res.status === 403 && (body.code === "view_only" || body.code === "owner_only")) refusals.forEach((fn) => fn());
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+  }
+  return body as T;
+}
+
+export const api = {
+  ai: () => call<AiState>("/ai"),
+  setAiProviderShared: (id: string, shared: boolean) => call<AiState>(`/ai/providers/${id}/share`, { method: "PATCH", body: JSON.stringify({ shared }) }),
+  aiProviderUsage: (id: string) => call<AiProviderUsage>(`/ai/providers/${id}/usage`),
+  saveAiProvider: (body: Record<string, unknown>, id?: string) => call<AiState & { id: string }>(id ? `/ai/providers/${id}` : "/ai/providers", { method: id ? "PATCH" : "POST", body: JSON.stringify(body) }),
+  deleteAiProvider: (id: string) => call<AiState>(`/ai/providers/${id}`, { method: "DELETE" }),
+  testAiProvider: (id: string, model?: string) => call<{ ok: boolean; message: string; models: string[]; location: string; model?: string; ratings?: Record<string, AiRating> }>(`/ai/providers/${id}/test`, { method: "POST", body: JSON.stringify({ model }) }),
+  setAiFeature: (id: string, body: Record<string, unknown>) => call<AiState>(`/ai/features/${id}`, { method: "POST", body: JSON.stringify(body) }),
+  aiPreview: (id: string) => call<{ request: unknown | null; note: string | null; dataClasses: string[] }>(`/ai/features/${id}/preview`),
+  aiCalls: (before?: string) => call<AiCall[]>(`/ai/calls?limit=20${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  aiCall: (id: string) => call<AiCall>(`/ai/calls/${id}`),
+  setLocalAi: (key: "similar_guess" | "lookalike_payees", on: boolean) => call<AiState>("/ai/settings", { method: "PATCH", body: JSON.stringify({ [key]: on }) }),
+  setAiRetention: (days: number) => call<AiState>("/ai/settings", { method: "PATCH", body: JSON.stringify({ log_retention_days: days }) }),
+  stopAiEval: () => call<{ ok: true }>("/ai/evals/running", { method: "DELETE" }),
+  aiEvals: () => call<{ runs: AiEvalRun[]; benchmarks: { version: number; results: AiBenchmark[] } }>("/ai/evals"),
+  aiHardware: () => call<AiHardware>("/ai/hardware"),
+  aiModels: (id: string) => call<{ models: string[]; info: AiModelInfo[] }>(`/ai/providers/${id}/models`),
+  aiProviderSpeed: (id: string, model: string) => call<AiSpeed>(`/ai/providers/${id}/speed`, { method: "POST", body: JSON.stringify({ model }) }),
+  state: () => call<State>("/state"),
+  /** A page of the list, or with `through` everything from the top down to that row's cursor. */
+  transactions: (query: TxQuery, page: { cursor?: string; through?: string; limit?: number } = {}) => {
+    const qs = txQueryParams(query);
+    if (page.cursor) qs.set("cursor", page.cursor);
+    if (page.through) qs.set("through", page.through);
+    if (page.limit) qs.set("limit", String(page.limit));
+    return call<TxPage>(`/transactions?${qs}`);
+  },
+  /** The tree with how much each category's own rows use it (for the delete dialog). */
+  categoryUsage: () => call<Category[]>("/categories?usage=1"),
+  /** The starter schemes. */
+  categorySchemes: () => call<CategoryScheme[]>("/category-schemes"),
+  /** Every payee with its row count and the category of its latest categorized row. */
+  payees: () => call<PayeeInfo[]>("/payees"),
+  /** One account for its details panel: every field, its connections and file imports. 404 when it doesn't exist. */
+  accountDetail: (id: string) => call<AccountDetail>(`/accounts/${encodeURIComponent(id)}/detail`),
+  /** The row, what each source downloaded for it, and its history. 404 when the row doesn't exist. */
+  transactionDetail: (id: string) => call<TransactionDetail>(`/transactions/${encodeURIComponent(id)}/detail`),
+  /** The options of one column's filter with counts, within everything else in the query. */
+  facets: (column: FacetColumn, query: TxQuery) => {
+    const qs = txQueryParams(query);
+    qs.set("column", column);
+    return call<{ options: FacetOption[] }>(`/transactions/facets?${qs}`);
+  },
+  /** The rows a query holds right now minus the unchecked ones; 409 `selection_changed` when `expected` is off. */
+  resolveSelection: (query: TxQuery, except: string[], expected?: number) =>
+    call<{ rows: SelectionRow[] }>("/transactions/resolve", { method: "POST", body: JSON.stringify({ query, except, expected }) }),
+  /** `actionId` groups commands into one user action for undo (the x-gmoney-action header); `undoable` says there is something to undo. */
+  commandBatch: (commands: Record<string, unknown>[], actionId?: string) =>
+    call<{ seq: number; results: BatchResult[]; actionId: string; undoable: boolean }>("/commands/batch", {
+      method: "POST",
+      body: JSON.stringify({ commands }),
+      headers: actionId ? { "x-gmoney-action": actionId } : {},
+    }),
+  transactionCounts: (accountId?: string) => call<{ review: number; uncategorized: number }>(`/transactions/counts${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`),
+  review: () => call<Review>("/review?rows=0"),
+  batches: () => call<any[]>("/batches"),
+  migration: () => call<MigrationInfo>("/migration"),
+  acceptMigration: (accept: MigrationIssue["kind"][]) => call<{ ok: true }>("/migration", { method: "POST", body: JSON.stringify({ accept }) }),
+  /** `current` is null, with an empty list, for someone who is in no household yet. */
+  households: () => call<{ current: string | null; households: Household[] }>("/households"),
+  switchHousehold: (id: string) => call<{ ok: true }>("/households/switch", { method: "POST", body: JSON.stringify({ id }) }),
+  newHousehold: (name: string) => call<Household>("/households", { method: "POST", body: JSON.stringify({ name }) }),
+  cloneHousehold: (id: string, name: string, includeConnections: boolean) =>
+    call<Household>(`/households/${id}/clone`, { method: "POST", body: JSON.stringify({ name, includeConnections }) }),
+  openBundle: (file: File, name: string) => call<Household>(`/households/bundle?name=${encodeURIComponent(name)}`, { method: "POST", body: file }),
+  updateHousehold: (id: string, patch: { name?: string; autoSync?: boolean }) => call<Household>(`/households/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  removeHousehold: (id: string) => call<{ ok: true }>(`/households/${id}`, { method: "DELETE" }),
+  members: (id: string) => call<Member[]>(`/households/${id}/members`),
+  addMember: (id: string, who: { userId: string } | { name: string }, role: MemberRole) => call(`/households/${id}/members`, { method: "POST", body: JSON.stringify({ ...who, role }) }),
+  setRole: (id: string, userId: string, role: MemberRole, version: number) => call(`/households/${id}/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify({ role, version }) }),
+  /** Also how you leave, with your own id. */
+  removeMember: (id: string, userId: string) => call(`/households/${id}/members/${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  debugBundle: (keepAmounts = false) =>
+    call<{ id: string; fileName: string; bytes: number; sha256: string; parts: number; report: string[]; download: string }>(`/debug-bundle${keepAmounts ? "?amounts=keep" : ""}`, { method: "POST" }),
+  command: (cmd: Record<string, unknown>, actionId?: string) =>
+    call<{ seq: number; result: any; actionId: string; undoable: boolean }>("/commands", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+      headers: actionId ? { "x-gmoney-action": actionId } : {},
+    }),
+  /** Undo one action; undoing the action this returns is the redo. 409 `undo_conflict` (with `changed`) or `already_undone`. */
+  undoAction: (actionId: string) =>
+    call<{ seq: number; result: { undone: number }; actionId: string; undoable: boolean }>("/commands", { method: "POST", body: JSON.stringify({ type: "undoAction", actionId }) }),
+  connect: (setupToken: string) => call<any>("/sources/simplefin", { method: "POST", body: JSON.stringify({ setupToken }) }),
+  sync: (id: string, body: Record<string, unknown> = {}) => call<any>(`/sources/${id}/sync`, { method: "POST", body: JSON.stringify(body) }),
+  undoBatch: (id: string) => call<any>(`/batches/${id}/undo`, { method: "POST" }),
+  uploadFile: async (file: File) => {
+    const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401 && body.code === "signed_out") notifySignedOut();
+      if (res.status === 403 && (body.code === "view_only" || body.code === "owner_only")) refusals.forEach((fn) => fn());
+      throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+    }
+    return body as ImportPreview;
+  },
+  previewImport: (token: string, choices: ImportChoices) => call<ImportPreview>(`/import/${token}/preview`, { method: "POST", body: JSON.stringify(choices) }),
+  commitImport: (token: string, choices: ImportChoices = {}) => call<{ fileName: string; results: { accountId: string; accountName: string; summary: any }[] }>(`/import/${token}/commit`, { method: "POST", body: JSON.stringify(choices) }),
+  importCategories: () => call<ImportCategorySetting[]>("/import/categories"),
+  importProfiles: () => call<ImportProfile[]>("/import/profiles"),
+  updateImportProfile: (id: string, body: { version: number; mapping?: CsvMapping; invert?: boolean; downloadUrl?: string | null; reapply?: boolean }) =>
+    call<{ reapplied: any }>(`/import/profiles/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteImportProfile: (id: string) => call<any>(`/import/profiles/${id}`, { method: "DELETE" }),
+};
+
+/** Live updates: the server streams the latest sequence number after every commit. */
+export function subscribe(onSeq: (seq: number) => void) {
+  let es: EventSource | null = null;
+  let closed = false;
+  const open = () => {
+    es = new EventSource("/api/stream");
+    es.addEventListener("seq", (e) => onSeq(Number((e as MessageEvent).data)));
+    es.onerror = () => {
+      es?.close();
+      if (!closed) setTimeout(open, 3000);
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    es?.close();
+  };
+}
+
+export const money = (cents: number) =>
+  (cents < 0 ? "−" : "") + "$" + (Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** A count with its thousands separators: 1,234. */
+export const num = (n: number) => n.toLocaleString("en-US");
+
+/** Whole dollars, for the sidebar's glanceable totals ("$6,120"); the exact amount goes in a tooltip. */
+export const dollars = (cents: number) => {
+  const d = Math.round(Math.abs(cents) / 100);
+  return (cents < 0 && d > 0 ? "−" : "") + "$" + d.toLocaleString("en-US");
+};
+
+/** "-12.34" or "12.34" typed by a user -> cents with the given sign. */
+export function parseMoney(text: string): number | null {
+  const s = text.replace(/[$,\s]/g, "").replace("−", "-");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+
+/**
+ * A POST whose answer is a stream of server-sent events (Ask Glen's steps and answer, an eval's progress). A refusal
+ * before the stream starts (the feature is off, no model) arrives as an ordinary error with its `code`.
+ */
+export async function postEvents(path: string, body: unknown, onEvent: (type: string, data: any) => void, signal?: AbortSignal): Promise<void> {
+  return readEvents(await fetch(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
+}
+
+/** A GET whose answer is a stream of server-sent events; 204 (nothing to follow) reads as an empty stream. */
+export async function getEvents(path: string, onEvent: (type: string, data: any) => void, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`/api${path}`, { signal });
+  if (res.status === 204) return;
+  return readEvents(res, onEvent);
+}
+
+async function readEvents(res: Response, onEvent: (type: string, data: any) => void): Promise<void> {
+  if (!res.ok || !res.body) {
+    const b = await res.json().catch(() => ({}));
+    throw new ApiError(b.error ?? `HTTP ${res.status}`, res.status, b);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const events = buf.split("\n\n");
+    buf = events.pop() ?? "";
+    for (const ev of events) {
+      const type = /^event: (.*)$/m.exec(ev)?.[1];
+      const data = /^data: (.*)$/m.exec(ev)?.[1];
+      if (type && data) onEvent(type, JSON.parse(data));
+    }
+  }
+}

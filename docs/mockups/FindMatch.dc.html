@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Find the other side of a transfer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.c{display:flex;gap:12px;align-items:flex-start;border:1px solid #e4dccb;border-radius:12px;padding:12px 14px;background:#fff}
+.c input{margin-top:3px;width:18px;height:18px;accent-color:#1f4d3f}
+</style>
+</helmet>
+<div role="dialog" aria-label="Find the other side of this transfer" style="width:480px;height:1040px;box-sizing:border-box;background:#fffdf8;border-left:1px solid #e4dccb;font-family:Inter,system-ui,sans-serif;color:#1c2622;display:flex;flex-direction:column;gap:16px;padding:24px 26px;overflow:hidden">
+<header style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1">
+<div style="font-size:13px;color:#5f6b66">Looks like a transfer, but no match was found</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:22px">Find the other side</h1>
+</div>
+<button aria-label="Close" style="border:0;background:transparent;width:40px;height:40px;border-radius:8px;color:#5f6b66;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</header>
+
+<div style="background:#f6f2e7;border:1px solid #e4dccb;border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;gap:12px;font-size:14px">
+<div><b>Riverbend Checking</b><div style="font-size:12px;color:#5f6b66;font-family:ui-monospace,Menlo,monospace">EXTERNAL TRANSFER TO HARBOR</div></div>
+<div style="text-align:right"><div style="font-variant-numeric:tabular-nums;font-weight:600">−$1,000.00</div><div style="font-size:12px;color:#5f6b66">Dec 3</div></div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px">
+<button style="border:1px solid #c9d6cc;background:#e3ecdf;color:#1f4d3f;border-radius:16px;padding:6px 12px;font:600 13px Inter,sans-serif">+$1,000 ± $25</button>
+<button style="border:1px solid #c9d6cc;background:#e3ecdf;color:#1f4d3f;border-radius:16px;padding:6px 12px;font:600 13px Inter,sans-serif">Nov 26 – Dec 10</button>
+<button style="border:1px solid #d8cfba;background:#fff;color:#26332e;border-radius:16px;padding:6px 12px;font:500 13px Inter,sans-serif">All other accounts ▾</button>
+<button style="border:0;background:transparent;color:#1f4d3f;padding:6px 4px;font:600 13px Inter,sans-serif">Widen search</button>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">Likely matches</h2>
+<label class="c" style="border:2px solid #1f4d3f">
+<input type="radio" name="m" checked>
+<span style="flex:1;font-size:14px;line-height:1.4"><b>Northwind Checking</b> · Dec 5<br><span style="font-size:12px;color:#5f6b66;font-family:ui-monospace,Menlo,monospace">ACH DEPOSIT RIVERBEND CU</span><br><span style="font-size:12px;color:#2f7d55">Same amount · 2 days later · mentions Riverbend</span></span>
+<span style="font-variant-numeric:tabular-nums;font-weight:600;color:#1f6b45">+$1,000.00</span>
+</label>
+<label class="c">
+<input type="radio" name="m">
+<span style="flex:1;font-size:14px;line-height:1.4"><b>Northwind Brokerage</b> · Dec 4<br><span style="font-size:12px;color:#5f6b66;font-family:ui-monospace,Menlo,monospace">DEPOSIT</span><br><span style="font-size:12px;color:#4c5a54">Same amount · 1 day later · tracking-only account</span></span>
+<span style="font-variant-numeric:tabular-nums;font-weight:600;color:#1f6b45">+$1,000.00</span>
+</label>
+<label class="c">
+<input type="radio" name="m">
+<span style="flex:1;font-size:14px;line-height:1.4"><b>Riverstone Savings</b> · Dec 6<br><span style="font-size:12px;color:#5f6b66;font-family:ui-monospace,Menlo,monospace">INCOMING WIRE</span><br><span style="font-size:12px;color:#8a5a00">$15 less · could be a wire fee</span></span>
+<span style="font-variant-numeric:tabular-nums;font-weight:600;color:#1f6b45">+$985.00</span>
+</label>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">Or</h2>
+<label class="c">
+<input type="radio" name="m">
+<span style="flex:1;font-size:14px;line-height:1.4"><b>The other account isn't in gmoney yet</b><br><span style="font-size:12px;color:#4c5a54">Pick it, and this waits as a transfer until that account's transactions arrive.</span></span>
+</label>
+<label class="c">
+<input type="radio" name="m">
+<span style="flex:1;font-size:14px;line-height:1.4"><b>It isn't a transfer</b><br><span style="font-size:12px;color:#4c5a54">Give it a category instead.</span></span>
+</label>
+</section>
+
+<div style="font-size:13px;line-height:1.45;color:#4c5a54;background:#f1f6ef;border-radius:10px;padding:10px 12px">gmoney will remember this pair: future “EXTERNAL TRANSFER TO HARBOR” rows will match Northwind deposits on their own.</div>
+
+<div style="margin-top:auto;display:flex;gap:10px">
+<button style="flex:1;border:0;background:#1f4d3f;color:#fff;border-radius:10px;padding:12px 16px;font:600 15px Inter,sans-serif">Link as transfer</button>
+<button style="border:1px solid #d8cfba;background:#fff;color:#26332e;border-radius:10px;padding:12px 16px;font:600 15px Inter,sans-serif">Cancel</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

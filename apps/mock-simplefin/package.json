@@ -1,0 +1,17 @@
+{
+  "name": "@gmoney/mock-simplefin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@gmoney/corpus": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.0"
+  },
+  "exports": {
+    ".": "./src/app.ts"
+  }
+}

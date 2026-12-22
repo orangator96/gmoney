@@ -1,0 +1,60 @@
+{
+  "name": "description-changes-on-post",
+  "description": "Pending shows a short merchant name; the posted row has a processor prefix and city.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00003",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": "2026-10-12",
+      "date": "2026-10-09",
+      "amount": -1850,
+      "description": "POS AUTH DD *DOORDASH GOLDENWOK",
+      "pending": true,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-12",
+      "visibleUntil": null,
+      "date": "2026-10-12",
+      "amount": -1850,
+      "description": "DD *DOORDASH GOLDENWOK 855-973-1040 CA",
+      "pending": false,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-09",
+      "postDate": "2026-10-12",
+      "amount": -1850,
+      "payee": "Golden Wok",
+      "category": "Dining Out"
+    }
+  ],
+  "tags": [
+    "description-change",
+    "pending-to-posted"
+  ]
+}

@@ -1,0 +1,50 @@
+/*
+ * Tailwind, set up beside the hand-written stylesheet while screens move over one at a time.
+ * - styles.css sits in the "legacy" layer, below the utilities, so a utility beats an old rule without !important.
+ * - Utilities are prefixed (tw:flex), so none can collide with an old class name such as .grow, .hidden or .card.
+ * - Tailwind's base reset (preflight) is left out: it would restyle every screen that hasn't moved yet.
+ */
+@layer theme, legacy, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw) source(".");
+@import "./styles.css" layer(legacy);
+
+/* shadcn/ui's color names, pointed at gmoney's own colors in styles.css, so dark mode follows without a second list. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--panel);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--panel);
+  --color-secondary-foreground: var(--ink-soft);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--hover);
+  --color-destructive: var(--neg);
+  --color-warning: var(--warn);
+  --color-success: var(--pos);
+  --color-border: var(--line);
+  --color-ring: var(--accent);
+  --color-sidebar: var(--side);
+  --color-sidebar-foreground: var(--ink);
+  --color-sidebar-accent: var(--accent-soft);
+  --color-sidebar-accent-foreground: var(--accent);
+
+  --font-*: initial;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Sizes are in px: the root font size is 14px, which would shrink Tailwind's rem defaults. */
+  --text-*: initial;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --radius-*: initial;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+
+  /* One unit is 4px. The app spaces with six steps only: 1, 2, 3, 4, 6 and 8 (4, 8, 12, 16, 24, 32px). */
+  --spacing: 4px;
+}

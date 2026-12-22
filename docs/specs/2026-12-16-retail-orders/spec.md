@@ -1,0 +1,242 @@
+# Retail orders: match store orders to card charges and suggest splits
+
+BACKLOG item: "Retail orders, Amazon first". Builds after user-defined categories and manual accounts (both above
+it in BACKLOG.md). Mockup: none yet; task 1 adds `docs/mockups/OrderMatch.dc.html` before any UI is built.
+
+## Goal
+
+An Amazon purchase reaches gmoney as one card charge described "AMAZON MKTPL*AB12CD34", often for an odd amount,
+because Amazon charges per shipment, not per order. After this, the user imports their order history, gmoney pairs
+each charge with the order (or shipment) it paid for, and the row in To review shows the items and a suggested split
+by category. Approving takes one key, as with a category guess. Nothing is ever applied without review (the user's
+call, Dec 2026), and nothing overwrites a category, split or memo the user set.
+
+The module is retailer-neutral: Amazon is the first source, and Target, Walmart or Costco later add a parser, not
+tables.
+
+## Where the data comes from
+
+Amazon has no consumer API and retired its Order History Reports page in 2023. gmoney never signs in to Amazon or
+stores an Amazon password (design doc "Decided against", widened in this change to stores as well as banks). Order data arrives as files the user exports (the extension's CSVs day to day, Amazon's own zip once for history if
+the user has it), and later from the download robot running in the user's own browser.
+
+| Source | Status in this spec | What it carries |
+| --- | --- | --- |
+| Order History Reporter extension, orders view (CSV) | Built here, the everyday source (free, minutes to export) | `order id, order url, items, to, date, total, shipping, shipping_refund, gift, tax, refund, payments` |
+| Order History Reporter extension, items view (CSV) | Built here | `order id, order url, order date, quantity, description, item url, unit price, total price, subscribe & save, ASIN` |
+| Order History Reporter extension, transactions view | Not used: a paid feature of the extension | One row per real card charge: date, order id(s), card last four, amount |
+| Amazon "Request Your Data" zip | Built here, optional: a one-time history backfill and richer shipment detail when the user has one (Amazon can take up to a month to deliver it, so nothing may depend on it) | `Your Amazon Orders/Order History.csv`: one row per item, back to the account's first order, with `Order ID, Order Date, Ship Date, Unit Price, Unit Price Tax, Original Quantity, Shipment Item Subtotal, Shipment Item Subtotal Tax, Shipping Charge, Total Discounts, Total Amount, Payment Method Type, Order Status, Website, ASIN, Product Name`; `Your Returns & Refunds/Refund Details.csv`: `Order ID, Refund Amount, Refund Date, Disbursement Type`; `Digital Content Orders.csv` for Kindle and other digital orders |
+| Download robot recipe for Amazon | Later (robot not built) | Amazon's Your Payments › Transactions page (real charges) and order pages, posted to the same import as reported charges |
+
+Observed in the Request Your Data zip (checked once against a real export, not stored): it takes Amazon
+hours to weeks to deliver; dates are ISO timestamps (`2026-01-02T03:04:05.000Z`), so convert to the user's time
+zone before taking the day; money can carry a leading quote (`'-1.00'`); `Shipment Item Subtotal` and its tax are per
+shipment, repeated on each item row of that shipment (items sharing order, ship date and shipment subtotal are one
+shipment); `Total Amount` is per item: (unit price + unit tax) x quantity + shipping + discounts (discounts negative);
+`Payment Method Type` names the card's last four (`Visa - 1234`) and flags a gift card share (`Gift Certificate/Card
+and Visa - 1234`) without its amount, so the card's part of such an order is unknown from the zip alone;
+cancelled rows (`Order Status` Cancelled) and other sites (`Website` not the user's store, Whole Foods) are skipped;
+files hold other folders (photos, cart history, reviews) that are never read or stored.
+
+Observed in the extension's exports (checked against one user's 2026 files, not stored): the header row can repeat mid-file
+(skip any row equal to the header); `payments` holds one entry per order on the order date equal to `total`, so it
+is **not** the list of real charges, and `total` is the card's part only (net of `gift`); Kindle orders appear with no tax or shipping; cancelled orders have an empty
+`total`; `total` often differs from items + tax + shipping because promotions and discounts aren't exported; `gift`
+is the gift card balance used and can hold a label (`Gift Card: $5.00`); `refund` is the order's total refunded.
+
+How each source fills an order: the card's charge is always `total - gift_card`. From the extension, `total` =
+its `total` + its `gift` and `gift_card` = its `gift`. From the zip, `total` = the sum of the items' `Total Amount`
+and `gift_card` is 0, or NULL when `Payment Method Type` names a gift card; an extension import of the same order
+later fills it in (its `gift` only: the zip's items, with their item `total`, ship dates and shipments, are kept).
+While `gift_card` is NULL, only tier 2c below applies, using the items' zip `total` unscaled: a subset fits when
+those totals sum to the charge within 2 cents per item (items the gift card didn't pay for); otherwise no match, and
+no gift card row is made. The reverse also holds: a zip import over an order the extension already
+filled never replaces a known `gift_card` (the zip's NULL or 0 leaves it as is); it sets `total` from the zip's
+items and replaces the items only when the order is unmatched. An order left open because its gift card amount is
+unknown is listed by `GET /api/retail/orders?status=open` with that reason.
+
+## Data model (migration N, next free number)
+
+Module tables, retailer-neutral, foreign keys into the core, no copies of core facts:
+
+```sql
+CREATE TABLE retail_orders (
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL,              -- 'amazon'
+  order_ref TEXT NOT NULL,             -- the retailer's order number
+  date TEXT NOT NULL,
+  total INTEGER,                       -- full order total across all payment methods; NULL = unknown or cancelled
+  tax INTEGER, shipping INTEGER,
+  gift_card INTEGER,                   -- gift card part; 0 = none; NULL = used but amount unknown (zip only)
+  refunded INTEGER NOT NULL DEFAULT 0,
+  digital INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'open', -- open | matched (every item covered by an accepted charge) | ignored
+  raw TEXT,                            -- the row(s) as received, never edited
+  batch_id TEXT REFERENCES import_batches(id),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX idx_retail_orders_ref ON retail_orders(retailer, order_ref);
+
+CREATE TABLE retail_items (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES retail_orders(id),
+  product_ref TEXT,                    -- ASIN
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  amount INTEGER NOT NULL,             -- price x quantity, before tax
+  total INTEGER,                       -- with tax, shipping and discounts, when a source reports it (zip `Total Amount`)
+  ship_date TEXT, shipment_ref TEXT,   -- when a source reports them
+  returned INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE retail_charges (          -- one card charge or refund, reported by a source or inferred
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,             -- negative = charge, positive = refund, as in transactions
+  last4 TEXT,
+  kind TEXT NOT NULL,                  -- reported | inferred
+  transaction_id TEXT REFERENCES transactions(id),
+  state TEXT NOT NULL DEFAULT 'open',  -- open | suggested | accepted | dismissed
+  score REAL, reasons TEXT,
+  suggestion TEXT,                     -- JSON: [{ categoryId, amount, itemIds, memo }]; sums to amount
+  batch_id TEXT REFERENCES import_batches(id),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE retail_charge_items (id TEXT PRIMARY KEY, charge_id TEXT NOT NULL REFERENCES retail_charges(id),
+  item_id TEXT NOT NULL REFERENCES retail_items(id));
+CREATE UNIQUE INDEX idx_retail_charge_items ON retail_charge_items(charge_id, item_id);
+CREATE INDEX idx_retail_charges_tx ON retail_charges(transaction_id);
+
+CREATE TABLE retail_product_categories ( -- learned when the user approves a split
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL, product_key TEXT NOT NULL, -- ASIN, else a normalized name
+  category_id TEXT NOT NULL REFERENCES categories(id),
+  count INTEGER NOT NULL DEFAULT 1, last_used TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(retailer, product_key);
+-- Categories are a tree (docs/specs/2026-12-17-categories): add this table to CATEGORY_REFS in
+-- packages/core/src/categories.ts so deleting a category merges its learned products too; any category, parent or not, is valid.
+```
+
+Every column gets a debug-bundle rule (`packages/fileimport/src/bundle.ts` `RULES`): item and order names, order
+and product refs, `product_key` (it can be a product name), `shipment_ref`, `last4`, `reasons`, `raw` and
+`suggestion` memos scrubbed as text, none of them kept; amounts scaled and dates shifted like the core's.
+Export, backup and migrations cover the tables like any other.
+
+## Import
+
+`packages/fileimport` gains a retail parser: accept the Request Your Data zip whole (read only the three files
+above, by path inside the zip) or its CSVs one by one, and detect the two extension CSVs by their headers (either order), skip
+repeated header rows, parse money with the existing value helpers, mark orders as `digital` from the zip's
+`Digital Content Orders.csv`, or in the extension's files when the order has no tax, no shipping and no `to`
+recipient (Kindle and other digital orders have none). Import is one undoable `import_batch` (order and item rows written through the ledger's row helpers) with a preview (orders, items, date
+range, how many are new). Re-importing the same orders updates them by `(retailer, order_ref)`; an item set is
+replaced only when the order is unmatched and the new source has at least as much detail (the extension's items
+never replace the zip's). Never special-case one user's file: fix the general rule and add a
+scrubbed file to `test/fixtures`.
+
+## Matching
+
+Runs after an order import and after every bank import (orders wait, like transfers waiting for their other side).
+Candidates are bank transactions whose cleaned description matches the retailer (payee or description key contains
+`AMAZON` or `AMZN`, configurable list per retailer), not already linked, not deleted, and not split or categorized
+by the user.
+
+1. **Reported charges** (v1 has only the zip's refunds, item 3; card charges come with the download robot later): same amount to the cent; same card when `last4` maps to
+   an account (a mismatch rules it out, a missing `last4` doesn't); bank date 0–5 days after the charge date; ties
+   go to the closest date, then the older transaction.
+2. **Inferred charges** (orders and items only): per open order, build candidate charges in this order and stop at
+   the first tier with exactly one fitting transaction in the window (order date to order date + 14 days):
+   a. the whole order: `total - gift_card`;
+   b. one shipment, when the zip supplied it and the order has no gift card part (items grouped by order, ship date and shipment subtotal; its charge is
+      the sum of their item `total`), with `last4` from `Payment Method Type` ruling out other cards;
+   c. a subset of items, for orders of at most 12 items (the usual path with the extension's files, which carry no
+      shipments): each item's estimated charge is its `amount` scaled by
+      `(total - gift_card) / sum(amount)` (folds in tax, shipping and discounts); a subset fits within 2 cents per item in it,
+      and the remaining items must later fit another charge or stay open.
+   Two or more fitting transactions, or two subsets fitting one transaction: no match, a suggestion listing both.
+3. **Refunds:** when the zip supplied them, each `Refund Details` row (amount and date) is a reported refund charge
+   under this item's rules, not item 1's, matched to a positive
+   Amazon transaction 0–10 days after its refund date by amount. Without it, a positive Amazon transaction 0–60 days
+   after an order with `refunded > 0` and equal amount (or a
+   returned item's estimated charge) is linked to that order; its suggested split mirrors the categories the items
+   were approved with.
+4. **Digital orders** (Kindle books, apps, video, music) are spending and match like any order. Amazon often bills
+   them under its own descriptor (`AMAZON DIGITAL`, `KINDLE SVCS`, `AMZN DIGITAL`), included in the candidate list,
+   and often combines several digital orders from the same few days into one charge, so for digital orders the subset
+   search in 2c also runs across orders: up to 6 open digital orders dated within 3 days before the charge.
+5. **Orders that cost nothing on a card** (`total - gift_card` = 0: free or Kindle Unlimited books, or paid wholly by
+   gift card)
+   never match a card; with the gift card account they still land there as spending (below). Orders older than the oldest Amazon
+   transaction in gmoney stay open quietly.
+
+Each link stores a score and reasons ("same amount", "2 days after the order", "3 of 5 items") the review row
+shows, as `match_suggestions` do today.
+
+## Split suggestions
+
+For a linked charge, each item's part is its estimated charge scaled to the transaction amount, rounded by largest
+remainder so the parts sum to the cent. Category per item, first that applies: the product's learned category
+(`retail_product_categories`), then a rule matching the item name, then the payee's usual category, else none.
+Parts with the same category merge; each part's memo lists its item names (500 characters, cut with "…"). One
+category for the whole charge is a category guess with `category_source = 'order'` and the item names as the
+suggested memo; several categories store the parts in `suggestion`. Items with no category leave a part without one,
+which the user fills in.
+
+## Review and commands
+
+- The To review row shows "Amazon order 112-… · 3 items" and the suggested parts. Enter or A accepts: one new
+  command `acceptOrderMatch { chargeId, version, transactionVersion }` runs the existing `split` (or `categorize`)
+  and `approve` with their version checks, sets the memo only when empty, marks the charge `accepted` and teaches
+  `retail_product_categories`. S opens the split editor pre-filled; saving it accepts too (learning from the
+  user's edited parts). X dismisses the match (`dismissOrderMatch`); the order goes back to open and never re-pairs
+  with that transaction.
+- A user edit to the transaction's category or splits after a suggestion was made drops the suggestion (the user's
+  choice wins); a later bank change to the amount re-runs matching for that transaction only.
+- The details panel gets an Order section: order number with a link to the retailer's order page, items with
+  prices, which of them this charge paid for, and the other charges of the same order.
+- Every write (import rows, the matcher's `retail_charges` and `retail_charge_items` rows, accept, dismiss, and the
+  learning in `retail_product_categories`; every table has a single `id` key for that reason) goes through the ledger's undoable row helpers (`insertRow`, `updateRow`,
+  `deleteRow`), so undoing an accept also takes back what it taught and reopens the suggestion. `retail_orders` and
+  `retail_charges` join `transactions` and `accounts` as tables whose `version` `updateRow` bumps, so a stale accept
+  or dismiss gets a 409.
+- Events: `retail.imported`, `retail.matched`, `retail.accepted`, `retail.dismissed`, mapped in `history.ts`
+  ("Matched to Amazon order 112-…", "Split from Amazon order") and read through `eventStands`, so undone ones
+  drop out. Their data keys get scrub rules.
+- API: `POST /api/retail/import` (through the existing file-import staging), `GET /api/retail/orders?status=`,
+  and the transaction detail response gains `order`.
+
+## Gift card balance as an account
+
+Partly gift-card orders only add up if the gift card is money too (the user's idea, Dec 2026). With manual accounts
+built, the import offers to create an "Amazon gift card" account (type `other`, on budget). Each order with
+a known `gift_card > 0` adds a row to it for that amount, source `file:retail-gift:<accountId>`, through the normal importer
+(so it keeps an imported record), with the same item split suggestion scaled to its share. A card charge to Amazon
+whose description says gift card reload becomes a transfer into it through normal transfer matching; a refund to
+the gift card is an inflow there. When the user enters Amazon's shown balance, it reconciles like any account.
+Without the account the gift card part is just left out, and the card part's split is scaled to the card amount.
+
+## Tests
+
+- Parser: both CSVs, repeated headers, cancelled and digital orders, labelled gift amounts, quotes and newlines in
+  item names (fixtures built by `pnpm gmoney scrub`).
+- Matcher: whole order, two shipments of one order, three items in two charges, two identical orders on the same
+  day (suggestion, not a guess), refunds, card mismatch, digital and gift-card-only orders, order before history.
+- Matcher, more: an order with unknown `gift_card` (zip only) uses only the subset tier; several digital orders in
+  one charge; a dismissed pairing is never proposed again; tier 2b is skipped for an order with a known gift card.
+- Splits: rounding to the cent, merge by category, learned category beats rule, user edit drops the suggestion.
+- Commands: accept and dismiss with stale `version` or `transactionVersion` give 409; undo of accept restores the
+  learned count and reopens the suggestion; undo of dismiss reopens it.
+- Import: re-import updates by `(retailer, order_ref)` and keeps a matched order's items; an extension import fills
+  a zip order's unknown `gift_card` and keeps its items; a zip import over an extension order keeps its `gift_card`; gift card rows and their
+  scaled split.
+- Debug bundle: every new column and every `retail.*` event key has a rule (the bundle refuses otherwise).
+- Scorecard: a mock Amazon order stream for the mock card in `packages/corpus`, replayed at every interval with
+  zero wrong links.
+
+## Out of scope
+
+Whole Foods and Amazon Fresh, Subscribe & Save beyond ordinary shipments, non-US sites, Amazon Business, the
+download robot recipe, LLM categorizing of items (later,
+with the design doc's AI features), HSA flags on items (the HSA module).

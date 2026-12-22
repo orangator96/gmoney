@@ -1,0 +1,85 @@
+{
+  "name": "transfer-three-days-apart",
+  "description": "Checking sends $500 to savings; savings posts three business days later.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    },
+    {
+      "id": "ACT-nw-sav-4321",
+      "name": "High Yield Savings ...4321",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "savings",
+      "last4": "4321",
+      "openingBalance": 800000
+    }
+  ],
+  "rows": [
+    {
+      "id": "T00003",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-06",
+      "visibleUntil": null,
+      "date": "2026-10-06",
+      "amount": -50000,
+      "description": "ONLINE TRANSFER TO SAV ...4321 REF #IB0X8K2P",
+      "pending": false,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00004",
+      "accountId": "ACT-nw-sav-4321",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": null,
+      "date": "2026-10-09",
+      "amount": 50000,
+      "description": "ONLINE TRANSFER FROM CHK ...1234",
+      "pending": false,
+      "truthId": "tr-00002"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "transfer",
+      "purchaseDate": "2026-10-06",
+      "postDate": "2026-10-06",
+      "amount": -50000,
+      "payee": "Transfer",
+      "category": null,
+      "transferPeer": "tr-00002"
+    },
+    {
+      "id": "tr-00002",
+      "accountId": "ACT-nw-sav-4321",
+      "kind": "transfer",
+      "purchaseDate": "2026-10-06",
+      "postDate": "2026-10-09",
+      "amount": 50000,
+      "payee": "Transfer",
+      "category": null,
+      "transferPeer": "tr-00001"
+    }
+  ],
+  "tags": [
+    "transfer",
+    "days-apart",
+    "account-hint"
+  ]
+}

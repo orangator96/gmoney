@@ -1,0 +1,31 @@
+# packages/fileimport: bank files, scrubbing, debug bundle
+
+OFX/QFX/QBO and CSV for any bank, import settings per account, the scrubber and the debug bundle. Depends on core only.
+The parsers are ready for Sonnet. `service.ts` and `bundle.ts` read core tables with their own SQL: keep jobs there small, and don't
+add more SQL. Tests: `pnpm test packages/fileimport`.
+
+## Interface (`src/index.ts`)
+
+**Parsers** (`csv`, `ofx`, `values`, `account-type`, `scrub`)
+- **In:** file text, plus a column mapping for CSV. **Out:** `parseOfx` and `applyCsvMapping` return statements, their rows, and
+  what was skipped with the reason; `detectCsv` proposes a mapping.
+- **Errors:** a plain `Error` when the file can't be read. **Changes:** nothing.
+- No full account number in the result.
+
+**`FileImports`** (`service.ts`): preview with a dry run, import, and applying a corrected mapping again. Throws `ImportError`.
+
+**`makeDebugBundle`** (`bundle.ts`): a scrubbed, gzipped copy of a household's database. Throws `BundleError`.
+
+## Rules and traps
+
+- **Never special-case one bank.** Fix the general rule and add the file to the corpus.
+- Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
+  there has the steps.
+- File rows use the source `file:<format>:<accountId>`. In `import_profiles` the account key is a hash, never an account number.
+- A CSV's own Category column is found by its header (`CsvMapping.category`) and kept on the record. It is only ever a guess: map or
+  ignore is asked once per source (`packages/core/CLAUDE.md`).
+- **Every column of every table needs a rule in `RULES`** (`bundle.ts`). One without a rule stops the bundle, so a migration that adds a column
+  adds its rule. Category names are `text`, since users write them. New event data keys need covering too.
+- The bundle never records its scale factor or date shift, and never contains credentials or `users.db`.
+- Bundles are made with `gmoney debug-bundle`, in Settings → Troubleshooting, or with `POST /api/debug-bundle`, then
+  `GET /api/debug-bundle/:id` (whole) or `/part/:n` (base64 JSON pieces a browser script can fetch).

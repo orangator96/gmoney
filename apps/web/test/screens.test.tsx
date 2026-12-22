@@ -1,0 +1,774 @@
+// @vitest-environment happy-dom
+/**
+ * The main screens render and the sidebar gets you between them. The server is stood in for by canned answers, typed
+ * with the web's own types; a request with no answer here, or anything React complains about, fails the test.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../src/App.tsx";
+import { Crashed } from "../src/Crashed.tsx";
+import { UserContext } from "../src/auth.ts";
+import { Gate } from "../src/Gate.tsx";
+import type { Account, AiHardware, AiState, Category, State, Tx } from "../src/api.ts";
+import type { Methods } from "../src/auth.ts";
+
+const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
+  id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
+  bank_balance: null, bank_balance_date: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
+});
+const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null });
+const tx = (id: string, payee: string, amount: number): Tx => ({
+  id, account_id: "chk", account: "Everyday Checking", date: "2026-03-09", amount, version: 1, payee, category_id: "food",
+  category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: payee.toUpperCase(),
+  created_at: "2026-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, needs_review: null, bank_conflict: null,
+  transfer_state: "none", transfer_peer_id: null, transfer_account: null, user_touched: false, payee_by_user: false,
+  is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [],
+});
+
+const rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
+const full: State = {
+  seq: 1,
+  accounts: [account("chk", "Everyday Checking"), account("ira", "Retirement Fund", { type: "investment", on_budget: 0, unapproved: 0 })],
+  closedAccounts: [],
+  categories: [category("food", "Groceries")],
+  sources: [],
+  fileAccounts: [],
+  reviewCounts: { toReview: 2 },
+};
+
+const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
+const hardware: AiHardware = {
+  memoryBytes: 16e9, cores: 4, cpuModel: null, gpu: null, class: "small", tooSlow: false, advice: "", suggested: null,
+  suggestedInstalled: false, installed: null, ollamaElsewhere: false, ollama: null,
+};
+/** Who has a reset link waiting for the signed-in person, if anyone. */
+let resetBy: string | undefined;
+/** Your role in the open household. */
+let role: "owner" | "member" | "view-only" = "owner";
+const methods: Methods = { passkeys: [], hasPassword: true, recoveryCodes: { left: 0, total: 0, createdAt: null }, resets: [] };
+
+let state: State;
+let unanswered: string[];
+let complaints: unknown[];
+/** Every command sent. */
+let commands: unknown[];
+/** Every request made, with its query string. */
+let asked: string[];
+
+function answer(path: string): unknown {
+  if (path === "/state") return state;
+  if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
+  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: [] };
+  if (path === "/review") return { suggestions: [], unapproved: 2, proposals: [] };
+  if (path === "/transactions/facets") return { options: [{ value: "chk", label: "Everyday Checking", n: 2 }] };
+  if (path === "/transactions/counts") return { review: 2, uncategorized: 0 };
+  if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", role, autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
+  if (/^\/households\/[^/]+\/members$/.test(path)) return [];
+  if (path === "/payees") return [];
+  if (path === "/categories") return state.categories;
+  if (path === "/category-schemes") return [];
+  if (path === "/batches") return [];
+  if (path === "/import/profiles") return [];
+  if (path === "/import/categories") return [];
+  if (path === "/ai") return ai;
+  if (path === "/ai/hardware") return hardware;
+  if (path === "/ai/evals") return { runs: [], benchmarks: { version: 1, results: [] } };
+  if (path === "/ai/calls") return [];
+  if (path === "/ai/evals/running") return null; // nothing running: 204
+  if (path === "/auth/methods") return methods;
+  if (path === "/auth/status") return { claimed: true, user: { id: "u1", name: "Alex", ...(resetBy ? { resetLink: { by: resetBy, expiresAt: "" } } : {}) }, httpAllowed: false };
+  if (path === "/auth/tokens") return { tokens: [] };
+  if (path === "/auth/people") return { people: [], invites: [] };
+  if (path === "/debug-bundle") return { id: "b", fileName: "bundle.db.gz", bytes: 2048, sha256: "", parts: 1, report: [], download: "/api/debug-bundle/b" };
+  return undefined;
+}
+
+beforeEach(() => {
+  state = full;
+  role = "owner";
+  unanswered = [];
+  complaints = [];
+  asked = [];
+  commands = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    asked.push(url);
+    const path = url.replace(/^\/api/, "").split("?")[0];
+    if (path === "/commands") commands.push(JSON.parse(String(init!.body)));
+    const body = path === "/commands" ? { result: rows[0] } : answer(path);
+    if (body === undefined) unanswered.push(url);
+    if (body === null) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify(body ?? { error: "not stubbed" }), { status: body === undefined ? 404 : 200 });
+  });
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.spyOn(console, "error").mockImplementation((...a) => void complaints.push(a));
+  // The transaction table only draws the rows that fit, and nothing has a size here.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  history.replaceState(null, "", "/");
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  expect(unanswered).toEqual([]);
+  expect(complaints).toEqual([]);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const sidebar = () => within(document.querySelector<HTMLElement>("aside.sidebar")!);
+const open = async () => {
+  render(<App />);
+  await screen.findByRole("heading", { name: "Keeping an eye on your money" });
+};
+
+describe("view only", () => {
+  const look = async () => {
+    role = "view-only";
+    await open();
+    await screen.findByText("View only");
+  };
+
+  it("hides adding, importing and editing, and says why", async () => {
+    await look();
+    expect(screen.getByText("View only").getAttribute("title")).toBe("You can view Home, not change it. An owner can change that.");
+    expect(screen.queryByRole("button", { name: "Import a file" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Nothing to undo/ })).toBeNull();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    expect(screen.queryByRole("button", { name: /Add transaction/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Corner Grocer" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /^Select/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /cleared/i })).toBeNull();
+    for (const key of ["a", "c", "x", "n"]) fireEvent.keyDown(document.body, { key });
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    const panel = within(await screen.findByRole("complementary", { name: "Transaction details" }));
+    expect(panel.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Split" })).toBeNull();
+    expect((panel.getByLabelText("Memo") as HTMLTextAreaElement).closest("fieldset")!.disabled).toBe(true);
+  });
+
+  it("shows no category on a tracking row either", async () => {
+    const [first] = rows;
+    Object.assign(first!, { tracking: true });
+    try {
+      await look();
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      const cell = (await screen.findByText("Corner Grocer")).closest("tr")!.querySelector("td.cat-cell")!;
+      expect(cell.textContent).toBe("");
+    } finally {
+      delete (first as { tracking?: boolean }).tracking;
+    }
+  });
+
+  it("can't connect a bank or change categories", async () => {
+    await look();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Bank connections" });
+    expect(screen.queryByPlaceholderText("Setup token")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose a file" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Categories" }));
+    const tree = await screen.findByRole("tree", { name: "Categories" });
+    expect(screen.queryByRole("button", { name: "New category" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    for (const key of ["ArrowDown", "Enter", "n", "h", "Delete"]) fireEvent.keyDown(tree, { key });
+    expect(screen.queryByLabelText("Category name")).toBeNull();
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getByRole("link", { name: "AI" }));
+    await screen.findByText("Only an owner of this household can change its AI features.");
+    expect(asked).not.toContain("/api/ai/evals/running");
+    fireEvent.click(screen.getByRole("link", { name: "Troubleshooting" }));
+    await screen.findByText("Only an owner of this household can make a debug bundle.");
+  });
+
+  it("leaves a member everything but the owner's things", async () => {
+    role = "member";
+    await open();
+    await screen.findByRole("button", { name: "Import a file" });
+    expect(screen.queryByText("View only")).toBeNull();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByRole("button", { name: "Approve Corner Grocer" });
+    expect(screen.getByRole("button", { name: /Add transaction/ })).toBeTruthy();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Bank connections" });
+    expect(screen.getByRole("button", { name: "Choose a file" })).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Setup token")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a SimpleFIN connection" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Categories" }));
+    await screen.findByRole("button", { name: "New category" });
+    fireEvent.click(screen.getByRole("link", { name: "Troubleshooting" }));
+    await screen.findByText("Only an owner of this household can make a debug bundle.");
+  });
+
+  it("asks for an owner where a member would otherwise decide about an upgrade", async () => {
+    role = "member";
+    const plain = globalThis.fetch;
+    const blocked = { code: "migration_blocked", build: { channel: "dev", commit: "abc" }, issues: [{ kind: "unreleased", message: "A development change." }] };
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url === "/api/state" ? new Response(JSON.stringify(blocked), { status: 409 }) : plain(url, init)));
+    render(<App />);
+    await screen.findByText("This household needs an owner to open it after an upgrade.");
+    expect(screen.queryByRole("button", { name: /Upgrade this data/ })).toBeNull();
+  });
+
+  it("closes what was open for editing when you are made view only", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Corner Grocer" }));
+    screen.getByRole("region", { name: "Selected transactions" });
+    fireEvent.click(sidebar().getByRole("button", { name: "Edit" }));
+    sidebar().getAllByRole("button", { name: /details$/ });
+    role = "view-only";
+    fireEvent.focus(window);
+    await screen.findByText("View only");
+    expect(screen.queryByRole("region", { name: "Selected transactions" })).toBeNull();
+    expect(sidebar().queryAllByRole("button", { name: /details$/ })).toEqual([]);
+    expect(sidebar().queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it.each([
+    ["rename", "Enter", () => screen.findByLabelText("Category name")],
+    ["delete dialog", "Delete", () => screen.findByRole("dialog", { name: "Delete Groceries" })],
+  ])("closes an open category %s when you are made view only, and the tree still takes arrows", async (_, key, opened) => {
+    const plain = globalThis.fetch;
+    const used = state.categories.map((c) => ({ ...c, usage: { transactions: 2, splits: 0, rules: 0 } }));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/categories?") ? new Response(JSON.stringify(used)) : plain(url, init)));
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Categories" }));
+    const tree = await screen.findByRole("tree", { name: "Categories" });
+    const row = await within(tree).findByRole("treeitem", { name: /Groceries/ });
+    fireEvent.click(row);
+    fireEvent.keyDown(tree, { key });
+    await opened();
+    role = "view-only";
+    fireEvent.focus(window);
+    await screen.findByText("View only");
+    expect(screen.queryByLabelText("Category name")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(tree);
+    expect(row.getAttribute("aria-selected")).toBe("false");
+    fireEvent.keyDown(tree, { key: "ArrowDown" });
+    expect(within(tree).getAllByRole("treeitem")[0]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("catches a dropped file and says why, rather than let the browser open it", async () => {
+    await look();
+    const file = (type: string) => Object.assign(new Event(type, { cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["x"], "bank.qfx")] } });
+    fireEvent(window, file("dragenter"));
+    expect(screen.queryByText("Drop to import")).toBeNull();
+    const dropped = file("drop");
+    fireEvent(window, dropped);
+    expect(dropped.defaultPrevented).toBe(true);
+    await screen.findByText("You can view this household, not change it.");
+    expect(asked.filter((u) => u.startsWith("/api/import"))).toEqual([]);
+  });
+
+  it("offers no Select all, names a starting balance, and keeps the owner's AI setting from others", async () => {
+    const first = rows[0]!;
+    first.is_starting_balance = 1;
+    try {
+      await look();
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      fireEvent.click((await screen.findAllByRole("button", { name: "Details" }))[0]!);
+      expect(within(await screen.findByRole("complementary", { name: "Transaction details" })).getByText("Starting balance")).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText("Search payee, amount, memo"), { target: { value: "grocer" } });
+      await screen.findByText(/matching/);
+      expect(screen.queryByRole("button", { name: /^Select all/ })).toBeNull();
+      fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+      fireEvent.click(await screen.findByRole("link", { name: "AI" }));
+      expect(((await screen.findByLabelText(/Keep request and response text/)) as HTMLSelectElement).disabled).toBe(true);
+    } finally {
+      first.is_starting_balance = 0;
+    }
+  });
+
+  it("says nothing when the AI page asked about a test before it knew your role", async () => {
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/households") return new Promise<Response>(() => {});
+      if (url === "/api/ai/evals/running") return new Response(JSON.stringify({ code: "owner_only", error: "Only an owner of this household can do that." }), { status: 403 });
+      return plain(url, init);
+    });
+    history.replaceState(null, "", "/settings/ai");
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "AI" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByText("Only an owner of this household can do that.")).toBeNull();
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("reads the role again on coming back to the window", async () => {
+    await open();
+    role = "view-only";
+    fireEvent.focus(window);
+    await screen.findByText("View only");
+  });
+
+  it("reads the role again after a refusal", async () => {
+    await open();
+    role = "view-only";
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/commands") ? new Response(JSON.stringify({ code: "view_only", error: "You can view this household, not change it." }), { status: 403 }) : plain(url, init)));
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    await screen.findByText("View only");
+    expect(screen.getByText("You can view this household, not change it.")).toBeTruthy();
+  });
+});
+
+describe("main screens", () => {
+  it("keeps saying a sign-in reset link is waiting", async () => {
+    resetBy = "Alex";
+    try {
+      await open();
+      expect(await screen.findByText("Alex made a link to reset your sign-in.")).toBeTruthy();
+      // And looks again between two pages of the same kind.
+      resetBy = "Sam";
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      await screen.findByText("Sam made a link to reset your sign-in.");
+      resetBy = "Robin";
+      fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+      await screen.findByText("Robin made a link to reset your sign-in.");
+    } finally {
+      resetBy = undefined;
+    }
+  });
+
+  it("opens on Today with what needs review", async () => {
+    await open();
+    expect(screen.getByText("2 transactions")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Bank connections" })).toBeTruthy();
+    expect(sidebar().getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBe("page");
+    expect(sidebar().getByText("Everyday Checking")).toBeTruthy();
+    // Tracking-only accounts start folded away under their group.
+    expect(sidebar().queryByText("Retirement Fund")).toBeNull();
+    fireEvent.click(sidebar().getByRole("button", { name: /Investments/ }));
+    expect(sidebar().getByText("Retirement Fund")).toBeTruthy();
+  });
+
+  it("shows an account's bank and last four under its name, and keeps the full name in Edit", async () => {
+    const synced = "Everyday Checking ...1234 (Northwind Bank)";
+    state = { ...full, accounts: [account("chk", synced, { institution: "Northwind Bank", last4: "1234" })] };
+    await open();
+    const row = sidebar().getByRole("link", { name: /Everyday Checking/ });
+    expect(within(row).getByText("Everyday Checking")).toBeTruthy();
+    expect(within(row).getByText("Northwind Bank")).toBeTruthy();
+    expect(within(row).getByText("··1234")).toBeTruthy();
+    fireEvent.click(sidebar().getByRole("button", { name: "Edit" }));
+    expect((sidebar().getByRole("textbox", { name: "Account name" }) as HTMLInputElement).value).toBe(synced);
+  });
+
+  it("welcomes a new install with no accounts", async () => {
+    state = { ...full, accounts: [], reviewCounts: {} };
+    await open();
+    expect(screen.getByRole("button", { name: "Connect a bank" })).toBeTruthy();
+  });
+
+  it("goes to Transactions from the sidebar and lists the rows", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(screen.getByText("Riverside Coffee")).toBeTruthy();
+    expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*show=review/));
+  });
+
+  it("opens an account's page from the sidebar", async () => {
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*accountId=chk/));
+  });
+
+  it("collapses the sidebar to a rail that still navigates", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("goes back to Today", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+    fireEvent.click(sidebar().getByRole("link", { name: "Today" }));
+    expect(await screen.findByText("2 transactions")).toBeTruthy();
+  });
+
+  it.each([
+    ["Banks and files", "Bank connections"],
+    ["Categories", "Categories"],
+    ["AI", "AI"],
+    ["Sign-in and tokens", "Sign-in"],
+    ["Households", "Households"],
+    ["Troubleshooting", "Troubleshooting"],
+  ])("opens Settings → %s", async (tab, heading) => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    const settings = within(document.querySelector("main")!);
+    fireEvent.click(await settings.findByRole("link", { name: tab }));
+    expect((await settings.findAllByRole("heading", { name: new RegExp(heading) })).length).toBeGreaterThan(0);
+  });
+
+  // Chrome 150 and later return a Promise from scrollIntoView. An effect that hands it back to React crashes the
+  // screen when the row goes away.
+  it("closes the add row in a browser whose scrolling returns a promise", async () => {
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = (() => Promise.resolve()) as typeof before;
+    try {
+      await open();
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      await screen.findByText("Corner Grocer");
+      fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(screen.getByText("Corner Grocer")).toBeTruthy();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("completes a category with Tab so a subcategory can be typed after it", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Category" }));
+    const box = screen.getByRole("textbox", { name: "Category" }) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "gro" } });
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe("Groceries › ");
+    fireEvent.change(box, { target: { value: `${box.value}Produce` } });
+    expect(screen.getByRole("option", { name: "+ New category “Produce” under Groceries" })).toBeTruthy();
+    // Back on the completed path, Tab again picks it.
+    fireEvent.change(box, { target: { value: "Groceries › " } });
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(screen.queryByRole("textbox", { name: "Category" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("Groceries");
+  });
+
+  it("downloads a debug bundle as soon as it is made", async () => {
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Troubleshooting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a debug bundle" }));
+    expect(await screen.findByRole("link", { name: "Download again" })).toBeTruthy();
+    expect(clicked).toEqual(["bundle.db.gz"]);
+  });
+
+  it("keeps a cleared row's button while it looks blank, and gives pending and reconciled rows none", async () => {
+    rows[0] = { ...rows[0], cleared: "cleared" };
+    const [plain, other] = [rows[0], rows[1]];
+    rows.push({ ...tx("t3", "Night Market", -900), pending: true, cleared: "uncleared" }, { ...tx("t4", "Old Books", -1200), cleared: "reconciled" });
+    try {
+      await open();
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      await screen.findByText("Corner Grocer");
+      const row = (name: string) => within(screen.getByText(name).closest("tr")!);
+      expect(row("Night Market").queryByRole("button", { name: /mark (un)?cleared/ })).toBeNull();
+      expect(row("Night Market").getByRole("img", { name: "Pending at the bank" }).textContent).toBe("Pending");
+      expect(row("Old Books").queryByRole("button", { name: /mark (un)?cleared/ })).toBeNull();
+      expect(row("Old Books").getByRole("img", { name: "Reconciled" })).toBeTruthy();
+      fireEvent.click(row("Corner Grocer").getByRole("button", { name: "Cleared: click to mark uncleared" }));
+      await vi.waitFor(() => expect(commands).toContainEqual({ type: "setCleared", id: "t1", version: 1, cleared: "uncleared" }));
+    } finally {
+      rows.splice(0, rows.length, plain, other);
+    }
+  });
+
+  it("puts the completed category first, so the second Tab can't pick another with the same words", async () => {
+    // "Groceries" contains every word of "Food" and comes first in the list.
+    const groceries = { ...category("g", "Food groceries"), path: ["Food groceries"] };
+    state = { ...full, categories: [groceries, category("f", "Food")] };
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Category" }));
+    const box = screen.getByRole("textbox", { name: "Category" }) as HTMLInputElement;
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe("Food › ");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("Food");
+  });
+
+  /** The window's width, for the screens that ask. */
+  const windowWidth = (px: number) =>
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const [, side, at] = /\((min|max)-width: (\d+)px\)/.exec(query) ?? [];
+      const matches = side === "min" ? px >= Number(at) : side === "max" && px <= Number(at);
+      return { matches, media: query, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList;
+    });
+  const docked = () => document.querySelector(".tx-body")!.classList.contains("with-panel");
+  const details = () => screen.getAllByRole("button", { name: "Details" })[0]!;
+  const detailsOpen = () => details().getAttribute("aria-expanded") === "true";
+  const accountColumn = () => document.querySelector("th.acct-h") !== null;
+
+  it("docks details beside the table, except while adding, when they float over a table that keeps its width", async () => {
+    windowWidth(1440);
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    expect(accountColumn()).toBe(true);
+    fireEvent.click(details());
+    expect([docked(), accountColumn()]).toEqual([true, false]);
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    expect([detailsOpen(), docked(), accountColumn()]).toEqual([false, false, true]);
+    fireEvent.click(details());
+    expect([detailsOpen(), docked(), accountColumn()]).toEqual([true, false, true]);
+    // Back to adding: the panel gets out of the row's way.
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    expect(detailsOpen()).toBe(false);
+    // Once the add row closes, details sit beside the table again.
+    fireEvent.click(details());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect([detailsOpen(), docked()]).toEqual([true, true]);
+  });
+
+  it("floats details over the table where the window is too narrow to dock them", async () => {
+    windowWidth(1200);
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(details());
+    expect([detailsOpen(), docked(), accountColumn()]).toEqual([true, false, true]);
+  });
+
+  it("adds in a form where the row has no room", async () => {
+    windowWidth(900);
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    expect(screen.getByRole("dialog", { name: "Add a transaction" })).toBeTruthy();
+    expect(document.querySelector("tr.add-row")).toBeNull();
+  });
+
+  it("leaves out the account column on a phone, in the header and the rows alike", async () => {
+    windowWidth(600);
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    const row = (await screen.findByText("Corner Grocer")).closest("tr")!;
+    expect(accountColumn()).toBe(false);
+    expect(row.cells.length).toBe(document.querySelectorAll("table.register thead th").length);
+  });
+});
+
+/** Back or Forward: the browser changes the address, then says so. */
+const browserGoes = async (move: () => void) => {
+  const before = location.pathname;
+  await act(async () => {
+    move();
+    await vi.waitFor(() => expect(location.pathname).not.toBe(before));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+};
+
+describe("addresses", () => {
+  const visit = (path: string) => {
+    history.replaceState(null, "", path);
+    return render(<App />);
+  };
+  const current = () => [...document.querySelectorAll('aside.sidebar [aria-current="page"]')].map((e) => e.textContent);
+
+  it("gives each place an address and a title, and draws the sidebar's places as links", async () => {
+    await open();
+    expect(document.title).toBe("Today · gmoney");
+    expect(sidebar().getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+    expect(sidebar().getByRole("link", { name: /Everyday Checking/ }).getAttribute("href")).toBe("/accounts/chk");
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    expect(location.pathname).toBe("/transactions");
+    fireEvent.click(await screen.findByRole("tab", { name: /^All/ }));
+    expect(location.pathname).toBe("/transactions/all");
+    fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+    expect(location.pathname).toBe("/accounts/chk");
+    await vi.waitFor(() => expect(document.title).toBe("Everyday Checking · gmoney"));
+  });
+
+  it("opens the page a direct visit or a reload names", async () => {
+    const first = visit("/accounts/chk/review");
+    expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?(?=.*accountId=chk)(?=.*show=review)/));
+    first.unmount();
+    render(<App />); // the address is as the reload found it
+    expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
+    expect(location.pathname).toBe("/accounts/chk/review");
+  });
+
+  it("opens a settings section by its address", async () => {
+    visit("/settings/ai");
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "AI" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("shows People to whoever runs the server, and sends anyone else to Settings", async () => {
+    history.replaceState(null, "", "/settings/people");
+    const as = (serverOwner: boolean) =>
+      render(
+        <UserContext.Provider value={{ id: "u1", name: "Sam", serverOwner }}>
+          <App />
+        </UserContext.Provider>,
+      );
+    const theirs = as(false);
+    await screen.findByRole("heading", { name: "Settings" });
+    await vi.waitFor(() => expect(location.pathname).toBe("/settings"));
+    expect(screen.queryByRole("link", { name: "People" })).toBeNull();
+    expect(asked).not.toContain("/api/auth/people");
+    theirs.unmount();
+
+    history.replaceState(null, "", "/settings/people");
+    as(true);
+    expect((await screen.findByRole("link", { name: "People" })).getAttribute("aria-current")).toBe("page");
+    await vi.waitFor(() => expect(asked).toContain("/api/auth/people"));
+    expect(location.pathname).toBe("/settings/people");
+  });
+
+  it("follows Back and Forward", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Categories" }));
+    await browserGoes(() => history.back());
+    expect(location.pathname).toBe("/settings");
+    expect(screen.getByRole("heading", { name: "Bank connections" })).toBeTruthy();
+    await browserGoes(() => history.back());
+    expect(location.pathname).toBe("/");
+    expect(screen.getByRole("heading", { name: "Keeping an eye on your money" })).toBeTruthy();
+    await browserGoes(() => history.forward());
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+  });
+
+  it.each([
+    ["/nowhere", "/"],
+    ["/settings/nothing", "/settings"],
+    ["/transactions/nothing", "/transactions"],
+    ["/accounts/gone", "/transactions/all"],
+    ["/accounts/%E0%A4%A", "/"],
+    ["/settings/ai/", "/settings/ai"],
+  ])("corrects %s without adding a history entry", async (from, to) => {
+    const push = vi.spyOn(history, "pushState");
+    visit(from);
+    await vi.waitFor(() => expect(location.pathname).toBe(to));
+    await screen.findByRole("navigation", { name: "Main" });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("keeps an invite code in the address when it corrects one, and out of the title", async () => {
+    visit("/nowhere#join=AAAA-BBBB-CCCC-DDDD");
+    await screen.findByRole("heading", { name: "Keeping an eye on your money" });
+    expect(location.hash).toBe("#join=AAAA-BBBB-CCCC-DDDD");
+    expect(document.title).toBe("Today · gmoney");
+  });
+
+  it("leaves a modified click to the browser", async () => {
+    await open();
+    const taken: boolean[] = [];
+    // Runs after the app's handler: note whether it took the click, then stop the test's browser from following it.
+    const browser = (e: Event) => (taken.push(e.defaultPrevented), e.preventDefault());
+    document.addEventListener("click", browser);
+    for (const key of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) fireEvent.click(sidebar().getByRole("link", { name: "Settings" }), { [key]: true });
+    document.removeEventListener("click", browser);
+    expect(taken).toEqual([false, false, false, false]);
+    expect(location.pathname).toBe("/");
+    expect(current()).toEqual(["Today"]);
+  });
+
+  it("shows the asked-for page after signing in on it", async () => {
+    let signedIn = false;
+    const real = fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body));
+      if (url === "/api/auth/status") return json({ claimed: true, httpAllowed: true, passkeysUsable: false, user: signedIn ? { id: "u1", name: "Sam" } : null });
+      if (url === "/api/auth/password") return (signedIn = true), json({ ok: true });
+      return real(url, init);
+    });
+    history.replaceState(null, "", "/settings/households");
+    render(<Gate>{() => <App />}</Gate>);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Sam" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
+    expect(location.pathname).toBe("/settings/households");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Households" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it.each([
+    ["the household picker", async () => fireEvent.change(await screen.findByRole("combobox", { name: "Household" }), { target: { value: "cabin" } })],
+    ["Open in Settings", async () => fireEvent.click(await screen.findByRole("button", { name: "Open" }))],
+    ["Sign out", async () => {
+      fireEvent.click(document.querySelector<HTMLElement>(".user-menu button")!);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    }],
+  ])("starts over at Today after %s, keeping an invite code", async (_name, act_) => {
+    const real = fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const household = (id: string, name: string) => ({ id, name, autoSync: true, createdAt: "2026-01-01T00:00:00Z" });
+      if (url === "/api/households") return new Response(JSON.stringify({ current: "home", households: [household("home", "Home"), household("cabin", "Cabin")] }));
+      if (url === "/api/households/switch" || url === "/api/auth/signout") return new Response("{}");
+      return real(url, init);
+    });
+    const reload = vi.spyOn(location, "reload").mockImplementation(() => {});
+    history.replaceState(null, "", "/settings/households#join=AAAA");
+    render(
+      <UserContext.Provider value={{ id: "u1", name: "Sam" }}>
+        <App />
+      </UserContext.Provider>,
+    );
+    await screen.findByRole("heading", { name: "Settings" });
+    await act_();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(location.pathname + location.hash).toBe("/#join=AAAA");
+  });
+
+  it("drops the account filter on an account's page reached by Back", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: "Filter by account" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Everyday Checking/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    const chips = () => screen.queryByRole("group", { name: "Filters in use" });
+    await vi.waitFor(() => expect(chips()).toBeTruthy());
+    await browserGoes(() => history.back());
+    expect(location.pathname).toBe("/accounts/chk");
+    await screen.findByRole("heading", { name: "Everyday Checking" });
+    // An account's page never draws that chip, so look at the list that has the column.
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByRole("button", { name: "Filter by account" });
+    expect(chips()).toBeNull();
+  });
+
+  it("reloads at Today after a crash, not on the page that crashed", () => {
+    const reload = vi.spyOn(location, "reload").mockImplementation(() => {});
+    history.replaceState(null, "", "/settings/ai");
+    const Boom = (): never => {
+      throw new Error("boom");
+    };
+    render(
+      <Crashed>
+        <Boom />
+      </Crashed>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalled();
+    expect(location.pathname).toBe("/");
+    complaints.length = 0; // React reports the crash this test caused
+  });
+});

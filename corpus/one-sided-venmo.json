@@ -1,0 +1,48 @@
+{
+  "name": "one-sided-venmo",
+  "description": "A Venmo payment leaves checking; the other side is in an account that is not linked.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    }
+  ],
+  "rows": [
+    {
+      "id": "T00002",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": null,
+      "date": "2026-10-08",
+      "amount": -4000,
+      "description": "VENMO PAYMENT 1029384756 WEB ID: 3264681992",
+      "pending": false,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "one-sided-transfer",
+      "purchaseDate": "2026-10-08",
+      "postDate": "2026-10-08",
+      "amount": -4000,
+      "payee": "Venmo",
+      "category": "Dining Out"
+    }
+  ],
+  "tags": [
+    "one-sided-transfer"
+  ]
+}

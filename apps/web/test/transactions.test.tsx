@@ -1,0 +1,307 @@
+// @vitest-environment happy-dom
+/**
+ * What the Transactions screen does with its rows: the keyboard, the category picker, bulk actions, splits, the
+ * questions on a row, adding by hand and the details panel. Each test checks what is sent to the server, which is
+ * stood in for by canned answers.
+ */
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../src/App.tsx";
+import { formatRoute } from "../src/route.ts";
+import type { Account, Category, Review, State, Tx } from "../src/api.ts";
+
+const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
+  id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
+  bank_balance: null, bank_balance_date: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
+});
+const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null });
+const tx = (id: string, payee: string, amount: number, extra: Partial<Tx> = {}): Tx => ({
+  id, account_id: "chk", account: "Everyday Checking", date: "2025-03-09", amount, version: 1, payee, category_id: "food",
+  category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: payee.toUpperCase(),
+  created_at: "2025-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, needs_review: null, bank_conflict: null,
+  transfer_state: "none", transfer_peer_id: null, transfer_account: null, user_touched: false, payee_by_user: false,
+  is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [], ...extra,
+});
+
+let rows: Tx[];
+let review: Review;
+let commands: Record<string, any>[];
+
+const state: State = {
+  seq: 1,
+  accounts: [account("chk", "Everyday Checking", { institution: "Northwind Bank", last4: "1234" }), account("sav", "Rainy Day", { type: "savings" })],
+  closedAccounts: [],
+  categories: [category("food", "Groceries"), category("fun", "Eating out")],
+  sources: [],
+  fileAccounts: [],
+  reviewCounts: { toReview: 2 },
+};
+
+function answer(path: string, body: any): unknown {
+  if (path === "/state") return state;
+  if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
+  if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
+  if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: [] };
+  if (path === "/review") return review;
+  if (path === "/transactions/counts") return { review: rows.length, uncategorized: 0 };
+  if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
+  if (path === "/payees") return [];
+  if (path === "/ai") return { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
+  if (path === "/commands") {
+    commands.push(body);
+    return { result: { id: "new", version: body.version + 1 }, actionId: "a", undoable: false };
+  }
+  if (path === "/commands/batch") {
+    commands.push(...body.commands);
+    return { results: body.commands.map((c: any) => ({ ok: true, result: { version: c.version + 1 } })), undoable: false };
+  }
+  return [];
+}
+
+beforeEach(() => {
+  rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
+  review = { suggestions: [], unapproved: 2, proposals: [] };
+  commands = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
+  });
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  // The transaction table only draws the rows that fit, and nothing has a size here.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  history.replaceState(null, "", "/transactions");
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const open = async () => {
+  render(<App />);
+  await screen.findByText("Corner Grocer");
+};
+const row = (payee: string) => within(screen.getByText(payee, { selector: "button" }).closest("tr")!);
+const press = (key: string) => fireEvent.keyDown(document.body, { key });
+const current = () => document.querySelector('tr[aria-current="true"] td.payee button')?.textContent;
+const sent = (...expected: object[]) => vi.waitFor(() => expect(commands).toEqual(expected.map((c) => expect.objectContaining(c))));
+
+it("shows a date from another year with its year", async () => {
+  await open();
+  expect(row("Corner Grocer").getByText("03/09/2025")).toBeTruthy();
+});
+
+it("moves with J and K, and approving with A goes on to the next row", async () => {
+  await open();
+  press("j");
+  expect(current()).toBe("Corner Grocer");
+  press("j");
+  expect(current()).toBe("Riverside Coffee");
+  press("k");
+  press("a");
+  expect(current()).toBe("Riverside Coffee");
+  await sent({ type: "approve", id: "t1", version: 1 });
+});
+
+it("picks a category on the row with C, then approves it", async () => {
+  await open();
+  press("j");
+  press("c");
+  const box = screen.getByRole("textbox", { name: "Category" });
+  fireEvent.change(box, { target: { value: "eat" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await sent({ type: "categorize", id: "t1", categoryId: "fun" }, { type: "approve", id: "t1", version: 2 });
+});
+
+it("marks a row as a transfer from the category picker", async () => {
+  await open();
+  press("j");
+  press("c");
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Transfer to Rainy Day" }));
+  await sent({ type: "markTransfer", id: "t1", accountId: "sav" }, { type: "approve", id: "t1" });
+});
+
+it("approves the checked rows together", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve all 2" }));
+  await sent({ type: "approve", id: "t1" }, { type: "approve", id: "t2" });
+});
+
+it("sets one category on the checked rows", async () => {
+  await open();
+  press("j");
+  press("x");
+  fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Eating out" }));
+  await sent({ type: "categorize", id: "t1", categoryId: "fun" }, { type: "approve", id: "t1", version: 2 });
+});
+
+it("splits a row", async () => {
+  await open();
+  press("j");
+  press("s");
+  const [first, second] = [...document.querySelectorAll<HTMLInputElement>(".split .part input")];
+  fireEvent.change(first!, { target: { value: "40.00" } });
+  fireEvent.change(second!, { target: { value: "5.12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save split" }));
+  await sent({ type: "split", id: "t1", splits: [{ categoryId: "food", amount: -4000 }, { categoryId: null, amount: -512 }] });
+});
+
+it("renames a payee in place and changes the cleared mark", async () => {
+  await open();
+  fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
+  const box = screen.getByRole("textbox", { name: "Payee" });
+  fireEvent.change(box, { target: { value: "Corner Market" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await sent({ type: "setPayee", id: "t1", payee: "Corner Market" });
+  fireEvent.click(row("Riverside Coffee").getByRole("button", { name: "Cleared: click to mark uncleared" }));
+  await sent({ type: "setPayee" }, { type: "setCleared", id: "t2", cleared: "uncleared" });
+});
+
+it("answers a possible duplicate, a look-alike payee and a rule idea", async () => {
+  review.suggestions = [{ id: "s1", kind: "duplicate", transaction: rows[0]!, other: rows[1]!, score: 0.9, reasons: ["same amount"] }] as Review["suggestions"];
+  review.proposals = [
+    { id: "p1", kind: "payee_merge", transactionId: "t2", otherPayee: "Riverside", stale: false, version: 1, matchType: "same" },
+    { id: "p2", kind: "rule", pattern: "GROCER", name: "Grocer", stale: false, version: 3, origin: {} },
+  ] as unknown as Review["proposals"];
+  await open();
+  // Both rows of the pair ask, each naming the other.
+  expect(screen.getAllByText(/^Same as 03\/09\/2025 · /)).toHaveLength(2);
+  fireEvent.click(within(screen.getAllByText(/^Same as 03\/09\/2025 · /)[0]!.closest("div")!).getByRole("button", { name: "Merge" }));
+  await sent({ type: "acceptSuggestion", suggestionId: "s1" });
+  fireEvent.click(screen.getByRole("button", { name: "Keep separate" }));
+  await sent({ type: "acceptSuggestion" }, { type: "dismissProposals", ids: ["p1"] });
+  fireEvent.click(screen.getByRole("button", { name: "Make it a rule" }));
+  await sent({ type: "acceptSuggestion" }, { type: "dismissProposals" }, { type: "acceptProposal", id: "p2", version: 3 });
+});
+
+it("asks what to do about a bank change to a reconciled row", async () => {
+  rows[0] = { ...rows[0]!, needs_review: "reconciled_changed", bank_conflict: { amount: -4600 } };
+  await open();
+  expect(screen.getByText("The bank changed this reconciled transaction: amount is now −$46.00.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+  await sent({ type: "resolveConflict", id: "t1", acceptBank: false });
+});
+
+it("adds a transaction by hand from the add row", async () => {
+  await open();
+  press("n");
+  fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "12.50" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(commands).toContainEqual(expect.objectContaining({ type: "addTransaction", accountId: "chk", amount: -1250 })));
+});
+
+it("opens the details panel with D, names a transfer's payee there and on the row, and closes it with Escape", async () => {
+  rows[0] = { ...rows[0]!, transfer_peer_id: "t9", transfer_account: "Rainy Day" };
+  render(<App />);
+  await screen.findByText("Transfer to Rainy Day", { selector: "button" });
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  expect(panel.textContent).toContain("Transfer to Rainy Day");
+  expect(panel.textContent).toContain("03/09/2025");
+  press("Escape");
+  expect(screen.queryByRole("complementary", { name: "Transaction details" })).toBeNull();
+});
+
+it("describes the account above its own list", async () => {
+  history.replaceState(null, "", "/accounts/chk");
+  await open();
+  expect(screen.getByText(/^Northwind Bank · ending 1234 · \$1,234\.56 including pending · bank reports no balance$/)).toBeTruthy();
+});
+
+it("shows a tracking account's new rows with no category and nothing to approve, and offers to remove a broken split", async () => {
+  rows = [
+    tx("t1", "Corner Grocer", -4512, { tracking: true }),
+    tx("t2", "Riverside Coffee", -650, { tracking: true, needs_review: "split_mismatch", splits: [{ id: "s1", category_id: "food", category: "Groceries", amount: -600, memo: null }] as any }),
+  ];
+  await open();
+  expect(row("Corner Grocer").queryByRole("button", { name: /Approve/ })).toBeNull();
+  expect(row("Corner Grocer").queryByText(/Groceries/)).toBeNull();
+  expect(screen.queryByText(/Split into/)).toBeNull();
+  expect(row("Corner Grocer").getByRole("checkbox").closest("tr")!.className).not.toContain("unapproved");
+  expect(row("Corner Grocer").queryByText("Approved")).toBeNull();
+  press("j");
+  expect(current()).toBe("Corner Grocer");
+  press("c");
+  expect(screen.queryByRole("textbox", { name: "Category" })).toBeNull();
+  press("s");
+  expect(document.querySelector("tr.split-row")).toBeNull();
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  expect(within(panel).queryByText("Category")).toBeNull();
+  expect(panel.textContent).toContain("Nothing to review");
+  fireEvent.click(screen.getByRole("button", { name: "Remove split" }));
+  await sent({ type: "categorize", id: "t2", categoryId: null });
+});
+
+it("adds a row to a tracking account with no category field, and sends none", async () => {
+  // Both, so the add row's default account is a tracking one.
+  state.accounts.forEach((a) => (a.on_budget = 0));
+  try {
+    await open();
+    press("n");
+    fireEvent.change(await screen.findByRole("combobox", { name: /payee/i }), { target: { value: "Fund fee" } });
+    expect(screen.queryByRole("button", { name: "Category" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "1.00" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Amount" }), { key: "Enter" });
+    await sent({ type: "addTransaction", categoryId: null });
+  } finally {
+    state.accounts.forEach((a) => (a.on_budget = 1));
+  }
+});
+
+it("says a tracking row with an open question is to review, without offering Approve", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { tracking: true, to_review: true })];
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  expect(panel.textContent).toContain("To review");
+  expect(panel.textContent).not.toContain("Nothing to review");
+  expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
+});
+
+it("leaves tracking rows out of a bulk category, without calling them left to look at", async () => {
+  rows[1] = { ...rows[1]!, tracking: true };
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Eating out" }));
+  await sent({ type: "categorize", id: "t1" }, { type: "approve", id: "t1" });
+  await screen.findByText(/Categorized and approved/);
+  expect(screen.queryByText(/left for you to look at/)).toBeNull();
+});
+
+it("has no Uncategorized tab on a tracking account's list, and leaves that address", async () => {
+  state.accounts[0]!.on_budget = 0;
+  try {
+    history.replaceState(null, "", formatRoute({ kind: "transactions", accountId: "chk", tab: "uncategorized" }));
+    await open();
+    await vi.waitFor(() => expect(location.pathname + location.search).toBe(formatRoute({ kind: "transactions", accountId: "chk", tab: "all" })));
+    expect(screen.queryByRole("tab", { name: /Uncategorized/ })).toBeNull();
+  } finally {
+    state.accounts[0]!.on_budget = 1;
+  }
+});
+
+it("moves an account's budget choice with its type until one is picked", async () => {
+  history.replaceState(null, "", "/accounts/chk");
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Account details" }));
+  const type = await screen.findByLabelText("Type");
+  const tracking = () => screen.getByRole("radio", { name: "Tracking only (net worth)" }).getAttribute("aria-checked");
+  fireEvent.change(type, { target: { value: "investment" } });
+  expect(tracking()).toBe("true");
+  fireEvent.change(type, { target: { value: "checking" } });
+  expect(tracking()).toBe("false");
+  fireEvent.click(screen.getByRole("radio", { name: "On budget" }));
+  fireEvent.change(type, { target: { value: "loan" } });
+  expect(tracking()).toBe("false");
+});

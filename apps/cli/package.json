@@ -1,0 +1,15 @@
+{
+  "name": "@gmoney/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@gmoney/ai": "workspace:*",
+    "@gmoney/core": "workspace:*",
+    "@gmoney/eval": "workspace:*",
+    "@gmoney/fileimport": "workspace:*",
+    "@gmoney/mcp": "workspace:*",
+    "@gmoney/simplefin": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}

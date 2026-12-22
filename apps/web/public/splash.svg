@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="t">
+  <title id="t">gmoney: an alligator resting at the surface, eyes above the water, a gold coin on its nose</title>
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#2a6352"/><stop offset="1" stop-color="#1f4d3f"/></radialGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18402f"/><stop offset="1" stop-color="#112f24"/></linearGradient>
+    <linearGradient id="hide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc06f"/><stop offset="1" stop-color="#5f9450"/></linearGradient>
+    <clipPath id="card"><rect width="800" height="450" rx="36"/></clipPath>
+  </defs>
+  <clipPath id="above"><rect width="800" height="250"/></clipPath>
+  <g clip-path="url(#card)">
+  <rect width="800" height="450" fill="url(#sky)"/>
+  <rect y="250" width="800" height="200" fill="url(#water)"/>
+  <!-- reeds -->
+  <g stroke="#173d30" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M60 250 C58 200 66 160 78 128"/><path d="M80 250 C80 210 88 180 100 160"/><path d="M42 250 C40 220 36 196 28 176"/>
+    <path d="M736 250 C738 206 730 170 718 146"/><path d="M758 250 C760 214 768 188 780 170"/>
+  </g>
+  <g clip-path="url(#above)">
+    <!-- head just breaking the surface: brow with the eye, long low snout, nostril bump -->
+    <path d="M232 252 C244 236 262 228 280 226 C286 200 306 186 328 186 C352 186 368 202 372 226
+             C430 232 500 234 548 230 C552 214 568 206 584 210 C600 214 606 234 602 252 Z" fill="url(#hide)"/>
+    <g fill="#7aad60"><ellipse cx="410" cy="232" rx="9" ry="2.6"/><ellipse cx="446" cy="233" rx="8" ry="2.6"/><ellipse cx="482" cy="233" rx="8" ry="2.6"/><ellipse cx="516" cy="232" rx="7" ry="2.4"/></g>
+    <!-- relaxed, half-lidded eye -->
+    <ellipse cx="327" cy="209" rx="15" ry="12" fill="#e3b341"/>
+    <ellipse cx="328" cy="210" rx="3.4" ry="9.5" fill="#1f4d3f"/>
+    <path d="M308 196 C316 186 338 186 346 196" fill="none" stroke="#2f5a2b" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M312 223 C318 218 336 218 342 223 L344 230 L310 230 Z" fill="#7aad60"/>
+    <circle cx="321" cy="211" r="2.6" fill="#fff8e6"/>
+    <!-- the smile: mouth line just above the water, curling up at the corner -->
+    <path d="M378 244 C372 244 366 240 364 234" fill="none" stroke="#2f5a2b" stroke-width="4" stroke-linecap="round"/>
+    <path d="M378 244 C450 247 530 246 596 240" fill="none" stroke="#2f5a2b" stroke-width="3.5" stroke-linecap="round" stroke-opacity=".8"/>
+    <ellipse cx="584" cy="218" rx="3.6" ry="2.6" fill="#2f5a2b"/>
+  </g>
+  <!-- reflection -->
+  <g opacity=".22" transform="translate(0 500) scale(1 -1)">
+    <path d="M232 250 C244 236 262 228 280 226 C286 200 306 186 328 186 C352 186 368 202 372 226 C430 232 500 234 548 230 C552 214 568 206 584 210 C600 214 606 234 602 250 Z" fill="#8cc06f"/>
+  </g>
+  <rect y="250" width="800" height="200" fill="url(#water)" opacity=".55"/>
+  <path d="M0 250 H800" stroke="#f3ead2" stroke-opacity=".3" stroke-width="2"/>
+  <g fill="none" stroke="#f3ead2" stroke-linecap="round">
+    <path d="M200 262 C300 270 520 270 640 260" stroke-opacity=".2" stroke-width="3"/>
+    <path d="M270 278 C360 284 480 284 570 276" stroke-opacity=".12" stroke-width="3"/>
+  </g>
+  <!-- coin balanced on the nostrils -->
+  <g transform="rotate(-10 588 180)">
+    <circle cx="588" cy="180" r="25" fill="#e3b341" stroke="#b8862a" stroke-width="4"/>
+    <circle cx="588" cy="180" r="16" fill="none" stroke="#b8862a" stroke-width="2" stroke-opacity=".7"/>
+    <g transform="translate(588 180) scale(0.34) translate(-45 -48.2)" fill="none" stroke="#8a6418" stroke-width="9" stroke-linecap="round">
+      <circle cx="45" cy="41" r="18"/>
+      <path d="M63 25 V55 C63 66.8 54.6 73.4 42.8 73.4 H31"/>
+    </g>
+  </g>
+  <g stroke="#f3d27a" stroke-width="3" stroke-linecap="round"><path d="M614.8 157.5 L623.2 150.4"/><path d="M622.0 171.5 L632.6 168.9"/><path d="M603.3 148.5 L608.2 138.7"/></g>
+  <!-- wordmark: constructed "g" + Nunito ExtraBold "money" (SIL OFL 1.1), outlined -->
+  <g transform="translate(237.20 360.0) scale(0.088 -0.088)">
+    <g fill="none" stroke="#f3ead2" stroke-width="151" stroke-linecap="round"><circle cx="290" cy="245" r="180.5"/><path d="M470.5 420 V37.1 C470.5 -80.9 386.5 -147.9 268.5 -147.9 H150.5"/></g>
+    <path fill="#e3b341" d="M737 -9Q700 -9 680.5 11.0Q661 31 661 68V423Q661 460 680.5 479.5Q700 499 735 499Q771 499 790.0 479.5Q809 460 809 423V420Q828 452 860 473Q902 501 959.0 501.0Q1016 501 1054 474Q1086 451 1102 408Q1124 447 1162 472Q1207 501 1266 501Q1323 501 1359.5 478.5Q1396 456 1414.0 410.5Q1432 365 1432 295V68Q1432 31 1412.5 11.0Q1393 -9 1357 -9Q1320 -9 1300.5 11.0Q1281 31 1281 68V290Q1281 339 1265.5 361.5Q1250 384 1213 384Q1170 384 1146.0 354.0Q1122 324 1122 269V68Q1122 31 1102.5 11.0Q1083 -9 1047.0 -9.0Q1011 -9 991.0 11.0Q971 31 971 68V290Q971 339 955.5 361.5Q940 384 903 384Q860 384 836.0 354.0Q812 324 812 269V68Q812 -9 737 -9Z"/>
+    <path fill="#e3b341" d="M1770 -11Q1691 -11 1632.5 20.0Q1574 51 1542.0 109.0Q1510 167 1510 246Q1510 305 1528.0 352.0Q1546 399 1580.5 432.5Q1615 466 1663.0 483.5Q1711 501 1770 501Q1849 501 1907.5 470.0Q1966 439 1998.5 382.0Q2031 325 2031 246Q2031 186 2012.5 139.0Q1994 92 1960.0 58.0Q1926 24 1877.5 6.5Q1829 -11 1770 -11ZM1770 102Q1803 102 1827.0 118.0Q1851 134 1865.0 165.5Q1879 197 1879 246Q1879 319 1849.0 353.5Q1819 388 1770 388Q1738 388 1713.5 373.0Q1689 358 1675.5 326.5Q1662 295 1662 246Q1662 173 1692.0 137.5Q1722 102 1770 102Z"/>
+    <path fill="#e3b341" d="M2185 -9Q2148 -9 2128.5 11.0Q2109 31 2109 68V423Q2109 460 2128.5 479.5Q2148 499 2183 499Q2219 499 2238.0 479.5Q2257 460 2257 423V419Q2279 454 2315 475Q2360 501 2418 501Q2477 501 2515.0 478.5Q2553 456 2572.0 410.5Q2591 365 2591 295V68Q2591 31 2571.5 11.0Q2552 -9 2515 -9Q2479 -9 2459.5 11.0Q2440 31 2440 68V288Q2440 339 2421.5 361.5Q2403 384 2365 384Q2317 384 2288.5 354.0Q2260 324 2260 274V68Q2260 -9 2185 -9Z"/>
+    <path fill="#e3b341" d="M2945 -11Q2858 -11 2795.5 20.5Q2733 52 2699.5 109.5Q2666 167 2666 245Q2666 321 2698.0 378.5Q2730 436 2787.5 468.5Q2845 501 2918 501Q2971 501 3014.0 483.5Q3057 466 3088.0 433.5Q3119 401 3135.0 354.5Q3151 308 3151 251Q3151 232 3139.0 222.5Q3127 213 3104 213H2809Q2816 165 2843 138Q2878 102 2948 102Q2972 102 3003.0 108.0Q3034 114 3061 127Q3084 138 3102.0 134.5Q3120 131 3130.0 118.0Q3140 105 3141.5 88.0Q3143 71 3134.0 54.5Q3125 38 3104 27Q3070 8 3027.5 -1.5Q2985 -11 2945 -11ZM2809 291H3026Q3024 323 3014 346Q3002 373 2979.5 387.0Q2957 401 2924 401Q2887 401 2861.0 384.0Q2835 367 2821 335Q2812 315 2809 291Z"/>
+    <path fill="#e3b341" d="M3359 -189Q3333 -189 3316.0 -175.0Q3299 -161 3296.0 -138.5Q3293 -116 3304 -91L3357 27L3194 401Q3184 427 3187.5 449.5Q3191 472 3209.5 485.5Q3228 499 3261 499Q3288 499 3304.5 486.5Q3321 474 3335 439L3437 179L3543 440Q3557 474 3574.5 486.5Q3592 499 3622 499Q3648 499 3663.5 485.5Q3679 472 3682.5 450.0Q3686 428 3674 402L3439 -131Q3424 -165 3405.5 -177.0Q3387 -189 3359 -189Z"/>
+  </g>
+  <text x="400" y="400" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="19" letter-spacing="3" fill="#f3ead2" fill-opacity=".7">YOUR MONEY. YOUR WAY.</text>
+  </g>
+</svg>

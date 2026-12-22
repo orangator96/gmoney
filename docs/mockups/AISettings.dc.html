@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Settings, AI</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+.row{display:flex;align-items:center;gap:8px;height:36px;box-sizing:border-box;padding:0 10px;border-bottom:1px solid #eee7d6;font-size:14px}
+.row:hover{background:#f3eedf}
+.row.sel{background:#e3ecdf;outline:2px solid #1f4d3f;outline-offset:-2px}
+.row.dim{color:#8a9490}
+.n{flex:none;font-variant-numeric:tabular-nums;font-size:12px;color:#5f6b66}
+.kbd{flex:none;white-space:nowrap;font:600 11px Inter,sans-serif;color:#5f6b66;border:1px solid #d9d0bb;border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fffdf8}
+.btn{border:1px solid #d9d0bb;background:#fffdf8;border-radius:8px;padding:6px 12px;font:500 13px Inter,sans-serif;color:#26332e}
+.btn.pri{background:#1f4d3f;border-color:#1f4d3f;color:#fff}
+.btn[disabled]{color:#bdb6a4;background:#f3eedf}
+.badge{font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px}
+.net{background:#e3ecdf;color:#1f4d3f}
+.cloud{background:#fbf0cf;color:#6b5311}
+.mono{font:12px ui-monospace,Menlo,monospace;background:#f3eedf;border-radius:6px;padding:8px;white-space:pre-wrap;overflow:hidden}
+.in{border:1px solid #d9d0bb;border-radius:8px;background:#fff;padding:6px 10px;font-size:13px}
+.bar{height:8px;border-radius:4px;background:#efe8d8;overflow:hidden}
+.bar>i{display:block;height:100%;background:#1f4d3f}
+.tag{font-size:11px;font-weight:600;border-radius:6px;padding:1px 6px;background:#efe8d8;color:#5f6b66}
+.card{background:#fffdf8;border:1px solid #e4dccb;border-radius:12px}
+.sw{display:inline-block;width:38px;height:22px;border-radius:999px;background:#e4dccb;position:relative;vertical-align:middle}
+.sw>i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.sw.on{background:#1f4d3f}.sw.on>i{left:19px}
+.warn{color:#9a5b00}
+.local{background:#f3eedf;border-radius:8px;padding:8px 10px;margin:0 10px 8px;font-size:12px;color:#5f6b66}
+.tabs{display:inline-flex;gap:4px;background:#f3eedf;border:1px solid #e4dccb;border-radius:10px;padding:3px;margin-bottom:14px}
+.tabs span{border-radius:8px;padding:6px 12px;font-size:13px;font-weight:500;color:#5f6b66}
+.tabs span.sel{background:#1f4d3f;color:#fffdf8;font-weight:600}
+.fold{padding:12px 14px;font-size:14px}
+h3{margin:0 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7;padding:28px 32px;box-sizing:border-box">
+
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:8px"><h1 style="margin:0;font-size:22px">Settings</h1></div>
+<div class="tabs"><span>Banks and files</span><span>Categories</span><span class="sel">AI</span><span>Sign-in and tokens</span><span>Households</span><span>Troubleshooting</span></div>
+<p style="margin:0 0 16px;color:#4c5a54;font-size:14px;max-width:700px">gmoney works fully without AI. Connect a model of your choice, switch on only what you want, and see exactly what each feature shares before it shares anything. AI suggests; you decide, and it never moves money.</p>
+
+<div style="display:flex;gap:24px;align-items:flex-start">
+
+<div style="flex:0 0 700px;display:flex;flex-direction:column;gap:16px">
+
+<div class="card" style="padding:14px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><strong style="font-size:15px">Models</strong><span style="flex:1"></span><button class="btn pri">Add a model</button></div>
+
+<div style="margin-top:6px;font-size:12px;color:#5f6b66"><strong>Your models</strong></div>
+<div class="row" style="height:auto;padding:10px"><span style="flex:1"><strong>Ollama (this stack)</strong> <span class="badge net">On your network</span> <span class="badge net">Shared with everyone</span><br><span style="color:#5f6b66;font-size:12px">http://ollama:11434/v1 · granite4.2:3b</span></span><button class="btn">Test connection</button><button class="btn">Configure</button></div>
+<div style="padding:0 10px 6px;font-size:12px;color:#5f6b66">Connected. granite4.2:3b answered.<br><span class="warn"><strong>Speed:</strong> About 2.3 words a second: too slow to be useful here. Ask Glen would take a minute or more per answer. A cloud model, or Ollama on a faster computer, works better.</span></div>
+<div class="local"><strong>This computer:</strong> 8 GB of memory · 4 cores (Intel Core i3) · no graphics card in use<br><span style="color:#8a9490">Before a test, the hardware guess shows here instead (see the right-hand column). The one suggested download sits here until Ollama has it, then goes away.</span></div>
+<div class="row" style="height:auto;padding:10px"><span style="flex:1"><strong>Anthropic</strong> <span class="badge cloud">Cloud</span><br><span style="color:#5f6b66;font-size:12px">https://api.anthropic.com · 3 models · key saved</span></span><button class="btn">Test connection</button><button class="btn">Configure</button></div>
+<div style="margin-top:10px;font-size:12px;color:#5f6b66"><strong>Shared with you</strong></div>
+<div class="row" style="height:auto;padding:10px"><span style="flex:1"><strong>Family GPU box</strong> <span class="badge net">On your network</span><br><span style="color:#5f6b66;font-size:12px">Shared by Sam · 3 models: granite4.2:3b, qwen3.5:9b, llama3.2:3b</span></span></div>
+<div style="padding:0 10px 8px;font-size:12px;color:#5f6b66">You can use it for your features but never see its key. The server's owner also sees a Remove button here.</div>
+
+<div style="margin-top:14px;border-top:1px solid #eee7d6;padding-top:12px">
+<strong style="font-size:14px">Add a model</strong>
+<div style="display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:13px;align-items:center;margin-top:8px">
+<span>Kind</span><div class="in">OpenAI-compatible (Ollama, LM Studio, OpenAI, OpenRouter…) ▾<br><span style="color:#5f6b66;font-size:12px">or: Anthropic</span></div>
+<span>Name</span><div class="in">Ollama on my Mac</div>
+<span>Address</span><div><div class="in">http://host.docker.internal:11434/v1</div><div style="margin-top:4px;font-size:12px;color:#5f6b66">Presets: <u>Ollama (this stack)</u> · <u>Ollama on this computer</u> · <u>LM Studio</u> · <u>OpenAI</u> · <u>OpenRouter</u> · <u>Anthropic</u></div></div>
+<span>Key</span><div class="in" style="color:#8a9490">optional for models on your network</div>
+<span></span><span style="font-size:12px;color:#5f6b66">A saved key is never shown again: you see "Key saved · Replace · Remove".</span>
+<span>Share</span><div style="font-size:12px;color:#5f6b66"><span class="sw on"><i></i></span> On, with everyone on this server (Configure only, once the model is saved)<br>Anyone signed in here can use it but never sees its key. Last 30 days, by household: Home: 41 calls, 18,200 tokens · Cabin: 6 calls, 2,100 tokens.</div>
+</div>
+<div style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn">Test connection</button><span style="font-size:13px;color:#1f4d3f">Connected. Found 3 models: granite4.2:3b, qwen3.5:9b, llama3.2:3b. <span class="badge net">On your network</span></span></div>
+<p style="margin:8px 0 0;font-size:12px;color:#5f6b66">gmoney decides "on your network" from the address (this computer, your home network, Tailscale). You can't mark a cloud address as local. Test connection sends a fixed "reply with OK" and none of your data.</p>
+</div>
+
+<div style="margin-top:14px;border-top:1px solid #eee7d6;padding-top:12px">
+<strong style="font-size:13px;color:#5f6b66">Empty state, before any model is connected</strong>
+<div style="display:flex;align-items:center;gap:12px;margin-top:6px">
+<img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="Glen the gator, waving a gold coin" style="width:84px;height:106px;object-fit:contain">
+<div><strong>No model connected yet.</strong><br><span style="color:#4c5a54;font-size:14px">gmoney works fine without one. When you want help, run a model at home or bring a cloud key.</span></div>
+</div>
+</div>
+</div>
+
+<div class="card" style="padding:14px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><strong style="font-size:15px">This computer</strong> <span style="font-size:12px;color:#8a9490">(only until a local Ollama is connected; then it folds into that model's row)</span></div>
+<div style="font-size:12px;color:#5f6b66">8 GB of memory · 4 cores (Intel Core i3) · no graphics card found yet (Ollama says once a model runs)</div>
+<p class="warn" style="margin:8px 0;font-size:14px">This computer is too slow for a useful local model. A small one fits in memory, but with 4 processor cores and no graphics card found it answers a few words a second, so each Ask Glen answer takes a minute or more. A cloud model works better here, or Ollama on a faster computer (a Mac with Apple silicon, or a PC with a graphics card).</p>
+<div class="row" style="height:auto;padding:10px;border:1px solid #e4dccb;border-radius:8px"><span style="flex:1">Ollama 0.13 found at http://ollama:11434.</span><button class="btn">Connect it</button></div>
+<p style="margin:6px 0 0;font-size:12px;color:#5f6b66">Memory decides whether a model fits; cores and a graphics card decide whether it's any use. With a graphics card: medium, or large from 30 GB. On the processor alone: small at most, and under 8 cores "too slow", said plainly. A measured speed (after Test connection) replaces this guess.</p>
+</div>
+
+<div class="card" style="padding:14px">
+<div style="margin-bottom:8px"><strong style="font-size:15px">Features</strong> <span style="color:#5f6b66;font-size:13px">Every one is off until you switch it on.</span></div>
+<div style="border:1px solid #e4dccb;border-radius:10px;background:#fff;padding:12px">
+<div style="display:flex;align-items:center;gap:8px"><strong>Ask Glen</strong><span style="flex:1"></span><span class="sw"><i></i></span><span style="font-size:13px;color:#8a9490">Off</span></div>
+<p style="margin:6px 0;font-size:14px;color:#4c5a54">Ask questions about your money in plain words. Glen answers from your own transactions and shows where each number came from.</p>
+<div style="font-size:13px"><span style="color:#5f6b66">&#9662; What it shares (8 kinds of data)</span> <span style="font-size:12px;color:#8a9490">(folded until opened)</span>
+<ul style="margin:4px 0 4px 18px;padding:0;line-height:1.6"><li>Category names</li><li>Payee names</li><li>Bank descriptions (long digit runs removed)</li><li>Amounts and dates</li><li>Account names and types, balances</li></ul>
+<span style="color:#5f6b66">Never sent: account numbers or the last digits of one, bank connection links, API keys, your name, household ids.</span></div>
+<div style="display:grid;grid-template-columns:90px 1fr 1fr;gap:8px;align-items:center;margin-top:10px;font-size:13px"><span>Model</span><div class="in">Anthropic ▾ <span class="badge cloud">Cloud</span></div><div class="in">a model from the list ▾</div></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px"><span style="width:90px">Suits this model</span><span class="badge" style="background:#fbf0cf;color:#6b5311">Okay</span><span style="color:#5f6b66">Benchmark for models this size: 70% right. Works, but misses some questions, so check numbers that matter. <a href="#">Run the built-in test</a></span></div>
+<div style="font-size:12px;color:#5f6b66;margin-top:4px">Good, Okay or Not recommended, from your own test of this model, else the published benchmark for it, else for models its size. Advice only: switching on a Not recommended model asks once ("Turn it on anyway?").</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px"><span style="width:90px"></span><div class="bar" style="width:240px"><i style="width:12%"></i></div><button class="btn">Stop</button></div>
+<div style="font-size:12px;color:#5f6b66;margin:4px 0 0 98px">While it runs: Built-in test: question 6 of 42 · 4 min 10 s so far · about 25 min left</div>
+<div style="margin-top:10px;font-size:13px"><u style="color:#1f4d3f">Hide the request</u> (inside What it shares; Preview a request when closed)</div>
+<div class="mono" style="margin-top:8px">Preview (an example question, not your data, not sent): the system prompt, the tool list and "How much did I spend on groceries last month?"</div>
+</div>
+</div>
+
+<div class="card" style="padding:14px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><strong style="font-size:15px">&#9662; Test results</strong><span style="color:#5f6b66;font-size:13px">2 runs · folded until opened. The built-in test runs from a feature's row, with that feature's model.</span></div>
+<div class="row" style="font-size:12px;color:#5f6b66;font-weight:600"><span style="width:90px">Feature</span><span style="flex:1">Model</span><span style="width:70px">Right</span><span style="width:110px">Confidently wrong</span><span style="width:70px">Invalid</span><span style="width:110px">Speed</span><span style="width:90px">Per 100</span></div>
+<div class="row"><span style="width:90px">Ask Glen</span><span style="flex:1">llama3.1:8b (this run, Dec 17)</span><span style="width:70px">70%</span><span style="width:110px">8%</span><span style="width:70px">3%</span><span style="width:110px">4.2 s · 11 s</span><span style="width:90px">free</span></div>
+<div class="row dim"><span style="width:90px">Ask Glen</span><span style="flex:1">Medium local class (benchmark)</span><span style="width:70px">78%</span><span style="width:110px">5%</span><span style="width:70px">1%</span><span style="width:110px">3.0 s · 8 s</span><span style="width:90px">free</span></div>
+<div class="row dim"><span style="width:90px">Ask Glen</span><span style="flex:1">Small local class (benchmark)</span><span style="width:70px">41%</span><span style="width:110px">22%</span><span style="width:70px">9%</span><span style="width:110px">1.5 s · 4 s</span><span style="width:90px">free</span></div>
+<p style="margin:8px 0 0;font-size:12px;color:#5f6b66">Benchmarks are dated runs by the project's maintainer; the list ships with the app and is empty until one is run.</p>
+</div>
+
+<div class="card" style="padding:14px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><strong style="font-size:15px">&#9662; Activity</strong><span style="color:#5f6b66;font-size:13px">last call Dec 17, 9:41 · folded until opened</span><span style="flex:1"></span><span style="font-size:13px;color:#5f6b66">Keep request and response text for</span><div class="in" style="width:80px">30 days ▾</div></div>
+<div class="row" style="font-size:12px;color:#5f6b66;font-weight:600"><span style="width:130px">When</span><span style="width:90px">Feature</span><span style="flex:1">Model</span><span style="width:110px">Where</span><span style="width:110px">Tokens in/out</span><span style="width:70px">Status</span></div>
+<div class="row"><span style="width:130px">Dec 17, 9:41</span><span style="width:90px">Test</span><span style="flex:1">granite4.2:3b</span><span style="width:110px"><span class="badge net">Your network</span></span><span class="n" style="width:110px">14 / 2</span><span style="width:70px;color:#1f4d3f">ok</span></div>
+<div class="row sel"><span style="width:130px">Dec 17, 9:38</span><span style="width:90px">Test</span><span style="flex:1">claude (cloud)</span><span style="width:110px"><span class="badge cloud">Cloud</span></span><span class="n" style="width:110px">14 / 2</span><span style="width:70px;color:#1f4d3f">ok</span></div>
+<div style="border:1px solid #e4dccb;border-radius:8px;background:#fff;padding:10px;margin:6px 0">
+<div style="font-size:12px;color:#5f6b66;margin-bottom:4px">Data classes sent: none · est. cost $0.00001</div>
+<div style="display:flex;gap:10px"><div class="mono" style="flex:1"><strong>Request</strong>
+You are checking a connection.
+Reply with OK.</div><div class="mono" style="flex:1"><strong>Response</strong>
+OK</div></div>
+<div style="font-size:12px;color:#5f6b66;margin-top:4px">Text is cleared on Jan 16; this row stays.</div></div>
+<div class="row"><span style="width:130px">Dec 16, 18:02</span><span style="width:90px">Test</span><span style="flex:1">qwen3.5:9b</span><span style="width:110px"><span class="badge net">Your network</span></span><span class="n" style="width:110px">–</span><span style="width:70px;color:#9a3b2e">couldn't reach</span></div>
+<p style="margin:8px 0 0;font-size:12px;color:#5f6b66">Every call is listed here, including ones a feature was refused. Text is kept for 0 to 365 days (0: never kept); the summary rows stay.</p>
+</div>
+
+</div>
+
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;max-width:520px">
+
+<div class="card" style="padding:14px">
+<h3>Asking before a cloud model sees anything</h3>
+<div style="border:2px solid #1f4d3f;border-radius:12px;background:#fffdf8;padding:14px">
+<strong style="font-size:15px">Let Ask Glen use Anthropic?</strong> <span class="badge cloud">Cloud</span>
+<p style="margin:8px 0;font-size:13px;color:#4c5a54">Anthropic runs outside your home. To answer, this feature sends it:</p>
+<ul style="margin:0 0 8px 18px;padding:0;font-size:13px;line-height:1.6"><li>Category names</li><li>Payee names</li><li>Bank descriptions (long digit runs removed)</li><li>Amounts and dates</li><li>Account names and types, balances</li></ul>
+<p style="margin:0 0 8px;font-size:13px"><strong>Never sent:</strong> account numbers, bank connection links, API keys, your name, household ids.</p>
+<p style="margin:0 0 8px;font-size:12px;color:#5f6b66">What the provider does with it is up to them. You'll be asked again if this feature ever starts sending more. You can read every call in Activity.</p>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn">Not now</button><button class="btn pri">Allow</button></div>
+</div>
+</div>
+
+<div class="card" style="padding:14px">
+<h3>Notes</h3>
+<ul style="margin:0 0 0 18px;padding:0;font-size:13px;line-height:1.7;color:#4c5a54">
+<li>This card is the only place Glen appears on this screen: the Models empty state. Never more than one Glen.</li>
+<li>Keys are encrypted like your bank link, and are removed from clones and debug bundles. Nobody, the server's owner included, sees a saved key.</li>
+<li>Models are set up once per server, by anyone signed in, private to their owner until shared. Changes to a model can't be undone with Undo; switches can.</li>
+<li>A feature whose model stopped being shared says "no longer shared with this household" and is not switched off; choose another model.</li>
+<li>A cloud provider needs its own permission for each feature, tied to what the feature sends.</li>
+<li>Each household has its own switches, consent and call log; models are shared across the server. A copy of a household starts with every feature off.</li>
+<li>Ready-made benchmarks for classes of model arrive with Ask Glen.</li>
+<li>Settings is in sections (the tabs above), one at a time. Within AI, Models and Features stay open; Test results and Activity are folded.</li>
+<li>"Add a model" starts with where it runs: a grid of OpenAI, Anthropic, OpenRouter, an Ollama found on your network, Ollama (this stack), Ollama on this computer, LM Studio and Something else. A preset fills the address and name; a cloud one asks only for the key, with a link to make one on the vendor's site.</li>
+<li>Each model row offers "Use for Ask Glen: claude-haiku-5-5 (fast and inexpensive) · claude-sonnet-5-5 (stronger, costs more)" until Ask Glen uses it; a cloud pick still shows the consent dialog.</li>
+<li>Every on/off is a switch that shows its state ("On"/"Off" beside it), never a checkbox that reads like an action.</li>
+<li>A model on your network is checked for speed right after a good connection test (a fixed prompt, none of your data, logged under Activity). Under about 6 tokens a second it says plainly that it's too slow to be useful.</li>
+<li>Where a model is (on your network or cloud) is looked up again whenever this page loads, so an Ollama saved before its container was up stops saying Cloud.</li>
+</ul>
+</div>
+
+</div>
+</div>
+</div>
+</x-dc>
+</body>
+</html>

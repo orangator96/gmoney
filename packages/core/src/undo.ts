@@ -1,0 +1,147 @@
+import { q, type Db, type Row } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
+import { parseActor } from "./users.ts";
+import { CommandError, UndoConflictError } from "./types.ts";
+
+/**
+ * Undo and redo, server side. A user action is every event that carries one `events.action_id` (the ledger writes
+ * it, see `Ledger.execute`). `undoAction` reverses an action's recorded changes, newest first, as a new action of
+ * its own; redo is undoing that action. The stack of what to undo next lives in the browser tab, not here.
+ *
+ * Event-log readers that treat an event as a lasting fact ("the user named this payee", "declined as a transfer")
+ * must not read the original event alone: once the action is undone the fact no longer holds. Use `eventStands`.
+ * A new reader of that kind must do the same.
+ */
+
+const MAX_EVENTS = 100_000;
+
+/** Events of a merge that also move already-deleted rows, so undoing them may touch a deleted row. */
+const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.payee_merged"]);
+
+/** Whether the action holds at least one change `undoAction` can reverse (payees are never removed, so they don't count). */
+export function hasReversible(db: Db, actionId: string): boolean {
+  return !!q.get(
+    db,
+    `SELECT 1 AS x FROM events WHERE action_id = ? AND json_extract(data, '$.undo.op') IS NOT NULL
+       AND NOT (json_extract(data, '$.undo.op') = 'insert' AND json_extract(data, '$.undo.table') = 'payees') LIMIT 1`,
+    actionId,
+  );
+}
+
+/** Whether an action was undone (a redo undoes the undo, it doesn't clear this). */
+export function isActionUndone(db: Db, actionId: string): boolean {
+  return !!q.get(db, "SELECT 1 AS x FROM events WHERE type = 'action.undone' AND entity_id = ? LIMIT 1", actionId);
+}
+
+/**
+ * Whether an event of this type still stands for the entity: the latest of the event and the undo / redo of it
+ * (`undo.applied` with `of` = that type) is the event itself or a redo.
+ */
+export function eventStands(db: Db, entityId: string, type: string): boolean {
+  const e = q.get(
+    db,
+    `SELECT type, data FROM events
+      WHERE entity_id = ? AND (type = ? OR (type = 'undo.applied' AND json_extract(data, '$.of') = ?))
+      ORDER BY seq DESC LIMIT 1`,
+    entityId,
+    type,
+    type,
+  );
+  if (!e) return false;
+  return e.type === type || !!JSON.parse(e.data as string).redo;
+}
+
+const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+const IGNORED_ON_INSERT = new Set(["version", "updated_at", "api_key_enc"]);
+
+function isConstraint(e: unknown) {
+  return e instanceof Error && /constraint/i.test(e.message);
+}
+
+/**
+ * Reverse everything an action did. Every reversible event is checked as it comes up, newest first, so a later
+ * event of the same action has already been reversed: a change is a newer one only when something outside the
+ * action wrote it. All or nothing: any difference and nothing is written (the ledger transaction rolls back), with
+ * the transactions that changed in the error. Returns how many writes were reversed.
+ *
+ * In a shared household only the person who made a change can undo it (`not_yours`); their API tokens count as them.
+ * Events from before sign-in ("user") and a caller with no sign-in are open to anyone.
+ */
+export function undoAction(ledger: Ledger, actionId: string): { undone: number } {
+  const db = ledger.db;
+  const count = (q.get(db, "SELECT COUNT(*) AS n FROM events WHERE action_id = ?", actionId) as Row).n as number;
+  if (count === 0) throw new CommandError("Nothing was recorded for that action", "not_found");
+  if (count > MAX_EVENTS) throw new CommandError("That action is too large to undo");
+  const me = parseActor(ledger.actor).userId;
+  const actors = q.all(db, "SELECT DISTINCT actor FROM events WHERE action_id = ?", actionId).map((r) => parseActor(r.actor as string | null).userId);
+  if (me && actors.some((id) => id && id !== me)) throw new CommandError("Only the person who made this change can undo it.", "not_yours");
+  if (isActionUndone(db, actionId)) throw new CommandError("This was already undone", "already_undone");
+
+  const events = q.all(db, "SELECT seq, type, data FROM events WHERE action_id = ? ORDER BY seq DESC", actionId).map((e) => ({ seq: e.seq as number, type: e.type as string, data: e.data ? JSON.parse(e.data as string) : null }));
+  // Rows the action itself deleted or merged away: their other events in it aren't "a row deleted since".
+  const deletedHere = new Set<string>();
+  for (const e of events) {
+    if (e.data?.undo?.table === "transactions" && e.data.undo.op === "update" && e.data.after?.deleted === 1) deletedHere.add(e.data.undo.id);
+  }
+
+  const changed = new Set<string>();
+  let undone = 0;
+  let reversible = 0;
+  for (const e of events) {
+    const u = e.data?.undo;
+    if (!u || !u.table) continue;
+    if (u.op === "insert" && u.table === "payees") continue; // harmless to keep, and may be referenced
+    reversible++;
+    const pk: string = u.pk ?? "id";
+    const meta = { undoes: e.seq, of: e.type === "undo.applied" ? e.data.of : e.type, redo: e.type === "undo.applied" ? !e.data.redo : false };
+    const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
+    const flag = () => changed.add(changedId(u, cur));
+
+    if (u.op === "update") {
+      const after: Row = e.data.after ?? {};
+      if (!cur) flag();
+      // (A category or payee merge also moves rows that were already deleted; those can be put back.)
+      else if (u.table === "transactions" && cur.deleted && !deletedHere.has(u.id) && !MERGE_MOVES.has(e.type === "undo.applied" ? e.data.of : e.type)) flag();
+      else if (Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
+      else if (Object.keys(u.before ?? {}).length || u.table === "transactions" || u.table === "accounts") {
+        ledger.updateRow(u.table, u.id, u.before ?? {}, "undo.applied", { extra: meta, pk });
+        undone++;
+      }
+    } else if (u.op === "insert") {
+      const row: Row = u.row ?? {};
+      // A row that was already deleted when it was put back (by undoing an account's deletion) may stay deleted.
+      if (!cur || (u.table === "transactions" && cur.deleted && !row.deleted) || Object.keys(row).some((c) => !IGNORED_ON_INSERT.has(c) && !same(cur[c], row[c]))) flag();
+      else {
+        try {
+          ledger.deleteRow(u.table, u.id, "undo.applied", { extra: meta, pk });
+          undone++;
+        } catch (err) {
+          if (!isConstraint(err)) throw err;
+          flag(); // something outside the action refers to it now
+        }
+      }
+    } else if (u.op === "delete") {
+      if (cur) flag();
+      else {
+        try {
+          ledger.insertRow(u.table, u.row, "undo.applied", meta, { pk });
+          undone++;
+        } catch (err) {
+          if (!isConstraint(err)) throw err;
+          flag();
+        }
+      }
+    }
+  }
+  if (changed.size) throw new UndoConflictError([...changed]);
+  if (reversible === 0) throw new CommandError("Nothing to undo");
+  ledger.appendEvent("action.undone", "action", actionId, { events: undone });
+  return { undone };
+}
+
+/** The transaction a change belongs to, for telling the user what moved; the row's own id for anything else. */
+function changedId(u: Row, cur: Row | undefined): string {
+  if (u.table === "transactions") return u.id;
+  const own = cur?.transaction_id ?? u.row?.transaction_id;
+  return typeof own === "string" ? own : String(u.id);
+}

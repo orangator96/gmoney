@@ -1,0 +1,39 @@
+import type { SelectionRow, Tx } from "../api.ts";
+import { checkPayee } from "../checks.ts";
+
+/**
+ * The payee as shown: a linked transfer gmoney named from the bank's wording ("Online Transfer To Sav") reads as
+ * the move it is, "Transfer to Riverstone Savings"; a check whose payee is just "Check" shows its number,
+ * "Check #1042"; a name the user gave it stays.
+ */
+export const payeeName = (t: Tx) =>
+  t.transfer_peer_id && t.transfer_account && !t.payee_by_user
+    ? `Transfer ${t.amount < 0 ? "to" : "from"} ${t.transfer_account}`
+    : (checkPayee(t.payee, t.bank_description) ?? t.payee ?? t.bank_description);
+/** How many rows waiting for review a new rule or rename also updated. */
+export const alsoNote = (n?: number) => (n ? `; also updated ${n} waiting for review` : "");
+export const canCategorize = (t: SelectionRow) => !t.tracking && !t.is_starting_balance && !t.transfer_peer_id;
+/** A loaded row as the rules see it (the server gives whole searches the same shape). */
+export const ruleRow = (t: Tx, inSuggestion: boolean): SelectionRow => ({
+  id: t.id,
+  version: t.version,
+  approved: t.approved,
+  changed_by_bank: t.changed_by_bank,
+  needs_review: t.needs_review,
+  is_starting_balance: !!t.is_starting_balance,
+  transfer_peer_id: t.transfer_peer_id,
+  category_id: t.category_id,
+  category_source: t.category_source,
+  has_splits: t.splits.length > 0,
+  in_suggestion: inSuggestion,
+  tracking: !!t.tracking,
+});
+/** A row a category can be set on without a decision first. */
+export const pickable = (t: SelectionRow) => canCategorize(t) && !t.has_splits && !t.needs_review && !t.in_suggestion;
+/**
+ * Waiting for the user's approval: new, changed by the bank since, or a dropped pending charge kept for review. In a
+ * tracking-only account being new isn't enough.
+ */
+export const needsApprove = (t: SelectionRow) => (!t.approved && !t.tracking) || t.changed_by_bank || t.needs_review === "pending_disappeared";
+/** Can't be approved until something is fixed first (the server refuses and says what). */
+export const blocked = (t: SelectionRow) => t.needs_review === "split_mismatch" || t.needs_review === "reconciled_changed";

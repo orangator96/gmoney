@@ -1,0 +1,48 @@
+{
+  "name": "declined-pending-vanishes",
+  "description": "A pending charge is reversed after two days and never posts.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00003",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-06",
+      "visibleUntil": "2026-10-08",
+      "date": "2026-10-06",
+      "amount": -8999,
+      "description": "POS AUTH GADGET OUTLET ONLINE",
+      "pending": true,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "declined",
+      "purchaseDate": "2026-10-06",
+      "postDate": null,
+      "amount": 0,
+      "payee": "Gadget Outlet",
+      "category": null
+    }
+  ],
+  "tags": [
+    "pending-vanishes"
+  ]
+}

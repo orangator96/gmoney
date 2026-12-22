@@ -1,0 +1,81 @@
+{
+  "name": "backdated-post",
+  "description": "A card charge first appears after later charges, dated three days in the past.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00005",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-06",
+      "visibleUntil": "2026-10-12",
+      "date": "2026-10-06",
+      "amount": -7340,
+      "description": "HARDWARE BARN #811 SAL",
+      "pending": true,
+      "truthId": "tr-00003"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": null,
+      "date": "2026-10-09",
+      "amount": -1200,
+      "description": "CITY PARKING METER 18",
+      "pending": false,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00004",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-12",
+      "visibleUntil": null,
+      "date": "2026-10-06",
+      "amount": -7340,
+      "description": "HARDWARE BARN #811 SALEM OR",
+      "pending": false,
+      "truthId": "tr-00003"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-09",
+      "postDate": "2026-10-09",
+      "amount": -1200,
+      "payee": "City Parking",
+      "category": "Household"
+    },
+    {
+      "id": "tr-00003",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-06",
+      "postDate": "2026-10-12",
+      "amount": -7340,
+      "payee": "Hardware Barn",
+      "category": "Household",
+      "note": "reported with the purchase date when it finally posts"
+    }
+  ],
+  "tags": [
+    "backdated"
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "name": "opposite-amounts-not-transfer",
+  "description": "A $25 refund in checking and a $25 purchase on the card the same day are unrelated.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    },
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "T00002",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-07",
+      "visibleUntil": null,
+      "date": "2026-10-07",
+      "amount": 2500,
+      "description": "PINE MARKET REFUND",
+      "pending": false,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "P00005",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-07",
+      "visibleUntil": "2026-10-08",
+      "date": "2026-10-07",
+      "amount": -2500,
+      "description": "BOOKHOUSE #22 PORTLAND",
+      "pending": true,
+      "truthId": "tr-00003"
+    },
+    {
+      "id": "T00004",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": null,
+      "date": "2026-10-07",
+      "amount": -2500,
+      "description": "BOOKHOUSE #22 PORTLAND OR",
+      "pending": false,
+      "truthId": "tr-00003"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "refund",
+      "purchaseDate": "2026-10-07",
+      "postDate": "2026-10-07",
+      "amount": 2500,
+      "payee": "Pine Market",
+      "category": "Groceries"
+    },
+    {
+      "id": "tr-00003",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-07",
+      "postDate": "2026-10-08",
+      "amount": -2500,
+      "payee": "Bookhouse",
+      "category": "Shopping"
+    }
+  ],
+  "tags": [
+    "false-transfer"
+  ]
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Settings, Categories</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+.row{display:flex;align-items:center;gap:8px;height:36px;box-sizing:border-box;padding:0 10px;border-bottom:1px solid #eee7d6;font-size:14px}
+.row:hover{background:#f3eedf}
+.row.sel{background:#e3ecdf;outline:2px solid #1f4d3f;outline-offset:-2px}
+.row.dim{color:#8a9490}
+.n{flex:none;font-variant-numeric:tabular-nums;font-size:12px;color:#5f6b66}
+.kbd{flex:none;white-space:nowrap;font:600 11px Inter,sans-serif;color:#5f6b66;border:1px solid #d9d0bb;border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fffdf8}
+.btn{border:1px solid #d9d0bb;background:#fffdf8;border-radius:8px;padding:6px 12px;font:500 13px Inter,sans-serif;color:#26332e}
+.btn.pri{background:#1f4d3f;border-color:#1f4d3f;color:#fff}
+.btn[disabled]{color:#bdb6a4;background:#f3eedf}
+.tag{font-size:11px;font-weight:600;border-radius:6px;padding:1px 6px;background:#efe8d8;color:#5f6b66}
+.card{background:#fffdf8;border:1px solid #e4dccb;border-radius:12px}
+h3{margin:0 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7;padding:28px 32px;box-sizing:border-box">
+
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:4px"><h1 style="margin:0;font-size:22px">Settings</h1><span style="color:#5f6b66">Categories</span></div>
+<p style="margin:0 0 16px;color:#4c5a54;font-size:14px;max-width:640px">Shape your own categories, as deep as you like. Any category can hold transactions; the ones below it are optional detail. Every change can be undone.</p>
+
+<div style="display:flex;gap:24px;align-items:flex-start">
+
+<div class="card" style="flex:0 0 640px;padding:12px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><strong style="font-size:15px">Categories</strong><span style="flex:1"></span><button class="btn pri">New category</button></div>
+
+<div class="row"><span style="width:16px">▾</span><strong>Income</strong><span style="flex:1"></span><span class="n">0</span></div>
+<div class="row" style="padding-left:30px"><span style="flex:1">Ready to Assign</span><span class="tag">needed for starting balances</span><span class="n">3</span><button class="btn" disabled>Hide</button><button class="btn" disabled>Delete</button></div>
+
+<div class="row"><span style="width:16px">▾</span><strong>Food</strong><span style="flex:1"></span><span class="n" title="Its own transactions">12 own</span></div>
+<div class="row" style="padding-left:30px"><span style="width:16px">▾</span><span>Groceries</span><span style="flex:1"></span><span class="n">214</span></div>
+<div class="row" style="padding-left:30px"><span style="width:16px">▾</span><span>Dining out</span><span style="flex:1"></span><span class="n">86 own</span></div>
+<div class="row sel" style="padding-left:52px"><input value="Coffee" style="flex:1;font:inherit;border:1px solid #1f4d3f;border-radius:6px;padding:3px 6px"><span class="kbd">Enter</span> save <span class="kbd">Esc</span> cancel</div>
+<div class="row" style="padding-left:52px"><span style="flex:1">Lunch</span><span class="n">41</span></div>
+
+<div class="row"><span style="width:16px">▾</span><strong>Home</strong><span style="flex:1"></span><span class="n">0</span></div>
+<div class="row" style="padding-left:30px"><span style="width:16px">▾</span><span>Utilities</span><span style="flex:1"></span><span class="n">9 own</span></div>
+<div class="row" style="padding-left:52px"><span style="flex:1">Water</span><span class="n">12</span></div>
+<div class="row" style="padding-left:52px"><span style="flex:1">Electric</span><span class="n">12</span></div>
+<div class="row dim" style="padding-left:30px"><span style="flex:1">Old storage unit</span><span class="tag">hidden</span><span class="n">4</span></div>
+
+<div class="row"><span style="width:16px"></span><strong>Gifts</strong><span style="flex:1"></span><span class="n">18</span></div>
+
+<div style="margin-top:12px;font-size:13px;color:#4c5a54">Rows deeper than six levels stop indenting and show a depth number instead.</div>
+</div>
+
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;max-width:560px">
+
+<div class="card" style="padding:14px">
+<h3>Keys</h3>
+<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;align-items:center">
+<span><span class="kbd">↑</span> <span class="kbd">↓</span></span><span>move</span>
+<span><span class="kbd">←</span> <span class="kbd">→</span></span><span>collapse and expand</span>
+<span><span class="kbd">Enter</span></span><span>rename</span>
+<span><span class="kbd">N</span> / <span class="kbd">Shift</span>+<span class="kbd">N</span></span><span>new after / new inside</span>
+<span><span class="kbd">H</span></span><span>hide or show</span>
+<span><span class="kbd">Delete</span></span><span>delete</span>
+<span><span class="kbd">Alt</span>+<span class="kbd">↑</span> <span class="kbd">↓</span></span><span>reorder</span>
+<span><span class="kbd">Alt</span>+<span class="kbd">←</span> <span class="kbd">→</span></span><span>outdent and indent</span>
+</div>
+</div>
+
+<div class="card" style="padding:14px">
+<h3>Delete "Dining out"</h3>
+<p style="margin:0 0 8px;font-size:14px">Dining out and everything under it (Coffee, Lunch) holds 127 transactions, 2 splits and 1 rule. Move them to:</p>
+<div style="border:1px solid #d9d0bb;border-radius:8px;background:#fff;padding:6px 10px;font-size:14px;margin-bottom:6px">Food › Groc…</div>
+<div style="border:1px solid #e4dccb;border-radius:8px;background:#fff;font-size:14px">
+<div class="row" title="Food › Groceries" style="height:32px">Food › Groceries</div>
+<div class="row" title="Food" style="height:32px">Food</div>
+<div class="row" title="Home › Utilities › Water" style="height:32px">Home › Utilities › Water</div>
+<div class="row" title="Travel › Trips › Summer holiday › Flights › Carry-on baggage fees" style="height:32px">Travel › … › Carry-on baggage fees</div>
+</div>
+<p style="margin:6px 0 0;font-size:12px;color:#5f6b66">Categories inside Dining out aren't offered. Hover a long path to see all of it.</p>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn">Cancel</button><button class="btn pri">Move and delete</button></div>
+</div>
+
+<div class="card" style="padding:14px;width:300px">
+<h3>Narrow screens</h3>
+<div class="row" style="padding-left:12px"><span style="flex:1">Coffee</span><span class="n">3 ›</span><button class="btn" style="padding:2px 8px">⋯</button></div>
+<div class="card" style="padding:6px;font-size:13px;margin-top:4px;line-height:1.9">Rename<br>New inside<br>Move up · Move down<br>Indent · Outdent<br>Hide<br>Delete</div>
+<p style="margin:6px 0 0;font-size:12px;color:#5f6b66">A row menu replaces drag and drop.</p>
+</div>
+
+<div class="card" style="padding:14px">
+<h3>Start from a template</h3>
+<p style="margin:0 0 8px;font-size:13px;color:#4c5a54">These are the starting categories. Want a different shape? <u>Pick a template</u></p>
+<div style="display:flex;gap:10px">
+<div style="flex:1;border:1px solid #e4dccb;border-radius:8px;background:#fff;font-size:13px">
+<div class="row" style="height:auto;padding:6px 10px"><span><strong>Simple</strong><br><span style="color:#5f6b66">About a dozen top-level categories, nothing below them.</span></span></div>
+<div class="row sel" style="height:auto;padding:6px 10px"><span><strong>Everyday detail</strong><br><span style="color:#5f6b66">Two to three levels, so reports show where the money goes.</span></span></div>
+<div class="row" style="height:auto;padding:6px 10px"><span><strong>Envelope starter</strong></span></div>
+<div class="row" style="height:auto;padding:6px 10px"><span><strong>Needs, wants, savings</strong></span></div>
+</div>
+<div style="flex:1;border:1px solid #e4dccb;border-radius:8px;background:#fff;font-size:13px;padding:6px 0">
+<div class="row" style="height:24px">Food</div>
+<div class="row" style="height:24px;padding-left:20px">Groceries</div>
+<div class="row" style="height:24px;padding-left:20px">Dining out</div>
+<div class="row" style="height:24px;padding-left:40px">Coffee</div>
+<div class="row" style="height:24px;padding-left:40px">Lunch</div>
+<div class="row" style="height:24px">Home</div>
+</div>
+</div>
+<p style="margin:8px 0 0;font-size:12px;color:#5f6b66">Nothing categorized yet: "Use this template" replaces your categories. Once any are in use the button reads "Add what's missing", only inserts paths you don't have (any case) and changes nothing else. One undo reverses it.</p>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn">Cancel</button><button class="btn pri">Use this template</button></div>
+</div>
+
+<div class="card" style="padding:14px;width:320px">
+<h3>Making a category from a picker</h3>
+<div style="border:1px solid #d9d0bb;border-radius:8px;background:#fff;padding:6px 10px;font-size:14px;margin-bottom:6px">Lunch</div>
+<div style="border:1px solid #e4dccb;border-radius:8px;background:#fff;font-size:14px">
+<div class="row sel" style="height:32px;color:#1f4d3f">+ New category “Lunch”</div>
+</div>
+<p style="margin:10px 0 4px;font-size:13px"><strong>New category “Lunch”</strong><br>Under:</p>
+<div style="border:1px solid #e4dccb;border-radius:8px;background:#fff;font-size:14px">
+<div class="row" style="height:30px"><em>Top level</em></div>
+<div class="row sel" style="height:30px">Food › Dining out</div>
+<div class="row" style="height:30px">Food › Groceries</div>
+</div>
+<p style="margin:6px 0 0;font-size:12px;color:#5f6b66">Starts on the row's current category. Typing "Dining out › Lunch" (or &gt;) names the parent and skips this step. Enter creates and picks it; a refusal such as a duplicate name shows here.</p>
+</div>
+
+</div>
+</div>
+</div>
+</x-dc>
+</body>
+</html>

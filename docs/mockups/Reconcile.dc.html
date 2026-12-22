@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Why doesn't it reconcile?</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.s{border:1px solid #e4dccb;border-radius:12px;padding:12px 14px;background:#fff;display:flex;flex-direction:column;gap:6px}
+.s button{align-self:flex-start;border:1px solid #c9d6cc;background:#fff;color:#1f4d3f;border-radius:8px;padding:7px 12px;font:600 13px Inter,sans-serif}
+</style>
+</helmet>
+<div role="dialog" aria-label="Why doesn't Northwind Checking reconcile?" style="width:480px;height:1180px;box-sizing:border-box;background:#fffdf8;border-left:1px solid #e4dccb;font-family:Inter,system-ui,sans-serif;color:#1c2622;display:flex;flex-direction:column;gap:16px;padding:24px 26px;overflow:hidden">
+<header style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1">
+<div style="font-size:13px;color:#5f6b66">Reconcile · Northwind Checking</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:22px">Off by $9.00</h1>
+<div style="font-size:14px;color:#4c5a54;margin-top:4px">Bank says $6,120.00 · gmoney adds up to $6,129.00</div>
+</div>
+<img src="/_blob/ea34f1eefe1e4caa18a7936b6425e66e" alt="Glen the gator, puzzled but smiling" style="width:58px;height:73px;object-fit:contain">
+</header>
+
+<section style="background:#f6f2e7;border:1px solid #e4dccb;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">When it went off</h2>
+<div role="img" aria-label="Daily balances agree through December 2 and differ by $9 from December 3" style="display:flex;gap:3px;align-items:flex-end;height:34px">
+<span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#9cc2a8;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px;outline:2px solid #1c2622"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span><span style="flex:1;height:34px;background:#d98a7e;border-radius:3px"></span>
+</div>
+<div style="display:flex;justify-content:space-between;font-size:12px;color:#5f6b66"><span>Nov 26</span><span>Dec 3</span><span>Dec 10</span></div>
+<div style="font-size:14px;line-height:1.45">Matched the bank's daily balance through <b>Dec 2</b>. Off by $9.00 every day since <b>Dec 3</b>, so the cause is one of the 4 transactions dated Dec 3.</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">Most likely causes</h2>
+<div class="s" style="border:2px solid #1f4d3f">
+<div style="display:flex;justify-content:space-between;font-size:14px"><b>Fuel Stop · Dec 3</b><span style="font-variant-numeric:tabular-nums">−$45.30</span></div>
+<div style="font-size:13px;line-height:1.45;color:#26332e">You entered this by hand before it downloaded. The bank shows <b>−$54.30</b>: two digits swapped. A difference that divides by 9 is the classic sign.</div>
+<button>Use the bank's amount</button>
+</div>
+<div class="s">
+<div style="display:flex;justify-content:space-between;font-size:14px"><b>Venmo from Alex · Dec 3</b><span style="font-variant-numeric:tabular-nums">+$9.00</span></div>
+<div style="font-size:13px;line-height:1.45;color:#26332e">Here twice: once as you entered it, once from the bank, with slightly different descriptions. Exactly the size of the difference.</div>
+<button>Compare the two</button>
+</div>
+<div class="s">
+<div style="font-size:13px;line-height:1.45;color:#26332e">Also checked, nothing found: a transaction of exactly $9.00 missing or doubled, a $4.50 sign flipped, a date outside the period, the starting balance.</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">Compare line by line</h2>
+<div style="font-size:14px;line-height:1.45;color:#26332e">Drop the bank's statement or a QFX for November and December, and gmoney will line it up against its own rows and highlight the ones that differ.</div>
+<button style="align-self:flex-start;border:1px dashed #b9ae93;background:transparent;border-radius:10px;padding:9px 12px;font:600 14px Inter,sans-serif;color:#1f4d3f">Add a statement file</button>
+</section>
+
+<section style="border-top:1px solid #efe8d8;padding-top:14px;display:flex;flex-direction:column;gap:8px">
+<div style="font-size:14px;line-height:1.45;color:#4c5a54"><b style="color:#1c2622">Still can't find it?</b> Add a $9.00 adjustment with a note. It stays listed under Reports › Adjustments, and if the cause turns up later, gmoney offers to swap it for the real fix.</div>
+<button style="align-self:flex-start;border:0;background:transparent;color:#4c5a54;padding:4px 0;font:600 14px Inter,sans-serif;text-decoration:underline">Add an adjustment instead</button>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

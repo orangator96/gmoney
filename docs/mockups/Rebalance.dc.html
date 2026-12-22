@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Rebalance plan</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#26332e;text-decoration:none;font-size:14px}
+.nav a:hover{background:#ece6d6;color:#26332e}
+.nav a svg{flex:none;color:#6b7772}
+.nav a[aria-current] svg{color:#1f4d3f}
+.h{margin:18px 10px 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #e4dccb;border-radius:12px;background:#fffdf8}
+.t th,.t td{border-bottom:1px solid #efe8d8;padding:11px 12px;text-align:left;font-size:14px;font-weight:400;vertical-align:top}
+.t thead th{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#5f6b66;background:#f9f5ea}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;flex-wrap:wrap;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7">
+
+<aside class="nav" style="flex:1 1 240px;max-width:260px;box-sizing:border-box;padding:20px 14px;display:flex;flex-direction:column;gap:4px;border-right:1px solid #e4dccb;background:#fbf8f0">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px 18px">
+<svg width="32" height="32" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#1f4d3f"/><circle cx="45" cy="41" r="18" fill="none" stroke="#f4f1e8" stroke-width="9"/><path d="M63 25 V55 C63 66.8 54.6 73.4 42.8 73.4 H31" fill="none" stroke="#f4f1e8" stroke-width="9" stroke-linecap="round"/><ellipse cx="45" cy="41" rx="10" ry="6.5" fill="#e3b341"/><ellipse cx="45" cy="41" rx="2" ry="6" fill="#1f4d3f"/></svg>
+<span style="font-family:Nunito,sans-serif;font-weight:800;font-size:20px;color:#1f4d3f">gmoney</span>
+<button aria-label="Collapse sidebar" title="Collapse sidebar" style="margin-left:auto;border:0;background:transparent;color:#6b7772;padding:6px;border-radius:8px;display:flex"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/></svg></button>
+</div>
+<a href="Main.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Today</a>
+<a href="Transactions.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/></svg>Transactions</a>
+<a href="Budget.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8l9 6 9-6"/></svg>Budget</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-6"/></svg>Reports</a>
+<div class="h">Wealth</div>
+<a href="NetWorth.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Net worth</a>
+<a href="#" aria-current="page" style="background:#e3ecdf;font-weight:600;color:#1f4d3f"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg>Investments</a>
+<a href="Plan.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Plan</a>
+<div style="margin:18px 10px 4px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66"><span style="flex:1">Accounts</span><a href="#" style="padding:0;font-size:12px;letter-spacing:0;text-transform:none;font-weight:600;color:#1f4d3f">Edit</a></div>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">On budget</div>
+<button aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▾</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg><span style="flex:1">Cash</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$14,250</span></button>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Northwind Checking</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$6,120</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Riverstone Savings</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$5,480</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Riverbend Checking</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$2,650</span></a>
+<button aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▾</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span style="flex:1">Credit cards</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$3,102</span></button>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Summit Visa</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$1,840</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Store card</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$1,262</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Northwind Rewards Card</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$0.00</span></a>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">Tracking only</div>
+<button aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▸</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg><span style="flex:1">Investments <span style="font-weight:400;color:#5f6b66">· 8</span></span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$298,410</span></button>
+<button aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▸</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span style="flex:1">Home and loans <span style="font-weight:400;color:#5f6b66">· 2</span></span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$102,820</span></button>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:4px;padding-top:24px">
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/></svg>Import a file</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
+</div>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:32px 40px 48px;display:flex;flex-wrap:wrap;gap:22px;align-content:flex-start">
+<header style="flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px">
+<div style="flex:1 1 360px">
+<div style="font-size:14px;color:#5f6b66">Investments › Rebalance</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:30px">Plan for January 3</h1>
+<div style="margin-top:6px;font-size:14px;color:#4c5a54">Scheduled twice a year, and only classes outside their 5-point band. Holdings as of this morning's sync.</div>
+</div>
+<button style="border:1px solid #d8cfba;background:#fffdf8;border-radius:10px;padding:10px 14px;font:500 14px Inter,sans-serif;color:#26332e">Targets and rules</button>
+</header>
+
+<div style="flex:3 1 620px;min-width:0;display:flex;flex-direction:column;gap:18px">
+<div style="background:#f1f6ef;border:1px solid #cfe0d2;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.5;color:#1f4d3f">
+<b>New money first:</b> your January 401(k) contribution ($1,150) goes to stocks, which cuts the selling below to one trade.
+</div>
+<div style="overflow-x:auto">
+<table class="t" style="width:100%;min-width:640px">
+<thead><tr>
+<th scope="col" style="width:20%">Account</th>
+<th scope="col" style="width:30%">Trade</th>
+<th scope="col" style="width:16%;text-align:right">About</th>
+<th scope="col" style="width:34%">Why</th>
+</tr></thead>
+<tbody>
+<tr><td>Work 401(k)<div style="font-size:12px;color:#5f6b66">Tax-deferred</div></td><td><b style="color:#a3261b">Sell</b> Bond Index Trust<div style="font-size:12px;color:#5f6b66">212.4 units</div></td><td style="text-align:right;font-variant-numeric:tabular-nums">$9,820</td><td style="color:#26332e">Bonds 5 points over target. Sold here: no tax inside a 403(b).</td></tr>
+<tr><td>Work 401(k)<div style="font-size:12px;color:#5f6b66">Tax-deferred</div></td><td><b style="color:#1f6b45">Buy</b> S&amp;P 500 Index Trust</td><td style="text-align:right;font-variant-numeric:tabular-nums">$6,400</td><td style="color:#26332e">US stocks 3 points under. Uses the bond sale above.</td></tr>
+<tr><td>Brokerage IRA<div style="font-size:12px;color:#5f6b66">Roth</div></td><td><b style="color:#1f6b45">Buy</b> VXUS<div style="font-size:12px;color:#5f6b66">48 shares, limit $70.10</div></td><td style="text-align:right;font-variant-numeric:tabular-nums">$3,365</td><td style="color:#26332e">International 2 points under. Your rule puts international in taxable, but there's no cash there; placed in the Roth instead.</td></tr>
+</tbody>
+</table>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+<button style="border:0;background:#1f4d3f;color:#fff;border-radius:10px;padding:12px 18px;font:600 15px Inter,sans-serif">I placed these trades</button>
+<button disabled aria-describedby="broker-note" style="border:1px solid #d8cfba;background:#f2eee3;color:#6b7570;border-radius:10px;padding:12px 18px;font:600 15px Inter,sans-serif">Place at broker…</button>
+<span id="broker-note" style="font-size:13px;color:#5f6b66">Trading is off. Turn it on with your own broker app key; every order is confirmed one batch at a time.</span>
+</div>
+</div>
+
+<aside style="flex:1 1 280px;align-self:flex-start;display:flex;flex-direction:column;gap:16px">
+<div style="background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:8px;font-size:14px">
+<div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:16px;font-weight:600;flex:1">After these trades<br><span style="font-size:13px;font-weight:500;color:#1f6b45">Back on target</span></h2><img src="/_blob/c293088b7a72f9f7adbb7ce5a06bc205" alt="Glen the gator with his ledger" style="width:60px;height:76px;object-fit:contain"></div>
+<div style="display:flex;justify-content:space-between"><span>US stocks</span><span>55% <span style="color:#5f6b66">/ 55</span></span></div>
+<div style="display:flex;justify-content:space-between"><span>International</span><span>20% <span style="color:#5f6b66">/ 20</span></span></div>
+<div style="display:flex;justify-content:space-between"><span>Bonds</span><span>20% <span style="color:#5f6b66">/ 20</span></span></div>
+<div style="display:flex;justify-content:space-between"><span>Cash</span><span>5% <span style="color:#5f6b66">/ 5</span></span></div>
+</div>
+<div style="background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:8px;font-size:14px">
+<h2 style="margin:0 0 4px;font-size:16px;font-weight:600">Taxes</h2>
+<div style="display:flex;justify-content:space-between"><span>Realized gains</span><span>$0</span></div>
+<div style="display:flex;justify-content:space-between"><span>Wash-sale conflicts</span><span>None</span></div>
+<div style="color:#5f6b66;font-size:13px">No taxable account is sold from.</div>
+</div>
+<div style="background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:8px;font-size:14px">
+<h2 style="margin:0 0 4px;font-size:16px;font-weight:600">Placement rules</h2>
+<div>✓ Bonds in tax-deferred first</div>
+<div>✓ Highest growth in Roth</div>
+<div style="color:#8a5a00">△ International in taxable: not met, no cash there</div>
+</div>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+# UI guide
+
+How a gmoney screen looks once it moves to Tailwind and shadcn/ui. Taken from the sidebar (built) and the approved Transactions
+boards. How the two stylesheets live together is in `apps/web/CLAUDE.md`; wording, logo and Glen are in `docs/brand/README.md`.
+If a screen needs something this page and its board don't answer, that's a design decision: ask for Opus.
+
+The boards have plain inline styles. Copy their sizes and layout, never their hex colors: use the names below.
+
+## Space and size
+
+- Only six steps: `1 2 3 4 6 8` (4, 8, 12, 16, 24, 32px). 1 between a label and its field, 2 inside a control and between buttons, 3 or 4 inside a
+  card, 4 between blocks of a page, 6 for the page's own padding (4 on a phone).
+- Controls are 32px tall (`h-8`), 28px inside a table row, and at least 44px under a finger.
+- Corners: `rounded-md` (6px) for a field or small button in a row, `rounded-lg` (8px) for buttons, tabs and inner boxes, 12px for tables, cards and
+  panels (add `--radius-2xl: 12px`), round for approve buttons and avatars.
+- One border color (`border`). A card has a border and no shadow; only things that float (menus, the selection bar) have one.
+
+## Text
+
+| Size | Use |
+| --- | --- |
+| 20/28px bold | The page's title, and the name and amount at the top of a details panel. Add `--text-xl: 20px` with a 28px line |
+| 14/20px | Everything else. Semibold for a payee waiting for review and for primary buttons, medium for one that's done |
+| 12/16px | The bank's description, table headers and field labels (semibold), counts and keys. Nothing smaller, except the glyph inside a 16px `SourceMark` |
+
+Inputs are 16px on a phone, or iOS zooms in. Dates are mm/dd/yyyy; dates and amounts use tabular figures. Headers are in sentence case.
+Leave out any line a person can do without: no explanation under a title, no label that repeats what a mark or a place already says. Details that
+help once go in a `title`.
+
+## Color
+
+| Meaning | Name |
+| --- | --- |
+| Page, card, sidebar | `background`, `card`, `sidebar` |
+| Text, second-rank text, quiet text | `foreground`, `secondary-foreground`, `muted-foreground` |
+| The one main action, the chosen tab | `primary` with `primary-foreground` |
+| Selected row, add row | `sidebar-accent` |
+| Money out, money in, pending money | `destructive`, `success`, `muted-foreground` |
+| Pending, a warning | `warning` on `--warn-soft` (add it as `warning-soft`) |
+| Outline of a field, a guess or a bank word | new `input`: `--field: #b9ae93`, dark `#6a6b60` |
+
+Dark mode follows from the variables: never write a `dark:` class or a hex color in a component. Color is never the only sign: money out also has a minus.
+
+## Which component
+
+Add each to `src/ui/` when the first screen needs it, and use it from then on.
+
+| Need | Use |
+| --- | --- |
+| The main action, one per area | `Button` `primary` (new variant) |
+| Another action | `Button` `outline` |
+| A quiet action such as Cancel | `Button` `ghost`; it is styled as a sidebar row today, so give that look its own name first |
+| A picture-only action | `Button` `icon`, always with `aria-label` and `title` |
+| Two to four views of the same list | `Tabs`: a 32px bordered strip, the chosen one filled with `primary` |
+| Text, date or amount | `Input`, `Textarea`, `Select` (the native one) |
+| A count in the sidebar | `Badge` |
+| A state in words (Pending, Uncleared) | `StatusWord`: 12px semibold, 6px corners, outlined, or filled when pending |
+| A keyboard key | `Kbd` |
+| A label with its value | `Field`: an 88px label, then the value, both left-aligned. Stacked with the label on top in a phone form |
+| A small floating panel | the browser's `popover` attribute |
+| A dialog, or the sidebar on a phone | the browser's `<dialog>` with `showModal()`: focus, Escape and the backdrop come with it |
+
+No Radix or Base UI: the browser covers what we need (see `docs/DESIGN.md`). jsdom may lack `showModal` and `showPopover`; stub them in the test setup.
+Give a floating panel or `<dialog>` an explicit `role="dialog"` and an `aria-label`: the shortcut handler in Transactions looks for that attribute to stay out of the way.
+The category picker and the column filters keep their own code and get this page's look.
+
+## Patterns
+
+- **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Choose".
+  A settled value is plain text that shows its outline on hover and keyboard focus. The same goes for approve: a ringed green check waits, a bare gray one is done.
+- **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`.
+- **Page header:** title and count at the left; search and the one main button at the right. Tabs go below, with the list's own tools at the right end.
+- **Rows line up.** Every row's cells are vertically centered, and a header sits exactly over its values, on the same side.
+- **Phone:** a 56px bar with the menu, title and icon buttons; details and forms fill the screen with their actions in a bar at the bottom; nothing scrolls sideways
+  except a tab strip.
+
+## Before the pull request
+
+Look at it with sample data (`docs/agents/running.md`) at 1440, 1280, 1024 and 390px, light and dark, and by keyboard alone. Compare it with its board side by side.

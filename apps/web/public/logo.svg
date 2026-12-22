@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="gmoney">
+  <rect width="96" height="96" rx="22" fill="#1f4d3f"/>
+  <!-- the bowl of the g -->
+  <circle cx="45" cy="41" r="18" fill="none" stroke="#f4f1e8" stroke-width="9"/>
+  <!-- stem and tail -->
+  <path d="M63 25 V55 C63 66.8 54.6 73.4 42.8 73.4 H31" fill="none" stroke="#f4f1e8" stroke-width="9" stroke-linecap="round"/>
+  <!-- a watchful eye in the bowl -->
+  <ellipse cx="45" cy="41" rx="10" ry="6.5" fill="#e3b341"/>
+  <ellipse cx="45" cy="41" rx="2" ry="6" fill="#1f4d3f"/>
+</svg>

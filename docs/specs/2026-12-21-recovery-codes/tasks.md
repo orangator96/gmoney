@@ -1,0 +1,4 @@
+- [x] Migration 4 and `Users` methods (create, count, check, use) with core tests
+- [x] Codes returned with the claim; recovery codes accepted by `/setup/check`; `/recovery-codes`; `/methods` count; route tests
+- [x] Save-your-codes step after claiming, "Get back in" page, Settings card
+- [x] CLI `gmoney users` count, README, DESIGN.md, CLAUDE.md, BACKLOG.md

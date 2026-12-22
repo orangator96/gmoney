@@ -1,0 +1,8 @@
+Account Name : Share Draft
+Account Number : XXXXXX4821
+Date Range : 02/01/2026-02/28/2026
+
+Transaction Number,Date,Description,Memo,Amount Debit,Amount Credit,Balance,Check Number,Fees
+20260226 1234 500 0,02/26/2026,"Withdrawal POS #604112","WALGREENS #7311 SPRINGFIELD OR",-14.37,,2285.63,,
+20260215 1234 500 1,02/15/2026,"Deposit ACH","ACME PAYROLL",,1900.00,2300.00,,
+20260203 1234 500 2,02/03/2026,"Withdrawal Transfer","To Share Savings",-500.00,,400.00,,

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Budget</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#26332e;text-decoration:none;font-size:14px}
+.nav a:hover{background:#ece6d6;color:#26332e}
+.nav a svg{flex:none;color:#6b7772}
+.nav a[aria-current] svg{color:#1f4d3f}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #e4dccb;border-radius:12px;background:#fffdf8}
+.t th,.t td{border-bottom:1px solid #efe8d8;padding:9px 12px;text-align:left;font-size:14px;font-weight:400;vertical-align:middle}
+.t thead th{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#5f6b66;background:#f9f5ea}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+.g{margin:0 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;flex-wrap:wrap;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7">
+
+<aside class="nav" style="flex:1 1 240px;max-width:260px;box-sizing:border-box;padding:20px 14px;display:flex;flex-direction:column;gap:4px;border-right:1px solid #e4dccb;background:#fbf8f0">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px 18px">
+<svg width="32" height="32" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#1f4d3f"/><circle cx="45" cy="41" r="18" fill="none" stroke="#f4f1e8" stroke-width="9"/><path d="M63 25 V55 C63 66.8 54.6 73.4 42.8 73.4 H31" fill="none" stroke="#f4f1e8" stroke-width="9" stroke-linecap="round"/><ellipse cx="45" cy="41" rx="10" ry="6.5" fill="#e3b341"/><ellipse cx="45" cy="41" rx="2" ry="6" fill="#1f4d3f"/></svg>
+<span style="font-family:Nunito,sans-serif;font-weight:800;font-size:20px;color:#1f4d3f">gmoney</span>
+<button aria-label="Collapse sidebar" title="Collapse sidebar" style="margin-left:auto;border:0;background:transparent;color:#6b7772;padding:6px;border-radius:8px;display:flex"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/></svg></button>
+</div>
+<a href="Main.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Today</a>
+<a href="Transactions.dc.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/></svg>Transactions <span style="margin-left:auto;background:#1f4d3f;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600">12</span></a>
+<a href="#" aria-current="page" style="background:#e3ecdf;font-weight:600;color:#1f4d3f"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8l9 6 9-6"/></svg>Budget</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-6"/></svg>Reports</a>
+<div style="margin:18px 10px 4px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66"><span style="flex:1">Accounts</span><a href="#" style="padding:0;font-size:12px;letter-spacing:0;text-transform:none;font-weight:600;color:#1f4d3f">Edit</a></div>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">On budget</div>
+<button aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▾</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg><span style="flex:1">Cash</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$14,250</span></button>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Northwind Checking</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$6,120</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Riverstone Savings</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$5,480</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Riverbend Checking</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$2,650</span></a>
+<button aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▾</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span style="flex:1">Credit cards</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$3,102</span></button>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Summit Visa</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$1,840</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Store card</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$1,262</span></a>
+<a href="#" style="padding-left:28px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Northwind Rewards Card</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$0.00</span></a>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">Tracking only</div>
+<button aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▸</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg><span style="flex:1">Investments <span style="font-weight:400;color:#5f6b66">· 8</span></span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$298,410</span></button>
+<button aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:7px 10px;font:600 13px Inter,sans-serif;color:#26332e;text-align:left"><span style="width:12px;font-size:10px;color:#5f6b66">▸</span><svg width="16" height="16" style="flex:none;color:#6b7772" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span style="flex:1">Home and loans <span style="font-weight:400;color:#5f6b66">· 2</span></span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$102,820</span></button>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:4px;padding-top:24px">
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/></svg>Import a file</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
+</div>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 40px 48px;display:flex;flex-wrap:wrap;gap:24px;align-content:flex-start">
+<header style="flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+<div style="display:flex;align-items:center;gap:6px">
+<button aria-label="Previous month" style="border:1px solid #d8cfba;background:#fffdf8;border-radius:8px;width:36px;height:36px;font-size:16px;color:#26332e">‹</button>
+<h1 style="margin:0 6px;font-family:Nunito,sans-serif;font-weight:800;font-size:30px">December 2026</h1>
+<button aria-label="Next month" style="border:1px solid #d8cfba;background:#fffdf8;border-radius:8px;width:36px;height:36px;font-size:16px;color:#26332e">›</button>
+</div>
+<div style="display:flex;align-items:center;gap:14px;background:#f7e7b4;border-radius:12px;padding:10px 16px;margin-left:auto">
+<div><div style="font-size:12px;font-weight:600;color:#5a4508;text-transform:uppercase;letter-spacing:.05em">Ready to assign</div><div style="font-family:Nunito,sans-serif;font-weight:800;font-size:26px;color:#3d2f05">$420.00</div></div>
+<button style="border:0;background:#1f4d3f;color:#fff;border-radius:8px;padding:10px 14px;font:600 14px Inter,sans-serif">Assign to targets</button>
+</div>
+<div style="font-size:13px;color:#4c5a54;line-height:1.4">Envelope budget<br><a href="#" style="font-weight:600">Change in Settings</a></div>
+</header>
+
+<div style="flex:3 1 640px;min-width:0;display:flex;flex-direction:column;gap:22px">
+<section>
+<h2 class="g">Bills</h2>
+<div style="overflow-x:auto"><table class="t" style="width:100%;min-width:620px">
+<thead><tr><th scope="col" style="width:36%">Category</th><th scope="col" style="width:16%;text-align:right">Target</th><th scope="col" style="width:16%;text-align:right">Assigned</th><th scope="col" style="width:16%;text-align:right">Spent</th><th scope="col" style="width:16%;text-align:right">Available</th></tr></thead>
+<tbody>
+<tr><th scope="row">Mortgage</th><td style="text-align:right;color:#4c5a54">$1,650/mo</td><td style="text-align:right">$1,650.00</td><td style="text-align:right;color:#4c5a54">−$1,650.00</td><td style="text-align:right"><span style="background:#e9eee6;color:#4c5a54;border-radius:8px;padding:3px 9px">$0.00</span></td></tr>
+<tr><th scope="row">Electric</th><td style="text-align:right;color:#4c5a54">$130/mo</td><td style="text-align:right">$130.00</td><td style="text-align:right;color:#4c5a54">−$118.40</td><td style="text-align:right"><span style="background:#dcefe2;color:#1f6b45;border-radius:8px;padding:3px 9px;font-weight:600">$11.60</span></td></tr>
+<tr><th scope="row">Car insurance</th><td style="text-align:right;color:#4c5a54">$560 by Dec 22</td><td style="text-align:right">$93.33</td><td style="text-align:right;color:#4c5a54">$0.00</td><td style="text-align:right"><span style="background:#fbeedd;color:#7a3f06;border-radius:8px;padding:3px 9px;font-weight:600">$440 · $120 short</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2 class="g">Everyday</h2>
+<div style="overflow-x:auto"><table class="t" style="width:100%;min-width:620px">
+<thead><tr><th scope="col" style="width:36%">Category</th><th scope="col" style="width:16%;text-align:right">Target</th><th scope="col" style="width:16%;text-align:right">Assigned</th><th scope="col" style="width:16%;text-align:right">Spent</th><th scope="col" style="width:16%;text-align:right">Available</th></tr></thead>
+<tbody>
+<tr><th scope="row">Groceries</th><td style="text-align:right;color:#4c5a54">$700/mo</td><td style="text-align:right">$700.00</td><td style="text-align:right;color:#4c5a54">−$488.10</td><td style="text-align:right"><span style="background:#dcefe2;color:#1f6b45;border-radius:8px;padding:3px 9px;font-weight:600">$211.90</span></td></tr>
+<tr style="background:#f1f6ef"><th scope="row"><b>Dining out</b> <span style="font-size:12px;color:#5f6b66;font-weight:400">· budgeted here</span></th><td style="text-align:right;color:#4c5a54">$400/mo</td><td style="text-align:right">$400.00</td><td style="text-align:right;color:#4c5a54">−$438.00</td><td style="text-align:right"><span style="background:#fbe3e0;color:#8f1d14;border-radius:8px;padding:3px 9px;font-weight:600">−$38.00</span></td></tr>
+<tr><th scope="row"><span style="padding-left:22px;color:#4c5a54">Restaurants</span></th><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#4c5a54">−$302.40</td><td style="text-align:right;color:#8a948f">tracked</td></tr>
+<tr><th scope="row"><span style="padding-left:22px;color:#4c5a54">Coffee</span></th><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#4c5a54">−$54.15</td><td style="text-align:right;color:#8a948f">tracked</td></tr>
+<tr><th scope="row"><span style="padding-left:22px;color:#4c5a54">Takeout</span></th><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#8a948f">—</td><td style="text-align:right;color:#4c5a54">−$81.45</td><td style="text-align:right;color:#8a948f">tracked</td></tr>
+<tr><th scope="row">Gas</th><td style="text-align:right;color:#4c5a54">$180/mo</td><td style="text-align:right">$180.00</td><td style="text-align:right;color:#4c5a54">−$192.00</td><td style="text-align:right"><span style="background:#fbe3e0;color:#8f1d14;border-radius:8px;padding:3px 9px;font-weight:600">−$12.00</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2 class="g">Credit card payments</h2>
+<div style="overflow-x:auto"><table class="t" style="width:100%;min-width:620px">
+<thead><tr><th scope="col" style="width:36%">Card</th><th scope="col" style="width:16%;text-align:right">Balance</th><th scope="col" style="width:16%;text-align:right">Assigned</th><th scope="col" style="width:16%;text-align:right">From spending</th><th scope="col" style="width:16%;text-align:right">Set aside</th></tr></thead>
+<tbody>
+<tr><th scope="row">Summit Visa<div style="font-size:12px;color:#5f6b66;font-weight:400">Paid in full each month</div></th><td style="text-align:right;color:#4c5a54">$1,840.00</td><td style="text-align:right">$0.00</td><td style="text-align:right;color:#4c5a54">+$1,840.00</td><td style="text-align:right"><span style="background:#dcefe2;color:#1f6b45;border-radius:8px;padding:3px 9px;font-weight:600">$1,840 · covered</span></td></tr>
+<tr><th scope="row">Store card<div style="font-size:12px;color:#5f6b66;font-weight:400">Paying down $1,200 older balance</div></th><td style="text-align:right;color:#4c5a54">$1,262.00</td><td style="text-align:right">$150.00</td><td style="text-align:right;color:#4c5a54">+$62.00</td><td style="text-align:right"><span style="background:#e4ecf7;color:#23477a;border-radius:8px;padding:3px 9px;font-weight:600">$212 · $1,050 debt left</span></td></tr>
+</tbody></table></div>
+</section>
+</div>
+
+<aside aria-label="Dining out" style="flex:1 1 280px;align-self:flex-start;background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-size:12px;color:#5f6b66;text-transform:uppercase;letter-spacing:.05em;font-weight:600">Everyday</div><h2 style="margin:2px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:22px">Dining out</h2></div><img src="/_blob/ea34f1eefe1e4caa18a7936b6425e66e" alt="Glen the gator, puzzled but smiling" style="width:64px;height:81px;object-fit:contain"></div>
+<div style="background:#fbe3e0;color:#8f1d14;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.45"><b>Overspent by $38.</b> Cover it now from another category, or it comes out of January's money.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button style="border:0;background:#1f4d3f;color:#fff;border-radius:8px;padding:9px 12px;font:600 14px Inter,sans-serif">Cover from Groceries</button>
+<button style="border:1px solid #c9d6cc;background:#fff;color:#1f4d3f;border-radius:8px;padding:9px 12px;font:600 14px Inter,sans-serif">Other…</button>
+</div>
+<div style="border-top:1px solid #efe8d8;padding-top:12px;font-size:14px;line-height:1.5;color:#26332e">
+<b>Overspent 4 of the last 6 months</b>, by $62 on average.
+<div style="margin-top:8px"><button style="border:1px solid #c9d6cc;background:#fff;color:#1f4d3f;border-radius:8px;padding:8px 12px;font:600 13px Inter,sans-serif">Raise target to $460</button></div>
+</div>
+<div style="border-top:1px solid #efe8d8;padding-top:12px;display:flex;flex-direction:column;gap:6px;font-size:14px">
+<div style="display:flex;justify-content:space-between"><span style="color:#4c5a54">Target</span><span>$400 every month</span></div>
+<div style="display:flex;justify-content:space-between"><span style="color:#4c5a54">Budgeted at</span><span>Parent (3 tracked)</span></div>
+<div style="display:flex;justify-content:space-between"><span style="color:#4c5a54">Label</span><span>Want</span></div>
+</div>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

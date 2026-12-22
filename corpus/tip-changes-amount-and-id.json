@@ -1,0 +1,61 @@
+{
+  "name": "tip-changes-amount-and-id",
+  "description": "Restaurant pending at the pre-tip amount posts two days later with a tip and a new id.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00003",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-06",
+      "visibleUntil": "2026-10-08",
+      "date": "2026-10-06",
+      "amount": -5700,
+      "description": "TST* LANTERN NOODLE HO",
+      "pending": true,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": null,
+      "date": "2026-10-06",
+      "amount": -6840,
+      "description": "TST* LANTERN NOODLE HOUSE PORTLAND OR",
+      "pending": false,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-06",
+      "postDate": "2026-10-08",
+      "amount": -6840,
+      "payee": "Lantern Noodle House",
+      "category": "Dining Out"
+    }
+  ],
+  "tags": [
+    "pending-to-posted",
+    "amount-change",
+    "id-change"
+  ]
+}

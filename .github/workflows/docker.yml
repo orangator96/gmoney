@@ -1,0 +1,98 @@
+# Tests every merge to main, then builds the image for amd64 and arm64 (no emulation: the build stage runs natively and
+# the per-architecture stage only copies files) and publishes it to
+# ghcr.io/orangator96/gmoney in two variants:
+#   latest, sha-<commit>               distroless, no shell (main)
+#   debug,  sha-<commit>-debug         same image plus a BusyBox shell (main)
+#   <branch>, sha-<commit>-debug       another branch, only when you run this workflow on it by hand (Actions, Run
+#                                      workflow), debug variant only (a shell helps when trying a change)
+# Pull requests and branch pushes run nothing, to save Actions minutes: tests run locally before a merge
+# (docs/agents/pull-requests.md).
+name: test-and-publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # This repo started from a single commit. Fail if older history is pushed to it.
+      - run: sh scripts/check-history.sh
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      # The matching scorecard must stay clean at every sync interval, so no matching regression can merge.
+      - run: pnpm eval --every 1
+      - run: pnpm eval --every 2
+      - run: pnpm eval --every 3
+      - run: pnpm eval --every 5
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+      - uses: docker/metadata-action@v6
+        id: meta-debug
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=debug,enable={{is_default_branch}}
+            type=ref,event=branch,enable=${{ github.ref_name != 'main' }}
+            type=sha,format=short,suffix=-debug
+      - name: Build and push (distroless)
+        if: github.ref_name == 'main'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            GMONEY_CHANNEL=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'release' || 'dev' }}
+            GMONEY_COMMIT=${{ github.sha }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and push (debug)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            VARIANT=debug
+            GMONEY_CHANNEL=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'release' || 'dev' }}
+            GMONEY_COMMIT=${{ github.sha }}
+          push: true
+          tags: ${{ steps.meta-debug.outputs.tags }}
+          labels: ${{ steps.meta-debug.outputs.labels }}
+          cache-from: type=gha

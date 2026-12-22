@@ -1,0 +1,268 @@
+import { q, type Db } from "./db.ts";
+import { CommandError, type FacetColumn, type TransactionList, type TransactionQuery } from "./types.ts";
+
+/**
+ * A row in a tracking-only account (investments, loans, anything left out of the budget). It takes no category, is left
+ * out of income and spending, and waits for review only when it needs a decision. Read from the account's setting each
+ * time, never written to the row, so switching the account back brings everything back.
+ */
+export const TRACKING = `t.account_id IN (SELECT id FROM accounts WHERE on_budget = 0)`;
+
+/** Why a category is refused on a tracking row. */
+export const TRACKING_NO_CATEGORY = "Tracking-only accounts don't use categories.";
+
+export function isTracking(db: Db, accountId: string): boolean {
+  return q.get(db, "SELECT on_budget FROM accounts WHERE id = ?", accountId)?.on_budget === 0;
+}
+
+/** What a new account of this type starts as: investments and loans are tracking only. */
+export function onBudgetByDefault(type: string): boolean {
+  return type !== "investment" && type !== "loan";
+}
+
+/**
+ * Waiting for the user: not approved yet (tracking rows don't need that), or needing a decision (a possible duplicate or transfer pair, a row the
+ * bank changed after approval, a reconciled row the bank changed, a pending charge that disappeared).
+ */
+export const TO_REVIEW = `((t.approved = 0 AND NOT ${TRACKING}) OR t.needs_review IS NOT NULL OR t.changed_by_bank = 1 OR t.transfer_state = 'suggested'
+  OR t.id IN (SELECT transaction_id FROM match_suggestions WHERE status = 'open')
+  OR t.id IN (SELECT other_transaction_id FROM match_suggestions WHERE status = 'open'))`;
+
+/** Waiting for approval and not blocked: the SQL twin of the web's `needsApprove && !blocked`. */
+export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared')
+  AND COALESCE(t.needs_review, '') NOT IN ('split_mismatch', 'reconciled_changed'))`;
+
+/** No category, not split, not a transfer between accounts, not a starting balance and not in a tracking account. */
+export const UNCATEGORIZED = `(NOT ${TRACKING} AND t.category_id IS NULL AND t.transfer_peer_id IS NULL AND t.is_starting_balance = 0
+  AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id))`;
+
+/** Money moving between the user's accounts: linked pairs, and rows that look like one side of a transfer. */
+export const TRANSFERS = `(t.transfer_peer_id IS NOT NULL OR t.transfer_state IN ('awaiting', 'suggested'))`;
+
+/**
+ * Read search text as money, by the same rule as the web's parseMoney: strip $, commas and spaces, "−" reads as "-",
+ * optional leading sign, at most two decimals. Returns null when it isn't a number.
+ * With decimals: exact cents. Without: the whole-dollar range. No sign: either direction.
+ */
+export function parseAmountSearch(text: string): { lo: number; hi: number; sign: "any" | "out" | "in" } | null {
+  const s = text.replace(/[$,\s]/g, "").replace(/−/g, "-");
+  const m = /^([+-]?)(\d*)(?:\.(\d{0,2}))?$/.exec(s);
+  if (!m) return null;
+  const [, sign, whole, dec] = m;
+  if (whole === "" && (dec === undefined || dec === "")) return null;
+  const dollars = Number(whole || "0") * 100;
+  if (!Number.isSafeInteger(dollars)) return null;
+  let lo: number;
+  let hi: number;
+  if (dec !== undefined && dec !== "") {
+    lo = hi = dollars + Number(dec.padEnd(2, "0"));
+  } else {
+    lo = dollars;
+    hi = dollars + 99;
+  }
+  return { lo, hi, sign: sign === "-" ? "out" : sign === "+" ? "in" : "any" };
+}
+
+const like = (word: string) => "%" + word.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+
+/** The only place a transactions WHERE clause is built; list, page, count and resolve all use it. */
+export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): { sql: string; params: unknown[] } {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (!query.includeDeleted) where.push("t.deleted = 0");
+  if (query.accountId) {
+    where.push("t.account_id = ?");
+    params.push(query.accountId);
+  }
+  if (query.dateFrom) {
+    where.push("t.date >= ?");
+    params.push(query.dateFrom);
+  }
+  if (query.dateTo) {
+    where.push("t.date <= ?");
+    params.push(query.dateTo);
+  }
+  const marks = (n: number) => Array(n).fill("?").join(",");
+  if (omit !== "payee" && query.payeeIds?.length) {
+    where.push(`t.payee_id IN (${marks(query.payeeIds.length)})`);
+    params.push(...query.payeeIds);
+  }
+  if (omit !== "account" && query.accountIds?.length) {
+    where.push(`t.account_id IN (${marks(query.accountIds.length)})`);
+    params.push(...query.accountIds);
+  }
+  if (omit !== "category" && query.categoryIds?.length) {
+    const ors: string[] = [];
+    const ids: string[] = [];
+    const transferAccounts: string[] = [];
+    let uncategorized = false;
+    for (const id of query.categoryIds) {
+      if (id === "uncategorized") uncategorized = true;
+      else if (id.startsWith("transfer:")) transferAccounts.push(id.slice("transfer:".length));
+      else ids.push(id);
+    }
+    if (ids.length) {
+      // A picked parent includes everything under it.
+      const sub = `(WITH RECURSIVE sub(id) AS (SELECT id FROM categories WHERE id IN (${marks(ids.length)}) UNION SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id) SELECT id FROM sub)`;
+      // A category stored on a tracking row from before doesn't count.
+      ors.push(`(NOT ${TRACKING} AND (t.category_id IN ${sub} OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND s.category_id IN ${sub})))`);
+      params.push(...ids, ...ids);
+    }
+    if (uncategorized) ors.push(UNCATEGORIZED);
+    if (transferAccounts.length) {
+      ors.push(`(t.transfer_peer_id IS NOT NULL AND EXISTS (SELECT 1 FROM transactions o WHERE o.id = t.transfer_peer_id AND o.account_id IN (${marks(transferAccounts.length)})))`);
+      params.push(...transferAccounts);
+    }
+    where.push(`(t.is_starting_balance = 0 AND (${ors.join(" OR ")}))`);
+  }
+  if (query.amountDirection || query.amountMin !== undefined || query.amountMax !== undefined) {
+    const lo = query.amountMin ?? 0;
+    const hi = query.amountMax ?? Number.MAX_SAFE_INTEGER;
+    if (query.amountDirection === "in") {
+      where.push("t.amount BETWEEN ? AND ?");
+      params.push(Math.max(lo, 1), hi);
+    } else if (query.amountDirection === "out") {
+      where.push("t.amount BETWEEN ? AND ?");
+      params.push(-hi, -Math.max(lo, 1));
+    } else {
+      where.push("(t.amount BETWEEN ? AND ? OR t.amount BETWEEN ? AND ?)");
+      params.push(lo, hi, -hi, -lo);
+    }
+  }
+  if (query.ids) {
+    const ids = query.ids.slice(0, 50);
+    where.push(ids.length ? `t.id IN (${marks(ids.length)})` : "0");
+    params.push(...ids);
+  }
+  if (query.show === "review") where.push(TO_REVIEW);
+  if (query.status === "review") where.push(TO_REVIEW);
+  if (query.status === "approved") where.push(`t.approved = 1 AND NOT ${TO_REVIEW}`);
+  if (query.show === "uncategorized") where.push(UNCATEGORIZED);
+  if (query.show === "transfers") where.push(TRANSFERS);
+  const text = (query.search ?? "").trim();
+  if (text) {
+    const words = text.split(/\s+/);
+    const textMatch = words
+      .map(() => `(p.name LIKE ? ESCAPE '\\' OR t.bank_description LIKE ? ESCAPE '\\' OR t.memo LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND s.memo LIKE ? ESCAPE '\\'))`)
+      .join(" AND ");
+    const textParams = words.flatMap((w) => [like(w), like(w), like(w), like(w)]);
+    const amt = parseAmountSearch(text);
+    if (amt) {
+      const amountParams: unknown[] = [];
+      const clauses: string[] = [];
+      if (amt.sign !== "out") {
+        clauses.push("t.amount BETWEEN ? AND ?");
+        amountParams.push(amt.lo, amt.hi);
+      }
+      if (amt.sign !== "in") {
+        clauses.push("t.amount BETWEEN ? AND ?");
+        amountParams.push(-amt.hi, -amt.lo);
+      }
+      where.push(`((${textMatch}) OR ${clauses.join(" OR ")})`);
+      params.push(...textParams, ...amountParams);
+    } else {
+      where.push(`(${textMatch})`);
+      params.push(...textParams);
+    }
+  }
+  return { sql: where.length ? "WHERE " + where.join(" AND ") : "", params };
+}
+
+export type Cursor = [date: string, createdAt: string, id: string];
+
+export function encodeCursor(row: { date: string; created_at: string; id: string }): string {
+  return Buffer.from(JSON.stringify([row.date, row.created_at, row.id])).toString("base64url");
+}
+
+export function decodeCursor(cursor: string): Cursor {
+  try {
+    const v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "string")) return v as Cursor;
+  } catch {
+    // falls through
+  }
+  throw new CommandError("That page marker isn't valid.", "bad_cursor");
+}
+
+const SHOWS: TransactionList[] = ["all", "review", "uncategorized", "transfers"];
+const MAX_IDS = 500;
+
+const bad = (message: string) => new CommandError(message, "bad_query");
+
+function text(raw: Record<string, unknown>, key: string): string | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "string") throw bad(`${key} must be text`);
+  return v;
+}
+
+function date(raw: Record<string, unknown>, key: string): string | undefined {
+  const v = text(raw, key);
+  if (v === undefined) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  const d = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  if (!m || !d || d.toISOString().slice(0, 10) !== v) throw bad(`${key} must be a date like 2026-12-31`);
+  return v;
+}
+
+function ids(raw: Record<string, unknown>, key: string): string[] | undefined {
+  let v = raw[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === "string") v = [v];
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw bad(`${key} must be a list of text`);
+  if (v.length > MAX_IDS) throw bad(`${key} can hold at most ${MAX_IDS} values`);
+  const list = (v as string[]).filter((x) => x !== "");
+  return list.length ? list : undefined;
+}
+
+function cents(raw: Record<string, unknown>, key: string): number | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  if (!Number.isSafeInteger(n) || n < 0) throw bad(`${key} must be a whole number of cents, zero or more`);
+  return n;
+}
+
+/** The one allow-list and validator for a query that comes from outside (HTTP). Never takes `includeDeleted`. */
+export function normalizeTransactionQuery(raw: Record<string, unknown>): TransactionQuery {
+  const out: TransactionQuery = {};
+  const show = text(raw, "show");
+  if (show !== undefined) {
+    if (!SHOWS.includes(show as TransactionList)) throw bad("show must be all, review, uncategorized or transfers");
+    out.show = show as TransactionList;
+  }
+  const accountId = text(raw, "accountId");
+  if (accountId) out.accountId = accountId;
+  const search = text(raw, "search");
+  if (search) out.search = search;
+  const dateFrom = date(raw, "dateFrom");
+  const dateTo = date(raw, "dateTo");
+  if (dateFrom && dateTo && dateFrom > dateTo) throw bad("dateFrom can't be after dateTo");
+  if (dateFrom) out.dateFrom = dateFrom;
+  if (dateTo) out.dateTo = dateTo;
+  for (const key of ["payeeIds", "categoryIds", "accountIds"] as const) {
+    const list = ids(raw, key);
+    if (list) out[key] = list;
+  }
+  const dir = text(raw, "amountDirection");
+  if (dir !== undefined) {
+    if (dir !== "in" && dir !== "out") throw bad("amountDirection must be in or out");
+    out.amountDirection = dir;
+  }
+  const min = cents(raw, "amountMin");
+  const max = cents(raw, "amountMax");
+  if (min !== undefined && max !== undefined && min > max) throw bad("amountMin can't be above amountMax");
+  if (min !== undefined) out.amountMin = min;
+  if (max !== undefined) out.amountMax = max;
+  const only = ids(raw, "ids");
+  if (only) {
+    if (only.length > 50) throw bad("ids can hold at most 50 values");
+    out.ids = only;
+  }
+  const status = text(raw, "status");
+  if (status !== undefined) {
+    if (status !== "review" && status !== "approved") throw bad("status must be review or approved");
+    out.status = status;
+  }
+  return out;
+}

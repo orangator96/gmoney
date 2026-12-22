@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Settings, API tokens</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+.card{background:#fffdf8;border:1px solid #e4dccb;border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.card h2{margin:0;font-family:Nunito,sans-serif;font-weight:800;font-size:20px;color:#1c2622}
+.cap{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66}
+.sub{font-size:13px;color:#5f6b66;line-height:1.4}
+.row{display:flex;align-items:center;gap:12px}
+.tok{padding:10px 0;border-top:1px solid #e4dccb}
+.pre{font:500 12px ui-monospace,Menlo,monospace;color:#5f6b66}
+.badge{font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;background:#e3ecdf;color:#1f4d3f}
+.badge.w{background:#fbefd9;color:#9a5b00}
+.btn{border:1px solid #d9d0bb;background:#fff;border-radius:8px;padding:7px 12px;font:600 13px Inter,sans-serif;color:#1c2622}
+.primary{background:#1f4d3f;color:#fff;border-color:#1f4d3f}
+.danger{background:#a3261b;color:#fff;border-color:#a3261b}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#26332e}
+.in{font-weight:400;background:#fff;border:1px solid #d9d0bb;border-radius:8px;padding:8px 10px;font-size:14px;color:#1c2622}
+.opt{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.dot{width:14px;height:14px;border-radius:7px;border:1.5px solid #1f4d3f;margin-top:2px;flex:none}
+.dot.on{background:radial-gradient(#1f4d3f 45%,#fff 50%)}
+.code{font:500 12px ui-monospace,Menlo,monospace;background:#1c2622;color:#f3ead2;border-radius:8px;padding:9px 11px;word-break:break-all;flex:1}
+.modal{width:480px;background:#f6f2e7;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.25);padding:18px 20px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.modal h3{margin:0;font-family:Nunito,sans-serif;font-weight:800;font-size:19px}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7;padding:32px 40px 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px">
+
+<header>
+<div style="font-size:14px;color:#5f6b66">Login, slice 2a</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:32px">API tokens</h1>
+<div style="font-size:14px;color:#5f6b66;margin-top:6px;max-width:900px">Settings, after Sign-in. A personal token lets an AI assistant (over MCP) or a script (the REST API) act as you, in all your households or one, read only or read and write, with an expiry. Each is revoked on its own. This is a working settings view, so there is no Glen.</div>
+</header>
+
+<div style="display:grid;grid-template-columns:560px 1fr;gap:28px;align-items:start">
+
+<section class="card">
+<div class="cap">1 · The list</div>
+<h2>API tokens</h2>
+<div class="row"><div class="sub" style="flex:1">Let an AI assistant or a script use your gmoney as you, without your password. Each token can be revoked on its own.</div><span class="btn primary">New token</span></div>
+<div class="tok row"><div style="flex:1"><b>Claude on my laptop</b> <span class="pre">gm_k3Zx…</span> <span class="badge">Read only</span><div class="sub">All households · created Dec 17, 2026 · last used Dec 17, 2026 · expires Mar 17, 2027</div></div><span class="btn">Revoke</span></div>
+<div class="tok row"><div style="flex:1"><b>Budget script</b> <span class="pre">gm_9Qa2…</span> <span class="badge w">Read and write</span><div class="sub">Home · created Dec 2, 2026 · never used · never expires</div></div><span class="btn">Revoke</span></div>
+<div class="sub" style="border-top:1px solid #e4dccb;padding-top:10px">▸ Revoked and expired (1)</div>
+<div class="tok row" style="opacity:.75"><div style="flex:1"><b>Old assistant</b> <span class="pre">gm_Lm81…</span> <span class="badge">Read only</span><div class="sub">All households · created Nov 3, 2026 · last used Nov 20, 2026 · revoked Nov 21, 2026</div></div></div>
+<div class="sub">Revoking asks first: "Revoke “Claude on my laptop”? Anything using it stops working right away."</div>
+</section>
+
+<div style="display:flex;flex-direction:column;gap:24px">
+<section>
+<div class="cap" style="margin-bottom:8px">2 · New token</div>
+<div class="modal">
+<h3>New token</h3>
+<label class="field">Name<span class="in">Claude on my laptop</span></label>
+<div class="field">Access
+<span class="opt"><span class="dot on"></span><span><b>Read only</b><br><span class="sub">Can look at your accounts, transactions and categories, and can't change anything.</span></span></span>
+<span class="opt"><span class="dot"></span><span><b>Read and write</b><br><span class="sub">Can read and make the same changes you can, like categorizing and approving.</span></span></span>
+</div>
+<label class="field">Households<span class="in">All your households, including new ones ▾</span></label>
+<label class="field">Expires<span class="in">90 days ▾</span></label>
+<div style="display:flex;justify-content:flex-end;gap:8px"><span class="btn">Cancel</span><span class="btn primary">Make token</span></div>
+</div>
+</section>
+
+<section>
+<div class="cap" style="margin-bottom:8px">3 · Copy it now</div>
+<div class="modal">
+<h3>Copy it now</h3>
+<div class="row"><span class="code">gm_k3Zx8TqYbN0pVwL5cJ2aHs7uEdRf4MgIo1XyKm9PZ6hGv</span><span class="btn">Copy</span></div>
+<div class="sub">You won't see this again. gmoney keeps only a fingerprint of it.</div>
+<div class="cap">For an AI assistant (Claude Code)</div>
+<div class="row"><span class="code">claude mcp add --transport http --scope user gmoney https://money.example.ts.net/mcp --header "Authorization: Bearer gm_k3Zx…"</span><span class="btn">Copy</span></div>
+<div class="cap">For a script</div>
+<div class="row"><span class="code">curl -H "Authorization: Bearer gm_k3Zx…" https://money.example.ts.net/api/accounts</span><span class="btn">Copy</span></div>
+<div style="display:flex;justify-content:flex-end"><span class="btn primary">Done</span></div>
+</div>
+</section>
+</div>
+</div>
+
+<section style="font-size:13px;color:#5f6b66;max-width:900px;line-height:1.5">
+In the transaction details panel, a change made with a token reads "Categorized as Dining out via Claude on my laptop". Creating a token is refused over plain HTTP to a public address, because the secret would travel in the clear.
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

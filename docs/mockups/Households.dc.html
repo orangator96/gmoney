@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Settings, Households: members</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Nunito:wght@700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.cap{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66;margin:0 0 12px}
+.note{font-size:14px;line-height:20px;color:#5f6b66;margin:0}
+.panel{background:#fffdf8;border:1px solid #e4dccb;border-radius:8px;padding:16px;box-sizing:border-box}
+.frame{background:#f6f2e7;border:1px solid #d9d0bb;border-radius:12px;padding:24px;box-sizing:border-box}
+.modal{background:#f6f2e7;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.22);padding:24px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px}
+.modal h3,.set h3{margin:0;font-size:18px;line-height:24px;font-weight:700}
+.set h3{font-size:22px;line-height:28px}
+h4{margin:0;font-size:14px;line-height:20px;font-weight:600}
+p{margin:0}
+.t{font-size:14px;line-height:20px}
+.s{font-size:12px;line-height:16px;color:#5f6b66}
+.row{display:flex;align-items:center;gap:12px}
+.g{flex:1;min-width:0}
+.line{border-top:1px solid #e4dccb;padding:12px 0;min-height:44px;box-sizing:border-box}
+.line:first-child{border-top:0}
+.av{width:32px;height:32px;border-radius:16px;background:#e3ecdf;color:#1f4d3f;font:700 14px/32px Inter,sans-serif;text-align:center;flex:none}
+.av.me{background:#1f4d3f;color:#f3ead2}
+.b{display:inline-flex;align-items:center;justify-content:center;height:32px;box-sizing:border-box;border:1px solid #e4dccb;background:#fffdf8;color:#1c2622;border-radius:6px;padding:0 12px;font:500 14px Inter,sans-serif;white-space:nowrap;cursor:pointer}
+.b.p{background:#1f4d3f;border-color:#1f4d3f;color:#fffdf8;font-weight:600}
+.b.d{background:#a3261b;border-color:#a3261b;color:#fffdf8;font-weight:600}
+.b.w{width:100%;height:44px;border-radius:10px;font-weight:600}
+.b[disabled],.in[disabled]{opacity:.55;cursor:default}
+.l{border:0;background:transparent;padding:4px 0;font:500 14px/20px Inter,sans-serif;color:#1f4d3f;cursor:pointer;text-align:left}
+.l.u{text-decoration:underline}
+.f{display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px;font-weight:600}
+.in{height:32px;box-sizing:border-box;width:100%;border:1px solid #d9d0bb;background:#fffdf8;color:#1c2622;border-radius:6px;padding:0 8px;font:400 14px Inter,sans-serif}
+.in.big{height:44px;border-radius:8px;padding:0 12px;font-size:16px}
+.in.bad{border-color:#a3261b}
+.err{font-size:14px;line-height:20px;color:#a3261b}
+.opt{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px}
+.opt input{margin:3px 0 0;accent-color:#1f4d3f;flex:none}
+.pill{display:inline-block;font-size:12px;line-height:16px;font-weight:600;border-radius:10px;padding:2px 8px;background:#e3ecdf;color:#1f4d3f}
+.warn{background:#fbefcf;color:#5a4508;border-radius:8px;padding:12px;font-size:14px;line-height:20px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;background:#fbf8f0;border:1px solid #e4dccb;border-radius:10px;padding:3px;width:fit-content}
+.tabs button{border:0;background:transparent;border-radius:8px;padding:6px 12px;font:500 14px/20px Inter,sans-serif;color:#5f6b66}
+.tabs button[aria-selected="true"]{background:#1f4d3f;color:#fffdf8;font-weight:600}
+.auth{background:#fffdf8;border:1px solid #e4dccb;border-radius:16px;padding:24px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;width:400px}
+.auth h3{margin:0;font-family:Nunito,Inter,sans-serif;font-weight:800;font-size:22px;line-height:28px;color:#1f4d3f}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:14px;line-height:20px;margin:0}
+.facts dt{color:#5f6b66}.facts dd{margin:0;font-weight:600}
+.end{display:flex;justify-content:flex-end;gap:8px}
+.st{display:grid;grid-template-columns:220px 1fr;gap:8px 24px;font-size:14px;line-height:20px}
+.st b{font-weight:600}.st span{color:#4c5a54}
+.phone{width:390px;height:844px;box-sizing:border-box;border:1px solid #d9d0bb;border-radius:32px;overflow:hidden;background:#f6f2e7;display:flex;flex-direction:column}
+.phone .b,.phone .in{height:44px;font-size:16px}
+.top{height:56px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid #e4dccb;background:#fbf8f0;font-size:14px;font-weight:500}
+</style>
+</helmet>
+<div style="width:1440px;height:1820px;box-sizing:border-box;padding:40px;display:flex;flex-direction:column;gap:32px;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7">
+<header><h1 style="margin:0;font-family:Nunito,sans-serif;font-weight:800;font-size:32px;line-height:40px">Settings: Households</h1><p class="note" style="margin-top:8px;max-width:960px">Who shares each household, what they can do, and adding or removing them. Anyone can start a household of their own here, whatever their role in the others.</p></header>
+<div style="display:flex;gap:32px;align-items:flex-start"><section style="flex:1;min-width:0"><h2 class="cap">1 · An owner's view</h2><div class="frame set" style="display:flex;flex-direction:column;gap:16px"><h3>Settings</h3><div class="tabs" role="tablist" aria-label="Settings sections"><button role="tab" aria-selected="false">Banks and files</button><button role="tab" aria-selected="false">Categories</button><button role="tab" aria-selected="false">AI</button><button role="tab" aria-selected="false">Sign-in and tokens</button><button role="tab" aria-selected="true">Households</button><button role="tab" aria-selected="false">People</button><button role="tab" aria-selected="false">Troubleshooting</button></div>
+<div style="margin-top:8px"><h4>Households</h4><p class="s" style="margin-top:4px">Each household keeps its own accounts, budget and connections. Only its members can open it.</p></div>
+<div class="panel" style="padding:16px 16px 4px"><div class="row" style="flex-wrap:wrap;padding-bottom:12px"><div class="g"><span class="t"><b>Home</b></span> <span class="pill">Open now</span></div><div class="row" style="gap:16px"><label class="t row" style="gap:8px"><input type="checkbox" checked style="accent-color:#1f4d3f">Sync banks daily</label><button class="l">Rename</button><button class="l">Remove</button></div></div><div class="line row"><span class="av me" aria-hidden="true">A</span><div class="g"><div class="t"><b>Alex</b> <span class="s">(you)</span></div></div><select class="in" aria-label="Role for Alex" style="width:112px"><option selected>Owner</option><option>Member</option><option>View only</option></select><button class="b" style="width:88px">Leave</button></div><div class="line row"><span class="av" aria-hidden="true">D</span><div class="g"><div class="t"><b>Dana</b></div></div><select class="in" aria-label="Role for Dana" style="width:112px"><option selected>Owner</option><option>Member</option><option>View only</option></select><button class="b" style="width:88px">Remove</button></div><div class="line row"><span class="av" aria-hidden="true">R</span><div class="g"><div class="t"><b>Robin</b></div></div><select class="in" aria-label="Role for Robin" style="width:112px"><option>Owner</option><option>Member</option><option selected>View only</option></select><button class="b" style="width:88px">Remove</button></div><div class="line row"><div class="g"><div class="t">Pending invite <span class="pill">Member</span></div><div class="s">Expires tomorrow at 9:10 PM</div></div><button class="b">Cancel invite</button></div>
+<div class="line"><button class="b p">Add someone</button></div></div>
+<div class="panel" style="padding:16px 16px 4px"><div class="row" style="flex-wrap:wrap;padding-bottom:12px"><div class="g"><span class="t"><b>Side business</b></span></div><div class="row" style="gap:16px"><label class="t row" style="gap:8px"><input type="checkbox" style="accent-color:#1f4d3f">Sync banks daily</label><button class="l">Open</button><button class="l">Rename</button><button class="l">Remove</button></div></div><div class="line row"><span class="av me" aria-hidden="true">A</span><div class="g"><div class="t"><b>Alex</b> <span class="s">(you)</span></div><div class="s">The only owner, so this can't change. Make someone else an owner first.</div></div><select class="in" aria-label="Role for Alex" style="width:112px" disabled><option selected>Owner</option><option>Member</option><option>View only</option></select></div><div class="line row"><p class="s g">Only people you add can see this household in gmoney. Whoever runs this server can still read its files outside the app.</p><button class="b">Add someone</button></div></div>
+<div class="row" style="flex-wrap:wrap"><button class="b">Start a new household</button><span class="g"></span><button class="l">Clone Home</button><button class="l">Open a debug bundle</button></div>
+</div></section>
+<section style="width:480px;flex:none"><h2 class="cap">2 · Add someone to Home</h2><div class="modal" role="dialog" aria-label="Add someone to Home"><h3>Add someone to Home</h3>
+<label class="f">Who<select class="in"><option>Sam</option><option>New person</option></select></label>
+<fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:12px"><legend class="t" style="font-weight:600;padding:0;margin-bottom:8px">What they can do</legend>
+<div class="opt"><input type="radio" id="hr-owner" name="hr"><div class="g"><label for="hr-owner" style="font-weight:600">Owner</label><div class="s">Everything you can, including banks, adding people, and removing any member, you too.</div></div></div>
+<div class="opt"><input type="radio" id="hr-member" name="hr" checked><div class="g"><label for="hr-member" style="font-weight:600">Member</label><div class="s">Categorize, edit, import files and sync. Can't connect banks or manage people.</div></div></div>
+<div class="opt"><input type="radio" id="hr-view" name="hr"><div class="g"><label for="hr-view" style="font-weight:600">View only</label><div class="s">Look at everything and ask Glen. Can't change anything.</div></div></div></fieldset>
+<div class="end"><button class="b">Cancel</button><button class="b p">Add Sam</button></div></div>
+<p class="s" style="margin-top:12px">Lists everyone who signs in here and isn't in Home yet, then "New person". Sam is added right away, with no invite, and finds Home in the top bar.</p>
+<p class="s" style="margin-top:8px">With "New person" the button says "Make the invite" and opens the invite from the People board.</p>
+<h2 class="cap" style="margin-top:32px">For an owner who doesn't run the server</h2>
+<div class="modal" role="dialog" aria-label="Add someone to a household by name"><label class="f">Their name in gmoney<input class="in" value="Sam"></label></div>
+<p class="s" style="margin-top:12px">Replaces the list, because only whoever runs the server can see who signs in here. The rest is the same.</p></section></div><div style="display:flex;gap:32px;align-items:flex-start"><section style="flex:1;min-width:0"><h2 class="cap">3 · A member's or view-only person's view</h2><div class="frame"><div class="panel" style="padding:16px 16px 4px"><div class="row" style="flex-wrap:wrap;padding-bottom:12px"><div class="g"><span class="t"><b>Home</b></span> <span class="pill">Open now</span></div><span class="s">You can view this household</span></div><div class="line row"><span class="av me" aria-hidden="true">R</span><div class="g"><div class="t"><b>Robin</b> <span class="s">(you)</span></div></div><span class="t">View only</span><button class="b" style="width:88px">Leave</button></div><div class="line row"><span class="av" aria-hidden="true">A</span><div class="g"><div class="t"><b>Alex</b></div></div><span class="t">Owner</span></div><div class="line row"><span class="av" aria-hidden="true">D</span><div class="g"><div class="t"><b>Dana</b></div></div><span class="t">Owner</span></div><div class="line"><p class="s">Only an owner can add people, change roles, rename the household or remove it.</p></div></div><div style="margin-top:16px"><button class="b">Start a new household</button></div></div></section>
+<section style="width:480px;flex:none"><h2 class="cap">4 · Leaving, and removing a member</h2><div style="display:flex;flex-direction:column;gap:24px"><div class="modal" role="dialog" aria-label="Leave Home"><h3>Leave Home?</h3><p class="t">You lose access right away, and your API tokens for Home stop working. Nothing in Home changes. To come back, an owner has to add you again.</p><div class="end"><button class="b">Cancel</button><button class="b d">Leave Home</button></div></div>
+<div class="modal" role="dialog" aria-label="Remove Robin from Home"><h3>Remove Robin from Home?</h3><p class="t">Robin loses access right away. They keep their sign-in and any other households.</p><div class="end"><button class="b">Cancel</button><button class="b d">Remove Robin</button></div></div></div></section></div><section><h2 class="cap">Empty and error states</h2><div class="panel st"><b>Start a new household</b><span>Asks for a name, with the same privacy line, then opens it. Replaces "Start empty". Whoever starts it is its only owner. Cloning is for owners of the open household.</span>
+<b>Just you</b><span>The Side business card above: the privacy line, your row, and Add someone. No separate empty screen.</span>
+<b>Everyone is already in it</b><span>The list offers only "New person".</span>
+<b>No one has that name</b><span>Under the name: "No one here has that name. Whoever runs this server can invite them."</span>
+<b>Someone changed it first</b><span>"Someone else changed this list. Here's how it looks now." The list reloads and nothing is saved.</span>
+<b>You make yourself less than an owner</b><span>Asks first: "Stop being an owner of Home? Only another owner can change it back."</span>
+<b>Your role changed while you were here</b><span>"You can view this household, not change it." once, then the page redraws as in 3.</span></div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1820}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: the top bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:#26332e;text-decoration:none;font-size:14px}
+.nav a:hover{background:#ece6d6;color:#26332e}
+.nav a svg{flex:none;color:#6b7772}
+.nav a[aria-current] svg{color:#1f4d3f}
+.tb{display:flex;align-items:center;gap:6px;height:56px;box-sizing:border-box;padding:0 20px 0 24px;border-bottom:1px solid #e4dccb;background:#fbf8f0}
+.ib{flex:none;border:0;background:transparent;color:#4c5a54;padding:7px;border-radius:8px;display:flex;align-items:center;cursor:pointer}
+.ib:hover{background:#ece6d6;color:#1c2622}
+.ib[disabled]{color:#bdb6a4;cursor:default;background:transparent}
+.sep{width:1px;height:24px;background:#e4dccb;margin:0 6px}
+.pill{display:flex;flex:none;align-items:center;gap:8px;white-space:nowrap;border:0;background:transparent;border-radius:8px;padding:7px 10px;font:500 13px Inter,sans-serif;color:#26332e;cursor:pointer}
+.pill:hover{background:#ece6d6}
+.kbd{flex:none;white-space:nowrap;font:600 11px Inter,sans-serif;color:#5f6b66;border:1px solid #d9d0bb;border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fffdf8}
+.tag{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:6px;padding:2px 7px}
+.now{background:#e3ecdf;color:#1f4d3f}
+.later{background:#efe8d8;color:#5f6b66}
+.view{display:inline-flex;flex:none;align-items:center;gap:6px;white-space:nowrap;font-size:12px;line-height:16px;font-weight:600;border-radius:12px;padding:4px 10px;background:#efe8d8;color:#4c5a54}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7">
+
+<aside class="nav" style="flex:0 0 250px;box-sizing:border-box;padding:12px 14px 20px;display:flex;flex-direction:column;gap:4px;border-right:1px solid #e4dccb;background:#fbf8f0">
+<div style="display:flex;align-items:center;gap:10px;padding:4px 8px 18px;height:32px">
+<svg width="32" height="32" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#1f4d3f"/><circle cx="45" cy="41" r="18" fill="none" stroke="#f4f1e8" stroke-width="9"/><path d="M63 25 V55 C63 66.8 54.6 73.4 42.8 73.4 H31" fill="none" stroke="#f4f1e8" stroke-width="9" stroke-linecap="round"/><ellipse cx="45" cy="41" rx="10" ry="6.5" fill="#e3b341"/><ellipse cx="45" cy="41" rx="2" ry="6" fill="#1f4d3f"/></svg>
+<span style="font-family:Nunito,sans-serif;font-weight:800;font-size:20px;color:#1f4d3f">gmoney</span>
+<button aria-label="Collapse sidebar" title="Collapse sidebar" style="margin-left:auto;border:0;background:transparent;color:#6b7772;padding:6px;border-radius:8px;display:flex"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/></svg></button>
+</div>
+<a href="#" aria-current="page" style="background:#e3ecdf;font-weight:600;color:#1f4d3f"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Today</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/></svg>Transactions <span style="margin-left:auto;background:#1f4d3f;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600">12</span></a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8l9 6 9-6"/></svg>Budget</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-6"/></svg>Reports</a>
+<div style="margin:18px 10px 4px;display:flex;align-items:center;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66"><span style="flex:1">Accounts</span><a href="#" style="padding:0;font-size:12px;letter-spacing:0;text-transform:none;font-weight:600;color:#1f4d3f">Add</a></div>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">On budget</div>
+<a href="#"><span style="flex:1">Northwind Checking</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$6,120</span></a>
+<a href="#"><span style="flex:1">Riverstone Savings</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$5,480</span></a>
+<a href="#"><span style="flex:1">Summit Visa</span><span style="font-variant-numeric:tabular-nums;color:#a3261b">−$1,840</span></a>
+<div style="margin:10px 10px 2px;font-size:11px;color:#5f6b66">Tracking only</div>
+<a href="#"><span style="flex:1">Investments · 8</span><span style="font-variant-numeric:tabular-nums;color:#4c5a54">$298,410</span></a>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:4px;padding-top:24px">
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/></svg>Import a file</a>
+<a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
+</div>
+</aside>
+
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+
+<!-- The top bar: on every screen, above the page. Left: search. Right: sync, undo and redo, household, you. -->
+<div class="tb" role="banner">
+<label style="flex:0 1 400px;min-width:200px;white-space:nowrap;display:flex;align-items:center;gap:8px;background:#fffdf8;border:1px solid #e4dccb;border-radius:10px;padding:7px 10px;color:#5f6b66;font-size:13px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">Search transactions, payees, accounts</span><span class="kbd">Ctrl K</span>
+</label>
+<span style="flex:1"></span>
+<button class="pill" title="Sync now"><span style="width:8px;height:8px;border-radius:4px;background:#2f7d55"></span>Synced today<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b7772" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4.3L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.7 4.3L20 16"/><path d="M20 20v-4h-4"/></svg></button>
+<span class="sep"></span>
+<div style="position:relative;display:flex;gap:2px">
+<button class="ib" aria-label="Undo: categorize 12 transactions as Groceries (Ctrl+Z)" style="background:#ece6d6;color:#1c2622"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+<button class="ib" aria-label="Nothing to redo" disabled><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+<!-- hover tooltip, shown open -->
+<div style="position:absolute;top:44px;left:-90px;z-index:2;white-space:nowrap;background:#1c2622;color:#f3ead2;font-size:12px;border-radius:8px;padding:7px 10px;box-shadow:0 4px 14px rgba(0,0,0,.18)">Undo: categorize 12 transactions as Groceries <span style="color:#d9cfae;margin-left:6px">Ctrl+Z</span></div>
+</div>
+<span class="sep"></span>
+<button class="pill" title="Switch household"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6b7772" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>Home<span style="font-size:10px;color:#5f6b66">▾</span></button>
+<button class="pill" aria-label="Your account: Sign-in settings, Sign out" title="Alex" style="padding:4px 8px 4px 4px"><span style="width:28px;height:28px;border-radius:14px;background:#1f4d3f;color:#f3ead2;font:700 13px Inter,sans-serif;display:flex;align-items:center;justify-content:center">A</span>Alex<span style="font-size:10px;color:#5f6b66">▾</span></button>
+</div>
+
+<main style="flex:1;box-sizing:border-box;padding:28px 40px 40px;display:flex;flex-direction:column;gap:22px">
+<header style="display:flex;align-items:flex-end;gap:16px">
+<div style="flex:1">
+<div style="font-size:14px;color:#5f6b66">Thursday, December 11</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:32px;color:#1c2622">Keeping an eye on your money</h1>
+</div>
+<img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="Glen the gator, waving a gold coin" style="width:84px;height:106px;object-fit:contain;margin:-24px 0 -12px">
+</header>
+<div style="font-size:13px;color:#5f6b66;margin-top:-12px">The page header keeps only what belongs to this page. Sync status moved up to the bar, so it's there on every screen.</div>
+
+<!-- What goes in the bar, now and later -->
+<section style="background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;padding:20px 24px">
+<h2 style="margin:0 0 12px;font-size:16px;font-weight:600">What lives in the top bar</h2>
+<div style="display:grid;grid-template-columns:150px 70px 1fr;gap:10px 14px;font-size:14px;line-height:1.45;align-items:baseline">
+<b>Undo · Redo</b><span class="tag now">Now</span><span>Every action in the app, as Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z already do. Greyed out when there's nothing to undo or redo; hover names the action. The toast's Undo button stays.</span>
+<b>Sync status</b><span class="tag now">Now</span><span>When the connections last synced (today, yesterday, a date); click to sync them all now. Amber with the connection's name when one failed; click to try again, hover for the bank's error.</span>
+<b>Household</b><span class="tag now">Now</span><span>Moves up from the top of the sidebar. Only shown once there are two households, as today.</span>
+<b>View only</b><span class="tag now">Now</span><span>A chip beside the household, shown only to someone who can look but not change (even with one household). Hover: "You can view Home, not change it. An owner can change that."</span>
+<b>Search</b><span class="tag later">Later</span><span>Find any transaction, payee or account from anywhere (Ctrl K). Until it's built, the space stays empty.</span>
+<b>You</b><span class="tag now">Now</span><span>Your name with its initial. The menu has Sign-in settings (passkeys and password) and Sign out. Devices and sign out everywhere come later.</span>
+</div>
+<div style="margin-top:14px;font-size:13px;color:#5f6b66">Not in the bar: anything that belongs to one screen (the budget's month and Ready to Assign, a register's filters). Those stay in that page's header.</div>
+</section>
+
+<!-- States -->
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:16px;font-weight:600">Other states</h2>
+
+<div style="font-size:13px;color:#5f6b66">A connection didn't sync; nothing to undo yet</div>
+<div class="tb" style="border:1px solid #e4dccb;border-radius:12px">
+<span style="flex:1"></span>
+<button class="pill" style="background:#fbefcf;color:#5a4508;font-weight:600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>Northwind didn't sync · Retry</button>
+<span class="sep"></span>
+<button class="ib" disabled aria-label="Nothing to undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+<button class="ib" disabled aria-label="Nothing to redo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+</div>
+
+<div style="font-size:13px;color:#5f6b66">Syncing; one household; after an undo, so Redo is ready</div>
+<div class="tb" style="border:1px solid #e4dccb;border-radius:12px">
+<span style="flex:1"></span>
+<span class="pill" style="color:#4c5a54"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f4d3f" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9"/></svg>Syncing…</span>
+<span class="sep"></span>
+<button class="ib" aria-label="Undo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+<button class="ib" aria-label="Redo: approve 3 transactions (Shift+Ctrl+Z)" style="background:#ece6d6;color:#1c2622"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+</div>
+<div style="font-size:13px;color:#5f6b66">View only: sync status is text, not a button; no undo and redo. Import, Add account and the editing controls are hidden</div>
+<div class="tb" style="border:1px solid #e4dccb;border-radius:12px">
+<span style="flex:1"></span>
+<span class="pill" style="cursor:default"><span style="width:8px;height:8px;border-radius:4px;background:#2f7d55"></span>Synced today</span>
+<span class="sep"></span>
+<button class="pill" title="Switch household">Home<span style="font-size:10px;color:#5f6b66">▾</span></button>
+<span class="view" title="You can view Home, not change it. An owner can change that."><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>View only</span>
+<button class="pill" title="Robin" style="padding:4px 8px 4px 4px"><span style="width:28px;height:28px;border-radius:14px;background:#1f4d3f;color:#f3ead2;font:700 13px Inter,sans-serif;display:flex;align-items:center;justify-content:center">R</span>Robin<span style="font-size:10px;color:#5f6b66">▾</span></button>
+</div>
+<div style="font-size:13px;color:#5f6b66">With the sidebar collapsed to its rail the bar is unchanged. On a phone it becomes the phone's header: the screen's title, then undo and the sync dot; search and the household move into the menu.</div>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":840}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

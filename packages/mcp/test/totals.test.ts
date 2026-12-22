@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { Ledger, openDb, type Command } from "@gmoney/core";
+import { callTool, TOOLS, toolsFor, type ToolLogEntry } from "../src/index.ts";
+
+let L: Ledger;
+let acct: string;
+let other: string;
+const ctx = (extra: object = {}) => ({ ledger: L, households: { list: () => [{ id: "h", name: "H" }], current: () => "h" }, ...extra });
+const ok = (name: string, args: object = {}, extra: object = {}) => {
+  const r = callTool(name, args, ctx(extra));
+  if (!r.ok) throw new Error(r.error);
+  return r.value as any;
+};
+const add = (a: string, date: string, amount: number, payee: string) =>
+  (L.execute({ type: "addTransaction", accountId: a, date, amount, payee } as Command).result as any).id as string;
+
+beforeEach(() => {
+  L = new Ledger(openDb(":memory:"));
+  acct = (L.execute({ type: "createAccount", name: "Checking", startingBalance: 100000, startingDate: "2026-01-01" } as Command).result as any).id;
+  other = (L.execute({ type: "createAccount", name: "Savings", startingBalance: 0, startingDate: "2026-01-01" } as Command).result as any).id;
+});
+
+describe("totals tools", () => {
+  it("adds up exactly, by payee and month, leaving out starting balances", () => {
+    add(acct, "2026-11-03", -1050, "Corner Cafe");
+    add(acct, "2026-11-20", -250, "Corner Cafe");
+    add(acct, "2026-12-02", -9999, "Landlord");
+    add(acct, "2026-12-05", 300000, "Employer");
+    const byPayee = ok("spending_summary", { groupBy: "payee" });
+    expect(byPayee.totals).toMatchObject({ out: 11299, in: 300000, net: 288701, transactions: 4 });
+    expect(byPayee.groups.find((g: any) => g.label === "Corner Cafe")).toMatchObject({ out: 1300, transactions: 2 });
+    const byMonth = ok("spending_summary", { groupBy: "month", dateFrom: "2026-11-01" });
+    expect(byMonth.groups.map((g: any) => [g.key, g.out, g.in])).toEqual([["2026-11", 1300, 0], ["2026-12", 9999, 300000]]);
+    expect(ok("net_change", { dateFrom: "2026-12-01", dateTo: "2026-12-31" })).toMatchObject({ income: 300000, spending: 9999, net: 290001, spendingText: "$99.99" });
+  });
+
+  it("counts splits by their own category", () => {
+    const cats = L.listCategories();
+    const groceries = cats.find((c) => c.name === "Groceries")!.id;
+    const dining = cats.find((c) => c.name === "Restaurants")?.id ?? cats.find((c) => c.id !== groceries && c.role == null)!.id;
+    const id = add(acct, "2026-12-03", -3000, "Big Store");
+    L.execute({ type: "split", id, version: 1, splits: [{ categoryId: groceries, amount: -2000 }, { categoryId: dining, amount: -1000 }] } as any);
+    const r = ok("spending_summary", { groupBy: "category" });
+    expect(r.groups.find((g: any) => g.key === groceries)).toMatchObject({ out: 2000 });
+    expect(r.groups.find((g: any) => g.key === dining)).toMatchObject({ out: 1000 });
+    expect(ok("spending_summary", { categoryIds: [groceries] }).totals.out).toBe(2000);
+  });
+
+  it("counts a split transaction once, and shows refunds as in", () => {
+    const cats = L.listCategories().filter((c) => c.role == null);
+    const [c1, c2, c3] = cats;
+    const id = add(acct, "2026-12-03", -3000, "Big Store");
+    L.execute({ type: "split", id, version: 1, splits: [{ categoryId: c1.id, amount: -1000 }, { categoryId: c2.id, amount: -1000 }, { categoryId: c3.id, amount: -1000 }] } as any);
+    const r = ok("spending_summary", { groupBy: "category" });
+    expect(r.totals.transactions).toBe(1);
+    expect(r.groups.every((g: any) => g.transactions === 1)).toBe(true);
+    expect(ok("net_change", { dateFrom: "2026-12-01" })).toMatchObject({ transactions: 1 });
+  });
+
+  it("shows a refund, and a positive split in a spending category, as in", () => {
+    add(acct, "2026-12-03", 2500, "Returns Desk");
+    const id = add(acct, "2026-12-04", -500, "Mixed");
+    const cat = L.listCategories().find((c) => c.role == null)!.id;
+    const other2 = L.listCategories().filter((c) => c.role == null)[1].id;
+    L.execute({ type: "split", id, version: 1, splits: [{ categoryId: cat, amount: 1500 }, { categoryId: other2, amount: -2000 }] } as any);
+    const r = ok("spending_summary", { groupBy: "category" });
+    expect(r.totals.in).toBe(4000);
+    expect(r.groups.find((g: any) => g.key === cat)).toMatchObject({ in: 1500, out: 0 });
+  });
+
+  it("leaves out transfers unless asked", () => {
+    add(acct, "2026-12-03", -5000, "Coffee");
+    add(acct, "2026-12-04", -7000, "Move");
+    const a = add(acct, "2026-12-06", -4000, "To savings");
+    const b = add(other, "2026-12-06", 4000, "From checking");
+    L.execute({ type: "linkTransfer", id: a, otherId: b } as any);
+    const out = ok("net_change", { dateFrom: "2026-12-01" });
+    const withT = ok("spending_summary", { dateFrom: "2026-12-01", includeTransfers: true });
+    expect(withT.totals.transactions).toBeGreaterThan(out.transactions);
+    expect(out.spending).toBe(12000);
+  });
+});
+
+describe("caller checks", () => {
+  it("never gives an in-app feature list_households, and logs outside calls", () => {
+    expect(toolsFor({ kind: "feature", feature: "ask" }).map((t) => t.name)).not.toContain("list_households");
+    expect(callTool("list_households", {}, ctx({ caller: { kind: "feature", feature: "ask" } })).ok).toBe(false);
+    expect(callTool("list_households", {}, ctx()).ok).toBe(true);
+    const seen: ToolLogEntry[] = [];
+    ok("list_categories", {}, { caller: { kind: "mcp", client: "claude" }, log: (e: ToolLogEntry) => seen.push(e) });
+    ok("list_categories", {}, { caller: { kind: "feature", feature: "ask" }, log: (e: ToolLogEntry) => seen.push(e) });
+    expect(seen).toMatchObject([{ client: "claude", tool: "list_categories", dataClasses: ["categories"], ok: true }]);
+  });
+
+  it("every tool declares known data classes", () => {
+    for (const t of TOOLS) expect(Array.isArray(t.dataClasses), t.name).toBe(true);
+  });
+});

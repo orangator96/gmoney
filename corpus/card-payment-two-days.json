@@ -1,0 +1,95 @@
+{
+  "name": "card-payment-two-days",
+  "description": "Autopay from checking to the card; the card shows the payment two days later.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-nw-chk-1234",
+      "name": "Everyday Checking ...1234",
+      "org": {
+        "name": "Northwind Bank",
+        "domain": "northwind.example"
+      },
+      "currency": "USD",
+      "type": "checking",
+      "last4": "1234",
+      "openingBalance": 325000
+    },
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "T00003",
+      "accountId": "ACT-nw-chk-1234",
+      "visibleFrom": "2026-10-13",
+      "visibleUntil": null,
+      "date": "2026-10-13",
+      "amount": -64218,
+      "description": "SUMMIT CARD AUTOPAY PPD ID: 9100045521",
+      "pending": false,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "P00005",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-13",
+      "visibleUntil": "2026-10-15",
+      "date": "2026-10-13",
+      "amount": 64218,
+      "description": "PAYMENT - THANK YOU",
+      "pending": true,
+      "truthId": "tr-00002"
+    },
+    {
+      "id": "T00004",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-15",
+      "visibleUntil": null,
+      "date": "2026-10-13",
+      "amount": 64218,
+      "description": "PAYMENT - THANK YOU",
+      "pending": false,
+      "truthId": "tr-00002"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-nw-chk-1234",
+      "kind": "card-payment",
+      "purchaseDate": "2026-10-13",
+      "postDate": "2026-10-13",
+      "amount": -64218,
+      "payee": "Transfer",
+      "category": null,
+      "transferPeer": "tr-00002"
+    },
+    {
+      "id": "tr-00002",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "card-payment",
+      "purchaseDate": "2026-10-13",
+      "postDate": "2026-10-15",
+      "amount": 64218,
+      "payee": "Transfer",
+      "category": null,
+      "transferPeer": "tr-00001"
+    }
+  ],
+  "tags": [
+    "transfer",
+    "card-payment"
+  ]
+}

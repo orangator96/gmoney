@@ -1,0 +1,851 @@
+import { q, type Db, type Row } from "./db.ts";
+import { reguessWaiting } from "./categorize.ts";
+import { linkTransfer, MATCH, recomputeStartingBalance, shift, startingBalanceCategory, TRANSFER_SIDE_ADDED } from "./importer.ts";
+import type { Ledger } from "./ledger.ts";
+import { descriptionKey, readsLikeTransfer } from "./payee.ts";
+import { undoAction } from "./undo.ts";
+import { isTracking, onBudgetByDefault, TRACKING_NO_CATEGORY } from "./txquery.ts";
+import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, renameCategory, setCategoryHidden } from "./categories.ts";
+import { applyAiCommand } from "./ai.ts";
+import { setImportCategories } from "./import-categories.ts";
+import { mergePayees } from "./payee-merge.ts";
+import { applyChanges } from "./bulk-edit.ts";
+import { acceptProposal, dismissProposals, proposeItems, settleProposals, staleReason } from "./proposals.ts";
+import { CommandError, ConflictError, type Command } from "./types.ts";
+
+/** Apply one command. Runs inside the ledger's transaction; throws to abort. */
+export function applyCommand(ledger: Ledger, cmd: Command): unknown {
+  const db = ledger.db;
+  const tx = (id: string) => {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
+    if (!t) throw new CommandError("Transaction not found", "not_found");
+    return t;
+  };
+  const categoryExists = (id: string | null | undefined) => {
+    if (id && !q.get(db, "SELECT 1 FROM categories WHERE id = ?", id)) throw new CommandError("Unknown category");
+  };
+
+  const refuseTracking = (accountId: string) => {
+    if (isTracking(db, accountId)) throw new CommandError(TRACKING_NO_CATEGORY);
+  };
+
+  switch (cmd.type) {
+    case "approve": {
+      const t = tx(cmd.id);
+      if (t.needs_review === "split_mismatch") throw new CommandError("The splits no longer add up to the amount. Fix the split first.");
+      if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
+      // An open, current split proposal is accepted by approving: split first, then approve, in this one action.
+      const sp = q.get(db, "SELECT * FROM proposals WHERE transaction_id = ? AND kind = 'split' AND status = 'open'", t.id);
+      let version = cmd.version;
+      if (sp && !t.approved && !staleReason(ledger, sp)) {
+        if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+        const splits = JSON.parse(String(sp.parts)).map((x: any) => ({ categoryId: x.category_id, amount: x.amount, ...(x.memo ? { memo: x.memo } : {}) }));
+        version = (applyCommand(ledger, { type: "split", id: t.id, version: t.version, splits }) as { version: number }).version;
+      }
+      ledger.updateRow("transactions", t.id, { approved: 1, changed_by_bank: 0, needs_review: null }, "transaction.approved", { expectedVersion: version });
+      settleProposals(ledger, t.id, { how: "approve" });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "categorize": {
+      const t = tx(cmd.id);
+      categoryExists(cmd.categoryId);
+      // Clearing one stored from before stays allowed.
+      if (cmd.categoryId) refuseTracking(t.account_id);
+      if (t.transfer_peer_id) throw new CommandError("Transfers between your accounts don't take a category. Unlink it first.");
+      for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
+      // Choosing a category for a row waiting for its other side answers that it isn't a transfer.
+      const answers = cmd.categoryId && t.transfer_state === "awaiting" ? { transfer_state: "declined" } : {};
+      // The splits are gone, so they can no longer fail to add up.
+      const mismatch = t.needs_review === "split_mismatch" ? { needs_review: null } : {};
+      ledger.updateRow(
+        "transactions",
+        t.id,
+        { category_id: cmd.categoryId, category_source: cmd.categoryId ? "user" : null, category_confidence: null, user_touched: 1, ...answers, ...mismatch },
+        "transaction.categorized",
+        { expectedVersion: cmd.version, extra: { payeeId: t.payee_id } },
+      );
+      settleProposals(ledger, t.id, { how: "categorize", categoryId: cmd.categoryId });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "setPayee":
+      return setPayeeOn(ledger, tx(cmd.id), cmd.payee, cmd.version);
+
+    case "setMemo": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (cmd.memo != null && typeof cmd.memo !== "string") throw new CommandError("A memo is text");
+      const memo = cmd.memo == null ? null : cmd.memo.trim() || null;
+      if (memo && memo.length > 500) throw new CommandError("Keep memos to 500 characters");
+      if (memo === (t.memo ?? null)) return ledger.getTransaction(t.id);
+      ledger.updateRow("transactions", t.id, { memo, user_touched: 1 }, "transaction.memo_set", { expectedVersion: cmd.version });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "split": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      refuseTracking(t.account_id);
+      if (cmd.splits.length < 2) throw new CommandError("A split needs at least two parts");
+      const sum = cmd.splits.reduce((s, x) => s + x.amount, 0);
+      if (sum !== t.amount) throw new CommandError(`Split parts add up to ${sum}, not ${t.amount}`);
+      for (const s of cmd.splits) categoryExists(s.categoryId);
+      for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
+      for (const s of cmd.splits) {
+        ledger.insertRow("splits", { id: ledger.id(), transaction_id: t.id, category_id: s.categoryId, amount: s.amount, memo: s.memo ?? null }, "split.added");
+      }
+      ledger.updateRow(
+        "transactions",
+        t.id,
+        { category_id: null, category_source: "user", user_touched: 1, needs_review: t.needs_review === "split_mismatch" ? null : t.needs_review },
+        "transaction.split",
+        { extra: { parts: cmd.splits.length } },
+      );
+      settleProposals(ledger, t.id, { how: "split", parts: cmd.splits });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "acceptSuggestion": {
+      const s = q.get(db, "SELECT * FROM match_suggestions WHERE id = ? AND status = 'open'", cmd.suggestionId);
+      if (!s) throw new CommandError("Suggestion not found or already handled", "not_found");
+      ledger.updateRow("match_suggestions", s.id, { status: "accepted" }, "suggestion.accepted");
+      if (s.kind === "transfer") {
+        const a = tx(s.transaction_id);
+        const b = tx(s.other_transaction_id);
+        if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked to another transfer");
+        linkTransfer(ledger, a.id, b.id);
+        return { linked: [a.id, b.id] };
+      }
+      // Duplicate: keep the older transaction (it may carry the user's edits) and fold the new one into it.
+      const keep = tx(s.other_transaction_id);
+      const drop = tx(s.transaction_id);
+      for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", drop.id)) {
+        ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "accepted" }, "record.relinked");
+      }
+      const patch: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
+      if (!drop.pending && keep.cleared === "uncleared") patch.cleared = "cleared";
+      ledger.updateRow("transactions", keep.id, patch, "transaction.bank_updated");
+      // The row going away may be one side of a transfer: the kept row takes the link over, or frees the other side.
+      const peerId = drop.transfer_peer_id;
+      ledger.updateRow("transactions", drop.id, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
+      settleProposals(ledger, drop.id, { how: "gone" });
+      // Both rows may have been taken out of the starting balance; only one is left.
+      for (const a of new Set([keep.account_id, drop.account_id])) recomputeStartingBalance(ledger, a);
+      retireLinks(ledger, drop.id);
+      const peer = peerId ? q.get(db, "SELECT * FROM transactions WHERE id = ?", peerId) : null;
+      if (peer && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -drop.amount) {
+        for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", keep.id, peer.id, keep.id, peer.id)) {
+          ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+        }
+        linkTransfer(ledger, keep.id, peer.id);
+      }
+      return { kept: keep.id, merged: drop.id };
+    }
+
+    case "rejectSuggestion": {
+      const s = q.get(db, "SELECT * FROM match_suggestions WHERE id = ? AND status = 'open'", cmd.suggestionId);
+      if (!s) throw new CommandError("Suggestion not found or already handled", "not_found");
+      ledger.updateRow("match_suggestions", s.id, { status: "rejected" }, "suggestion.rejected");
+      if (s.kind === "transfer") {
+        for (const id of [s.transaction_id, s.other_transaction_id]) {
+          const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+          if (t && t.transfer_state === "suggested") ledger.updateRow("transactions", id, { transfer_state: t.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+        }
+      }
+      return { rejected: s.id };
+    }
+
+    case "linkTransfer": {
+      const a = tx(cmd.id);
+      const b = tx(cmd.otherId);
+      if (a.account_id === b.account_id) throw new CommandError("A transfer needs two different accounts");
+      if (a.amount !== -b.amount) throw new CommandError("The two sides of a transfer must have equal and opposite amounts");
+      if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked");
+      for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", a.id, b.id, a.id, b.id)) {
+        ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+      }
+      linkTransfer(ledger, a.id, b.id);
+      return { linked: [a.id, b.id] };
+    }
+
+    case "markTransfer":
+      return markTransfer(ledger, cmd, tx(cmd.id));
+
+    case "notTransfer": {
+      // The user says a row waiting for its other side isn't a transfer. Every row of the same payee in that account still
+      // waiting goes with it, and later rows of that payee there don't wait (importer.ts, declinedPayee).
+      const t = tx(cmd.id);
+      if (t.transfer_peer_id) throw new CommandError("This is linked as a transfer. Unlink it instead.");
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      const rows = t.payee_id
+        ? q.all(db, "SELECT * FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state = 'awaiting' AND id != ?", t.payee_id, t.account_id, t.id)
+        : [];
+      declineTransfer(ledger, t, true);
+      for (const r of rows) declineTransfer(ledger, r, false);
+      return { declined: 1 + rows.length };
+    }
+
+    case "unlinkTransfer": {
+      const a = tx(cmd.id);
+      if (!a.transfer_peer_id) throw new CommandError("Not a linked transfer");
+      const b = q.get(db, "SELECT * FROM transactions WHERE id = ?", a.transfer_peer_id);
+      for (const t of [a, b].filter(Boolean) as Row[]) {
+        ledger.updateRow("transactions", t.id, { transfer_peer_id: null, transfer_state: "none", user_touched: 1 }, "transfer.unlinked");
+      }
+      return { unlinked: [a.id, b?.id] };
+    }
+
+    case "unmatch": {
+      const rec = q.get(db, "SELECT * FROM imported_records WHERE id = ?", cmd.recordId);
+      if (!rec || !rec.transaction_id) throw new CommandError("Record not found", "not_found");
+      const others = q.get(db, "SELECT COUNT(*) AS n FROM imported_records WHERE transaction_id = ? AND id != ?", rec.transaction_id, rec.id) as Row;
+      if (others.n === 0) throw new CommandError("This transaction has only one bank record; there is nothing to unmatch");
+      const id = ledger.id();
+      const now = ledger.now();
+      ledger.insertRow(
+        "transactions",
+        {
+          id,
+          account_id: rec.account_id,
+          date: rec.date,
+          amount: rec.amount,
+          bank_description: rec.description,
+          pending: rec.pending,
+          cleared: rec.pending ? "uncleared" : "cleared",
+          transfer_like: readsLikeTransfer(rec.description ?? "", rec.amount, ledger.getAccount(rec.account_id)?.type) ? 1 : 0,
+          created_at: now,
+          updated_at: now,
+        },
+        "transaction.unmatched",
+      );
+      ledger.updateRow("imported_records", rec.id, { transaction_id: id, match_kind: "unmatched" }, "record.relinked");
+      recomputeStartingBalance(ledger, rec.account_id);
+      return ledger.getTransaction(id);
+    }
+
+    case "resolveConflict": {
+      const t = tx(cmd.id);
+      if (!t.bank_conflict) throw new CommandError("No bank change to resolve");
+      const proposed = JSON.parse(t.bank_conflict);
+      const patch: Row = { bank_conflict: null, needs_review: null };
+      if (cmd.acceptBank) Object.assign(patch, proposed, { cleared: "cleared" });
+      ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "reconcile": {
+      const rows = q.all(db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.throughDate);
+      for (const r of rows) ledger.updateRow("transactions", r.id, { cleared: "reconciled" }, "transaction.reconciled");
+      return { reconciled: rows.length };
+    }
+
+    case "setImportCategories":
+      return setImportCategories(ledger, cmd);
+
+    case "createRule": {
+      if (!cmd.pattern.trim()) throw new CommandError("A rule needs a pattern");
+      categoryExists(cmd.categoryId);
+      const id = ledger.id();
+      ledger.insertRow(
+        "rules",
+        { id, match_type: cmd.matchType ?? "contains", pattern: cmd.pattern.trim(), set_payee: cmd.payee ?? null, set_category_id: cmd.categoryId ?? null, created_at: ledger.now() },
+        "rule.created",
+      );
+      // Rows waiting for review pick up the new rule now, not only at the next import.
+      return { id, applied: reguessWaiting(ledger) };
+    }
+
+    case "addTransaction": {
+      if (!ledger.getAccount(cmd.accountId)) throw new CommandError("Unknown account");
+      categoryExists(cmd.categoryId);
+      if (cmd.categoryId) refuseTracking(cmd.accountId);
+      if (!isDay(cmd.date)) throw new CommandError("That isn't a real date");
+      checkCents(cmd.amount, true);
+      const payee = typeof cmd.payee === "string" ? cmd.payee.trim() : "";
+      if (!payee || payee.length > 100) throw new CommandError("A payee is 1 to 100 characters");
+      if (cmd.memo != null && typeof cmd.memo !== "string") throw new CommandError("A memo is text");
+      const memo = cmd.memo?.trim() || null;
+      if (memo && memo.length > 500) throw new CommandError("Keep memos to 500 characters");
+      const cleared = cmd.cleared ?? "uncleared";
+      if (cleared !== "cleared" && cleared !== "uncleared") throw new CommandError("Cleared is cleared or uncleared");
+      const id = ledger.id();
+      const now = ledger.now();
+      ledger.insertRow(
+        "transactions",
+        {
+          id,
+          account_id: cmd.accountId,
+          date: cmd.date,
+          amount: cmd.amount,
+          payee_id: payeeAsTyped(ledger, payee),
+          category_id: cmd.categoryId ?? null,
+          category_source: cmd.categoryId ? "user" : null,
+          memo,
+          cleared,
+          approved: 1,
+          manual: 1,
+          user_touched: 1,
+          created_at: now,
+          updated_at: now,
+        },
+        "transaction.added",
+      );
+      return ledger.getTransaction(id);
+    }
+
+    case "setCleared": {
+      const t = tx(cmd.id);
+      if (cmd.cleared !== "cleared" && cmd.cleared !== "uncleared") throw new CommandError("Cleared is cleared or uncleared");
+      if (t.is_starting_balance) throw new CommandError("A starting balance is always reconciled.");
+      if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");
+      if (t.pending) throw new CommandError("Still pending at the bank; it clears when it posts.");
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (t.cleared === cmd.cleared) return ledger.getTransaction(t.id);
+      ledger.updateRow("transactions", t.id, { cleared: cmd.cleared }, "transaction.cleared_set", { expectedVersion: cmd.version });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "editManualTransaction": {
+      const t = tx(cmd.id);
+      requireHandEntered(db, t);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      const patch: Row = {};
+      if (cmd.date !== undefined) {
+        if (!isDay(cmd.date)) throw new CommandError("That isn't a real date");
+        if (cmd.date !== t.date) patch.date = cmd.date;
+      }
+      if (cmd.amount !== undefined) {
+        checkCents(cmd.amount, true);
+        if (cmd.amount !== t.amount) {
+          if (t.transfer_peer_id) throw new CommandError("Unlink the transfer first.");
+          const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id);
+          if (splits.length && splits.reduce((s, x) => s + x.amount, 0) !== cmd.amount) throw new CommandError("Change the split first.");
+          patch.amount = cmd.amount;
+        }
+      }
+      if (!Object.keys(patch).length) return ledger.getTransaction(t.id);
+      ledger.updateRow("transactions", t.id, patch, "transaction.manual_edited", { expectedVersion: cmd.version });
+      if ((patch.date || patch.amount !== undefined) && isTransferSide(db, t.id)) recomputeStartingBalance(ledger, t.account_id);
+      return ledger.getTransaction(t.id);
+    }
+
+    case "deleteManualTransaction": {
+      const t = tx(cmd.id);
+      requireHandEntered(db, t);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      ledger.updateRow("transactions", t.id, { deleted: 1 }, "transaction.manual_deleted", { expectedVersion: cmd.version });
+      settleProposals(ledger, t.id, { how: "gone" });
+      retireLinks(ledger, t.id);
+      // A transfer side gmoney added inside the starting balance counted against it; gone, it no longer does.
+      if (isTransferSide(db, t.id)) recomputeStartingBalance(ledger, t.account_id);
+      return { deleted: 1 };
+    }
+
+    case "createAccount": {
+      const name = typeof cmd.name === "string" ? cmd.name.trim() : "";
+      if (!name) throw new CommandError("An account needs a name");
+      checkAccountFields(name, cmd.accountType);
+      const type = cmd.accountType ?? "checking";
+      const balance = cmd.startingBalance ?? 0;
+      checkCents(balance, false);
+      if (cmd.startingDate !== undefined && !isDay(cmd.startingDate)) throw new CommandError("That isn't a real date");
+      const day = cmd.startingDate ?? new Date().toISOString().slice(0, 10);
+      const onBudget = cmd.onBudget ?? onBudgetByDefault(type);
+      const id = ledger.id();
+      // The balance is "at the end of that day", the importer's coverage rule: coverage starts the next day.
+      ledger.insertRow(
+        "accounts",
+        {
+          id,
+          name,
+          type,
+          last4: cleanLast4(cmd.last4),
+          on_budget: onBudget ? 1 : 0,
+          ...(balance !== 0 ? { starting_balance_from: shift(day, 1) } : {}),
+          created_at: ledger.now(),
+          updated_at: ledger.now(),
+        },
+        "account.created",
+      );
+      if (balance !== 0) {
+        ledger.insertRow(
+          "transactions",
+          {
+            id: ledger.id(),
+            account_id: id,
+            date: day,
+            amount: balance,
+            payee_id: ledger.ensurePayee("Starting Balance"),
+            category_id: startingBalanceCategory(db, ledger.getAccount(id)!),
+            category_source: "system",
+            approved: 1,
+            cleared: "reconciled",
+            is_starting_balance: 1,
+            created_at: ledger.now(),
+            updated_at: ledger.now(),
+          },
+          "transaction.starting_balance",
+          { accountId: id, amount: balance },
+        );
+      }
+      return ledger.getAccount(id);
+    }
+
+    case "updateAccount": {
+      const patch: Row = {};
+      checkAccountFields(cmd.name, cmd.accountType);
+      const current = ledger.getAccount(cmd.id);
+      if (!current) throw new CommandError("Account not found", "not_found");
+      if (cmd.name != null) {
+        if (!cmd.name.trim()) throw new CommandError("An account needs a name");
+        patch.name = cmd.name.trim();
+      }
+      if (cmd.last4 !== undefined) patch.last4 = cleanLast4(cmd.last4);
+      if (cmd.accountType != null) patch.type = cmd.accountType;
+      if (cmd.onBudget != null) patch.on_budget = cmd.onBudget ? 1 : 0;
+      if (cmd.institution !== undefined) patch.institution = cleanText(cmd.institution, 80, "Keep the bank's name to 80 characters");
+      if (cmd.notes !== undefined) patch.notes = cleanText(cmd.notes, 2000, "Keep notes to 2,000 characters", true);
+      const type = (patch.type ?? current.type) as string;
+      if (cmd.subtype !== undefined) {
+        if (cmd.subtype != null && cmd.subtype !== "" && !(ACCOUNT_SUBTYPES[type] ?? []).includes(cmd.subtype)) throw new CommandError(`That kind doesn't fit a ${type} account`);
+        patch.subtype = cmd.subtype || null;
+      } else if (patch.type && current.subtype && !(ACCOUNT_SUBTYPES[type] ?? []).includes(current.subtype)) {
+        // A new type drops a kind that only fit the old one (a Roth IRA isn't a kind of checking).
+        patch.subtype = null;
+      }
+      if (cmd.openedOn !== undefined) {
+        if (cmd.openedOn && !isDay(cmd.openedOn)) throw new CommandError("That isn't a real date");
+        patch.opened_on = cmd.openedOn || null;
+      }
+      if (cmd.closed != null) {
+        patch.closed = cmd.closed ? 1 : 0;
+        if (!cmd.closed) patch.closed_on = null;
+        else if (!current.closed) patch.closed_on = cmd.closedOn ?? new Date().toISOString().slice(0, 10);
+      }
+      if (cmd.closedOn !== undefined && (cmd.closed ?? !!current.closed)) {
+        if (cmd.closedOn && !isDay(cmd.closedOn)) throw new CommandError("That isn't a real date");
+        patch.closed_on = cmd.closedOn || (patch.closed_on as string | undefined) || null;
+      }
+      const opened = (patch.opened_on !== undefined ? patch.opened_on : current.opened_on) as string | null;
+      const closedOn = (patch.closed_on !== undefined ? patch.closed_on : current.closed_on) as string | null;
+      if (opened && closedOn && closedOn < opened) throw new CommandError("An account can't close before it opened");
+      if (cmd.creditLimit !== undefined) {
+        if (cmd.creditLimit != null) {
+          checkCents(cmd.creditLimit, false);
+          if (cmd.creditLimit < 0) throw new CommandError("Enter the credit limit without a minus sign");
+        }
+        patch.credit_limit = cmd.creditLimit ?? null;
+      }
+      if (cmd.interestRate !== undefined) {
+        // Thousandths of a percent: 24.99% is 24990. Up to 100%.
+        if (cmd.interestRate != null && (!Number.isInteger(cmd.interestRate) || cmd.interestRate < 0 || cmd.interestRate > 100_000)) throw new CommandError("Enter the interest rate as a percentage from 0 to 100");
+        patch.interest_rate = cmd.interestRate ?? null;
+      }
+      if (cmd.paymentDueDay !== undefined) {
+        if (cmd.paymentDueDay != null && (!Number.isInteger(cmd.paymentDueDay) || cmd.paymentDueDay < 1 || cmd.paymentDueDay > 31)) throw new CommandError("The payment due day is a day of the month, 1 to 31");
+        patch.payment_due_day = cmd.paymentDueDay ?? null;
+      }
+      if (!Object.keys(patch).length) return current;
+      const before = current;
+      ledger.updateRow("accounts", cmd.id, patch, "account.updated", { expectedVersion: cmd.version });
+      const after = ledger.getAccount(cmd.id)!;
+      // A starting balance still in the category its account's old settings gave it follows the new ones (Ready to
+      // Assign only for an on-budget account that isn't a card); one the user recategorized stays where they put it.
+      const was = startingBalanceCategory(db, before);
+      const now = startingBalanceCategory(db, after);
+      if (was !== now) {
+        for (const sb of q.all(db, "SELECT id, category_id FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", cmd.id)) {
+          if ((sb.category_id ?? null) === was) ledger.updateRow("transactions", sb.id, { category_id: now }, "transaction.categorized", { extra: { reason: "account settings" } });
+        }
+      }
+      // Rows that arrived while the account was tracking only have no guess yet.
+      if (!before.on_budget && after.on_budget) reguessWaiting(ledger, { onlyAccountId: cmd.id });
+      return after;
+    }
+
+    case "deleteAccount":
+      return deleteAccount(ledger, cmd);
+
+    case "reorderAccounts": {
+      if (!Array.isArray(cmd.ids) || new Set(cmd.ids).size !== cmd.ids.length) throw new CommandError("List each account once");
+      cmd.ids.forEach((id, i) => {
+        const a = ledger.getAccount(id);
+        if (!a) throw new CommandError("Account not found", "not_found");
+        if (a.sort_order !== i) ledger.updateRow("accounts", id, { sort_order: i }, "account.reordered");
+      });
+      return { ids: cmd.ids };
+    }
+
+    case "createCategory":
+      return createCategory(ledger, cmd);
+    case "renameCategory":
+      return renameCategory(ledger, cmd);
+    case "moveCategory":
+      return moveCategory(ledger, cmd);
+    case "setCategoryHidden":
+      return setCategoryHidden(ledger, cmd);
+    case "deleteCategory":
+      return deleteCategory(ledger, cmd);
+    case "applyCategoryScheme":
+      return applyCategoryScheme(ledger, cmd);
+
+    case "setAiFeature":
+    case "setAiSetting":
+      return applyAiCommand(ledger, cmd);
+
+    case "proposeSuggestions":
+      return proposeItems(ledger, cmd.origin, cmd.items);
+    case "applyChanges":
+      return applyChanges(ledger, cmd);
+    case "mergePayees":
+      return mergePayees(ledger, cmd);
+    case "acceptProposal":
+      return acceptProposal(ledger, cmd);
+    case "dismissProposals":
+      return dismissProposals(ledger, cmd);
+
+    case "undoBatch":
+      return undoBatch(ledger, cmd.batchId);
+
+    case "undoAction":
+      return undoAction(ledger, cmd.actionId);
+
+    default: {
+      // The type says this is unreachable (a new command without a case fails to compile); a request can still send it.
+      const unknown: never = cmd;
+      throw new CommandError(`Unknown command: ${(unknown as Command).type}`);
+    }
+  }
+}
+
+export const ACCOUNT_TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"] as const;
+
+/**
+ * The kinds of each account type, for the account details panel. The investment kinds say how an account is taxed
+ * (for the investments and retirement phases); the loan kinds what it's secured by. Slugs are stored; labels live in
+ * the app.
+ */
+export const ACCOUNT_SUBTYPES: Record<string, string[]> = {
+  checking: [],
+  savings: ["savings", "money_market", "cd", "hsa_cash"],
+  credit: ["credit_card", "line_of_credit"],
+  cash: [],
+  investment: ["brokerage", "401k", "roth_401k", "403b", "457b", "traditional_ira", "roth_ira", "sep_ira", "simple_ira", "hsa", "529", "ugma_utma", "custodial_ira", "trump_account", "daf", "pension", "other"],
+  loan: ["mortgage", "heloc", "auto", "student", "personal", "other"],
+  other: ["property", "vehicle", "other_asset", "other_liability"],
+};
+
+const MAX_CENTS = 100_000_000_000;
+
+/** A real calendar day, YYYY-MM-DD. */
+function isDay(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === v;
+}
+
+/** Whole cents within the bound; `nonzero` for a transaction's amount. */
+function checkCents(v: unknown, nonzero: boolean) {
+  if (typeof v !== "number" || !Number.isInteger(v)) throw new CommandError("An amount is a whole number of cents");
+  if (Math.abs(v) > MAX_CENTS) throw new CommandError("That amount is too large");
+  if (nonzero && v === 0) throw new CommandError("An amount can't be zero");
+}
+
+/** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
+function requireHandEntered(db: Db, t: Row) {
+  const records = q.get(db, "SELECT COUNT(*) AS n FROM imported_records WHERE transaction_id = ?", t.id) as Row;
+  if (!t.manual || records.n > 0) throw new CommandError("This came from your bank, so the bank owns its date and amount.");
+  if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");
+}
+
+/** Last four digits: exactly four digits, or nothing. A longer number keeps only its last four, never the rest. */
+function cleanLast4(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string") throw new CommandError("Last four digits must be text");
+  const digits = v.replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length < 4) throw new CommandError("Enter the last four digits of the account number");
+  return digits.slice(-4);
+}
+
+/** Optional free text: trimmed, empty becomes null. `multiline` keeps line breaks (notes). */
+function cleanText(v: unknown, max: number, tooLong: string, multiline = false): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string") throw new CommandError("Expected text");
+  const t = (multiline ? v.replace(/\r\n?/g, "\n") : v.replace(/\s+/g, " ")).trim();
+  if (t.length > max) throw new CommandError(tooLong);
+  return t || null;
+}
+
+function checkAccountFields(name: string | undefined, type: string | undefined) {
+  if (name != null && name.trim().length > 80) throw new CommandError("Keep account names to 80 characters");
+  if (type != null && !(ACCOUNT_TYPES as readonly string[]).includes(type)) throw new CommandError(`Account type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
+}
+
+/**
+ * The payee for a name the user typed. Payee names match without regard to case, so typing "AT&T" finds the payee
+ * an import named "At&t"; the user's capitals then become the payee's name, everywhere it shows. All-lowercase
+ * typing ("starbucks") is taken as a shortcut and leaves the stored name as it is.
+ */
+function payeeAsTyped(ledger: Ledger, typed: string): string {
+  const name = typed.trim();
+  const id = ledger.ensurePayee(name);
+  const current = q.get(ledger.db, "SELECT name FROM payees WHERE id = ?", id);
+  // "Starting Balance" is gmoney's own payee, found by its exact name: typing it reuses it, never renames it.
+  if (current && current.name !== name && current.name !== "Starting Balance" && name !== name.toLowerCase()) ledger.updateRow("payees", id, { name }, "payee.renamed", { extra: { how: "case" } });
+  return id;
+}
+
+const sameName = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Remove an account and everything that belongs to it, children first so the foreign keys hold, every row through
+ * deleteRow so one Undo restores it all. Links into other accounts are undone, not deleted: a transfer's other side
+ * goes back to waiting, and a transfer question with a row elsewhere closes (after resetting that row's state).
+ */
+function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAccount" }>) {
+  const db = ledger.db;
+  const a = ledger.getAccount(cmd.id);
+  if (!a) throw new CommandError("Account not found", "not_found");
+  if (a.version !== cmd.version) throw new ConflictError(a);
+  if (typeof cmd.confirm !== "string" || !sameName(cmd.confirm, a.name as string)) throw new CommandError(`Type the account's name, ${a.name}, to delete it`);
+  const links = q.all(db, "SELECT data_source_id, external_account_id FROM source_accounts WHERE account_id = ?", a.id);
+  for (const l of links) {
+    // deleteRow keys on one column; a bank account id shared by two connections would take the other link with it.
+    const n = (q.get(db, "SELECT COUNT(*) AS n FROM source_accounts WHERE external_account_id = ?", l.external_account_id) as Row).n as number;
+    if (n > 1) throw new CommandError("Two bank connections report this account. Remove the extra connection in Settings first.");
+  }
+  const inAccount = "SELECT id FROM transactions WHERE account_id = ?";
+
+  // The other side of a transfer, in another account, goes back to waiting for a match.
+  for (const peer of q.all(db, `SELECT * FROM transactions WHERE transfer_peer_id IN (${inAccount}) AND account_id != ? AND deleted = 0`, a.id, a.id)) {
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked", { extra: { reason: "account deleted" } });
+  }
+  // Suggestions that involve one of its rows (from either end) go; a row elsewhere they had marked stops waiting on them.
+  for (const s of q.all(db, `SELECT * FROM match_suggestions WHERE transaction_id IN (${inAccount}) OR other_transaction_id IN (${inAccount})`, a.id, a.id)) {
+    if (s.status === "open" && s.kind === "transfer") {
+      for (const otherId of [s.transaction_id, s.other_transaction_id]) {
+        const o = q.get(db, "SELECT * FROM transactions WHERE id = ? AND account_id != ?", otherId, a.id);
+        if (o && o.transfer_state === "suggested") ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+      }
+    }
+    ledger.deleteRow("match_suggestions", s.id, "suggestion.deleted_with_account");
+  }
+  for (const p of q.all(db, `SELECT id FROM proposals WHERE transaction_id IN (${inAccount})`, a.id)) ledger.deleteRow("proposals", p.id, "proposal.deleted_with_account");
+  for (const s of q.all(db, `SELECT id FROM splits WHERE transaction_id IN (${inAccount})`, a.id)) ledger.deleteRow("splits", s.id, "split.deleted_with_account");
+  // Records of this account, and any record elsewhere that a row here had absorbed (none expected; the FK needs it gone).
+  for (const r of q.all(db, `SELECT id FROM imported_records WHERE account_id = ? OR transaction_id IN (${inAccount})`, a.id, a.id)) ledger.deleteRow("imported_records", r.id, "record.deleted_with_account");
+  // Rows pointing at each other within the account are fine: transfer_peer_id has no foreign key.
+  const txs = q.all(db, "SELECT id, deleted FROM transactions WHERE account_id = ?", a.id);
+  for (const t of txs) ledger.deleteRow("transactions", t.id, "transaction.deleted_with_account");
+  for (const p of q.all(db, "SELECT id FROM import_profiles WHERE account_id = ?", a.id)) ledger.deleteRow("import_profiles", p.id, "import_profile.deleted_with_account");
+  for (const l of links) ledger.deleteRow("source_accounts", l.external_account_id, "source_account.unlinked", { pk: "external_account_id" });
+  ledger.deleteRow("accounts", a.id, "account.deleted", { extra: { transactions: txs.filter((t) => !t.deleted).length } });
+  return { deleted: true, transactions: txs.filter((t) => !t.deleted).length, wasLinked: links.length > 0 };
+}
+
+/** Revert everything a batch did, newest first, except transactions the user has since edited. */
+function undoBatch(ledger: Ledger, batchId: string) {
+  const db = ledger.db;
+  const batch = q.get(db, "SELECT * FROM import_batches WHERE id = ?", batchId);
+  if (!batch) throw new CommandError("Batch not found", "not_found");
+  if (batch.undone) throw new CommandError("This import was already undone");
+  const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
+  let reverted = 0;
+  let kept = 0;
+  const keptTx = new Set<string>();
+  const removedTx: string[] = [];
+  for (const e of events) {
+    const data = e.data ? JSON.parse(e.data) : null;
+    const u = data?.undo;
+    if (!u) continue;
+    if (u.table === "transactions") {
+      const cur = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
+      if (cur?.user_touched) {
+        keptTx.add(u.id);
+        continue;
+      }
+    }
+    if (u.op === "insert") {
+      if (u.table === "transactions") {
+        q.run(db, "UPDATE transactions SET deleted = 1, version = version + 1 WHERE id = ?", u.id);
+        removedTx.push(u.id);
+      }
+      else if (u.table === "payees") continue; // payees are harmless to keep and may be referenced
+      else if (u.table === "proposals") q.run(db, "DELETE FROM proposals WHERE id = ? AND status = 'open'", u.id); // a Keep separate outlives the import
+      else q.run(db, `DELETE FROM ${u.table} WHERE id = ?`, u.id);
+    } else if (u.op === "update") {
+      const cols = Object.keys(u.before);
+      if (cols.length) q.run(db, `UPDATE ${u.table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, ...cols.map((c) => u.before[c]), u.id);
+    } else if (u.op === "delete") {
+      const cols = Object.keys(u.row);
+      q.run(db, `INSERT INTO ${u.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => u.row[c]));
+    }
+    reverted++;
+  }
+  kept = keptTx.size;
+  // Links made after the import (by the user, or by a later sync) aren't in this batch's events:
+  // free the other side of any transfer, and close suggestions, that point at a row the undo removed.
+  for (const id of removedTx) retireLinks(ledger, id);
+  // Rows the undo kept (the user had touched them) still count, so the restored starting balances may be off.
+  for (const a of q.all(db, "SELECT DISTINCT account_id FROM transactions WHERE created_batch_id = ? OR id IN (SELECT transaction_id FROM imported_records WHERE batch_id = ?)", batchId, batchId)) {
+    recomputeStartingBalance(ledger, a.account_id as string);
+  }
+  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
+  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
+  return { reverted, kept };
+}
+
+/**
+ * The user says a row is a transfer with another of their accounts. The other side is the unlinked row there with the
+ * equal and opposite amount closest in date (within the transfer window); without one, gmoney adds it by hand, dated
+ * the same day, and a bank row that arrives for it later matches it (as any hand-entered row) and clears it. A side
+ * added before the other account's starting balance was already in that balance, so the starting balance is put
+ * right (recomputeStartingBalance counts such rows). One action: Undo takes back the link, the added row and any
+ * starting balance change together.
+ */
+function markTransfer(ledger: Ledger, cmd: Extract<Command, { type: "markTransfer" }>, t: Row) {
+  const db = ledger.db;
+  if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+  if (t.is_starting_balance) throw new CommandError("A starting balance can't be a transfer.");
+  if (t.transfer_peer_id) throw new CommandError("This is already linked as a transfer. Unlink it first.");
+  if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
+  const other = ledger.getAccount(cmd.accountId);
+  if (!other) throw new CommandError("Unknown account", "not_found");
+  if (other.id === t.account_id) throw new CommandError("A transfer needs two different accounts");
+  if (other.closed) throw new CommandError(`${other.name} is closed. Reopen it in Settings first.`);
+
+  // Questions about this row's other side are answered now.
+  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", t.id, t.id)) {
+    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+    const otherId = s.transaction_id === t.id ? s.other_transaction_id : s.transaction_id;
+    const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", otherId);
+    if (o && o.transfer_state === "suggested") ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+  }
+  for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
+  ledger.updateRow("transactions", t.id, { user_touched: 1, ...(t.needs_review === "split_mismatch" ? { needs_review: null } : {}) }, "transaction.marked_transfer", {
+    extra: { other_account_id: other.id },
+  });
+  settleProposals(ledger, t.id, { how: "categorize", categoryId: null });
+
+  const candidates = q.all(
+    db,
+    `SELECT * FROM transactions WHERE deleted = 0 AND is_starting_balance = 0 AND account_id = ? AND amount = ? AND transfer_peer_id IS NULL
+       AND date BETWEEN ? AND ?`,
+    other.id,
+    -t.amount,
+    shift(t.date, -MATCH.transferWindow),
+    shift(t.date, MATCH.transferWindow),
+  );
+  // Closest in date; on a tie, one already waiting for its other side, then the older row.
+  const days = (d: string) => Math.abs(Date.parse(d + "T12:00:00Z") - Date.parse(t.date + "T12:00:00Z"));
+  candidates.sort((a, b) => days(a.date) - days(b.date) || (b.transfer_like - a.transfer_like) || String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
+  let peer = candidates[0];
+  let added = false;
+  if (peer) {
+    for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", peer.id, peer.id)) {
+      ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+      const otherId = s.transaction_id === peer.id ? s.other_transaction_id : s.transaction_id;
+      const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", otherId);
+      if (o && o.transfer_state === "suggested") ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+    }
+    for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", peer.id)) ledger.deleteRow("splits", s.id, "split.removed");
+  } else {
+    const id = ledger.id();
+    const now = ledger.now();
+    const mine = ledger.getAccount(t.account_id);
+    ledger.insertRow(
+      "transactions",
+      {
+        id,
+        account_id: other.id,
+        date: t.date,
+        amount: -t.amount,
+        payee_id: t.payee_id ?? ledger.ensurePayee(String(mine?.name ?? "Transfer")),
+        memo: null,
+        cleared: "uncleared",
+        approved: 1,
+        manual: 1,
+        user_touched: 1,
+        created_at: now,
+        updated_at: now,
+      },
+      TRANSFER_SIDE_ADDED,
+      { other_account_id: t.account_id },
+    );
+    peer = q.get(db, "SELECT * FROM transactions WHERE id = ?", id)!;
+    added = true;
+  }
+  linkTransfer(ledger, t.id, peer.id);
+  if (added) recomputeStartingBalance(ledger, other.id);
+  return { ...ledger.getTransaction(t.id), otherId: peer.id, added };
+}
+
+/** A row gmoney added as the other side of a transfer the user marked (see markTransfer). */
+function isTransferSide(db: Db, id: string): boolean {
+  return (q.get(db, "SELECT type FROM events WHERE entity_id = ? ORDER BY seq LIMIT 1", id)?.type as string | undefined) === TRANSFER_SIDE_ADDED;
+}
+
+/** Not a transfer, on the user's word: it stops waiting, its open transfer questions close, and it never pairs. */
+function declineTransfer(ledger: Ledger, t: Row, clicked: boolean) {
+  const db = ledger.db;
+  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", t.id, t.id)) {
+    ledger.updateRow("match_suggestions", s.id, { status: "rejected" }, "suggestion.rejected");
+    const otherId = s.transaction_id === t.id ? s.other_transaction_id : s.transaction_id;
+    const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", otherId);
+    if (o && o.transfer_state === "suggested") ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+  }
+  // Only the row the user answered on counts as touched; the others keep following the bank's descriptions.
+  ledger.updateRow("transactions", t.id, { transfer_state: "declined", ...(clicked ? { user_touched: 1 } : {}) }, "transfer.declined");
+}
+
+/**
+ * A transaction is gone (undone or merged away): its transfer's other side goes back to waiting for a match,
+ * and open suggestions that involve it close.
+ */
+function retireLinks(ledger: Ledger, id: string) {
+  const db = ledger.db;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  if (!t) return;
+  // Find the other side from both ends: an undo may already have cleared this row's own link
+  // (when the link was made in the same batch) while a kept, user-edited row still points here.
+  for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
+  }
+  if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
+  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
+    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+    const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
+    if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
+      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+    }
+  }
+}
+
+/**
+ * Name a transaction's payee. With `learn` (the default) the cleaned bank description is remembered as this payee and
+ * the other rows waiting for review with the same description follow; a bulk change that gives rows sharing a
+ * description different names (one check number each) turns that off, or each row would rename the others.
+ */
+export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: number, opts: { learn?: boolean } = {}) {
+  const db = ledger.db;
+  const name = payee.trim();
+  if (!name) throw new CommandError("Payee can't be empty");
+  const payeeId = payeeAsTyped(ledger, name);
+  ledger.updateRow("transactions", t.id, { payee_id: payeeId, user_touched: 1 }, "transaction.payee_set", { expectedVersion: version });
+  settleProposals(ledger, t.id, { how: "payee" });
+  if (t.bank_description && opts.learn !== false) {
+    // Learn the rename: this cleaned bank description now means this payee.
+    const key = descriptionKey(t.bank_description);
+    const alias = q.get(db, "SELECT payee_id FROM payee_aliases WHERE key = ?", key);
+    if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId }, "payee.alias_learned", {}, { pk: "key" });
+    else if (alias.payee_id !== payeeId) ledger.updateRow("payee_aliases", key, { payee_id: payeeId }, "payee.alias_learned", { pk: "key" });
+    // The same name on the other rows waiting for review with this description.
+    const alsoUpdated = reguessWaiting(ledger, { onlyKey: key, skipId: t.id });
+    return { ...ledger.getTransaction(t.id), alsoUpdated };
+  }
+  return { ...ledger.getTransaction(t.id), alsoUpdated: 0 };
+}

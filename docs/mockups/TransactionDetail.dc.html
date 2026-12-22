@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Transaction detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+</style>
+</helmet>
+<div role="dialog" aria-label="Transaction: Blue Bottle Coffee" style="width:480px;height:1040px;box-sizing:border-box;background:#fffdf8;border-left:1px solid #e4dccb;font-family:Inter,system-ui,sans-serif;color:#1c2622;display:flex;flex-direction:column;gap:18px;padding:24px 26px;overflow:hidden">
+<header style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1">
+<div style="font-size:13px;color:#5f6b66">Dec 10 · Summit Visa</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:24px">Blue Bottle Coffee</h1>
+<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:28px;color:#a3261b;margin-top:4px">−$6.85</div>
+</div>
+<button aria-label="Close" style="border:0;background:transparent;width:40px;height:40px;border-radius:8px;color:#5f6b66;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</header>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">Yours</h2>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Payee</span><span>Blue Bottle Coffee</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Category</span><span>Dining out › Coffee</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Memo</span><span style="color:#8a948f">Add a memo</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Status</span><span style="color:#2f7d55;font-weight:600">Approved</span></div>
+</section>
+
+<section style="background:#f6f2e7;border:1px solid #e4dccb;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:9px">
+<div style="display:flex;align-items:baseline;gap:8px">
+<h2 style="margin:0;flex:1;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">As downloaded</h2>
+<span style="font-size:12px;color:#5f6b66">Never changed by gmoney</span>
+</div>
+<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;background:#fffdf8;border-radius:8px;padding:8px 10px;border:1px solid #e4dccb">SQ *BLUE BOTTLE #1234 OAKLAND CA</div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Amount</span><span style="font-variant-numeric:tabular-nums">−6.85</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Posted</span><span>Dec 10, 2026</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">From</span><span>SimpleFIN · Summit Visa</span></div>
+<div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4c5a54">Also in</span><span>summit-dec.qfx, imported Dec 11</span></div>
+<a href="#" style="font-size:13px;font-weight:600;align-self:flex-start">Show everything the bank sent</a>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:0">
+<h2 style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#4c5a54">History</h2>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 8</span><span>Seen as pending: <span style="font-family:ui-monospace,Menlo,monospace;font-size:13px">SQ *BLUE BOTTLE</span>, −6.85</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 10</span><span>Posted. The bank filled in the full description.</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 10</span><span>Payee cleaned up to “Blue Bottle Coffee” by your rule <a href="#">SQ *BLUE BOTTLE</a></span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 10</span><span>Category guessed: Coffee, from last time</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>Matched to the same row in summit-dec.qfx: nothing added</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>Category guessed by Glen (using Claude): Coffee</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>Split guessed by Glen (using Claude): 3 categories</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>You kept Glen's split</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #efe8d8;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>You changed Glen's guess</span></div>
+<div style="display:flex;gap:12px;padding:8px 0;font-size:14px"><span style="width:52px;flex:none;color:#5f6b66;font-size:13px">Dec 11</span><span>Approved by you</span></div>
+</section>
+
+<div style="margin-top:auto;display:flex;gap:10px;flex-wrap:wrap">
+<button style="border:1px solid #c9d6cc;background:#fff;color:#1f4d3f;border-radius:10px;padding:10px 14px;font:600 14px Inter,sans-serif">Use the bank's description as payee</button>
+<button style="border:0;background:transparent;color:#4c5a54;border-radius:10px;padding:10px 8px;font:500 14px Inter,sans-serif">Split</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

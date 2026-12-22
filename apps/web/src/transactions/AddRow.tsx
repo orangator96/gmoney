@@ -1,0 +1,502 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { parseMoney, shortCategoryLabel, type Account, type Category, type PayeeInfo, type Tx } from "../api.ts";
+import { CategoryPicker } from "../CategoryPicker.tsx";
+import { api } from "../api.ts";
+import { newActionId, recordAction, sendUndoable } from "../undo.ts";
+import { makeNewCategory, newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
+import { BAD_DATE, showDate, localToday, parseDay } from "../dates.ts";
+import { DateField } from "../DateField.tsx";
+
+const NEW = "\u0000new";
+const LAST_ACCOUNT_KEY = "gmoney.add.account";
+
+/** Which account a new row goes to: the page's account, else the last one used here, else the first on-budget one. */
+function defaultAccount(accounts: Account[], account?: Account): string {
+  if (account) return account.id;
+  try {
+    const last = localStorage.getItem(LAST_ACCOUNT_KEY);
+    if (last && accounts.some((a) => a.id === last)) return last;
+  } catch {
+    /* private mode */
+  }
+  return (accounts.find((a) => a.on_budget !== 0) ?? accounts[0])?.id ?? "";
+}
+
+export interface AddFieldsInput {
+  accounts: Account[];
+  account?: Account;
+  categories: Category[];
+  payees: PayeeInfo[];
+  /** A saved row, so the list can keep it in view. */
+  onSaved: (t: Tx) => void;
+  /** The row or form should close (cancel, or Save). */
+  onClose: () => void;
+}
+
+/**
+ * The fields of one new transaction, shared by the add row and the small-screen form: typed text for the date and
+ * amount, a payee that suggests known ones, a category that follows the payee's default (Ready to Assign for money into a cash account) until picked by hand, and a
+ * cleared marker. `save(false)` keeps the account and date for the next row (Enter); `save(true)` closes (Save).
+ */
+export function useAddFields(p: AddFieldsInput) {
+  const [dateText, setDateText] = useState(() => showDate(localToday()));
+  const [payee, setPayeeText] = useState("");
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [catTouched, setCatTouched] = useState(false);
+  // A category made in the picker: created when the row is saved, as one action with it.
+  const [newCat, setNewCat] = useState<NewCategory | null>(null);
+  const [memo, setMemo] = useState("");
+  const [accountId, setAccountId] = useState(() => defaultAccount(p.accounts, p.account));
+  const [dir, setDir] = useState<"out" | "in">("out");
+  const [amountText, setAmountText] = useState("");
+  const [cleared, setCleared] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const payeeRef = useRef<HTMLInputElement>(null);
+  const memoRef = useRef<HTMLInputElement>(null);
+
+  const exact = useMemo(() => {
+    const name = payee.trim().toLowerCase();
+    return name ? p.payees.find((x) => x.name.toLowerCase() === name) : undefined;
+  }, [payee, p.payees]);
+  // Like on import: money into an on-budget checking, savings or cash account is Ready to Assign; otherwise the payee's default.
+  const acct = p.accounts.find((a) => a.id === accountId);
+  const income = dir === "in" && !!acct && acct.on_budget !== 0 && ["checking", "savings", "cash"].includes(acct.type);
+  // A tracking account takes no category: no field, and none sent.
+  const tracking = acct?.on_budget === 0;
+  const readyToAssign = p.categories.find((c) => c.role === "ready_to_assign")?.id ?? null;
+  const guess = catTouched ? null : income && readyToAssign ? readyToAssign : exact?.defaultCategoryId ?? null;
+  const category = tracking || newCat ? null : catTouched ? categoryId : guess;
+  const fromPayee = !tracking && !catTouched && !!guess;
+  const categoryName = (id: string | null) => {
+    if (id === NEW) return newCat ? `${newCategoryLabel(newCat)} (new)` : null;
+    const c = p.categories.find((x) => x.id === id);
+    return c ? shortCategoryLabel(c) : null;
+  };
+
+  const setPayee = (v: string) => {
+    setPayeeText(v);
+    setError(null);
+  };
+  const pickCategory = (id: string | null, create?: NewCategory) => {
+    setNewCat(create ?? null);
+    setCategoryId(id);
+    setCatTouched(true);
+  };
+
+  const save = async (close: boolean) => {
+    if (busy) return;
+    const name = payee.trim();
+    if (!name) return setError("Enter a payee.");
+    if (name.length > 100) return setError("Keep payee names to 100 characters.");
+    const date = parseDay(dateText);
+    if (!date) return setError(BAD_DATE);
+    setDateText(showDate(date));
+    const cents = parseMoney(amountText);
+    if (cents == null) return setError("Enter an amount like 24.00.");
+    if (cents <= 0) return setError("Enter the amount as a positive number, and pick Out or In.");
+    if (!accountId) return setError("Pick an account.");
+    setBusy(true);
+    setError(null);
+    try {
+      const add = (categoryId: string | null) => ({
+        type: "addTransaction",
+        accountId,
+        date,
+        amount: dir === "out" ? -cents : cents,
+        payee: name,
+        categoryId,
+        ...(memo.trim() ? { memo: memo.trim() } : {}),
+        cleared: cleared ? "cleared" : "uncleared",
+      });
+      let r;
+      if (newCat && !tracking) {
+        // The new category and the row that uses it are one action, so one undo takes both back.
+        const actionId = newActionId();
+        const madeId = await makeNewCategory(newCat, async (cmd) => (await api.command(cmd, actionId)).result.id);
+        // From here the category exists: keep it picked and on the undo stack even if the row fails to save.
+        setCategoryId(madeId);
+        setNewCat(null);
+        try {
+          r = await api.command(add(madeId), actionId);
+        } finally {
+          recordAction({ actionId, label: `Added ${name}` });
+        }
+      } else r = await sendUndoable(add(category), `Added ${name}`);
+      try {
+        localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
+      } catch {
+        /* private mode */
+      }
+      p.onSaved(r.result as Tx);
+      if (close) return p.onClose();
+      // A fresh blank row that keeps the account and date.
+      setPayeeText("");
+      setCategoryId(null);
+      setNewCat(null);
+      setCatTouched(false);
+      setMemo("");
+      setDir("out");
+      setAmountText("");
+      setCleared(false);
+      window.setTimeout(() => payeeRef.current?.focus(), 0);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return {
+    dateText, setDateText: (v: string) => { setDateText(v); setError(null); },
+    badDate: () => setError(BAD_DATE),
+    payee, setPayee,
+    memo, setMemo,
+    accountId, setAccountId,
+    dir, setDir,
+    amountText, setAmountText: (v: string) => { setAmountText(v); setError(null); },
+    cleared, setCleared,
+    tracking, category, newCat, fromPayee, categoryName, pickCategory,
+    error, busy, save,
+    payeeRef, memoRef,
+    accounts: p.accounts, categories: p.categories, payees: p.payees,
+  };
+}
+type Fields = ReturnType<typeof useAddFields>;
+
+/** The payee box with its suggestions: known payees (with the category they had last time) and "New payee". */
+function PayeeBox({ f, listId }: { f: Fields; listId: string }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const text = f.payee.trim();
+  const matches = useMemo(() => {
+    const t = text.toLowerCase();
+    if (!t) return [];
+    return f.payees
+      .filter((x) => x.name.toLowerCase().includes(t))
+      .sort((a, b) => Number(b.name.toLowerCase().startsWith(t)) - Number(a.name.toLowerCase().startsWith(t)) || b.n - a.n)
+      .slice(0, 6);
+  }, [text, f.payees]);
+  const isNew = !!text && !matches.some((m) => m.name.toLowerCase() === text.toLowerCase());
+  const count = matches.length + (isNew ? 1 : 0);
+  const shown = open && count > 0;
+  useEffect(() => setHi(-1), [f.payee]);
+  const choose = (i: number) => {
+    if (i < matches.length) f.setPayee(matches[i].name);
+    setOpen(false);
+  };
+  return (
+    <div className="payee-box">
+      <input
+        ref={f.payeeRef}
+        aria-label="Payee"
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        value={f.payee}
+        placeholder="Payee"
+        maxLength={100}
+        onChange={(e) => {
+          f.setPayee(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && shown) {
+            // The suggestions close first; the next Escape closes the row.
+            setOpen(false);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          if (e.key === "ArrowDown" && count) setHi((hi + 1) % count);
+          else if (e.key === "ArrowUp" && count) setHi((hi - 1 + count) % count);
+          else if (e.key === "Enter" && shown && hi >= 0) {
+            choose(hi);
+            f.memoRef.current?.focus();
+          } else if (e.key === "Tab" && !e.shiftKey && shown && hi >= 0) choose(hi);
+          else return;
+          if (e.key === "Enter" || e.key.startsWith("Arrow")) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+      />
+      {shown && (
+        <div className="payee-list" role="listbox" id={listId} aria-label="Payees">
+          {matches.map((m, i) => (
+            <div
+              key={m.id}
+              role="option"
+              aria-selected={i === hi}
+              className={i === hi ? "hi" : ""}
+              onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(i);
+              }}
+            >
+              {m.name}
+              {m.defaultCategoryId && f.categoryName(m.defaultCategoryId) && <span className="muted"> · {f.categoryName(m.defaultCategoryId)!.split(" › ").pop()} last time</span>}
+            </div>
+          ))}
+          {isNew && (
+            <div
+              role="option"
+              aria-selected={hi === matches.length}
+              className={hi === matches.length ? "hi" : ""}
+              onMouseEnter={() => setHi(matches.length)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(matches.length);
+              }}
+            >
+              New payee “{text}”
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The category button (click or C opens the picker), what it came from, and the memo under it. */
+function CategoryBox({ f }: { f: Fields }) {
+  const [picking, setPicking] = useState(false);
+  const name = f.newCat ? f.categoryName(NEW) : f.categoryName(f.category);
+  return (
+    <div className="add-cat">
+      {!f.tracking && (
+        <div className="cat-wrap">
+          <button
+            type="button"
+            data-picker-toggle
+            className={`cat-button ${name ? "" : "none"} ${f.fromPayee ? "guessed" : ""}`}
+            aria-label="Category"
+            title={f.category ? `${f.categories.find((c) => c.id === f.category)?.path.join(" › ") ?? ""}. Choose a category (C)` : "Choose a category (C)"}
+            onClick={() => setPicking(!picking)}
+            onKeyDown={(e) => {
+              if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                setPicking(true);
+              }
+            }}
+          >
+            {name ?? "Category"}
+          </button>
+          {f.fromPayee && <span className="source">from the payee</span>}
+          {picking && (
+            <CategoryPicker
+              categories={f.categories}
+              current={f.newCat ? f.newCat.parentId : f.category}
+              onPick={(id, _opts, create) => {
+                f.pickCategory(id, create);
+                setPicking(false);
+                window.setTimeout(() => f.memoRef.current?.focus(), 0);
+              }}
+              onClose={() => setPicking(false)}
+            />
+          )}
+        </div>
+      )}
+      <input ref={f.memoRef} aria-label="Memo" placeholder="Memo" maxLength={500} value={f.memo} onChange={(e) => f.setMemo(e.target.value)} />
+    </div>
+  );
+}
+
+function AmountBox({ f }: { f: Fields }) {
+  return (
+    <div className="add-amount">
+      <div className="dir" role="radiogroup" aria-label="Direction">
+        <button type="button" role="radio" aria-checked={f.dir === "out"} className={f.dir === "out" ? "on out" : ""} onClick={() => f.setDir("out")}>
+          Out
+        </button>
+        <button type="button" role="radio" aria-checked={f.dir === "in"} className={f.dir === "in" ? "on in" : ""} onClick={() => f.setDir("in")}>
+          In
+        </button>
+      </div>
+      <input aria-label="Amount" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
+    </div>
+  );
+}
+
+function ClearedToggle({ f }: { f: Fields }) {
+  const title = f.cleared ? "Cleared: click to mark uncleared" : "Uncleared: click to mark cleared";
+  return (
+    <button type="button" className="cleared-btn" aria-pressed={f.cleared} aria-label={title} title={title} onClick={() => f.setCleared(!f.cleared)}>
+      <span className="bank-word">{f.cleared ? "Cleared" : "Uncleared"}</span>
+    </button>
+  );
+}
+
+/** Enter saves and adds another, Escape closes the suggestions or picker first, then the row. Not inside the picker. */
+function rowKeys(f: Fields, onClose: () => void) {
+  return (e: ReactKeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest(".picker")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    } else if (e.key === "Enter" && target.closest("input, select")) {
+      e.preventDefault();
+      f.save(false);
+    }
+  };
+}
+
+const HINTS = (
+  <>
+    <span>
+      <kbd>Tab</kbd> next field
+    </span>
+    <span>
+      <kbd>Enter</kbd> save and add another
+    </span>
+    <span>
+      <kbd>Esc</kbd> cancel
+    </span>
+  </>
+);
+
+/** The add row: a pinned, blank row at the top of the table, typed in left to right (docs/mockups/TransactionsAdd). */
+export function AddRow(p: AddFieldsInput & { cols: number; showAccount: boolean; focusTick: number }) {
+  const f = useAddFields(p);
+  const rowRef = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    f.payeeRef.current?.focus();
+  }, [p.focusTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Braces matter: Chrome 150 returns a Promise from scrollIntoView, and React would call it as the clean-up.
+  useEffect(() => {
+    rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  const onKey = rowKeys(f, p.onClose);
+  return (
+    <>
+      <tr ref={rowRef} className="add-row" onKeyDown={onKey}>
+        <td className="pick-col" />
+        <td className="status">
+          <span className="plus" title="New, entered by hand">
+            +
+          </span>
+        </td>
+        <td className="d">
+          <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
+        </td>
+        <td className="payee">
+          <PayeeBox f={f} listId="add-payees" />
+        </td>
+        <td className="cat-cell">
+          <CategoryBox f={f} />
+        </td>
+        {p.showAccount && (
+          <td className="acct">
+            <select aria-label="Account" value={f.accountId} onChange={(e) => f.setAccountId(e.target.value)}>
+              {p.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </td>
+        )}
+        <td className="r">
+          <AmountBox f={f} />
+        </td>
+        <td className="clr">
+          <ClearedToggle f={f} />
+        </td>
+        <td className="info-col" />
+      </tr>
+      <tr className="add-foot" onKeyDown={onKey}>
+        <td colSpan={p.cols}>
+          <div className="add-hints">
+            {HINTS}
+            {f.error && (
+              <span className="error-text" role="alert">
+                {f.error}
+              </span>
+            )}
+            <span className="add-buttons">
+              <button type="button" onClick={p.onClose}>
+                Cancel
+              </button>
+              <button type="button" className="primary" disabled={f.busy} onClick={() => f.save(true)}>
+                Save
+              </button>
+            </span>
+          </div>
+        </td>
+      </tr>
+    </>
+  );
+}
+
+/** Under 1100px wide the row has no room: the same fields, stacked in a small form. */
+export function AddForm(p: AddFieldsInput & { showAccount: boolean }) {
+  const f = useAddFields(p);
+  useEffect(() => {
+    f.payeeRef.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onKey = rowKeys(f, p.onClose);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
+      <div className="modal add-form" role="dialog" aria-label="Add a transaction" onKeyDown={onKey}>
+        <header>
+          <h1>Add a transaction</h1>
+        </header>
+        <div className="stack">
+          <label>
+            Date
+            <DateField aria-label="Date" value={f.dateText} onText={f.setDateText} onBad={f.badDate} />
+          </label>
+          <label>
+            Payee
+            <PayeeBox f={f} listId="add-form-payees" />
+          </label>
+          {p.showAccount && (
+            <label>
+              Account
+              <select aria-label="Account" value={f.accountId} onChange={(e) => f.setAccountId(e.target.value)}>
+                {p.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="field">
+            <span className="label">{f.tracking ? "Memo" : "Category and memo"}</span>
+            <CategoryBox f={f} />
+          </div>
+          <div className="field">
+            <span className="label">Amount</span>
+            <AmountBox f={f} />
+          </div>
+          <div className="field inline">
+            <span className="label">Bank</span>
+            <ClearedToggle f={f} />
+          </div>
+        </div>
+        {f.error && (
+          <p className="error-text" role="alert">
+            {f.error}
+          </p>
+        )}
+        <div className="add-hints">{HINTS}</div>
+        <footer>
+          <button type="button" onClick={p.onClose}>
+            Cancel
+          </button>
+          <button type="button" className="primary" disabled={f.busy} onClick={() => f.save(true)}>
+            Save
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

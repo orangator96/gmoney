@@ -1,0 +1,22 @@
+{
+  "name": "@gmoney/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@gmoney/ai": "workspace:*",
+    "@gmoney/core": "workspace:*",
+    "@gmoney/eval": "workspace:*",
+    "@gmoney/fileimport": "workspace:*",
+    "@gmoney/mcp": "workspace:*",
+    "@gmoney/simplefin": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@simplewebauthn/server": "14.2.1",
+    "hono": "^5.0.0"
+  }
+}

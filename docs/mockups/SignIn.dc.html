@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: sign in, secure first, claim, create the owner</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.card{background:#fffdf8;border:1px solid #e4dccb;border-radius:16px;padding:24px 22px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}
+.card h2{margin:0;font-family:Nunito,sans-serif;font-weight:800;font-size:22px;color:#1c2622}
+.card p{margin:0;font-size:14px;line-height:1.45;color:#3d4a44}
+.cap{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5f6b66}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#26332e}
+.field span.in{font-weight:400;background:#fff;border:1px solid #d9d0bb;border-radius:8px;padding:9px 10px;font-size:14px;color:#1c2622}
+.field span.hint{font-weight:400;font-size:12px;color:#5f6b66}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;padding:11px 14px;font:600 14px Inter,sans-serif;cursor:pointer}
+.primary{background:#1f4d3f;color:#fff}
+.primary:hover{background:#163a2f}
+.second{background:#fff;color:#1f4d3f;border:1px solid #1f4d3f}
+.link{background:transparent;border:0;color:#1f4d3f;font:500 13px Inter,sans-serif;text-decoration:underline;cursor:pointer;padding:4px}
+.code{font:500 13px ui-monospace,Menlo,monospace;background:#1c2622;color:#f3ead2;border-radius:8px;padding:10px 12px;word-break:break-all}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:#26332e}
+.box{width:16px;height:16px;border-radius:4px;border:1.5px solid #1f4d3f;background:#1f4d3f;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center}
+.banner{display:flex;align-items:center;gap:10px;background:#fbefcf;color:#5a4508;border-bottom:1px solid #e8d49a;padding:9px 20px;font-size:13px}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7;padding:32px 40px 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px">
+
+<header>
+<div style="font-size:14px;color:#5f6b66">Login, slice 1</div>
+<h1 style="margin:4px 0 0;font-family:Nunito,sans-serif;font-weight:800;font-size:32px">Getting in</h1>
+<div style="font-size:14px;color:#5f6b66;margin-top:6px;max-width:900px">What you see before the app: first, securing the connection when it isn't secure yet; on a new server, the claim code and creating the owner; afterwards, signing in. Passkeys are offered only on a secure page.</div>
+</header>
+
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:20px;align-items:start">
+
+<!-- 1. Secure first -->
+<section class="card">
+<div class="cap">1 · Plain HTTP to a public address (home networks and Tailscale skip this)</div>
+<img src="/_blob/ea34f1eefe1e4caa18a7936b6425e66e" alt="Glen the gator, puzzled" style="width:96px;height:120px;object-fit:contain;align-self:center">
+<h2>Let's secure this first</h2>
+<p>You're reaching gmoney over plain HTTP at a public address. Anyone along the way could read a password and your balances, and passkeys need a secure page. With Tailscale it's one command on the machine that runs gmoney:</p>
+<div class="code">tailscale serve --bg 3000</div>
+<p style="font-size:13px;color:#5f6b66">Then open the https:// address it prints. HTTPS certificates must be on for your tailnet.</p>
+<p style="font-size:13px">On the same computer as gmoney? <a href="#">Use localhost</a>, which counts as secure.</p>
+<button class="link" style="align-self:flex-start">Continue without HTTPS</button>
+</section>
+
+<!-- 2. Claim -->
+<section class="card">
+<div class="cap">2 · A new server, from a public address or with GMONEY_CLAIM_CODE set (from home with no code set, the same screen shows "Welcome. Create the owner account to set up gmoney." and a Get started button instead of the code)</div>
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNDUwIiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idCI+CiAgPHRpdGxlIGlkPSJ0Ij5nbW9uZXk6IGFuIGFsbGlnYXRvciByZXN0aW5nIGF0IHRoZSBzdXJmYWNlLCBleWVzIGFib3ZlIHRoZSB3YXRlciwgYSBnb2xkIGNvaW4gb24gaXRzIG5vc2U8L3RpdGxlPgogIDxkZWZzPgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJza3kiIGN4PSI1MCUiIGN5PSIzMCUiIHI9Ijc1JSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMmE2MzUyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWY0ZDNmIi8+PC9yYWRpYWxHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0id2F0ZXIiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxODQwMmYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMxMTJmMjQiLz48L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJoaWRlIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOGNjMDZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNWY5NDUwIi8+PC9saW5lYXJHcmFkaWVudD4KICAgIDxjbGlwUGF0aCBpZD0iY2FyZCI+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSI0NTAiIHJ4PSIzNiIvPjwvY2xpcFBhdGg+CiAgPC9kZWZzPgogIDxjbGlwUGF0aCBpZD0iYWJvdmUiPjxyZWN0IHdpZHRoPSI4MDAiIGhlaWdodD0iMjUwIi8+PC9jbGlwUGF0aD4KICA8ZyBjbGlwLXBhdGg9InVybCgjY2FyZCkiPgogIDxyZWN0IHdpZHRoPSI4MDAiIGhlaWdodD0iNDUwIiBmaWxsPSJ1cmwoI3NreSkiLz4KICA8cmVjdCB5PSIyNTAiIHdpZHRoPSI4MDAiIGhlaWdodD0iMjAwIiBmaWxsPSJ1cmwoI3dhdGVyKSIvPgogIDwhLS0gcmVlZHMgLS0+CiAgPGcgc3Ryb2tlPSIjMTczZDMwIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSI+CiAgICA8cGF0aCBkPSJNNjAgMjUwIEM1OCAyMDAgNjYgMTYwIDc4IDEyOCIvPjxwYXRoIGQ9Ik04MCAyNTAgQzgwIDIxMCA4OCAxODAgMTAwIDE2MCIvPjxwYXRoIGQ9Ik00MiAyNTAgQzQwIDIyMCAzNiAxOTYgMjggMTc2Ii8+CiAgICA8cGF0aCBkPSJNNzM2IDI1MCBDNzM4IDIwNiA3MzAgMTcwIDcxOCAxNDYiLz48cGF0aCBkPSJNNzU4IDI1MCBDNzYwIDIxNCA3NjggMTg4IDc4MCAxNzAiLz4KICA8L2c+CiAgPGcgY2xpcC1wYXRoPSJ1cmwoI2Fib3ZlKSI+CiAgICA8IS0tIGhlYWQganVzdCBicmVha2luZyB0aGUgc3VyZmFjZTogYnJvdyB3aXRoIHRoZSBleWUsIGxvbmcgbG93IHNub3V0LCBub3N0cmlsIGJ1bXAgLS0+CiAgICA8cGF0aCBkPSJNMjMyIDI1MiBDMjQ0IDIzNiAyNjIgMjI4IDI4MCAyMjYgQzI4NiAyMDAgMzA2IDE4NiAzMjggMTg2IEMzNTIgMTg2IDM2OCAyMDIgMzcyIDIyNgogICAgICAgICAgICAgQzQzMCAyMzIgNTAwIDIzNCA1NDggMjMwIEM1NTIgMjE0IDU2OCAyMDYgNTg0IDIxMCBDNjAwIDIxNCA2MDYgMjM0IDYwMiAyNTIgWiIgZmlsbD0idXJsKCNoaWRlKSIvPgogICAgPGcgZmlsbD0iIzdhYWQ2MCI+PGVsbGlwc2UgY3g9IjQxMCIgY3k9IjIzMiIgcng9IjkiIHJ5PSIyLjYiLz48ZWxsaXBzZSBjeD0iNDQ2IiBjeT0iMjMzIiByeD0iOCIgcnk9IjIuNiIvPjxlbGxpcHNlIGN4PSI0ODIiIGN5PSIyMzMiIHJ4PSI4IiByeT0iMi42Ii8+PGVsbGlwc2UgY3g9IjUxNiIgY3k9IjIzMiIgcng9IjciIHJ5PSIyLjQiLz48L2c+CiAgICA8IS0tIHJlbGF4ZWQsIGhhbGYtbGlkZGVkIGV5ZSAtLT4KICAgIDxlbGxpcHNlIGN4PSIzMjciIGN5PSIyMDkiIHJ4PSIxNSIgcnk9IjEyIiBmaWxsPSIjZTNiMzQxIi8+CiAgICA8ZWxsaXBzZSBjeD0iMzI4IiBjeT0iMjEwIiByeD0iMy40IiByeT0iOS41IiBmaWxsPSIjMWY0ZDNmIi8+CiAgICA8cGF0aCBkPSJNMzA4IDE5NiBDMzE2IDE4NiAzMzggMTg2IDM0NiAxOTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJmNWEyYiIgc3Ryb2tlLXdpZHRoPSI0LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogICAgPHBhdGggZD0iTTMxMiAyMjMgQzMxOCAyMTggMzM2IDIxOCAzNDIgMjIzIEwzNDQgMjMwIEwzMTAgMjMwIFoiIGZpbGw9IiM3YWFkNjAiLz4KICAgIDxjaXJjbGUgY3g9IjMyMSIgY3k9IjIxMSIgcj0iMi42IiBmaWxsPSIjZmZmOGU2Ii8+CiAgICA8IS0tIHRoZSBzbWlsZTogbW91dGggbGluZSBqdXN0IGFib3ZlIHRoZSB3YXRlciwgY3VybGluZyB1cCBhdCB0aGUgY29ybmVyIC0tPgogICAgPHBhdGggZD0iTTM3OCAyNDQgQzM3MiAyNDQgMzY2IDI0MCAzNjQgMjM0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyZjVhMmIiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgICA8cGF0aCBkPSJNMzc4IDI0NCBDNDUwIDI0NyA1MzAgMjQ2IDU5NiAyNDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzJmNWEyYiIgc3Ryb2tlLXdpZHRoPSIzLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLW9wYWNpdHk9Ii44Ii8+CiAgICA8ZWxsaXBzZSBjeD0iNTg0IiBjeT0iMjE4IiByeD0iMy42IiByeT0iMi42IiBmaWxsPSIjMmY1YTJiIi8+CiAgPC9nPgogIDwhLS0gcmVmbGVjdGlvbiAtLT4KICA8ZyBvcGFjaXR5PSIuMjIiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgNTAwKSBzY2FsZSgxIC0xKSI+CiAgICA8cGF0aCBkPSJNMjMyIDI1MCBDMjQ0IDIzNiAyNjIgMjI4IDI4MCAyMjYgQzI4NiAyMDAgMzA2IDE4NiAzMjggMTg2IEMzNTIgMTg2IDM2OCAyMDIgMzcyIDIyNiBDNDMwIDIzMiA1MDAgMjM0IDU0OCAyMzAgQzU1MiAyMTQgNTY4IDIwNiA1ODQgMjEwIEM2MDAgMjE0IDYwNiAyMzQgNjAyIDI1MCBaIiBmaWxsPSIjOGNjMDZmIi8+CiAgPC9nPgogIDxyZWN0IHk9IjI1MCIgd2lkdGg9IjgwMCIgaGVpZ2h0PSIyMDAiIGZpbGw9InVybCgjd2F0ZXIpIiBvcGFjaXR5PSIuNTUiLz4KICA8cGF0aCBkPSJNMCAyNTAgSDgwMCIgc3Ryb2tlPSIjZjNlYWQyIiBzdHJva2Utb3BhY2l0eT0iLjMiIHN0cm9rZS13aWR0aD0iMiIvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2YzZWFkMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0yMDAgMjYyIEMzMDAgMjcwIDUyMCAyNzAgNjQwIDI2MCIgc3Ryb2tlLW9wYWNpdHk9Ii4yIiBzdHJva2Utd2lkdGg9IjMiLz4KICAgIDxwYXRoIGQ9Ik0yNzAgMjc4IEMzNjAgMjg0IDQ4MCAyODQgNTcwIDI3NiIgc3Ryb2tlLW9wYWNpdHk9Ii4xMiIgc3Ryb2tlLXdpZHRoPSIzIi8+CiAgPC9nPgogIDwhLS0gY29pbiBiYWxhbmNlZCBvbiB0aGUgbm9zdHJpbHMgLS0+CiAgPGcgdHJhbnNmb3JtPSJyb3RhdGUoLTEwIDU4OCAxODApIj4KICAgIDxjaXJjbGUgY3g9IjU4OCIgY3k9IjE4MCIgcj0iMjUiIGZpbGw9IiNlM2IzNDEiIHN0cm9rZT0iI2I4ODYyYSIgc3Ryb2tlLXdpZHRoPSI0Ii8+CiAgICA8Y2lyY2xlIGN4PSI1ODgiIGN5PSIxODAiIHI9IjE2IiBmaWxsPSJub25lIiBzdHJva2U9IiNiODg2MmEiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLW9wYWNpdHk9Ii43Ii8+CiAgICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1ODggMTgwKSBzY2FsZSgwLjM0KSB0cmFuc2xhdGUoLTQ1IC00OC4yKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOGE2NDE4IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+CiAgICAgIDxjaXJjbGUgY3g9IjQ1IiBjeT0iNDEiIHI9IjE4Ii8+CiAgICAgIDxwYXRoIGQ9Ik02MyAyNSBWNTUgQzYzIDY2LjggNTQuNiA3My40IDQyLjggNzMuNCBIMzEiLz4KICAgIDwvZz4KICA8L2c+CiAgPGcgc3Ryb2tlPSIjZjNkMjdhIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTYxNC44IDE1Ny41IEw2MjMuMiAxNTAuNCIvPjxwYXRoIGQ9Ik02MjIuMCAxNzEuNSBMNjMyLjYgMTY4LjkiLz48cGF0aCBkPSJNNjAzLjMgMTQ4LjUgTDYwOC4yIDEzOC43Ii8+PC9nPgogIDwhLS0gd29yZG1hcms6IGNvbnN0cnVjdGVkICJnIiArIE51bml0byBFeHRyYUJvbGQgIm1vbmV5IiAoU0lMIE9GTCAxLjEpLCBvdXRsaW5lZCAtLT4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMzcuMjAgMzYwLjApIHNjYWxlKDAuMDg4IC0wLjA4OCkiPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjNlYWQyIiBzdHJva2Utd2lkdGg9IjE1MSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48Y2lyY2xlIGN4PSIyOTAiIGN5PSIyNDUiIHI9IjE4MC41Ii8+PHBhdGggZD0iTTQ3MC41IDQyMCBWMzcuMSBDNDcwLjUgLTgwLjkgMzg2LjUgLTE0Ny45IDI2OC41IC0xNDcuOSBIMTUwLjUiLz48L2c+CiAgICA8cGF0aCBmaWxsPSIjZTNiMzQxIiBkPSJNNzM3IC05UTcwMCAtOSA2ODAuNSAxMS4wUTY2MSAzMSA2NjEgNjhWNDIzUTY2MSA0NjAgNjgwLjUgNDc5LjVRNzAwIDQ5OSA3MzUgNDk5UTc3MSA0OTkgNzkwLjAgNDc5LjVRODA5IDQ2MCA4MDkgNDIzVjQyMFE4MjggNDUyIDg2MCA0NzNROTAyIDUwMSA5NTkuMCA1MDEuMFExMDE2IDUwMSAxMDU0IDQ3NFExMDg2IDQ1MSAxMTAyIDQwOFExMTI0IDQ0NyAxMTYyIDQ3MlExMjA3IDUwMSAxMjY2IDUwMVExMzIzIDUwMSAxMzU5LjUgNDc4LjVRMTM5NiA0NTYgMTQxNC4wIDQxMC41UTE0MzIgMzY1IDE0MzIgMjk1VjY4UTE0MzIgMzEgMTQxMi41IDExLjBRMTM5MyAtOSAxMzU3IC05UTEzMjAgLTkgMTMwMC41IDExLjBRMTI4MSAzMSAxMjgxIDY4VjI5MFExMjgxIDMzOSAxMjY1LjUgMzYxLjVRMTI1MCAzODQgMTIxMyAzODRRMTE3MCAzODQgMTE0Ni4wIDM1NC4wUTExMjIgMzI0IDExMjIgMjY5VjY4UTExMjIgMzEgMTEwMi41IDExLjBRMTA4MyAtOSAxMDQ3LjAgLTkuMFExMDExIC05IDk5MS4wIDExLjBROTcxIDMxIDk3MSA2OFYyOTBROTcxIDMzOSA5NTUuNSAzNjEuNVE5NDAgMzg0IDkwMyAzODRRODYwIDM4NCA4MzYuMCAzNTQuMFE4MTIgMzI0IDgxMiAyNjlWNjhRODEyIC05IDczNyAtOVoiLz4KICAgIDxwYXRoIGZpbGw9IiNlM2IzNDEiIGQ9Ik0xNzcwIC0xMVExNjkxIC0xMSAxNjMyLjUgMjAuMFExNTc0IDUxIDE1NDIuMCAxMDkuMFExNTEwIDE2NyAxNTEwIDI0NlExNTEwIDMwNSAxNTI4LjAgMzUyLjBRMTU0NiAzOTkgMTU4MC41IDQzMi41UTE2MTUgNDY2IDE2NjMuMCA0ODMuNVExNzExIDUwMSAxNzcwIDUwMVExODQ5IDUwMSAxOTA3LjUgNDcwLjBRMTk2NiA0MzkgMTk5OC41IDM4Mi4wUTIwMzEgMzI1IDIwMzEgMjQ2UTIwMzEgMTg2IDIwMTIuNSAxMzkuMFExOTk0IDkyIDE5NjAuMCA1OC4wUTE5MjYgMjQgMTg3Ny41IDYuNVExODI5IC0xMSAxNzcwIC0xMVpNMTc3MCAxMDJRMTgwMyAxMDIgMTgyNy4wIDExOC4wUTE4NTEgMTM0IDE4NjUuMCAxNjUuNVExODc5IDE5NyAxODc5IDI0NlExODc5IDMxOSAxODQ5LjAgMzUzLjVRMTgxOSAzODggMTc3MCAzODhRMTczOCAzODggMTcxMy41IDM3My4wUTE2ODkgMzU4IDE2NzUuNSAzMjYuNVExNjYyIDI5NSAxNjYyIDI0NlExNjYyIDE3MyAxNjkyLjAgMTM3LjVRMTcyMiAxMDIgMTc3MCAxMDJaIi8+CiAgICA8cGF0aCBmaWxsPSIjZTNiMzQxIiBkPSJNMjE4NSAtOVEyMTQ4IC05IDIxMjguNSAxMS4wUTIxMDkgMzEgMjEwOSA2OFY0MjNRMjEwOSA0NjAgMjEyOC41IDQ3OS41UTIxNDggNDk5IDIxODMgNDk5UTIyMTkgNDk5IDIyMzguMCA0NzkuNVEyMjU3IDQ2MCAyMjU3IDQyM1Y0MTlRMjI3OSA0NTQgMjMxNSA0NzVRMjM2MCA1MDEgMjQxOCA1MDFRMjQ3NyA1MDEgMjUxNS4wIDQ3OC41UTI1NTMgNDU2IDI1NzIuMCA0MTAuNVEyNTkxIDM2NSAyNTkxIDI5NVY2OFEyNTkxIDMxIDI1NzEuNSAxMS4wUTI1NTIgLTkgMjUxNSAtOVEyNDc5IC05IDI0NTkuNSAxMS4wUTI0NDAgMzEgMjQ0MCA2OFYyODhRMjQ0MCAzMzkgMjQyMS41IDM2MS41UTI0MDMgMzg0IDIzNjUgMzg0UTIzMTcgMzg0IDIyODguNSAzNTQuMFEyMjYwIDMyNCAyMjYwIDI3NFY2OFEyMjYwIC05IDIxODUgLTlaIi8+CiAgICA8cGF0aCBmaWxsPSIjZTNiMzQxIiBkPSJNMjk0NSAtMTFRMjg1OCAtMTEgMjc5NS41IDIwLjVRMjczMyA1MiAyNjk5LjUgMTA5LjVRMjY2NiAxNjcgMjY2NiAyNDVRMjY2NiAzMjEgMjY5OC4wIDM3OC41UTI3MzAgNDM2IDI3ODcuNSA0NjguNVEyODQ1IDUwMSAyOTE4IDUwMVEyOTcxIDUwMSAzMDE0LjAgNDgzLjVRMzA1NyA0NjYgMzA4OC4wIDQzMy41UTMxMTkgNDAxIDMxMzUuMCAzNTQuNVEzMTUxIDMwOCAzMTUxIDI1MVEzMTUxIDIzMiAzMTM5LjAgMjIyLjVRMzEyNyAyMTMgMzEwNCAyMTNIMjgwOVEyODE2IDE2NSAyODQzIDEzOFEyODc4IDEwMiAyOTQ4IDEwMlEyOTcyIDEwMiAzMDAzLjAgMTA4LjBRMzAzNCAxMTQgMzA2MSAxMjdRMzA4NCAxMzggMzEwMi4wIDEzNC41UTMxMjAgMTMxIDMxMzAuMCAxMTguMFEzMTQwIDEwNSAzMTQxLjUgODguMFEzMTQzIDcxIDMxMzQuMCA1NC41UTMxMjUgMzggMzEwNCAyN1EzMDcwIDggMzAyNy41IC0xLjVRMjk4NSAtMTEgMjk0NSAtMTFaTTI4MDkgMjkxSDMwMjZRMzAyNCAzMjMgMzAxNCAzNDZRMzAwMiAzNzMgMjk3OS41IDM4Ny4wUTI5NTcgNDAxIDI5MjQgNDAxUTI4ODcgNDAxIDI4NjEuMCAzODQuMFEyODM1IDM2NyAyODIxIDMzNVEyODEyIDMxNSAyODA5IDI5MVoiLz4KICAgIDxwYXRoIGZpbGw9IiNlM2IzNDEiIGQ9Ik0zMzU5IC0xODlRMzMzMyAtMTg5IDMzMTYuMCAtMTc1LjBRMzI5OSAtMTYxIDMyOTYuMCAtMTM4LjVRMzI5MyAtMTE2IDMzMDQgLTkxTDMzNTcgMjdMMzE5NCA0MDFRMzE4NCA0MjcgMzE4Ny41IDQ0OS41UTMxOTEgNDcyIDMyMDkuNSA0ODUuNVEzMjI4IDQ5OSAzMjYxIDQ5OVEzMjg4IDQ5OSAzMzA0LjUgNDg2LjVRMzMyMSA0NzQgMzMzNSA0MzlMMzQzNyAxNzlMMzU0MyA0NDBRMzU1NyA0NzQgMzU3NC41IDQ4Ni41UTM1OTIgNDk5IDM2MjIgNDk5UTM2NDggNDk5IDM2NjMuNSA0ODUuNVEzNjc5IDQ3MiAzNjgyLjUgNDUwLjBRMzY4NiA0MjggMzY3NCA0MDJMMzQzOSAtMTMxUTM0MjQgLTE2NSAzNDA1LjUgLTE3Ny4wUTMzODcgLTE4OSAzMzU5IC0xODlaIi8+CiAgPC9nPgogIDx0ZXh0IHg9IjQwMCIgeT0iNDAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0ic3lzdGVtLXVpLCAtYXBwbGUtc3lzdGVtLCAnU2Vnb2UgVUknLCBzYW5zLXNlcmlmIiBmb250LXNpemU9IjE5IiBsZXR0ZXItc3BhY2luZz0iMyIgZmlsbD0iI2YzZWFkMiIgZmlsbC1vcGFjaXR5PSIuNyI+WU9VUiBNT05FWS4gWU9VUiBXQVkuPC90ZXh0PgogIDwvZz4KPC9zdmc+Cg==" alt="An alligator resting at the surface, a gold g coin on its nose" style="width:100%;border-radius:10px">
+<h2>Keeping an eye on your money</h2>
+<p>This gmoney doesn't have an owner yet. Enter the claim code to set it up.</p>
+<label class="field">Claim code<span class="in">XXXX-XXXX-XXXX-XXXX</span><span class="hint">It's in the server log (look for "claim code"), or it's the GMONEY_CLAIM_CODE you set.</span></label>
+<button class="btn primary">Continue</button>
+<div style="font-size:12px;color:#8a3b12;display:none">Wrong code</div>
+</section>
+
+<!-- 3. Create the owner -->
+<section class="card">
+<div class="cap">3 · Create the owner</div>
+<h2>Who's the owner?</h2>
+<label class="field">Your name<span class="in">Alex</span><span class="hint">Shown in the top bar. Up to 40 characters.</span></label>
+<button class="btn primary">Use a passkey <span style="font-weight:500;font-size:12px;opacity:.85">(recommended)</span></button>
+<div style="text-align:center;font-size:12px;color:#5f6b66">or</div>
+<button class="btn second">Use a password</button>
+<label class="field">Password<span class="in">••••••••••••••</span><span class="hint">Any length works. A few random words is long and easy to remember.</span></label>
+<div class="chk"><span class="box">✓</span>Remember this device (90 days)</div>
+</section>
+
+<!-- 4. Sign in -->
+<section class="card">
+<div class="cap">4 · Sign in</div>
+<img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="Glen the gator, waving a gold coin" style="width:96px;height:120px;object-fit:contain;align-self:center">
+<h2>Welcome back</h2>
+<button class="btn primary">Sign in with a passkey</button>
+<div style="text-align:center;font-size:12px;color:#5f6b66">or with a password</div>
+<label class="field">Name<span class="in">Alex</span></label>
+<label class="field">Password<span class="in">••••••••••••••</span></label>
+<button class="btn second">Sign in</button>
+<div class="chk"><span class="box">✓</span>Remember this device</div>
+<button class="link" style="align-self:flex-start">Use a recovery or reset code</button>
+<button class="link" style="align-self:flex-start">I have an invite code</button>
+</section>
+</div>
+
+<!-- The plain-HTTP banner -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<h2 style="margin:0;font-size:16px;font-weight:600">The plain-HTTP banner</h2>
+<div style="font-size:13px;color:#5f6b66">Public address, after "Continue without HTTPS": the warning stays above the top bar on every screen. Gold on cream, never orange. No passkey option on this connection.</div>
+<div style="border:1px solid #e4dccb;border-radius:12px;overflow:hidden;background:#fbf8f0">
+<div class="banner" role="status"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg><span style="flex:1"><b>This connection isn't encrypted.</b> Passwords can be read on the network, and passkeys aren't available. <a href="#">How to secure it</a></span></div>
+<div style="height:56px;display:flex;align-items:center;gap:6px;padding:0 20px 0 24px;border-top:1px solid #e4dccb"><span style="flex:1"></span><span style="font-size:13px;color:#26332e">Synced today</span><span style="width:1px;height:24px;background:#e4dccb;margin:0 6px"></span><span style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500"><span style="width:28px;height:28px;border-radius:14px;background:#1f4d3f;color:#f3ead2;font-weight:700;display:flex;align-items:center;justify-content:center">A</span>Alex ▾</span></div>
+</div>
+<div style="font-size:13px;color:#5f6b66;margin-top:8px">Home network or tailnet (a private or Tailscale address, a *.ts.net or plain machine name): no banner, and the sign-in screens just offer the password. &ldquo;Passkeys need HTTPS.&rdquo; shows only in Settings, where someone goes to add one.</div>
+</section>
+
+<section style="font-size:13px;color:#5f6b66;max-width:900px;line-height:1.5">
+Errors are plain and specific: "That code isn't right", "Too many tries; try again in 12 minutes", "That name and password don't match", "That took too long, start again". One Glen per screen, and none on the claim screen since the splash gator is already there.
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1112}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

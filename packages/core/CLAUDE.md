@@ -1,0 +1,115 @@
+# packages/core: the ledger
+
+Owns the ledger, import matching, categories, undo, history, households, users and migrations. Depends on nothing else in
+the repo. Design: `docs/DESIGN.md` ("Architecture", "Core data model", "Import and matching", "Signing in").
+
+**Most changes here need an Opus design and review.** Sonnet works freely only in the read helpers and, with an Opus review,
+in categories (`docs/agents/modules.md`).
+
+## Interface
+
+Public entry: `src/index.ts` and `src/config.ts`. Changing what they export, a command's shape or an event's data is an
+interface change.
+
+- **Commands** (`ledger.execute(command, actor, actionId)`) are how a user or an assistant changes a household's data. Bad input
+  throws `CommandError`, a stale version `ConflictError` (HTTP 409). A new kind of user change is a new command.
+- **Not commands,** and already there: imports and syncs (`importBatch`, `createDataSource`, `ensureSourceAccount`,
+  `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
+  themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
+  results (`ai.ts`).
+- **Read helpers** (`txquery`, `summary`, `balances`): a transaction query, or an account and dates, in; pages, totals or
+  balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
+  categories. Totals always leave out starting balances, and leave out transfers unless asked for.
+- **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.
+  Sessions, tokens and codes are stored as hashes only. Errors: `UsersError`; providers use the two above.
+
+## Rules and traps
+
+**Writes, events, undo**
+- Every write in a command path uses `insertRow`, `updateRow` or `deleteRow`; raw SQL can't be undone. A table with a `version` column
+  belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
+- `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
+  a conflict on any field refuses the whole thing.
+  Another person's action is refused (`not_yours`).
+- A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
+- History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
+  the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
+- History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
+- Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
+
+**Rows**
+- A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
+  `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.
+- Guessed and imported categories never approve a row and never replace a category the user chose.
+- `deleteAccount` removes the account and all its rows through `deleteRow` as one undoable action.
+- Account kinds are slugs in `ACCOUNT_SUBTYPES`; their labels are in the web's `AccountDetailsDialog` (`SUBTYPES`). Keep the two in step.
+- Categories are a tree of any depth and any category can hold transactions. Find Ready to Assign by `role`, never by name.
+  Deleting a used category merges it into another.
+
+**Tracking-only accounts** (`accounts.on_budget = 0`)
+- Read from the account each time, never written to a row. `TRACKING` in `txquery.ts` is the one test; `TO_REVIEW`,
+  `UNCATEGORIZED`, the category filter and facet, the unapproved counts, `summary` (unless accounts are named) and the training
+  filter all use it. A new list, count, total or learner has to decide what these rows do.
+- The stored category stays on `TransactionView`; whoever shows a row leaves it out when `tracking` is true. `to_review` is
+  `TO_REVIEW` for that row.
+- A bank update doesn't re-guess their category. Clearing one (`categorize` with null) also removes a split and its
+  `split_mismatch`, the only way out for such a row.
+- No category is guessed for them, the category commands refuse one (clearing is allowed), and switching to on budget
+  guesses the waiting rows in the same action.
+- `ensureSourceAccount` and `createAccount` share `onBudgetByDefault`: investments and loans start tracking only.
+
+**Importing** (`importer.ts`)
+- Keep per-row work free of table scans: a large file imports in about 25 seconds because payees are read once per batch, there is
+  an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
+- Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
+  longer has stay.
+- A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
+
+**Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
+then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
+agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
+0.8. Check a change with `gmoney ai eval --feature categorize`.
+
+**Look-alike payees and proposals**
+- An import that creates a payee close to an existing one writes a `payee_merge` proposal (`lookalike.ts`, no model). `mergePayees`
+  is one undoable action.
+- Assistants write only through `proposer` and the internal `proposeSuggestions`, into `proposals`, never a user-owned field.
+  Approving the row accepts what's proposed (`approve` applies an open split first); choosing otherwise supersedes it. A rule idea has
+  no transaction and is accepted through `acceptProposal`.
+- `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
+
+**Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
+- Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a
+  released migration is never edited.
+- Builds are `release` (CI on the default branch) or `dev` (everything else). It blocks on `unreleased` (a dev build on release data,
+  `GMONEY_ALLOW_DEV_MIGRATION=1`), `newer` and `diverged` (any build, `GMONEY_ALLOW_DOWNGRADE=1`). Release builds on release
+  data migrate silently.
+- An accepted unreleased or destructive upgrade keeps one `<file>.pre-migration` copy. Clones and debug bundles count as dev data.
+- mise sets the dev override for `./data`; tests pass their own env explicitly.
+- Every new column needs a debug-bundle rule (`packages/fileimport/CLAUDE.md`).
+
+**Households and users**
+- One SQLite file per household, listed in `households.json`: the original `ledger.db` is "home", others are `households/<id>.db`.
+  Removing one moves its file to `households/removed`. Clones start with daily sync off and every AI feature off.
+- `users.db` sits beside them with its own migration list under the same guard, and is never in a debug bundle.
+- A household `users.db` has never seen (`known_households`) goes to the first owner at start; one that was ever owned is
+  never handed over, so insert memberships only through `addMembership`. Roles are owner, member and view-only; the server
+  enforces them (`capScope`, `roleAtLeast`). Households are private from each other, not from whoever runs the server.
+- Making a household (`create`, `clone`, `openBundle`) claims its owner before listing it, and on any failure undoes file,
+  listing and claim (`undoing` in `households.ts`). The claim goes only once the list no longer names the household.
+- **People** (`Users`): invites make new people only (`createInvite`, `useInvite`); `addMember`, `setRole`, `removeMember` and
+  `removeUser` take who is asking as `by` and check the right themselves. A household keeps an owner. Removing a person
+  promotes only someone already in the household, and returns the households only they were in for the caller to remove
+  (`Households.remove`, then `forgetHousehold`). The `invites.kind` column is unused (always `account`).
+- **Reset codes**: from the shell (`createResetCode`) or by the server owner for someone else (`createResetLink`,
+  `reset_codes.created_by`). Only the second makes `useResetCode` remove passkeys, passwords, recovery codes and tokens.
+  The person is told through `pendingResetLink` and `resets` (read from `auth_log`, which must stay).
+- A removed person keeps their `users` row (`removed_at`); `owner`, `byName` and `list` skip it, `byId` doesn't.
+- AI providers live in `users.db`, never in a household; consent stays per household, tied to the provider's `consent_epoch`. A provider's
+  key never enters the event log.
+- SimpleFIN access URLs are encrypted with AES-256-GCM (`secrets.ts`), using `GMONEY_SECRET_KEY` or `data/secret.key`.
+
+## Tests
+
+`pnpm test packages/core`. For matching, sync or ledger changes the scorecard must stay clean: `pnpm eval --every 1`, `2`, `3`
+and `5`. All four run before the merge.

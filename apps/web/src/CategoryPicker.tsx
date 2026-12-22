@@ -1,0 +1,208 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { categoryLabel as pathOf, shortCategoryLabel, type Category } from "./api.ts";
+import { checkNewCategory, parseNewCategory, splitPath, underOptions, type NewCategory } from "./categoryPaths.ts";
+
+export type PickOpts = { approve: boolean; next?: boolean };
+type PickerOption = { id: string | null; label: string; full: string; accountId?: string };
+/** The accounts a row can be a transfer with, its direction, and what picking one does. */
+export type TransferChoice = { accounts: { id: string; name: string }[]; outflow: boolean; onPick: (accountId: string, opts: PickOpts) => void };
+
+/**
+ * The "Under:" step of making a category from a picker: Top level or any visible category by path, type to filter,
+ * starting on `parentId`. Enter creates and approves, Shift+Enter creates only, Tab creates, approves and moves on,
+ * Escape goes back. A refusal shows here, in the popover.
+ */
+function NewCategoryStep(p: {
+  categories: Category[];
+  name: string;
+  parentId: string | null;
+  /** Start with this typed, on the offer to make it as a new top-level parent. */
+  newParent?: string;
+  error?: string | null;
+  onCreate: (parentId: string | null, opts: PickOpts, newParent?: string) => void;
+  onBack: () => void;
+}) {
+  const [query, setQuery] = useState(p.newParent ?? "");
+  const options = useMemo(() => underOptions(p.categories, query), [query, p.categories]);
+  const [hi, setHi] = useState(() => Math.max(0, options.findIndex((o) => (p.newParent ? !!o.newParent : o.id === p.parentId && !o.newParent))));
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else setHi(0);
+  }, [query]);
+  const go = (i: number, opts: PickOpts) => {
+    const o = options[i];
+    if (o) p.onCreate(o.id, opts, o.newParent);
+  };
+  return (
+    <div className="picker-step">
+      <h4>New category “{p.name}”</h4>
+      <p className="under">Under:</p>
+      <input
+        autoFocus
+        aria-label="Under"
+        placeholder="Top level, or type to find a category"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") setHi(Math.min(options.length - 1, hi + 1));
+          else if (e.key === "ArrowUp") setHi(Math.max(0, hi - 1));
+          else if (e.key === "Enter") go(hi, { approve: !e.shiftKey });
+          else if (e.key === "Tab" && !e.shiftKey) go(hi, { approve: true, next: true });
+          else if (e.key === "Escape") p.onBack();
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      />
+      <ul role="listbox" aria-label="Under">
+        {options.map((o, i) => (
+          <li key={o.newParent ? "new" : (o.id ?? "top")} role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === null && !o.newParent ? "new-top" : ""} ${o.newParent ? "new" : ""}`} title={o.full} onMouseEnter={() => setHi(i)} onMouseDown={(e) => {
+            e.preventDefault();
+            go(i, { approve: true });
+          }}>
+            {o.newParent ? <>+ New “<b>{o.newParent}</b>” at the top level</> : o.label}
+          </li>
+        ))}
+      </ul>
+      {p.error && <div className="picker-error" role="alert">{p.error}</div>}
+      <div className="picker-keys">
+        <kbd>Enter</kbd> create here · <kbd>Esc</kbd> back
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Type to filter, arrows to choose. Enter picks and approves. Tab writes the highlighted category's path into the box, ready
+ * for a subcategory's name; Tab again picks, approves and goes to the next row (as does Tab on a choice with no path).
+ * Shift+Enter picks without approving, Escape closes. When the typed text matches no category, the last row is
+ * "+ New category": it asks "Under:" (unless a path like "Dining out › Lunch" names one parent) and hands the new
+ * category to `onPick` as its third argument, so the caller can create and apply it as one action.
+ */
+export function CategoryPicker(p: {
+  categories: Category[];
+  current?: string | null;
+  onPick: (categoryId: string | null, opts: PickOpts, create?: NewCategory) => void;
+  onClose: () => void;
+  /** Also offer "Transfer to/from <account>" for each of these accounts, after the categories. */
+  transfer?: TransferChoice;
+}) {
+  const [query, setQuery] = useState("");
+  const [hi, setHi] = useState(0);
+  const [step, setStep] = useState<{ name: string; parentId: string | null; newParent?: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const options = useMemo(() => {
+    // A typed path separator isn't part of any word.
+    const words = query.replace(/[›>]/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
+    const all: PickerOption[] = [
+      { id: null, label: "Uncategorized", full: "Uncategorized" },
+      ...p.categories.filter((c) => c.visible).map((c) => ({ id: c.id as string | null, label: shortCategoryLabel(c), full: pathOf(c) })),
+      ...(p.transfer?.accounts ?? []).map((a) => {
+        const label = `Transfer ${p.transfer!.outflow ? "to" : "from"} ${a.name}`;
+        return { id: `transfer:${a.id}`, accountId: a.id, label, full: label };
+      }),
+    ];
+    // Any part of the full path matches, not only what the row shows.
+    if (!words.length) return all;
+    // A category typed or completed in full comes first, ahead of others that only contain the same words.
+    const typed = splitPath(query).join("\u0000").toLowerCase();
+    const isTyped = (o: PickerOption) => Number(splitPath(o.full).join("\u0000").toLowerCase() === typed);
+    return all.filter((o) => o.id && words.every((w) => o.full.toLowerCase().includes(w))).sort((a, b) => isTyped(b) - isTyped(a));
+  }, [query, p.categories, p.transfer]);
+  const parsed = useMemo(() => parseNewCategory(query, p.categories, p.current), [query, p.categories, p.current]);
+  const canNew = !!parsed && !parsed.exact;
+  useEffect(() => {
+    setHi(0);
+    setError(null);
+  }, [query]);
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      // Its own opener toggles it, so a click there must not close it first and reopen it.
+      if (box.current && !box.current.contains(t) && !t.closest("[data-picker-toggle]")) p.onClose();
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [p]);
+  const create = (parentId: string | null, name: string, opts: PickOpts, newParent?: string) => {
+    const why = newParent ? (checkNewCategory(p.categories, parentId, newParent) ?? checkNewCategory([], null, name)) : checkNewCategory(p.categories, parentId, name);
+    if (why) return setError(why);
+    p.onPick(null, opts, newParent ? { parentId, name, newParent } : { parentId, name });
+  };
+  const choose = (i: number, opts: PickOpts) => {
+    if (i === options.length && canNew && parsed) {
+      // A path that names one parent skips the "Under:" step.
+      if (parsed.resolved) create(parsed.parentId, parsed.name, opts);
+      else setStep({ name: parsed.name, parentId: parsed.parentId, newParent: parsed.newParent });
+      return;
+    }
+    const o = options[i];
+    if (o?.accountId) p.transfer?.onPick(o.accountId, opts);
+    else if (o) p.onPick(o.id, opts);
+  };
+  const tab = () => {
+    const o = options[hi];
+    const completed = o?.id && !o.accountId ? `${o.full} › ` : null;
+    if (completed && query !== completed) setQuery(completed);
+    else choose(hi, { approve: true, next: true });
+  };
+  const total = options.length + (canNew ? 1 : 0);
+  if (step)
+    return (
+      <div className="picker" ref={box} onClick={(e) => e.stopPropagation()}>
+        <NewCategoryStep categories={p.categories} name={step.name} parentId={step.parentId} newParent={step.newParent} error={error} onCreate={(parentId, opts, newParent) => create(parentId, step.name, opts, newParent)} onBack={() => { setStep(null); setError(null); }} />
+      </div>
+    );
+  return (
+    <div className="picker" ref={box} onClick={(e) => e.stopPropagation()}>
+      <input
+        autoFocus
+        aria-label="Category"
+        placeholder="Type to find a category"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") setHi(Math.min(total - 1, hi + 1));
+          else if (e.key === "ArrowUp") setHi(Math.max(0, hi - 1));
+          else if (e.key === "Enter") choose(hi, { approve: !e.shiftKey });
+          else if (e.key === "Tab" && !e.shiftKey) tab();
+          else if (e.key === "Escape") p.onClose();
+          else return;
+          e.preventDefault();
+        }}
+      />
+      <ul role="listbox" aria-label="Categories">
+        {options.map((o, i) => (
+          <Fragment key={o.id ?? "none"}>
+            {o.accountId && !options[i - 1]?.accountId && (
+              <li className="group" role="presentation">
+                Transfer between your accounts
+              </li>
+            )}
+            <li role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseEnter={() => setHi(i)} onMouseDown={(e) => {
+              e.preventDefault();
+              choose(i, { approve: true });
+            }}>
+              {o.label}
+            </li>
+          </Fragment>
+        ))}
+        {canNew && parsed && (
+          <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseEnter={() => setHi(options.length)} onMouseDown={(e) => {
+            e.preventDefault();
+            choose(options.length, { approve: true });
+          }}>
+            + New category “{parsed.name}”{parsed.resolved && parsed.candidates[0] ? ` under ${shortCategoryLabel(parsed.candidates[0])}` : ""}
+          </li>
+        )}
+        {total === 0 && <li className="none">No category matches</li>}
+      </ul>
+      {error && <div className="picker-error" role="alert">{error}</div>}
+      <div className="picker-keys">
+        <kbd>Enter</kbd> pick and approve · <kbd>Tab</kbd> complete, again for next row · <kbd>Shift</kbd>+<kbd>Enter</kbd> pick only
+      </div>
+    </div>
+  );
+}

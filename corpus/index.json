@@ -1,0 +1,323 @@
+[
+  {
+    "file": "tip-changes-amount-and-id.json",
+    "description": "Restaurant pending at the pre-tip amount posts two days later with a tip and a new id.",
+    "name": "tip-changes-amount-and-id",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 2,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 1
+    },
+    "tags": [
+      "pending-to-posted",
+      "amount-change",
+      "id-change"
+    ]
+  },
+  {
+    "file": "gas-preauth.json",
+    "description": "Gas station pre-authorizes $1.00, then posts the real amount with a new id.",
+    "name": "gas-preauth",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 2,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 1
+    },
+    "tags": [
+      "pending-to-posted",
+      "preauth",
+      "amount-change"
+    ]
+  },
+  {
+    "file": "hotel-hold-lower-final.json",
+    "description": "Hotel holds $300 at check-in; the final charge is lower and posts four days later.",
+    "name": "hotel-hold-lower-final",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 2,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 1
+    },
+    "tags": [
+      "pending-to-posted",
+      "hold",
+      "amount-change",
+      "same-id"
+    ]
+  },
+  {
+    "file": "identical-coffees.json",
+    "description": "Two identical $5.25 coffees at the same shop on the same day are both real.",
+    "name": "identical-coffees",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 2,
+    "sourceRows": 4,
+    "pendingRows": 2,
+    "byKind": {
+      "purchase": 2
+    },
+    "tags": [
+      "identical-same-day"
+    ]
+  },
+  {
+    "file": "declined-pending-vanishes.json",
+    "description": "A pending charge is reversed after two days and never posts.",
+    "name": "declined-pending-vanishes",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 1,
+    "pendingRows": 1,
+    "byKind": {
+      "declined": 1
+    },
+    "tags": [
+      "pending-vanishes"
+    ]
+  },
+  {
+    "file": "transfer-three-days-apart.json",
+    "description": "Checking sends $500 to savings; savings posts three business days later.",
+    "name": "transfer-three-days-apart",
+    "days": 15,
+    "accounts": 2,
+    "truthTransactions": 2,
+    "sourceRows": 2,
+    "pendingRows": 0,
+    "byKind": {
+      "transfer": 2
+    },
+    "tags": [
+      "transfer",
+      "days-apart",
+      "account-hint"
+    ]
+  },
+  {
+    "file": "card-payment-two-days.json",
+    "description": "Autopay from checking to the card; the card shows the payment two days later.",
+    "name": "card-payment-two-days",
+    "days": 15,
+    "accounts": 2,
+    "truthTransactions": 2,
+    "sourceRows": 3,
+    "pendingRows": 1,
+    "byKind": {
+      "card-payment": 2
+    },
+    "tags": [
+      "transfer",
+      "card-payment"
+    ]
+  },
+  {
+    "file": "one-sided-venmo.json",
+    "description": "A Venmo payment leaves checking; the other side is in an account that is not linked.",
+    "name": "one-sided-venmo",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 1,
+    "pendingRows": 0,
+    "byKind": {
+      "one-sided-transfer": 1
+    },
+    "tags": [
+      "one-sided-transfer"
+    ]
+  },
+  {
+    "file": "opposite-amounts-not-transfer.json",
+    "description": "A $25 refund in checking and a $25 purchase on the card the same day are unrelated.",
+    "name": "opposite-amounts-not-transfer",
+    "days": 15,
+    "accounts": 2,
+    "truthTransactions": 2,
+    "sourceRows": 3,
+    "pendingRows": 1,
+    "byKind": {
+      "refund": 1,
+      "purchase": 1
+    },
+    "tags": [
+      "false-transfer"
+    ]
+  },
+  {
+    "file": "cleared-date-a-week-later.json",
+    "description": "The bank reports the cleared date, five business days after the purchase.",
+    "name": "cleared-date-a-week-later",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 2,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 1
+    },
+    "tags": [
+      "date-shift",
+      "same-id"
+    ]
+  },
+  {
+    "file": "backdated-post.json",
+    "description": "A card charge first appears after later charges, dated three days in the past.",
+    "name": "backdated-post",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 2,
+    "sourceRows": 3,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 2
+    },
+    "tags": [
+      "backdated"
+    ]
+  },
+  {
+    "file": "refund-same-merchant.json",
+    "description": "A purchase and its refund a week later on the same card.",
+    "name": "refund-same-merchant",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 2,
+    "sourceRows": 4,
+    "pendingRows": 2,
+    "byKind": {
+      "purchase": 1,
+      "refund": 1
+    },
+    "tags": [
+      "refund"
+    ]
+  },
+  {
+    "file": "description-changes-on-post.json",
+    "description": "Pending shows a short merchant name; the posted row has a processor prefix and city.",
+    "name": "description-changes-on-post",
+    "days": 15,
+    "accounts": 1,
+    "truthTransactions": 1,
+    "sourceRows": 2,
+    "pendingRows": 1,
+    "byKind": {
+      "purchase": 1
+    },
+    "tags": [
+      "description-change",
+      "pending-to-posted"
+    ]
+  },
+  {
+    "file": "household-2026.json",
+    "description": "Four accounts over 112 days with paychecks, bills, card spending, transfers and card payments.",
+    "name": "household-2026",
+    "days": 112,
+    "accounts": 4,
+    "truthTransactions": 253,
+    "sourceRows": 464,
+    "pendingRows": 215,
+    "byKind": {
+      "bill": 22,
+      "purchase": 176,
+      "one-sided-transfer": 8,
+      "income": 11,
+      "card-payment": 14,
+      "cash": 3,
+      "transfer": 10,
+      "declined": 4,
+      "refund": 5
+    },
+    "tags": [
+      "household",
+      "pending-to-posted",
+      "transfer",
+      "card-payment",
+      "identical-same-day",
+      "pending-vanishes",
+      "backdated",
+      "one-sided-transfer",
+      "refund",
+      "split"
+    ]
+  },
+  {
+    "file": "household-7.json",
+    "description": "Four accounts over 112 days with paychecks, bills, card spending, transfers and card payments.",
+    "name": "household-7",
+    "days": 112,
+    "accounts": 4,
+    "truthTransactions": 257,
+    "sourceRows": 480,
+    "pendingRows": 227,
+    "byKind": {
+      "bill": 22,
+      "purchase": 188,
+      "income": 11,
+      "declined": 4,
+      "card-payment": 14,
+      "refund": 5,
+      "cash": 1,
+      "transfer": 8,
+      "one-sided-transfer": 4
+    },
+    "tags": [
+      "household",
+      "pending-to-posted",
+      "transfer",
+      "card-payment",
+      "identical-same-day",
+      "pending-vanishes",
+      "backdated",
+      "one-sided-transfer",
+      "refund",
+      "split"
+    ]
+  },
+  {
+    "file": "household-42.json",
+    "description": "Four accounts over 182 days with paychecks, bills, card spending, transfers and card payments.",
+    "name": "household-42",
+    "days": 182,
+    "accounts": 4,
+    "truthTransactions": 432,
+    "sourceRows": 803,
+    "pendingRows": 374,
+    "byKind": {
+      "purchase": 318,
+      "income": 19,
+      "bill": 35,
+      "one-sided-transfer": 10,
+      "transfer": 18,
+      "refund": 4,
+      "card-payment": 24,
+      "declined": 3,
+      "cash": 1
+    },
+    "tags": [
+      "household",
+      "pending-to-posted",
+      "transfer",
+      "card-payment",
+      "identical-same-day",
+      "pending-vanishes",
+      "backdated",
+      "one-sided-transfer",
+      "refund",
+      "split"
+    ]
+  }
+]

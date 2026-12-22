@@ -1,0 +1,8 @@
+Type,Date,Description,Status,Amount,Memo
+Purchase,"Mar 19, 2026",EXAMPLE WAREHOUSE.COM 004411 PORTLAND OR,Pending,$64.20,
+Autopay,"Apr 7, 2026",Automatic Payment,Scheduled,$150.00,
+Purchase,"Mar 16, 2026",EXAMPLE WAREHOUSE 007702 SALEM OR,Completed,$12.40,WAREHOUSE PURCHASE(S)
+Payment,"Mar 7, 2026",AUTOMATIC PAYMENT - THANK YOU,Completed,-$200.00,
+Purchase,"Mar 6, 2026",EXAMPLE WAREHOUSE 007702 SALEM OR,Completed,$31.50,UNLEAD
+Refund,"Jan 27, 2026",EXAMPLE WAREHOUSE 007702 SALEM OR,Completed,-$9.99,
+Purchase,"Jan 12, 2026",CORNER FUEL #5521 EUGENE OR,Completed,$27.30,

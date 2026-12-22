@@ -1,0 +1,421 @@
+import { createHash } from "node:crypto";
+import { q, type Db, type Row } from "./db.ts";
+import { categoryPaths, categoryVisible } from "./categories.ts";
+import { applyCommand } from "./commands.ts";
+import type { Ledger } from "./ledger.ts";
+import { descriptionKey } from "./payee.ts";
+import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
+import { eventStands } from "./undo.ts";
+import { mergePayees } from "./payee-merge.ts";
+import { CommandError, ConflictError, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
+
+/**
+ * Proposals: what an assistant (an MCP client, or one of gmoney's own AI features) suggests, and the user decides.
+ * A category proposal is also written onto the row as a guess (`category_source = 'model'`), so it waits in To review
+ * like a rule or history guess; a split lives only in the `proposals` table until accepted. Nothing here changes a
+ * user-owned field on its own: accepting is the user's command, and it is one undoable action. Every write goes
+ * through insertRow/updateRow so undo can reverse it.
+ */
+
+export const PROPOSAL_LIMITS = {
+  itemsPerCall: 50,
+  openPerOrigin: 200,
+  openPerHousehold: 1000,
+  perOriginPerDay: 500,
+  reasonMax: 280,
+  nameMax: 80,
+  memoMax: 200,
+  partsMin: 2,
+  partsMax: 20,
+  dismissMax: 500,
+  patternMin: 3,
+  patternMax: 100,
+  payeeMax: 100,
+} as const;
+
+const MAX_CENTS = 100_000_000_000;
+
+/** Trimmed, control and invisible characters turned into spaces, whitespace collapsed, capped. Never trusted as markup. */
+export const cleanProposalText = (v: unknown, max: number): string =>
+  typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+const skip = (code: ProposalSkipCode, message: string): ProposalResult => ({ status: "skipped", code, message });
+
+/** A host's way to propose: runs `proposeSuggestions` on the live ledger so browsers hear about it. */
+export function proposer(ledger: Ledger, defaultActor = "user") {
+  return (origin: ProposalOrigin, items: ProposalItem[], actor?: string): ProposalResult[] =>
+    ledger.execute({ type: "proposeSuggestions", origin, items }, actor ?? defaultActor).result as ProposalResult[];
+}
+
+/** Creates what can be created, item by item; an item that can't be is skipped with a reason, never an error. */
+export function proposeItems(ledger: Ledger, originIn: ProposalOrigin, items: ProposalItem[]): ProposalResult[] {
+  if (!Array.isArray(items)) throw new CommandError("Send a list of suggestions");
+  const origin = {
+    kind: originIn?.kind === "feature" ? ("feature" as const) : ("mcp" as const),
+    name: cleanProposalText(originIn?.name, PROPOSAL_LIMITS.nameMax) || "An assistant",
+    model: cleanProposalText(originIn?.model, PROPOSAL_LIMITS.nameMax) || null,
+    aiCallId: typeof originIn?.aiCallId === "string" ? originIn.aiCallId.slice(0, 80) : null,
+  };
+  return items.map((item, i) =>
+    i >= PROPOSAL_LIMITS.itemsPerCall ? skip("limit_reached", `Only ${PROPOSAL_LIMITS.itemsPerCall} suggestions are taken in one call.`) : proposeOne(ledger, origin, item),
+  );
+}
+
+type CleanOrigin = { kind: "mcp" | "feature"; name: string; model: string | null; aiCallId: string | null };
+
+function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): ProposalResult {
+  const db = ledger.db;
+  if (item?.kind === "rule") return proposeRule(ledger, origin, item);
+  if (!item || (item.kind !== "category" && item.kind !== "split") || typeof item.transactionId !== "string") return skip("invalid", "That suggestion isn't a category, a split or a rule.");
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", item.transactionId);
+  if (!t) return skip("not_found", "There's no transaction with that id.");
+  if (t.approved) return skip("already_approved", "The user already approved this transaction.");
+  if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
+  if (t.is_starting_balance) return skip("starting_balance", "A starting balance isn't categorized by suggestion.");
+  if (t.transfer_peer_id || t.transfer_like || t.transfer_state === "awaiting" || t.transfer_state === "suggested") {
+    return skip("transfer", "This looks like a transfer between accounts; only the user's rules categorize those.");
+  }
+  if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is already split.");
+
+  // The payload, checked and normalized, and the key that makes an identical repeat a no-op.
+  let categoryId: string | null = null;
+  let parts: { category_id: string; amount: number; memo: string | null }[] | null = null;
+  let payload: string;
+  const reason = cleanProposalText(item.reason, PROPOSAL_LIMITS.reasonMax) || null;
+  let confidence: number | null = null;
+  if (item.kind === "category") {
+    if (typeof item.categoryId !== "string" || !categoryVisible(db, item.categoryId)) return skip("bad_category", "That category doesn't exist or is hidden.");
+    categoryId = item.categoryId;
+    if (typeof item.confidence === "number" && Number.isFinite(item.confidence)) confidence = Math.round(Math.min(1, Math.max(0, item.confidence)) * 100) / 100;
+    payload = categoryId;
+  } else {
+    const raw = Array.isArray(item.parts) ? item.parts : [];
+    if (raw.length < PROPOSAL_LIMITS.partsMin || raw.length > PROPOSAL_LIMITS.partsMax) return skip("bad_parts", `A split has ${PROPOSAL_LIMITS.partsMin} to ${PROPOSAL_LIMITS.partsMax} parts.`);
+    parts = [];
+    for (const p of raw) {
+      if (!p || typeof p.categoryId !== "string" || !categoryVisible(db, p.categoryId)) return skip("bad_category", "A part's category doesn't exist or is hidden.");
+      if (!Number.isInteger(p.amount) || p.amount === 0 || Math.abs(p.amount) > MAX_CENTS) return skip("bad_parts", "Each part's amount is a nonzero whole number of cents.");
+      parts.push({ category_id: p.categoryId, amount: p.amount, memo: cleanProposalText(p.memo, PROPOSAL_LIMITS.memoMax) || null });
+    }
+    const sum = parts.reduce((s, p) => s + p.amount, 0);
+    if (sum !== t.amount) return skip("bad_parts", `The parts add up to ${sum} cents, not ${t.amount}.`);
+    payload = JSON.stringify(parts.map((p) => [p.category_id, p.amount]).sort());
+  }
+  const key = createHash("sha256").update([item.kind, t.id, payload].join("\n")).digest("hex");
+
+  const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
+  if (same) return { status: "already_suggested", id: same.id as string };
+
+  if (onPurposeUncategorized(ledger, t.id)) return skip("uncategorized_on_purpose", "The user chose to leave this uncategorized.");
+  const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", t.id);
+  const sameKind = open.filter((p) => p.kind === item.kind);
+  if (item.kind === "category" && open.some((p) => p.kind === "split")) return skip("already_proposed", "A split is already suggested for this transaction.");
+  const hasModelGuess = item.kind === "category" && t.category_source === "model" && sameKind.length > 0;
+  if (t.category_id && !hasModelGuess) return skip("has_category", "This transaction already has a category.");
+  if (q.get(db, "SELECT 1 FROM proposals WHERE kind = ? AND transaction_id = ? AND status = 'dismissed' LIMIT 1", item.kind, t.id)) {
+    return skip("dismissed_before", "The user dismissed this kind of suggestion for this transaction.");
+  }
+  if (sameKind.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested this for the transaction.");
+
+  if (overLimit(ledger, origin, sameKind.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
+
+  const now = ledger.now();
+  for (const old of sameKind) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
+  const id = ledger.id();
+  const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
+  ledger.insertRow(
+    "proposals",
+    {
+      id,
+      kind: item.kind,
+      status: "open",
+      transaction_id: t.id,
+      category_id: categoryId,
+      parts: parts ? JSON.stringify(parts) : null,
+      confidence,
+      reason,
+      dedupe_key: key,
+      ...stamp,
+      created_at: now,
+      updated_at: now,
+    },
+    "proposal.created",
+    { kind: item.kind, transaction_id: t.id, ...stamp },
+  );
+  if (categoryId) {
+    ledger.updateRow("transactions", t.id, { category_id: categoryId, category_source: "model", category_confidence: confidence }, "transaction.suggested", { extra: { proposal_id: id, ...stamp } });
+  }
+  return { status: "created", id };
+}
+
+const LIMIT_MESSAGE = "Too many suggestions are waiting or were made today; the user needs to review some first.";
+
+/** The per-origin, per-household and per-day caps; `mine` is a replacement of this origin's own open proposal, which adds none. */
+function overLimit(ledger: Ledger, origin: CleanOrigin, mine: boolean): boolean {
+  const db = ledger.db;
+  const count = (sql: string, ...a: unknown[]) => (q.get(db, sql, ...a) as Row).n as number;
+  const today = ledger.now().slice(0, 10);
+  return (
+    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind = ? AND origin_name = ?", origin.kind, origin.name) >= PROPOSAL_LIMITS.openPerOrigin) ||
+    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open'") >= PROPOSAL_LIMITS.openPerHousehold) ||
+    count("SELECT COUNT(*) AS n FROM proposals WHERE origin_kind = ? AND origin_name = ? AND created_at >= ?", origin.kind, origin.name, today) >= PROPOSAL_LIMITS.perOriginPerDay
+  );
+}
+
+/** A rule exists with this pattern (any case) and match type. */
+const ruleExists = (db: Db, pattern: string, matchType: string) =>
+  !!q.get(db, "SELECT 1 FROM rules WHERE pattern = ? COLLATE NOCASE AND match_type = ? LIMIT 1", pattern, matchType);
+
+/** A rule idea: no transaction, so it waits in the proposals table only, and the app shows it as a rule idea card. */
+function proposeRule(ledger: Ledger, origin: CleanOrigin, item: Extract<ProposalItem, { kind: "rule" }>): ProposalResult {
+  const db = ledger.db;
+  const pattern = cleanProposalText(item.pattern, PROPOSAL_LIMITS.patternMax + 1);
+  if (pattern.length < PROPOSAL_LIMITS.patternMin || pattern.length > PROPOSAL_LIMITS.patternMax) {
+    return skip("bad_pattern", `A rule's pattern is ${PROPOSAL_LIMITS.patternMin} to ${PROPOSAL_LIMITS.patternMax} characters.`);
+  }
+  const matchType = item.matchType === "equals" ? "equals" : item.matchType == null || item.matchType === "contains" ? "contains" : null;
+  if (!matchType) return skip("invalid", "A rule matches by contains or equals.");
+  const categoryId = typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null;
+  if (categoryId && !categoryVisible(db, categoryId)) return skip("bad_category", "That category doesn't exist or is hidden.");
+  const payee = cleanProposalText(item.payee, PROPOSAL_LIMITS.payeeMax) || null;
+  if (!categoryId && !payee) return skip("invalid", "A rule needs a category, a payee name, or both.");
+  const reason = cleanProposalText(item.reason, PROPOSAL_LIMITS.reasonMax) || null;
+  const key = createHash("sha256").update(["rule", pattern.toLowerCase(), matchType, categoryId ?? "", (payee ?? "").toLowerCase()].join("\n")).digest("hex");
+
+  const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
+  if (same) return { status: "already_suggested", id: same.id as string };
+  if (ruleExists(db, pattern, matchType)) return skip("rule_exists", "A rule with this pattern already exists.");
+  if (q.get(db, "SELECT 1 FROM proposals WHERE kind = 'rule' AND status = 'dismissed' AND pattern = ? COLLATE NOCASE AND match_type = ? LIMIT 1", pattern, matchType)) {
+    return skip("dismissed_before", "The user dismissed a rule idea for this pattern.");
+  }
+  const sameKind = q.all(db, "SELECT * FROM proposals WHERE kind = 'rule' AND status = 'open' AND pattern = ? COLLATE NOCASE AND match_type = ?", pattern, matchType);
+  if (sameKind.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested a rule for this pattern.");
+  if (overLimit(ledger, origin, sameKind.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
+
+  const now = ledger.now();
+  for (const old of sameKind) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
+  const id = ledger.id();
+  const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
+  ledger.insertRow(
+    "proposals",
+    { id, kind: "rule", status: "open", category_id: categoryId, pattern, match_type: matchType, name: payee, reason, dedupe_key: key, ...stamp, created_at: now, updated_at: now },
+    "proposal.created",
+    { kind: "rule", ...stamp },
+  );
+  return { status: "created", id };
+}
+
+/** How many existing transactions a rule would match (the same test `categorize` applies), for the idea card. */
+function ruleMatches(db: Db, pattern: string, matchType: string): number {
+  const upper = pattern.toUpperCase();
+  const key = descriptionKey(pattern);
+  let n = 0;
+  for (const t of q.all(db, "SELECT bank_description FROM transactions WHERE deleted = 0 AND bank_description IS NOT NULL")) {
+    const d = String(t.bank_description);
+    const k = descriptionKey(d);
+    if (matchType === "equals" ? k === key : d.toUpperCase().includes(upper) || k.includes(upper)) n++;
+  }
+  return n;
+}
+
+/** The user's latest standing categorize left this row uncategorized (they cleared it on purpose). */
+function onPurposeUncategorized(ledger: Ledger, txId: string): boolean {
+  const e = q.get(ledger.db, "SELECT data FROM events WHERE entity_id = ? AND type = 'transaction.categorized' ORDER BY seq DESC LIMIT 1", txId);
+  if (!e?.data || !eventStands(ledger.db, txId, "transaction.categorized")) return false;
+  try {
+    return (JSON.parse(e.data).after?.category_id ?? null) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Why an open proposal can't be accepted any more, in plain words, or null. Read-only; checked on read and on accept. */
+export function staleReason(ledger: Ledger, p: Row): string | null {
+  const db = ledger.db;
+  if (p.kind === "payee_merge") {
+    if (!p.payee_id || !p.other_payee_id || !q.get(db, "SELECT 1 FROM payees WHERE id = ?", p.payee_id) || !q.get(db, "SELECT 1 FROM payees WHERE id = ?", p.other_payee_id)) {
+      return "one of the payees was merged or removed";
+    }
+    if (!q.get(db, "SELECT 1 FROM transactions WHERE payee_id = ? AND deleted = 0 LIMIT 1", p.payee_id)) return "nothing uses that payee any more";
+    return null;
+  }
+  if (p.kind === "rule") {
+    if (p.category_id && !categoryVisible(db, p.category_id)) return "the category was deleted or hidden";
+    if (ruleExists(db, p.pattern, p.match_type)) return "a rule like this already exists";
+    return null;
+  }
+  if (p.kind !== "category" && p.kind !== "split") return null;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
+  if (!t || t.deleted) return "the transaction is gone";
+  if (t.approved) return "the transaction was already approved";
+  if (isTracking(db, t.account_id)) return "the account is tracking only now";
+  if (p.kind === "category") {
+    if (!categoryVisible(db, p.category_id)) return "the category was deleted or hidden";
+    if (t.category_id !== p.category_id || t.category_source !== "model") return "the transaction's category changed";
+    return null;
+  }
+  const parts = parseParts(p.parts);
+  if (t.category_id) return "the transaction's category changed";
+  if (parts.some((x) => !categoryVisible(db, x.category_id))) return "a category was deleted or hidden";
+  if (parts.reduce((s, x) => s + x.amount, 0) !== t.amount) return "the amount changed";
+  if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return "the transaction was split already";
+  if (t.transfer_peer_id) return "the transaction became a transfer";
+  return null;
+}
+
+function parseParts(s: unknown): { category_id: string; amount: number; memo: string | null }[] {
+  try {
+    const v = JSON.parse(String(s ?? "[]"));
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The user accepts one proposal: a category approves the row, a split splits it and approves. One action. */
+export function acceptProposal(ledger: Ledger, cmd: { id: string; version: number }) {
+  const db = ledger.db;
+  const p = q.get(db, "SELECT * FROM proposals WHERE id = ?", cmd.id);
+  if (!p) throw new CommandError("Suggestion not found", "not_found");
+  if (p.version !== cmd.version) throw new ConflictError(p);
+  if (p.status !== "open") throw new CommandError("This suggestion was already handled.");
+  const stale = staleReason(ledger, p);
+  if (stale) throw new CommandError(`This suggestion is out of date (${stale}). Dismiss it.`);
+  if (p.kind === "payee_merge") {
+    ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted");
+    const payee = q.get(db, "SELECT version FROM payees WHERE id = ?", p.payee_id)!;
+    mergePayees(ledger, { id: p.payee_id, version: payee.version, intoId: p.other_payee_id });
+    return p.transaction_id ? ledger.getTransaction(p.transaction_id) : null;
+  }
+  if (p.kind === "rule") {
+    const made = applyCommand(ledger, { type: "createRule", pattern: p.pattern, matchType: p.match_type, categoryId: p.category_id ?? null, payee: p.name ?? null }) as { id: string; applied: number };
+    ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted", { extra: { rule_id: made.id } });
+    return made;
+  }
+  const version = () => q.get(db, "SELECT version FROM transactions WHERE id = ?", p.transaction_id)!.version as number;
+  if (p.kind === "split") {
+    const splits = parseParts(p.parts).map((x) => ({ categoryId: x.category_id, amount: x.amount, ...(x.memo ? { memo: x.memo } : {}) }));
+    applyCommand(ledger, { type: "split", id: p.transaction_id, version: version(), splits });
+  }
+  // Approving settles the proposal (it matches); the explicit update below only covers the case it somehow didn't.
+  applyCommand(ledger, { type: "approve", id: p.transaction_id, version: version() });
+  if (q.get(db, "SELECT status FROM proposals WHERE id = ?", p.id)?.status === "open") {
+    ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted");
+  }
+  return ledger.getTransaction(p.transaction_id);
+}
+
+/** The user dismisses proposals (up to 500). A category proposal whose guess still sits on the row takes the guess away. */
+export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
+  const db = ledger.db;
+  if (!Array.isArray(cmd.ids) || cmd.ids.length < 1 || cmd.ids.length > PROPOSAL_LIMITS.dismissMax || cmd.ids.some((x) => typeof x !== "string")) {
+    throw new CommandError(`Dismiss between 1 and ${PROPOSAL_LIMITS.dismissMax} suggestions at a time`);
+  }
+  let dismissed = 0;
+  for (const id of new Set(cmd.ids)) {
+    const p = q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", id);
+    if (!p) continue;
+    ledger.updateRow("proposals", p.id, { status: "dismissed", resolved_at: ledger.now() }, "proposal.dismissed");
+    dismissed++;
+    if (p.kind === "category") {
+      const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
+      if (t && !t.deleted && !t.approved && t.category_id === p.category_id && t.category_source === "model") {
+        ledger.updateRow("transactions", t.id, { category_id: null, category_source: null, category_confidence: null }, "transaction.guess_cleared", { extra: { proposal_id: p.id } });
+      }
+    }
+  }
+  return { dismissed };
+}
+
+/** What the user just did to a transaction, as far as its open proposals care. */
+export type Settle = { how: "approve" } | { how: "categorize"; categoryId: string | null } | { how: "split"; parts: { categoryId: string | null; amount: number }[] } | { how: "gone" } | { how: "payee" };
+
+/**
+ * Called in the same action as the user's change: a proposal the user's choice agrees with is accepted, any other open
+ * proposal on the row is superseded. Their own choice is never undone by this; undo reopens the proposals with it.
+ */
+export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
+  const db = ledger.db;
+  const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", txId);
+  if (!open.length) return;
+  const t = q.get(db, "SELECT category_id, account_id FROM transactions WHERE id = ?", txId);
+  // Approving a tracking row accepts no category: its row shows none.
+  const unseen = !!t && isTracking(db, t.account_id);
+  const pairs = (parts: { categoryId?: string | null; category_id?: string | null; amount: number }[]) => JSON.stringify(parts.map((x) => [x.categoryId ?? x.category_id ?? null, x.amount]).sort());
+  for (const p of open) {
+    // A look-alike payee question is only answered by approving (superseded), going away, or renaming the row's payee.
+    if (p.kind === "payee_merge" && (what.how === "categorize" || what.how === "split")) continue;
+    if (what.how === "payee" && p.kind !== "payee_merge") continue;
+    const agrees =
+      (what.how === "approve" && !unseen && p.kind === "category" && t?.category_id === p.category_id) ||
+      (what.how === "categorize" && p.kind === "category" && what.categoryId === p.category_id) ||
+      (what.how === "split" && p.kind === "split" && pairs(what.parts) === pairs(parseParts(p.parts)));
+    ledger.updateRow("proposals", p.id, { status: agrees ? "accepted" : "superseded", resolved_at: ledger.now() }, agrees ? "proposal.accepted" : "proposal.superseded", { extra: { by: what.how === "approve" ? "approve" : "user" } });
+  }
+}
+
+export interface ProposalView {
+  id: string;
+  version: number;
+  kind: string;
+  status: string;
+  transactionId: string | null;
+  categoryId: string | null;
+  categoryPath: string | null;
+  parts: { categoryId: string; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  /** Rule ideas: what to match, how, the payee to set, and how many existing transactions it would match. matchType
+   * is also payee_merge's "same", "prefix" or "fuzzy". */
+  pattern: string | null;
+  matchType: string | null;
+  name: string | null;
+  matches: number | null;
+  reason: string | null;
+  confidence: number | null;
+  /** payee_merge: the new payee (merged away), the existing one (kept) and why they look alike */
+  payeeId: string | null;
+  payee: string | null;
+  otherPayeeId: string | null;
+  otherPayee: string | null;
+  origin: { kind: string; name: string; model: string | null; location: string | null };
+  stale: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** Proposals newest first, with category paths and the stale flag. Read only. */
+export function listProposals(ledger: Ledger, opts: { status?: string; limit?: number } = {}): ProposalView[] {
+  const db = ledger.db;
+  const status = opts.status ?? "open";
+  const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 200), 1000));
+  const rows = status === "all" ? q.all(db, "SELECT * FROM proposals ORDER BY created_at DESC, rowid DESC LIMIT ?", limit) : q.all(db, "SELECT * FROM proposals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", status, limit);
+  const paths = categoryPaths(db);
+  return rows.map((p) => ({
+    id: p.id,
+    version: p.version,
+    kind: p.kind,
+    status: p.status,
+    transactionId: p.transaction_id ?? null,
+    categoryId: p.category_id ?? null,
+    categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
+    parts: p.parts ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: paths.get(x.category_id) ?? null, amount: x.amount, memo: x.memo ?? null })) : null,
+    pattern: p.pattern ?? null,
+    matchType: p.match_type ?? null,
+    name: p.name ?? null,
+    matches: p.kind === "rule" && p.status === "open" ? ruleMatches(db, p.pattern, p.match_type) : null,
+    reason: p.reason ?? null,
+    confidence: p.confidence ?? null,
+    payeeId: p.payee_id ?? null,
+    payee: p.payee_id ? ((q.get(db, "SELECT name FROM payees WHERE id = ?", p.payee_id)?.name as string | undefined) ?? p.name ?? null) : (p.name ?? null),
+    otherPayeeId: p.other_payee_id ?? null,
+    otherPayee: p.other_payee_id ? ((q.get(db, "SELECT name FROM payees WHERE id = ?", p.other_payee_id)?.name as string | undefined) ?? null) : null,
+    origin: {
+      kind: p.origin_kind,
+      name: p.origin_name,
+      model: p.origin_model ?? null,
+      location: p.ai_call_id ? ((q.get(db, "SELECT location FROM ai_calls WHERE id = ?", p.ai_call_id)?.location as string | null | undefined) ?? null) : null,
+    },
+    stale: p.status === "open" ? staleReason(ledger, p) : null,
+    createdAt: p.created_at,
+    resolvedAt: p.resolved_at ?? null,
+  }));
+}

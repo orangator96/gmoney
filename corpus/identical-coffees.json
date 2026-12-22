@@ -1,0 +1,93 @@
+{
+  "name": "identical-coffees",
+  "description": "Two identical $5.25 coffees at the same shop on the same day are both real.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-sm-visa-9876",
+      "name": "Summit Rewards Visa ...9876",
+      "org": {
+        "name": "Summit Card",
+        "domain": "summitcard.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "9876",
+      "openingBalance": -64218
+    }
+  ],
+  "rows": [
+    {
+      "id": "P00003",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": "2026-10-09",
+      "date": "2026-10-08",
+      "amount": -525,
+      "description": "SQ *BEAN THERE COFFEE",
+      "pending": true,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "P00006",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-08",
+      "visibleUntil": "2026-10-09",
+      "date": "2026-10-08",
+      "amount": -525,
+      "description": "SQ *BEAN THERE COFFEE",
+      "pending": true,
+      "truthId": "tr-00004"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": null,
+      "date": "2026-10-08",
+      "amount": -525,
+      "description": "SQ *BEAN THERE COFFEE Portland OR",
+      "pending": false,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00005",
+      "accountId": "ACT-sm-visa-9876",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": null,
+      "date": "2026-10-08",
+      "amount": -525,
+      "description": "SQ *BEAN THERE COFFEE Portland OR",
+      "pending": false,
+      "truthId": "tr-00004"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-08",
+      "postDate": "2026-10-09",
+      "amount": -525,
+      "payee": "Bean There Coffee",
+      "category": "Coffee",
+      "note": "first of two"
+    },
+    {
+      "id": "tr-00004",
+      "accountId": "ACT-sm-visa-9876",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-08",
+      "postDate": "2026-10-09",
+      "amount": -525,
+      "payee": "Bean There Coffee",
+      "category": "Coffee",
+      "note": "second of two"
+    }
+  ],
+  "tags": [
+    "identical-same-day"
+  ]
+}

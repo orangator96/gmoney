@@ -1,0 +1,369 @@
+/** One transaction as a data source reports it, already normalized by its adapter. */
+export interface ImportTx {
+  externalId: string | null;
+  /** YYYY-MM-DD */
+  date: string;
+  /** signed integer cents, negative = outflow */
+  amount: number;
+  description: string;
+  pending: boolean;
+  raw?: unknown;
+  /** What the source itself called this row's category, and which per-source setting (import_category_settings) reads it. */
+  category?: { key: string; text: string };
+}
+
+export interface ImportAccountBatch {
+  accountId: string;
+  transactions: ImportTx[];
+  /**
+   * The date range the source returned in full. When present, pending rows from the same
+   * source inside the window that were not returned again are treated as gone.
+   */
+  window?: { start: string; end: string };
+  balance?: number;
+  balanceDate?: string;
+}
+
+export interface ImportOptions {
+  /** e.g. "simplefin:<data source id>" */
+  source: string;
+  accounts: ImportAccountBatch[];
+  dryRun?: boolean;
+  /** What to call this import in history, e.g. the uploaded file's name. Recorded on the batch. */
+  label?: string;
+  /** The person's actor, when someone started this import (a file). Recorded on the batch; rows stay the bank's. */
+  startedBy?: string;
+}
+
+export interface ImportSummary {
+  batchId: string;
+  dryRun: boolean;
+  received: number;
+  created: number;
+  unchanged: number;
+  updatedByBank: number;
+  autoMatched: number;
+  duplicateSuggestions: number;
+  transferSuggestions: number;
+  transfersAutoLinked: number;
+  awaitingTransfers: number;
+  pendingRemoved: number;
+  pendingFlagged: number;
+  conflicts: number;
+  notes: string[];
+}
+
+export type Command =
+  | { type: "approve"; id: string; version: number }
+  | { type: "categorize"; id: string; version: number; categoryId: string | null }
+  | { type: "setPayee"; id: string; version: number; payee: string }
+  | { type: "setMemo"; id: string; version: number; memo: string | null }
+  | { type: "split"; id: string; version: number; splits: { categoryId: string | null; amount: number; memo?: string }[] }
+  | { type: "acceptSuggestion"; suggestionId: string }
+  | { type: "rejectSuggestion"; suggestionId: string }
+  | { type: "linkTransfer"; id: string; otherId: string }
+  /**
+   * The user says this row is a transfer with one of their accounts: it links to the matching row there (equal and
+   * opposite, within a week), or gmoney adds that side by hand when there's none yet. See markTransfer in commands.ts.
+   */
+  | { type: "markTransfer"; id: string; version: number; accountId: string }
+  | { type: "unlinkTransfer"; id: string }
+  | { type: "notTransfer"; id: string; version: number }
+  | { type: "unmatch"; recordId: string }
+  | { type: "resolveConflict"; id: string; version: number; acceptBank: boolean }
+  | { type: "reconcile"; accountId: string; throughDate: string }
+  /**
+   * What a source's own categories do (import-categories.ts): `map` turns them into guesses waiting in To review, `ignore`
+   * leaves them unused. Creating a setting needs `label` and `mode`; changing one needs its `version`. `map` items are
+   * stored as given (a null `categoryId` means "no guess").
+   */
+  | { type: "setImportCategories"; key: string; version?: number; label?: string; mode?: "map" | "ignore"; map?: { sourceCategory: string; categoryId: string | null }[] }
+  | { type: "createRule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null }
+  | { type: "addTransaction"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string; cleared?: "cleared" | "uncleared" }
+  | { type: "createAccount"; name: string; accountType?: string; last4?: string | null; onBudget?: boolean; startingBalance?: number; startingDate?: string }
+  | { type: "setCleared"; id: string; version: number; cleared: "cleared" | "uncleared" }
+  /** Only for a row typed in by hand with no bank record: the user owns its date and amount. */
+  | { type: "editManualTransaction"; id: string; version: number; date?: string; amount?: number }
+  | { type: "deleteManualTransaction"; id: string; version: number }
+  /**
+   * The account details panel. onBudget: part of the budget (true) or tracking only (false). subtype: one of
+   * ACCOUNT_SUBTYPES for the type. closed hides it from the sidebar (closedOn defaults to today); reopening clears the
+   * date. creditLimit in cents; interestRate in thousandths of a percent (24.99% is 24990); paymentDueDay 1 to 31.
+   * null or "" clears a field.
+   */
+  | {
+      type: "updateAccount";
+      id: string;
+      version: number;
+      name?: string;
+      last4?: string | null;
+      accountType?: string;
+      onBudget?: boolean;
+      institution?: string | null;
+      subtype?: string | null;
+      notes?: string | null;
+      openedOn?: string | null;
+      closed?: boolean;
+      closedOn?: string | null;
+      creditLimit?: number | null;
+      interestRate?: number | null;
+      paymentDueDay?: number | null;
+    }
+  /**
+   * Remove an account for good, with every transaction, split, imported record, file profile and bank link it has.
+   * `confirm` must be the account's name (case and spacing aside), so a stray call can't do it. One action: Undo puts
+   * it all back. A transfer's other side in another account goes back to waiting for a match.
+   */
+  | { type: "deleteAccount"; id: string; version: number; confirm: string }
+  /** The sidebar order: every account listed, in order. Accounts left out keep their place after these. */
+  | { type: "reorderAccounts"; ids: string[] }
+  | { type: "createCategory"; parentId: string | null; name: string; index?: number }
+  | { type: "renameCategory"; id: string; version: number; name: string }
+  | { type: "moveCategory"; id: string; version: number; parentId: string | null; index: number }
+  | { type: "setCategoryHidden"; id: string; version: number; hidden: boolean }
+  /** `mergeInto` is required when anything in the subtree is in use: a category outside it. */
+  | { type: "deleteCategory"; id: string; version: number; mergeInto?: string | null }
+  /** A starter tree. `replace` only on a fresh start (nothing but Ready to Assign in use); `add` keeps what exists. */
+  | { type: "applyCategoryScheme"; schemeId: string; mode: "replace" | "add" }
+  /**
+   * AI settings (packages/core/src/ai.ts). `key` is already encrypted (`{ enc }`), "keep" or "clear"; it never goes
+   * into the event log. `location` is classified by the server.
+   */
+  /** `manifestVersion`: the feature's current data manifest version; `consent: true` records permission for this provider at that version and consent epoch. `providerLocation` and `providerEpoch` come from the provider in users.db, which the ledger can't see. */
+  | { type: "setAiFeature"; feature: string; version?: number; enabled?: boolean; providerId?: string | null; model?: string | null; options?: unknown; consent?: boolean; manifestVersion?: number; providerLocation?: "network" | "cloud"; providerEpoch?: number }
+  | { type: "setAiSetting"; key: string; value: string }
+  /**
+   * Assistant proposals (proposals.ts). `proposeSuggestions` is internal: only the MCP tools and in-app features reach
+   * it, through the host's `propose`; the HTTP command routes refuse it. Accepting and dismissing are the user's.
+   */
+  | { type: "proposeSuggestions"; origin: ProposalOrigin; items: ProposalItem[] }
+  | { type: "acceptProposal"; id: string; version: number }
+  /**
+   * Several changes the user previewed and approved at once (bulk-edit.ts), as one action: one Undo reverts them all.
+   * Each field carries what the preview showed (`from`) and the new value (`to`). A row where any field no longer
+   * matches its `from` is left alone and reported, never overwritten; a field already at `to` is skipped.
+   */
+  | { type: "applyChanges"; changes: BulkChange[] }
+  /** Merge a payee into another: its rows, aliases and rules move, its descriptions are learned (payee-merge.ts). */
+  | { type: "mergePayees"; id: string; version: number; intoId: string }
+  | { type: "dismissProposals"; ids: string[] }
+  | { type: "undoBatch"; batchId: string }
+  /** Reverse one user action (see undo.ts). Redo is undoing the undo: send the id the first undo returned. */
+  | { type: "undoAction"; actionId: string };
+
+/** One transaction's part of an `applyChanges`. */
+export interface BulkChange {
+  id: string;
+  payee?: { from: string | null; to: string };
+  categoryId?: { from: string | null; to: string | null };
+  memo?: { from: string | null; to: string | null };
+  /** Approve it (after the other changes). */
+  approve?: boolean;
+}
+
+/** What `applyChanges` did: rows changed, rows already as asked, and rows left alone with the reason. */
+export interface BulkResult {
+  applied: number;
+  unchanged: number;
+  skipped: { id: string; reason: string }[];
+  /** Payees whose rows it gave a category, so the host can refresh their other rows' guesses. */
+  categorizedPayees: string[];
+}
+
+/** Who made a proposal. MCP names and models are self-reported. */
+export interface ProposalOrigin {
+  kind: "mcp" | "feature";
+  name: string;
+  model?: string | null;
+  aiCallId?: string | null;
+}
+
+export type ProposalItem =
+  | { kind: "category"; transactionId: string; categoryId: string; confidence?: number | null; reason?: string | null }
+  | { kind: "split"; transactionId: string; parts: { categoryId: string; amount: number; memo?: string | null }[]; reason?: string | null }
+  | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null };
+
+export type ProposalSkipCode =
+  | "limit_reached"
+  | "not_found"
+  | "already_approved"
+  | "starting_balance"
+  | "tracking_account"
+  | "transfer"
+  | "has_splits"
+  | "has_category"
+  | "uncategorized_on_purpose"
+  | "already_proposed"
+  | "bad_category"
+  | "bad_parts"
+  | "dismissed_before"
+  | "bad_pattern"
+  | "rule_exists"
+  | "invalid";
+
+/** One item's outcome: created, an identical one already open, or skipped with a code and a plain sentence. */
+export type ProposalResult =
+  | { status: "created"; id: string }
+  | { status: "already_suggested"; id: string }
+  | { status: "skipped"; code: ProposalSkipCode; message: string };
+
+export class CommandError extends Error {
+  constructor(message: string, public code = "invalid") {
+    super(message);
+  }
+}
+
+export class ConflictError extends CommandError {
+  constructor(public current: unknown) {
+    super("This item changed since you loaded it.", "conflict");
+  }
+}
+
+/** A newer change blocks the undo: nothing was written. `changed` lists the transactions (or other rows) that differ. */
+export class UndoConflictError extends CommandError {
+  constructor(public changed: string[]) {
+    super("Something changed since, so this can't be undone.", "undo_conflict");
+  }
+}
+
+export interface LedgerEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  entity: string | null;
+  entityId: string | null;
+  batchId: string | null;
+  /** The user action it belongs to (see undo.ts), or null */
+  actionId: string | null;
+  actor: string;
+  data: any;
+}
+
+/** Which transactions a list shows: everything, what's waiting for the user, what has no category yet, or transfers. */
+export type TransactionList = "all" | "review" | "uncategorized" | "transfers";
+
+/** What a list of transactions is filtered by. The one place filters grow: `transactionWhere` reads it. */
+export interface TransactionQuery {
+  show?: TransactionList;
+  accountId?: string;
+  search?: string;
+  includeDeleted?: boolean;
+  /** Inclusive bank dates, YYYY-MM-DD. */
+  dateFrom?: string;
+  dateTo?: string;
+  payeeIds?: string[];
+  /** Category ids, "uncategorized", and "transfer:<accountId>" (a linked transfer whose other side is in that account). */
+  categoryIds?: string[];
+  /** The Account column's filter; ANDed with `accountId`. */
+  accountIds?: string[];
+  amountDirection?: "in" | "out";
+  /** Integer cents, magnitudes (>= 0). */
+  amountMin?: number;
+  amountMax?: number;
+  /** The Status column's filter: waiting for the user (the To review list's rule), or not. Works on any list. */
+  status?: "review" | "approved";
+  /** Only these rows (at most 50), ANDed with the rest. */
+  ids?: string[];
+}
+
+/** A column whose filter popover shows counts. */
+export type FacetColumn = "category" | "account" | "payee";
+export interface FacetOption {
+  id: string;
+  name?: string;
+  n: number;
+}
+
+/** The rule-relevant facts of one row, for bulk actions over a whole query (see `resolveSelection`). */
+export interface SelectionRow {
+  id: string;
+  version: number;
+  approved: boolean;
+  changed_by_bank: boolean;
+  needs_review: string | null;
+  is_starting_balance: boolean;
+  transfer_peer_id: string | null;
+  category_id: string | null;
+  category_source: string | null;
+  has_splits: boolean;
+  in_suggestion: boolean;
+  /** In a tracking-only account, which takes no category. */
+  tracking: boolean;
+}
+
+/** The transaction detail panel: the row, everything each source downloaded for it, and its history. */
+export interface DetailRecord {
+  id: string;
+  source: string;
+  /** "SimpleFIN · Summit Visa", "QFX file summit-dec.qfx", "CSV file" */
+  sourceLabel: string;
+  externalId: string | null;
+  date: string;
+  amount: number;
+  description: string | null;
+  pending: boolean;
+  gone: boolean;
+  matchKind: string | null;
+  matchScore: number | null;
+  /** first_seen_at */
+  importedAt: string;
+  lastSeenAt: string;
+  /** JSON.parse(raw), as the bank sent it */
+  raw: unknown | null;
+}
+
+/** What one change reads as in history (without when and by whom). */
+export type HistoryBody =
+  | { kind: "downloaded"; sourceLabel: string; pending?: boolean; description?: string; amount?: number; /** The actor who started the import, when a person did. */ startedBy?: string }
+  | { kind: "added_by_you" }
+  /** gmoney added this row as the other side of a transfer the user marked in `otherAccount`. */
+  | { kind: "transfer_side_added"; otherAccount: string | null }
+  | { kind: "starting_balance"; amount: number }
+  | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
+  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name"; rulePattern?: string }
+  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string } }
+  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge"; origin: { name: string; model?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
+  | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "posted"; description?: string }
+  | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
+  | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
+  | { kind: "conflict_resolved"; tookBank: boolean }
+  | { kind: "matched"; sourceLabel: string; how: "fingerprint" | "auto" }
+  | { kind: "merged"; sourceLabel: string; how: "accepted" | "pending-replaced" }
+  | { kind: "record_gone"; sourceLabel: string }
+  | { kind: "pending_disappeared" }
+  | { kind: "removed" }
+  | { kind: "restored" }
+  | { kind: "payee_set"; payee: string }
+  | { kind: "payee_merged"; from: string; into: string }
+  | { kind: "categorized"; category: string | null }
+  | { kind: "category_moved"; from: string | null; to: string | null }
+  | { kind: "split"; parts?: number }
+  | { kind: "memo_set"; memo: string | null }
+  | { kind: "approved" }
+  | { kind: "transfer_linked"; otherAccount: string | null }
+  | { kind: "transfer_unlinked" }
+  | { kind: "not_transfer" }
+  | { kind: "reconciled" }
+  | { kind: "split_off" }
+  | { kind: "import_undone" }
+  | { kind: "cleared_set"; cleared: boolean }
+  | { kind: "manual_edited"; changes: { field: "date" | "amount"; before: unknown; after: unknown }[] }
+  | { kind: "deleted" };
+
+/** One line per undo or redo of an action: what the reversed changes would read as. */
+/** `by: "you"` is a person; `userId` says which, null for a bare "user" (before sign-in, or the command line). */
+export type HistoryEntry = { seq: number; at: string; by: "you" | "gmoney"; userId: string | null; via: string | null } & (HistoryBody | { kind: "undone" | "redone"; items: HistoryBody[] });
+
+
+export interface TransactionDetailData<T> {
+  transaction: T;
+  /** set when this row was merged away (deleted) */
+  mergedInto: string | null;
+  records: DetailRecord[];
+  history: HistoryEntry[];
+  /** true when older history entries were cut (500 kept) */
+  historyCut?: boolean;
+}

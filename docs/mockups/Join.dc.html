@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: joining with an invite</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Nunito:wght@700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+a{color:#1f4d3f}a:hover{color:#163a2f}
+.cap{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66;margin:0 0 12px}
+.note{font-size:14px;line-height:20px;color:#5f6b66;margin:0}
+.panel{background:#fffdf8;border:1px solid #e4dccb;border-radius:8px;padding:16px;box-sizing:border-box}
+.frame{background:#f6f2e7;border:1px solid #d9d0bb;border-radius:12px;padding:24px;box-sizing:border-box}
+.modal{background:#f6f2e7;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.22);padding:24px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px}
+.modal h3,.set h3{margin:0;font-size:18px;line-height:24px;font-weight:700}
+.set h3{font-size:22px;line-height:28px}
+h4{margin:0;font-size:14px;line-height:20px;font-weight:600}
+p{margin:0}
+.t{font-size:14px;line-height:20px}
+.s{font-size:12px;line-height:16px;color:#5f6b66}
+.row{display:flex;align-items:center;gap:12px}
+.g{flex:1;min-width:0}
+.line{border-top:1px solid #e4dccb;padding:12px 0;min-height:44px;box-sizing:border-box}
+.line:first-child{border-top:0}
+.av{width:32px;height:32px;border-radius:16px;background:#e3ecdf;color:#1f4d3f;font:700 14px/32px Inter,sans-serif;text-align:center;flex:none}
+.av.me{background:#1f4d3f;color:#f3ead2}
+.b{display:inline-flex;align-items:center;justify-content:center;height:32px;box-sizing:border-box;border:1px solid #e4dccb;background:#fffdf8;color:#1c2622;border-radius:6px;padding:0 12px;font:500 14px Inter,sans-serif;white-space:nowrap;cursor:pointer}
+.b.p{background:#1f4d3f;border-color:#1f4d3f;color:#fffdf8;font-weight:600}
+.b.d{background:#a3261b;border-color:#a3261b;color:#fffdf8;font-weight:600}
+.b.w{width:100%;height:44px;border-radius:10px;font-weight:600}
+.b[disabled],.in[disabled]{opacity:.55;cursor:default}
+.l{border:0;background:transparent;padding:4px 0;font:500 14px/20px Inter,sans-serif;color:#1f4d3f;cursor:pointer;text-align:left}
+.l.u{text-decoration:underline}
+.f{display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px;font-weight:600}
+.in{height:32px;box-sizing:border-box;width:100%;border:1px solid #d9d0bb;background:#fffdf8;color:#1c2622;border-radius:6px;padding:0 8px;font:400 14px Inter,sans-serif}
+.in.big{height:44px;border-radius:8px;padding:0 12px;font-size:16px}
+.in.bad{border-color:#a3261b}
+.err{font-size:14px;line-height:20px;color:#a3261b}
+.opt{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px}
+.opt input{margin:3px 0 0;accent-color:#1f4d3f;flex:none}
+.pill{display:inline-block;font-size:12px;line-height:16px;font-weight:600;border-radius:10px;padding:2px 8px;background:#e3ecdf;color:#1f4d3f}
+.warn{background:#fbefcf;color:#5a4508;border-radius:8px;padding:12px;font-size:14px;line-height:20px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;background:#fbf8f0;border:1px solid #e4dccb;border-radius:10px;padding:3px;width:fit-content}
+.tabs button{border:0;background:transparent;border-radius:8px;padding:6px 12px;font:500 14px/20px Inter,sans-serif;color:#5f6b66}
+.tabs button[aria-selected="true"]{background:#1f4d3f;color:#fffdf8;font-weight:600}
+.auth{background:#fffdf8;border:1px solid #e4dccb;border-radius:16px;padding:24px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;width:400px}
+.auth h3{margin:0;font-family:Nunito,Inter,sans-serif;font-weight:800;font-size:22px;line-height:28px;color:#1f4d3f}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:14px;line-height:20px;margin:0}
+.facts dt{color:#5f6b66}.facts dd{margin:0;font-weight:600}
+.end{display:flex;justify-content:flex-end;gap:8px}
+.st{display:grid;grid-template-columns:220px 1fr;gap:8px 24px;font-size:14px;line-height:20px}
+.st b{font-weight:600}.st span{color:#4c5a54}
+.phone{width:390px;height:844px;box-sizing:border-box;border:1px solid #d9d0bb;border-radius:32px;overflow:hidden;background:#f6f2e7;display:flex;flex-direction:column}
+.phone .b,.phone .in{height:44px;font-size:16px}
+.top{height:56px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid #e4dccb;background:#fbf8f0;font-size:14px;font-weight:500}
+</style>
+</helmet>
+<div style="width:1440px;height:1672px;box-sizing:border-box;padding:40px;display:flex;flex-direction:column;gap:32px;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7">
+<header><h1 style="margin:0;font-family:Nunito,sans-serif;font-weight:800;font-size:32px;line-height:40px">Joining with an invite</h1><p class="note" style="margin-top:8px;max-width:960px">What opens from the link, the QR code or a typed code. It looks like the sign-in page, because for a new person it is their first one.</p></header>
+<div style="display:flex;gap:32px;align-items:flex-start"><section style="width:400px;flex:none"><h2 class="cap">1 · New person, sharing a household</h2><div class="auth"><h3>You're invited</h3><p class="t">Alex invited you to share the household <b>Home</b>.</p><div class="f"><label for="n1">Your name</label><input id="n1" class="in big" value="Dana"><span class="s" style="font-weight:400">Shown to people you share with. Up to 40 characters.</span></div><button class="b p w">Use a passkey (recommended)</button><div class="s" style="text-align:center">or</div><button class="b w">Use a password</button><label class="opt"><input type="checkbox" checked>Remember this device (90 days)</label></div></section>
+<section style="width:400px;flex:none"><h2 class="cap">2 · New person, own household, plain HTTP at home</h2><div class="auth"><h3>You're invited</h3><p class="t">Alex invited you to gmoney.</p><div class="f"><label for="n2">Your name</label><input id="n2" class="in big" value="Sam"><span class="s" style="font-weight:400">Shown to people you share with. Up to 40 characters.</span></div><div class="f"><label for="pw2">Password</label><input id="pw2" type="password" class="in big" value="fourrandomwords"><span class="s" style="font-weight:400">Any length works. A few random words is long and easy to remember.</span></div><button class="b p w">Create with a password</button><label class="opt"><input type="checkbox" checked>Remember this device (90 days)</label></div></section>
+<section style="flex:1;min-width:0"><h2 class="cap">3 · Then</h2><div class="panel" style="display:flex;flex-direction:column;gap:16px"><div><h4>Save your recovery codes</h4><p class="t" style="color:#4c5a54;margin-top:4px">The screen the owner already gets, unchanged. Each new person gets their own codes.</p></div><div><h4>Sharing a household</h4><p class="t" style="color:#4c5a54;margin-top:4px">They land on Today in Home, with a short notice: "You've joined Home."</p></div><div><h4>Own household</h4><p class="t" style="color:#4c5a54;margin-top:4px">They land on "Start your own household" (6).</p></div></div><h2 class="cap" style="margin-top:32px">4 · Opened while signed in</h2><div class="auth"><h3>This invite is for someone new</h3><p class="t">You're signed in as Alex. Sign out to make a new account with it, or open the link on the other person's device.</p><button class="b p w">Go back to gmoney</button><button class="b w">Sign out and use it</button></div><p class="s" style="margin-top:12px">Mostly seen when the inviter opens their own link to test it. The invite isn't used up.</p></section></div><div style="display:flex;gap:32px;align-items:flex-start"><section style="width:400px;flex:none"><h2 class="cap">5 · Expired, used or canceled</h2><div class="auth" style="width:400px"><img src="/_blob/ea34f1eefe1e4caa18a7936b6425e66e" alt="Glen the gator, puzzled" style="width:96px;height:120px;object-fit:contain;align-self:center"><h3>That invite doesn't work any more</h3><p class="t">Invites work once and last 24 hours. Ask the person who sent it for a new one.</p><button class="b p w">I've already joined: sign in</button><button class="l u">Enter a different code</button></div></section>
+<section style="width:400px;flex:none"><h2 class="cap">6 · No household yet</h2><div class="auth" style="width:400px"><img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="Glen the gator, waving a gold coin" style="width:96px;height:120px;object-fit:contain;align-self:center"><h3>Start your own household</h3><p class="t">A household holds your accounts, budget and bank connections.</p><div class="f"><label for="h400">Name</label><input id="h400" class="in big" value="Sam's money"></div><p class="s">Only people you add can see this household in gmoney. Whoever runs this server can still read its files outside the app.</p><button class="b p w">Create household</button><p class="s">Joining someone else's instead? Ask them to add you.</p></div><p class="s" style="margin-top:12px">Under the usual top bar, with only the account menu. No sidebar until there's a household.</p></section>
+<section style="width:400px;flex:none"><h2 class="cap">7 · Typing the code</h2><div class="auth"><h3>Enter your invite code</h3><div class="f"><label for="c9">Invite code</label><input id="c9" class="in big mono" value="7K2M-9QXR-4TBN-W8HD"><span class="s" style="font-weight:400">Capitals and dashes don't matter.</span></div><button class="b p w">Continue</button><button class="l u">Back to sign in</button></div><p class="s" style="margin-top:12px">Opened by a new link on the sign-in page, "I have an invite code", under "Use a recovery or reset code".</p></section></div><section><h2 class="cap">Error states</h2><div class="panel st"><b>Expired, used, canceled or mistyped</b><span>All show 5 with the same words, so a guessed code learns nothing. A mistyped one (from 7) shows the message on 7 instead, with the code still there to fix.</span>
+<b>Name already taken</b><span>Under the name: "Someone here already uses that name. Pick another." The invite still works.</span>
+<b>They already sign in here</b><span>No invite needed: an owner of the household adds them by name.</span>
+<b>Too many wrong codes</b><span>"Too many tries. Try again in 12 minutes."</span>
+<b>Left the page open too long</b><span>"That took too long. Open the invite again." The invite still works until it expires.</span></div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1672}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

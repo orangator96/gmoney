@@ -1,0 +1,503 @@
+import { CommandError, normalizeTransactionQuery, scopeAtLeast, type ProposalItem, type ProposalOrigin, type ProposalResult, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { z } from "zod";
+import { maskNumbers, projectAccount, projectBank, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
+import type { ReadLedger } from "./read.ts";
+
+export interface HouseholdInfo {
+  id: string;
+  name: string;
+}
+
+export const TX_PAGE_DEFAULT = 50;
+export const TX_PAGE_MAX = 100;
+export const PAYEE_DEFAULT = 25;
+export const PAYEE_MAX = 50;
+export const GROUP_DEFAULT = 30;
+export const GROUP_MAX = 100;
+
+const clamp = (n: number | undefined, def: number, max: number) => Math.max(1, Math.min(Math.trunc(n ?? def), max));
+
+const date = z.string().describe("YYYY-MM-DD");
+const FILTERS = {
+  show: z.enum(["all", "review", "uncategorized", "transfers"]).optional().describe("Which list: all, review (waiting for the user), uncategorized or transfers"),
+  accountId: z.string().optional(),
+  search: z.string().optional().describe("Words to look for in payee, description, memo, category or amount"),
+  dateFrom: date.optional().describe("Inclusive start date, YYYY-MM-DD"),
+  dateTo: date.optional().describe("Inclusive end date, YYYY-MM-DD"),
+  payeeIds: z.array(z.string()).optional(),
+  categoryIds: z.array(z.string()).optional().describe('Category ids, "uncategorized", or "transfer:<accountId>"'),
+  accountIds: z.array(z.string()).optional(),
+  amountDirection: z.enum(["in", "out"]).optional(),
+  amountMin: z.number().int().optional().describe("Smallest amount, whole cents, a magnitude"),
+  amountMax: z.number().int().optional().describe("Largest amount, whole cents, a magnitude"),
+  status: z.enum(["review", "approved"]).optional(),
+};
+
+/** What every tool reads through: one household's ledger, read-only, and the list of households. */
+export interface ToolContext {
+  ledger: ReadLedger;
+  households: { list: () => HouseholdInfo[]; current: () => string };
+  /** Who is calling; an absent caller is an outside MCP client, the widest view. */
+  caller?: Caller;
+  /** Told about each call by an outside MCP client, so it can be logged. The tools have no write access of their own. */
+  log?: (entry: ToolLogEntry) => void;
+  /** What the caller's token allows: a tool whose `needs` is above it is refused (read when left out, as for gmoney's own features). */
+  scope?: TokenScope;
+  /** The host's way to leave proposals (core's proposal command). The tools never write; they hand items to this. */
+  propose?: (origin: ProposalOrigin, items: ProposalItem[], actor?: string) => ProposalResult[];
+  /** Who is acting, passed to `propose` as the event actor (user:<id>/token:<tid> for a token); the host's default otherwise. */
+  actor?: string;
+  /** For an in-app feature: the model it runs on and the AI call row behind this call, recorded with its proposals. */
+  feature?: { model?: string | null; aiCallId?: string | null };
+}
+
+export type Caller = { kind: "mcp"; client?: string } | { kind: "feature"; feature: string };
+
+export interface ToolLogEntry {
+  client: string | null;
+  tool: string;
+  dataClasses: string[];
+  ok: boolean;
+  durationMs: number;
+}
+
+/** Tools an in-app feature never gets: other households' names and ids must not reach a model. */
+export const FEATURE_HIDDEN = new Set(["list_households"]);
+
+/**
+ * One read-only tool, independent of any transport: the MCP server wraps these, and gmoney's own in-app AI features
+ * call the same handlers through `callTool`. `shares` is the plain-language list of what the tool returns, for a
+ * "what this shares" screen; keep it in step with the projections in project.ts.
+ */
+export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;
+  title: string;
+  description: string;
+  shares: string;
+  /** The data classes this tool's output can carry: ids from @gmoney/ai's DATA_CLASSES (a test keeps the two in step). */
+  dataClasses: string[];
+  /** The access level a token needs to run this tool: read when left out; suggest or write for tools that propose or change things. */
+  needs?: TokenScope;
+  inputSchema: S;
+  handler: (ctx: ToolContext, args: z.infer<z.ZodObject<S>>) => unknown;
+}
+
+const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
+const accountsRaw = (ctx: ToolContext) => ctx.ledger.listAccounts() as Record<string, any>[];
+const NEVER = "never account numbers, last four digits, bank ids or connection secrets";
+
+const READ_TOOLS: readonly ToolDef[] = [
+  tool({
+    name: "list_households",
+    title: "List households",
+    description: "The households on this server, and which one this connection reads.",
+    shares: "each household's id and name, and which one is in use",
+    dataClasses: [],
+    inputSchema: {},
+    handler: ({ households }) => households.list().map((h) => ({ id: h.id, name: h.name, current: h.id === households.current() })),
+  }),
+  tool({
+    name: "list_accounts",
+    title: "List accounts",
+    description:
+      "Open accounts with their balance (every row), cleared and posted balances, how many rows await approval, how each connects, the bank's last reported balance and whether gmoney's posted total agrees with it. Money is integer cents.",
+    shares: `account names, types and balances, how each connects and when it last synced, the bank's last reported balance; ${NEVER}`,
+    dataClasses: ["accounts", "balances", "dates"],
+    inputSchema: {},
+    handler: (ctx) => accountsRaw(ctx).map(projectAccount),
+  }),
+  tool({
+    name: "list_categories",
+    title: "List categories",
+    description: "The category tree, depth first, with each category's full path.",
+    shares: "category names and how they nest",
+    dataClasses: ["categories"],
+    inputSchema: {},
+    handler: ({ ledger }) => ledger.listCategories().map((c) => projectCategory(c)),
+  }),
+  tool({
+    name: "find_payees",
+    title: "Find payees",
+    description: "Payees with how many transactions each has, most used first.",
+    shares: "payee names and how many transactions each has",
+    dataClasses: ["payees"],
+    inputSchema: { search: z.string().optional(), limit: z.number().int().optional().describe(`Default ${PAYEE_DEFAULT}, at most ${PAYEE_MAX}`) },
+    handler: ({ ledger }, { search, limit }) => {
+      const needle = (search ?? "").trim().toLowerCase();
+      return ledger
+        .listPayees()
+        .filter((p) => !needle || p.name.toLowerCase().includes(needle))
+        .slice(0, clamp(limit, PAYEE_DEFAULT, PAYEE_MAX))
+        .map(projectPayee);
+    },
+  }),
+  tool({
+    name: "list_transactions",
+    title: "List transactions",
+    description:
+      "Transactions newest first, filtered like the Transactions screen. Amounts are integer cents (negative is money out). Returns { total, rows, next }; pass next as cursor for the following page.",
+    shares: `date, amount, payee, the bank's description (long numbers masked), category, memo, account name, cleared and review state; ${NEVER}`,
+    dataClasses: ["dates", "amounts", "payees", "descriptions", "categories", "memos", "accounts"],
+    inputSchema: { ...FILTERS, cursor: z.string().optional(), limit: z.number().int().optional().describe(`Default ${TX_PAGE_DEFAULT}, at most ${TX_PAGE_MAX}`) },
+    handler: ({ ledger }, { cursor, limit, ...filters }) => {
+      const query = normalizeTransactionQuery(filters);
+      const page = ledger.pageTransactions(query, { cursor, limit: clamp(limit, TX_PAGE_DEFAULT, TX_PAGE_MAX) });
+      return { total: page.total, rows: page.rows.map(projectRow), next: page.next };
+    },
+  }),
+  tool({
+    name: "get_transaction",
+    title: "Get a transaction",
+    description: "One transaction with what each bank record said, and its history (what happened to it and when).",
+    shares: `one transaction as in the list, what each bank record said (long numbers masked) and the history of changes to it; ${NEVER}`,
+    dataClasses: ["dates", "amounts", "payees", "descriptions", "categories", "memos", "accounts"],
+    inputSchema: { id: z.string() },
+    handler: ({ ledger }, { id }) => {
+      const d = ledger.transactionDetail(id);
+      if (!d) throw new CommandError("There's no transaction with that id.", "not_found");
+      return { transaction: projectRow(d.transaction), mergedInto: d.mergedInto, records: d.records.map(projectRecord), history: d.history.map(projectHistory), historyCut: !!d.historyCut };
+    },
+  }),
+  tool({
+    name: "spending_summary",
+    title: "Spending summary",
+    description:
+      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. Split transactions count by their split categories; transfers between accounts and starting balances are left out unless includeTransfers is true. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
+    shares: "totals of money in and out by category, payee, account or month, and how many transactions each covers",
+    dataClasses: ["amounts", "dates", "categories", "payees", "accounts"],
+    inputSchema: { ...FILTERS, groupBy: z.enum(["category", "payee", "account", "month"]).optional().describe("Default category"), includeTransfers: z.boolean().optional(), limit: z.number().int().optional().describe(`Default ${GROUP_DEFAULT}, at most ${GROUP_MAX} groups, biggest first`) },
+    handler: ({ ledger }, { groupBy, includeTransfers, limit, ...filters }) => {
+      const query = normalizeTransactionQuery(filters);
+      const s = ledger.summary(query, { groupBy: groupBy ?? "category", includeTransfers: !!includeTransfers });
+      const cap = clamp(limit, GROUP_DEFAULT, GROUP_MAX);
+      return {
+        groupBy: groupBy ?? "category",
+        groups: s.groups.slice(0, cap).map((g) => ({ key: g.key, label: maskNumbers(g.label), out: g.outflow, outText: money(g.outflow), in: g.inflow, inText: money(g.inflow), net: g.net, netText: money(g.net), transactions: g.count })),
+        moreGroups: Math.max(0, s.groups.length - cap),
+        totals: { out: s.totals.outflow, outText: money(s.totals.outflow), in: s.totals.inflow, inText: money(s.totals.inflow), net: s.totals.net, netText: money(s.totals.net), transactions: s.totals.count },
+      };
+    },
+  }),
+  tool({
+    name: "net_change",
+    title: "Income, spending and net",
+    description: "Money in (income), money out (spending) and the net over a date range, exact integer cents, with the same filters as list_transactions. Transfers between accounts and starting balances are left out, and so are tracking-only accounts (investments, loans) unless accountId or accountIds names them.",
+    shares: "total money in, money out and the net over the range, and how many transactions it covers",
+    dataClasses: ["amounts", "dates"],
+    inputSchema: { ...FILTERS },
+    handler: ({ ledger }, filters) => {
+      const t = ledger.summary(normalizeTransactionQuery(filters)).totals;
+      return { income: t.inflow, incomeText: money(t.inflow), spending: t.outflow, spendingText: money(t.outflow), net: t.net, netText: money(t.net), transactions: t.count };
+    },
+  }),
+  tool({
+    name: "get_account_balance_history",
+    title: "Account balance history",
+    description:
+      "An account's running balance over a period: balance (every row), cleared and posted, plus money in and out per period. One point per period end. At most 366 days or 120 months.",
+    shares: "one account's balance at each day or month end, and money in and out per period",
+    dataClasses: ["accounts", "balances", "dates", "amounts"],
+    inputSchema: { accountId: z.string(), dateFrom: date, dateTo: date, granularity: z.enum(["day", "month"]).optional().describe("Default day") },
+    handler: ({ ledger }, { accountId, dateFrom, dateTo, granularity }) =>
+      projectSeries(ledger.balanceSeries(accountId, { from: dateFrom, to: dateTo, granularity: granularity ?? "day" })),
+  }),
+  tool({
+    name: "get_bank_balance",
+    title: "Bank-reported balance",
+    description: "The balance the bank last reported for each account (or one), when, and how it differs from gmoney's posted total. Only the latest is stored, not a history.",
+    shares: `account names, the bank's last reported balance and when, and the difference from gmoney's total; ${NEVER}`,
+    dataClasses: ["accounts", "balances", "dates"],
+    inputSchema: { accountId: z.string().optional() },
+    handler: (ctx, { accountId }) => {
+      const all = accountsRaw(ctx);
+      if (accountId && !all.some((a) => a.id === accountId)) throw new CommandError("There's no open account with that id.", "not_found");
+      return all.filter((a) => !accountId || a.id === accountId).map(projectBank);
+    },
+  }),
+  tool({
+    name: "list_suggestions",
+    title: "List suggestions",
+    description: "Suggestions waiting for the user (or settled), with what was suggested, for which transaction, by whom, and whether they are out of date. Read only.",
+    shares: "each suggestion's kind, the transaction id, the suggested category names and amounts, the reason given, who suggested it, and its status",
+    dataClasses: ["categories", "amounts"],
+    inputSchema: { status: z.enum(["open", "accepted", "dismissed", "superseded", "all"]).optional().describe("Default open"), limit: z.number().int().optional().describe("Default 50, at most 200") },
+    handler: ({ ledger }, { status, limit }) => ledger.listProposals({ status: status ?? "open", limit: clamp(limit, 50, 200) }).map(projectProposal),
+  }),
+];
+
+const SUGGEST_NOTE = "This only proposes: the user reviews every suggestion in gmoney and decides, and nothing changes until they accept it. ";
+const reasonField = z.string().optional().describe("One short sentence on why, at most 280 characters");
+const modelField = z.string().optional().describe("The model you are, if you know it (shown to the user as self-reported)");
+
+/** Who is suggesting, from the caller: an MCP client by the name it gave, an in-app feature by its own name. */
+function originOf(ctx: ToolContext, model: string | undefined): ProposalOrigin {
+  const c = ctx.caller;
+  if (c?.kind === "feature") return { kind: "feature", name: c.feature, model: ctx.feature?.model ?? null, aiCallId: ctx.feature?.aiCallId ?? null };
+  return { kind: "mcp", name: c?.client || "An MCP client", model: model ?? null };
+}
+
+/** Hands items to the host's `propose` and reports each one's outcome next to the transaction it was for. */
+function suggest(ctx: ToolContext, model: string | undefined, items: ProposalItem[]) {
+  if (!ctx.propose) throw new CommandError("Suggestions aren't turned on here.");
+  const results = ctx.propose(originOf(ctx, model), items, ctx.actor);
+  return {
+    note: "Nothing changed for the user yet: each suggestion waits for their review.",
+    results: results.map((r, i) => ({ transactionId: (items[i] && "transactionId" in items[i]! ? items[i]!.transactionId : null) ?? null, ...r })),
+  };
+}
+
+/**
+ * Tools that leave proposals. Never listed or callable unless the host turns suggesting on (`ctx.scope`), and they
+ * write nothing themselves: the host's `propose` does, into the proposals table and the row's guess, for the user to
+ * accept or dismiss in the app.
+ */
+export const SUGGEST_TOOLS: readonly ToolDef[] = [
+  tool({
+    name: "suggest_categories",
+    title: "Suggest categories",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      "Suggest a category for up to 50 transactions that are waiting for review and have no category yet. Each is skipped (with a reason) when the transaction is approved, a transfer, already categorized or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
+    shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
+    dataClasses: [],
+    inputSchema: {
+      items: z
+        .array(z.object({ transactionId: z.string(), categoryId: z.string(), confidence: z.number().min(0).max(1).optional().describe("0 to 1"), reason: reasonField }))
+        .min(1)
+        .max(50),
+      model: modelField,
+    },
+    handler: (ctx, { items, model }) =>
+      suggest(ctx, model as string | undefined, (items as { transactionId: string; categoryId: string; confidence?: number; reason?: string }[]).map((i) => ({ kind: "category" as const, ...i }))),
+  }),
+  tool({
+    name: "suggest_split",
+    title: "Suggest a split",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      "Suggest splitting one transaction that is waiting for review across 2 to 20 categories. Amounts are integer cents with the same sign as the transaction and must add up to its amount exactly. Returns created, already_suggested or skipped with a reason.",
+    shares: "only ids and statuses: whether the suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
+    dataClasses: [],
+    inputSchema: {
+      transactionId: z.string(),
+      parts: z.array(z.object({ categoryId: z.string(), amount: z.number().int().describe("Whole cents, same sign as the transaction"), memo: z.string().optional() })).min(2).max(20),
+      reason: reasonField,
+      model: modelField,
+    },
+    handler: (ctx, { transactionId, parts, reason, model }) =>
+      suggest(ctx, model as string | undefined, [{ kind: "split", transactionId: transactionId as string, parts: parts as { categoryId: string; amount: number; memo?: string }[], reason: reason as string | undefined }]),
+  }),
+  tool({
+    name: "suggest_rule",
+    title: "Suggest a rule",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      "Suggest a rule that files transactions whose bank description matches a pattern under a category and/or names their payee. The pattern is 3 to 100 characters, matched as contains (default) or equals; give a category, a payee name, or both. It shows to the user as a rule idea above To review. Skipped when an equal rule exists or the user dismissed an idea for this pattern. Returns created, already_suggested or skipped with a reason.",
+    shares: "only ids and statuses: whether the suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
+    dataClasses: [],
+    inputSchema: {
+      pattern: z.string().describe("Text the bank description contains (or equals), 3 to 100 characters"),
+      matchType: z.enum(["contains", "equals"]).optional().describe("Default contains"),
+      categoryId: z.string().optional(),
+      payee: z.string().optional().describe("The payee name the rule sets"),
+      reason: reasonField,
+      model: modelField,
+    },
+    handler: (ctx, { pattern, matchType, categoryId, payee, reason, model }) =>
+      suggest(ctx, model as string | undefined, [
+        { kind: "rule", pattern: pattern as string, matchType: matchType as "contains" | "equals" | undefined, categoryId: categoryId as string | undefined, payee: payee as string | undefined, reason: reason as string | undefined },
+      ]),
+  }),
+];
+
+/** At most this many transactions in one preview. */
+export const PREVIEW_MAX = 200;
+
+/** One transaction in a preview of changes, as the user sees it: what it is now and what it would become. */
+export interface PreviewRow {
+  id: string;
+  date: string;
+  amount: number;
+  account: string;
+  description: string | null;
+  /** The payee it has now, so every row says which transaction it is. */
+  currentPayee: string | null;
+  payee?: { from: string | null; to: string };
+  category?: { from: string | null; to: string | null; fromName: string | null; toName: string | null };
+  memo?: { from: string | null; to: string | null };
+  approve?: boolean;
+}
+
+/** A preview for the user, beside what the model is told. The model never sees `forUser`; the app shows it. */
+export interface ChangePreview {
+  summary: string;
+  rows: PreviewRow[];
+}
+
+const norm = (v: unknown) => (v == null ? null : String(v).trim() || null);
+
+/**
+ * Tools that plan changes for the user to approve. They change nothing: the result carries a preview (`forUser`) that
+ * the app shows with a checkbox per row, and only the user's Apply sends the change (core's `applyChanges`). For
+ * gmoney's own features only; an outside MCP client has no screen to show a preview on.
+ */
+export const PLAN_TOOLS: readonly ToolDef[] = [
+  tool({
+    name: "propose_changes",
+    title: "Propose changes",
+    description:
+      `Propose changes to transactions for the user to review: a new payee name, category (an id from list_categories, or null to clear it), memo (null clears it), or approving it. Nothing changes now: the user sees a preview with a checkbox per transaction and applies all, some or none. Check numbers already show beside a "Check" payee, so don't rename checks just to add their number. Send every change for one request in one call, at most ${PREVIEW_MAX} transactions; a later call in the same answer adds to the preview. Returns how many are in the preview and which were left out and why.`,
+    shares: "only how many changes are in the preview, and which transactions were left out and why (the preview itself is shown to the user, not sent to the model)",
+    dataClasses: [],
+    inputSchema: {
+      summary: z.string().max(200).describe("One short line on what these changes do, shown above the preview"),
+      changes: z
+        .array(
+          z.object({
+            transactionId: z.string(),
+            payee: z.string().optional().describe("The new payee name"),
+            categoryId: z.string().nullable().optional().describe("Category id; null to clear"),
+            memo: z.string().nullable().optional().describe("The new memo; null or empty to clear"),
+            approve: z.boolean().optional().describe("true to approve it"),
+          }),
+        )
+        .min(1)
+        .max(PREVIEW_MAX),
+    },
+    handler: ({ ledger }, { summary, changes }) => {
+      const list = changes as { transactionId: string; payee?: string; categoryId?: string | null; memo?: string | null; approve?: boolean }[];
+      const cats = new Map(ledger.listCategories().map((c) => [c.id, c.path.join(" > ")]));
+      const found = new Map<string, Record<string, any>>();
+      const ids = [...new Set(list.map((c) => c.transactionId))];
+      for (let i = 0; i < ids.length; i += 50) {
+        for (const r of ledger.pageTransactions(normalizeTransactionQuery({ ids: ids.slice(i, i + 50) }), { limit: 50 }).rows) found.set(r.id, r);
+      }
+      const rows: PreviewRow[] = [];
+      const skipped: { transactionId: string; reason: string }[] = [];
+      const seen = new Set<string>();
+      for (const c of list) {
+        const t = found.get(c.transactionId);
+        const skip = (reason: string) => skipped.push({ transactionId: c.transactionId, reason });
+        if (!t) {
+          skip("There's no transaction with that id.");
+          continue;
+        }
+        if (seen.has(t.id)) {
+          skip("Listed twice; the first one is kept.");
+          continue;
+        }
+        const row: PreviewRow = { id: t.id, date: t.date, amount: t.amount, account: t.account, description: t.bank_description ?? null, currentPayee: norm(t.payee) };
+        if (c.payee !== undefined) {
+          const to = c.payee.trim();
+          if (!to) {
+            skip("A payee can't be empty.");
+            continue;
+          }
+          if (to !== norm(t.payee)) row.payee = { from: norm(t.payee), to };
+        }
+        if (c.categoryId !== undefined) {
+          const to = c.categoryId || null;
+          const from = t.tracking ? null : (t.category_id ?? null);
+          if (to && t.tracking) {
+            skip(TRACKING_NO_CATEGORY);
+            continue;
+          }
+          if (to && !cats.has(to)) {
+            skip("There's no category with that id; use one from list_categories.");
+            continue;
+          }
+          if (to !== from) {
+            if (t.transfer_peer_id) {
+              skip("It's a transfer between the user's accounts, which takes no category.");
+              continue;
+            }
+            if (t.splits?.length) {
+              skip("It's split; its parts are changed in its details.");
+              continue;
+            }
+            row.category = { from, to, fromName: from ? (cats.get(from) ?? null) : null, toName: to ? cats.get(to)! : null };
+          }
+        }
+        if (c.memo !== undefined) {
+          const to = norm(c.memo);
+          if (to && to.length > 500) {
+            skip("Memos are at most 500 characters.");
+            continue;
+          }
+          if (to !== norm(t.memo)) row.memo = { from: norm(t.memo), to };
+        }
+        if (c.approve && !t.approved) row.approve = true;
+        if (!row.payee && !row.category && !row.memo && !row.approve) {
+          skip("It's already that way.");
+          continue;
+        }
+        seen.add(t.id);
+        rows.push(row);
+      }
+      return {
+        inPreview: rows.length,
+        skipped,
+        note: rows.length
+          ? "Nothing has changed yet. The user sees these as a preview and applies all, some or none. Tell them briefly what you proposed; don't say it's done."
+          : "Nothing to preview.",
+        forUser: { summary: String(summary).trim(), rows } satisfies ChangePreview,
+      };
+    },
+  }),
+];
+
+/** Every tool, read and suggest; what a token's scope allows is decided by `needs` in `toolsFor` and `callTool`. */
+export const TOOLS: readonly ToolDef[] = [...READ_TOOLS, ...SUGGEST_TOOLS, ...PLAN_TOOLS];
+
+/** Tools only gmoney's own features get: their results need the app to show them. */
+export const FEATURE_ONLY = new Set(PLAN_TOOLS.map((t) => t.name));
+
+export type ToolResult = { ok: true; value: unknown } | { ok: false; error: string };
+
+/** The tools a caller may use. In-app features don't get the household list; with a `scope`, only tools it allows. */
+export function toolsFor(caller: Caller | undefined, scope?: TokenScope): readonly ToolDef[] {
+  let list = TOOLS;
+  list = caller?.kind === "feature" ? list.filter((t) => !FEATURE_HIDDEN.has(t.name)) : list.filter((t) => !FEATURE_ONLY.has(t.name));
+  return scope ? list.filter((t) => scopeAtLeast(scope, t.needs ?? "read")) : list;
+}
+
+/** The tools a caller may use, as JSON Schema, for a model's tool-calling. */
+export function toolSpecs(caller: Caller | undefined, scope: TokenScope = "read"): { name: string; description: string; dataClasses: string[]; parameters: Record<string, unknown> }[] {
+  return toolsFor(caller, scope).map((t) => {
+    const { $schema, ...parameters } = z.toJSONSchema(z.object(t.inputSchema)) as Record<string, unknown>;
+    return { name: t.name, description: t.description, dataClasses: t.dataClasses, parameters };
+  });
+}
+
+/**
+ * Runs one tool by name with validated arguments. A CommandError becomes its plain-language message; anything else a
+ * generic one. The one place that checks who may call what, and that tells the logger about outside MCP calls.
+ */
+export function callTool(name: string, args: unknown, ctx: ToolContext): ToolResult {
+  const t = TOOLS.find((x) => x.name === name);
+  if (!t || !toolsFor(ctx.caller).includes(t)) return { ok: false, error: `There's no tool called ${name}.` };
+  if (!scopeAtLeast(ctx.scope ?? "read", t.needs ?? "read")) return { ok: false, error: `This token can't use ${name}: it needs ${t.needs} access.` };
+  const t0 = Date.now();
+  const finish = (r: ToolResult): ToolResult => {
+    if (ctx.caller?.kind !== "feature" && ctx.log) {
+      try {
+        ctx.log({ client: ctx.caller?.client ?? null, tool: t.name, dataClasses: t.dataClasses, ok: r.ok, durationMs: Date.now() - t0 });
+      } catch (e) {
+        console.error("[mcp] log failed", e);
+      }
+    }
+    return r;
+  };
+  const parsed = z.object(t.inputSchema).safeParse(args ?? {});
+  if (!parsed.success) return finish({ ok: false, error: `Those arguments don't fit ${name}: ${parsed.error.issues.map((i) => i.message).join("; ")}` });
+  try {
+    return finish({ ok: true, value: t.handler(ctx, parsed.data) });
+  } catch (e) {
+    if (e instanceof CommandError) return finish({ ok: false, error: e.message });
+    console.error("[mcp]", e);
+    return finish({ ok: false, error: "Something went wrong reading the ledger." });
+  }
+}

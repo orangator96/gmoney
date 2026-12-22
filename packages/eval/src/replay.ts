@@ -1,0 +1,57 @@
+import { Ledger, Secrets, openDb } from "@gmoney/core";
+import { addDays, type Scenario } from "@gmoney/corpus";
+import { createMockSimplefin } from "@gmoney/mock-simplefin";
+import { connectSimplefin, syncSimplefin, type FetchLike } from "@gmoney/simplefin";
+import { score, truthMap, type Score } from "./score.ts";
+
+export interface ReplayOptions {
+  /** sync every N days (1 = daily) */
+  every?: number;
+  /** act like a careful user each day: accept correct suggestions, reject wrong ones */
+  oracleUser?: boolean;
+  /** keep replaying this many days past the scenario end so late rows settle */
+  tailDays?: number;
+}
+
+export interface ReplayResult {
+  scenario: string;
+  ledger: Ledger;
+  score: Score;
+  syncs: number;
+}
+
+/** Replay a scenario day by day through the real SimpleFIN client against the mock server. */
+export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Promise<ReplayResult> {
+  const ledger = new Ledger(openDb(":memory:"));
+  const secrets = Secrets.ephemeral();
+  const mock = createMockSimplefin({ scenarios: [scenario] });
+  const fetchImpl: FetchLike = (url, init) => Promise.resolve(mock.app.fetch(new Request(url, init)));
+  const token = Buffer.from(`http://mock.local/claim/${scenario.name}`).toString("base64");
+  const dsId = await connectSimplefin(ledger, secrets, token, { fetch: fetchImpl });
+
+  const every = opts.every ?? 1;
+  const last = addDays(scenario.endDate, opts.tailDays ?? 0);
+  let syncs = 0;
+  for (let day = scenario.startDate, i = 0; day <= last; day = addDays(day, 1), i++) {
+    if (i % every !== 0 && day !== last) continue;
+    mock.setDay(scenario.name, day);
+    await syncSimplefin(ledger, secrets, dsId, { today: day, fetch: fetchImpl, startDate: i === 0 ? scenario.startDate : undefined });
+    syncs++;
+    if (opts.oracleUser) actLikeUser(ledger, scenario);
+  }
+  return { scenario: scenario.name, ledger, score: score(ledger, scenario, last), syncs };
+}
+
+/** Accept suggestions that are right according to the truth, reject the rest. */
+function actLikeUser(ledger: Ledger, scenario: Scenario) {
+  const map = truthMap(ledger, scenario);
+  const truthById = new Map(scenario.truth.map((t) => [t.id, t]));
+  for (const s of ledger.reviewQueue().suggestions) {
+    const a = map.txToTruth.get(s.transaction_id);
+    const b = map.txToTruth.get(s.other_transaction_id);
+    let right = false;
+    if (s.kind === "duplicate") right = !!a && a === b;
+    if (s.kind === "transfer") right = !!a && !!b && truthById.get(a)?.transferPeer === b;
+    ledger.execute({ type: right ? "acceptSuggestion" : "rejectSuggestion", suggestionId: s.id });
+  }
+}

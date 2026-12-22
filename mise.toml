@@ -1,0 +1,42 @@
+# mise (https://mise.jdx.dev) installs the right Node and pnpm for this repo.
+#   mise install        once, after cloning
+#   mise run setup      install dependencies
+#   mise tasks          list everything below
+
+[tools]
+node = "26"
+pnpm = "12.29.0"
+
+[env]
+# Keep local data inside the repo folder (ignored by git).
+GMONEY_DATA = "{{config_root}}/data"
+# Running from source is a dev build; don't prompt about the local ./data (see packages/core/src/migrate.ts).
+GMONEY_ALLOW_DEV_MIGRATION = "1"
+
+[tasks.setup]
+description = "Install dependencies"
+run = "pnpm install"
+
+[tasks.test]
+description = "Type-check and run the test suite"
+run = ["pnpm typecheck", "pnpm test"]
+
+[tasks.eval]
+description = "Replay the mock corpus and print the import scorecard"
+run = "pnpm eval"
+
+[tasks.dev]
+description = "API with reload on :3000 and the UI on :5173"
+run = "pnpm dev"
+
+[tasks.mock]
+description = "Mock SimpleFIN server on :8787"
+run = "pnpm mock"
+
+[tasks.start]
+description = "Build the UI and run the app on :3000"
+run = ["pnpm build", "pnpm start"]
+
+[tasks.docker]
+description = "Build and run the container locally (http://localhost:3000)"
+run = "docker compose up -d --build"

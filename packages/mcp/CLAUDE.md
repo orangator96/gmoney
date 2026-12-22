@@ -1,0 +1,24 @@
+# packages/mcp: tools for assistants
+
+The tools an AI assistant can call, and what they reveal. Used over HTTP (`POST /mcp` on the server), over stdio (`gmoney mcp`) and by
+gmoney's own AI features. Read tools are ready for Sonnet; a tool that suggests or writes, or reveals new data, needs an Opus
+review. Tests: `pnpm test packages/mcp`.
+
+## Interface (`src/index.ts`)
+
+- **In:** `callTool(name, args, context)`. The context carries a `ReadLedger` (reads only, never a writer), the caller and its access.
+- **Out:** `{ ok: true, value }` or `{ ok: false, error }`. Errors are returned in plain language, not thrown.
+- **Changes:** none directly. Suggest tools hand proposals to the host's `ctx.propose`.
+
+## Rules and traps
+
+- Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
+- Never returned: credentials, `last4`, bank or record ids, raw records.
+- Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,
+  `suggest` or `write`). `callTool` is the one place that checks access, and `tools/list` leaves out what a token can't use.
+- **A new tool joins `test/readonly.test.ts`,** which runs every listed tool and checks nothing changed.
+- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess.
+- In-app features never get `list_households`. `propose_changes` is for gmoney's own features only: an outside client has no
+  screen to show its preview on. Outside calls are logged to `ai_calls`.
+- Tools don't depend on MCP; only `server.ts` wraps them. Import only the SDK's `server/mcp`, stateless web transport and `stdio`
+  modules, never its Express or auth ones, so the bundle stays self-contained.

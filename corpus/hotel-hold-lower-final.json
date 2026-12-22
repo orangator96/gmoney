@@ -1,0 +1,62 @@
+{
+  "name": "hotel-hold-lower-final",
+  "description": "Hotel holds $300 at check-in; the final charge is lower and posts four days later.",
+  "startDate": "2026-10-05",
+  "endDate": "2026-10-19",
+  "accounts": [
+    {
+      "id": "ACT-rs-visa-5555",
+      "name": "Riverstone CU Visa ...5555",
+      "org": {
+        "name": "Riverstone Credit Union",
+        "domain": "riverstone.example"
+      },
+      "currency": "USD",
+      "type": "credit",
+      "last4": "5555",
+      "openingBalance": -11840
+    }
+  ],
+  "rows": [
+    {
+      "id": "T00002",
+      "accountId": "ACT-rs-visa-5555",
+      "visibleFrom": "2026-10-09",
+      "visibleUntil": "2026-10-15",
+      "date": "2026-10-09",
+      "amount": -30000,
+      "description": "HARBOR INN ASTORIA",
+      "pending": true,
+      "truthId": "tr-00001"
+    },
+    {
+      "id": "T00002",
+      "accountId": "ACT-rs-visa-5555",
+      "visibleFrom": "2026-10-15",
+      "visibleUntil": null,
+      "date": "2026-10-15",
+      "amount": -24612,
+      "description": "HARBOR INN ASTORIA OR",
+      "pending": false,
+      "truthId": "tr-00001"
+    }
+  ],
+  "truth": [
+    {
+      "id": "tr-00001",
+      "accountId": "ACT-rs-visa-5555",
+      "kind": "purchase",
+      "purchaseDate": "2026-10-09",
+      "postDate": "2026-10-15",
+      "amount": -24612,
+      "payee": "Harbor Inn",
+      "category": "Travel"
+    }
+  ],
+  "tags": [
+    "pending-to-posted",
+    "hold",
+    "amount-change",
+    "same-id"
+  ]
+}

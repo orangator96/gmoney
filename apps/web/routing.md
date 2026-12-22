@@ -1,0 +1,13 @@
+# Addresses and links
+
+- Every page has an address, and `src/route.ts` is the only file that reads or writes it. Screens get a parsed `Route` and `navigate`.
+  A new page is a case in `parseRoute` and `formatRoute`; the server needs nothing.
+- A move the user makes adds a history entry. A correction or redirect passes `replace`, so Back never bounces.
+- A page someone can't open (gone, or later not allowed for their role) goes to the nearest one with `replace`. The server still enforces access.
+- What takes you to a page is a real link (`linkProps`): a plain click stays in the app, modified and middle clicks are the browser's.
+  With an `href`, `ui/button.tsx` draws an `<a>`, so hover styles use `not-disabled:`, not `enabled:`.
+- The fragment belongs to one-time codes (`#join=`, `#reset=`): corrections keep it, and it never goes into a title or a log.
+- Search, filters, the details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
+  half-typed edits on the page are dropped without asking. A dialog that is open stays open over the new page.
+- Changing household, signing out and reloading after a crash go through `restartAtHome()`: an account's address belongs to one
+  household, and a page that crashes must not be the one that reloads.

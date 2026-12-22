@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { showDate } from "./dates.ts";
+import { api, type Household } from "./api.ts";
+import { auth, type ApiToken, type NewToken, type TokenScope } from "./auth.ts";
+import { CopyButton } from "./CopyButton.tsx";
+
+type Notify = (t: string, k?: "info" | "error" | "done" | "trouble") => void;
+
+const when = (s: string | null) => (s ? showDate(s) : "");
+const ACCESS: Record<TokenScope, { label: string; sentence: string }> = {
+  read: { label: "Read only", sentence: "Can look at your accounts, transactions and categories, and can't change anything." },
+  suggest: { label: "Read and suggest", sentence: "Can read, and can leave suggestions that wait in To review for you to accept." },
+  write: { label: "Read and write", sentence: "Can read and make the same changes you can, like categorizing and approving." },
+};
+const CHOICES: TokenScope[] = ["read", "suggest", "write"];
+const EXPIRY: { label: string; days: NewToken["expiresInDays"] }[] = [
+  { label: "30 days", days: 30 },
+  { label: "90 days", days: 90 },
+  { label: "1 year", days: 365 },
+  { label: "Never", days: null },
+];
+
+/** Settings → API tokens: personal tokens for an AI assistant (MCP) or a script (REST). The secret is shown once. */
+export function ApiTokensSettings({ notify }: { notify: Notify }) {
+  const [tokens, setTokens] = useState<ApiToken[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [shown, setShown] = useState<{ token: string; info: ApiToken } | null>(null);
+  const [confirm, setConfirm] = useState<ApiToken | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => auth.tokens().then(setTokens).catch(() => {}), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!tokens) return null;
+  const active = tokens.filter((t) => t.state === "active");
+  const gone = tokens.filter((t) => t.state !== "active");
+
+  const revoke = async (t: ApiToken) => {
+    setBusy(true);
+    try {
+      await auth.revokeToken(t.id);
+      notify(`Revoked ${t.name}`, "done");
+      setConfirm(null);
+      await load();
+    } catch (e) {
+      notify((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2 id="api-tokens">API tokens</h2>
+      <div className="card api-tokens">
+        <div className="row">
+          <div className="grow sub">Let an AI assistant or a script use your gmoney as you, without your password. Each token can be revoked on its own.</div>
+          <button className="primary" onClick={() => setCreating(true)}>
+            New token
+          </button>
+        </div>
+        {active.length === 0 && <div className="explain">No tokens yet.</div>}
+        {active.map((t) => (
+          <TokenRow key={t.id} t={t} action={<button disabled={busy} onClick={() => setConfirm(t)}>Revoke</button>} />
+        ))}
+        {gone.length > 0 && (
+          <details className="token-gone">
+            <summary>Revoked and expired ({gone.length})</summary>
+            {gone.map((t) => (
+              <TokenRow key={t.id} t={t} />
+            ))}
+          </details>
+        )}
+      </div>
+      {creating && (
+        <NewTokenDialog
+          onClose={() => setCreating(false)}
+          onMade={(r) => {
+            setCreating(false);
+            setShown(r);
+            load();
+          }}
+        />
+      )}
+      {shown && <CopyDialog made={shown} onClose={() => setShown(null)} />}
+      {confirm && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && setConfirm(null)}>
+          <div className="modal api-token-dialog" role="dialog" aria-label="Revoke token">
+            <header>
+              <h1>Revoke “{confirm.name}”?</h1>
+            </header>
+            <p className="sub">Anything using it stops working right away. This can't be undone; make a new token if you need one again.</p>
+            <footer>
+              <button onClick={() => setConfirm(null)}>Cancel</button>
+              <button className="primary danger" disabled={busy} onClick={() => revoke(confirm)}>
+                Revoke
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function TokenRow({ t, action }: { t: ApiToken; action?: React.ReactNode }) {
+  const state = t.state === "revoked" ? `revoked ${when(t.revokedAt)}` : t.state === "expired" ? `expired ${when(t.expiresAt)}` : t.expiresAt ? `expires ${when(t.expiresAt)}` : "never expires";
+  return (
+    <div className="row token-row">
+      <div className="grow">
+        <b>{t.name}</b> <code className="prefix">{t.prefix}…</code> <span className={`access ${t.scope}`}>{ACCESS[t.scope].label}</span>
+        <div className="sub">
+          {t.household ? t.household.name : "All households"} · created {when(t.createdAt)} · {t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used"} · {state}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function NewTokenDialog({ onClose, onMade }: { onClose: () => void; onMade: (r: { token: string; info: ApiToken }) => void }) {
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<TokenScope>("read");
+  const [householdId, setHouseholdId] = useState<string>("");
+  const [days, setDays] = useState<NewToken["expiresInDays"]>(90);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.households().then((r) => setHouseholds(r.households)).catch(() => {});
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onMade(await auth.createToken({ name: name.trim(), scope, householdId: householdId || null, expiresInDays: days }));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <form className="modal api-token-dialog" role="dialog" aria-label="New token" onSubmit={(e) => (e.preventDefault(), save())}>
+        <header>
+          <h1>New token</h1>
+        </header>
+        <label className="field">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Claude on my laptop" autoFocus />
+        </label>
+        <fieldset className="field">
+          <legend>Access</legend>
+          {CHOICES.map((c) => (
+            <label key={c} className="choice">
+              <input type="radio" name="scope" checked={scope === c} onChange={() => setScope(c)} />
+              <span>
+                <b>{ACCESS[c].label}</b>
+                <span className="sub">{ACCESS[c].sentence}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <label className="field">
+          Households
+          <select value={householdId} onChange={(e) => setHouseholdId(e.target.value)}>
+            <option value="">All your households, including new ones</option>
+            {households.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Expires
+          <select value={String(days)} onChange={(e) => setDays(e.target.value === "null" ? null : (Number(e.target.value) as 30 | 90 | 365))}>
+            {EXPIRY.map((x) => (
+              <option key={x.label} value={String(x.days)}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {error && <p className="error">{error}</p>}
+        <footer>
+          <button type="button" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy || !name.trim()}>
+            Make token
+          </button>
+        </footer>
+      </form>
+    </div>
+  );
+}
+
+function CopyDialog({ made, onClose }: { made: { token: string; info: ApiToken }; onClose: () => void }) {
+  const tokenBox = useRef<HTMLInputElement>(null);
+  const mcpBox = useRef<HTMLInputElement>(null);
+  const curlBox = useRef<HTMLInputElement>(null);
+  const origin = location.origin;
+  const mcp = `claude mcp add --transport http --scope user gmoney ${origin}/mcp --header "Authorization: Bearer ${made.token}"`;
+  const curl = `curl -H "Authorization: Bearer ${made.token}" ${origin}/api/accounts`;
+  return (
+    <div className="modal-backdrop">
+      <div className="modal api-token-dialog" role="dialog" aria-label="Copy your token">
+        <header>
+          <h1>Copy it now</h1>
+        </header>
+        <div className="secret-row">
+          <input ref={tokenBox} className="secret" readOnly value={made.token} aria-label="Your new token" onFocus={(e) => e.currentTarget.select()} />
+          <CopyButton text={made.token} shown={() => tokenBox.current} />
+        </div>
+        <p className="sub">You won't see this again. gmoney keeps only a fingerprint of it.</p>
+        <div className="q">For an AI assistant (Claude Code)</div>
+        <div className="secret-row">
+          <input ref={mcpBox} className="secret" readOnly value={mcp} aria-label="Command for Claude Code" onFocus={(e) => e.currentTarget.select()} />
+          <CopyButton text={mcp} shown={() => mcpBox.current} />
+        </div>
+        <p className="sub">MCP needs GMONEY_MCP=1 on the server.</p>
+        <div className="q">For a script</div>
+        <div className="secret-row">
+          <input ref={curlBox} className="secret" readOnly value={curl} aria-label="curl command" onFocus={(e) => e.currentTarget.select()} />
+          <CopyButton text={curl} shown={() => curlBox.current} />
+        </div>
+        <footer>
+          <button className="primary" onClick={onClose}>
+            Done
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

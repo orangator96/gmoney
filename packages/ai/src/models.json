@@ -1,0 +1,47 @@
+{
+  "note": "Suggested models. Local ones per hardware class; cloud ones per provider host, for Ask Glen (tool calling). Provisional until the ready-made benchmarks exist; names change every few months, so check the vendor's model list when updating (last checked Dec 2026).",
+  "small": {
+    "name": "granite4.2:3b",
+    "approxBytes": 2200000000
+  },
+  "medium": {
+    "name": "qwen3.5:9b",
+    "approxBytes": 6600000000
+  },
+  "large": {
+    "name": "qwen3.6:27b",
+    "approxBytes": 17000000000
+  },
+  "cloud": {
+    "api.openai.com": [
+      {
+        "model": "gpt-6.1-terra",
+        "why": "fast and inexpensive"
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "why": "stronger, costs more"
+      }
+    ],
+    "api.anthropic.com": [
+      {
+        "model": "claude-haiku-5-5",
+        "why": "fast and inexpensive"
+      },
+      {
+        "model": "claude-sonnet-5-5",
+        "why": "stronger, costs more"
+      }
+    ],
+    "openrouter.ai": [
+      {
+        "model": "openai/gpt-6-luna",
+        "why": "inexpensive"
+      },
+      {
+        "model": "anthropic/claude-sonnet-5.5",
+        "why": "stronger, costs more"
+      }
+    ]
+  }
+}

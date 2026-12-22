@@ -1,0 +1,69 @@
+# apps/web: the screens
+
+React 19 + Vite. Talks to the server over HTTP only, through `src/api.ts` and `src/auth.ts`, and never imports a package's
+code. Tests: `pnpm test apps/web`. `test/screens.test.tsx` renders the main screens and the sidebar against canned server answers; add an answer
+there when a screen makes a new request.
+
+Before building a screen, read its board in `docs/mockups/` (rules in the README there). New screens need an approved mockup; additions copy the patterns
+already in the app. When it's done, look at it in a browser at desktop and phone width, and take screenshots (sample data: `docs/agents/running.md`).
+
+Small helpers are easy, well-tested work. Screens are harder. Put a new shared piece in its own file, never inside a screen.
+
+## Where things are
+
+- `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
+- Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
+  is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
+
+## Styles: two systems while screens move over
+
+The sidebar uses Tailwind with shadcn/ui components; every other screen still uses `styles.css`. Don't convert another screen unless asked.
+
+- `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
+  `styles.css` sits in a layer below them, so a utility beats an old rule. There's no preflight (base reset): an element keeps the browser's and
+  the old stylesheet's look until a utility overrides it (a `<button>` needs `tw:border-0 tw:bg-transparent`, which `ui/button.tsx` does).
+- shadcn/ui components live in `src/ui/`, copied by hand from ui.shadcn.com and edited there: add the `tw:` prefix, relative imports, and join
+  classes with `cn` (`ui/cn.ts`). The `shadcn` command isn't set up. Menus and dialogs use the
+  browser's `popover` and `<dialog>`, not Radix or Base UI.
+- Colors are shadcn's names pointed at the variables in `styles.css` (`tailwind.css`), so dark mode needs no `dark:` classes.
+- Sizes, spacing, color and which component to use when: `docs/agents/ui.md`. Read it before moving or adding a screen.
+
+## Read when the job touches it
+
+| Job | Read |
+| --- | --- |
+| A new page, a link, redirects, the address bar, sign out or crash reload | `routing.md` |
+| The Transactions screen: the table, add row, details panel, category picker, guesses | `transactions.md` |
+| Joining, invites, sign-in reset links, the QR code, `Gate.tsx` | `invites.md` |
+| Glen, colors, or new wording on screen | `docs/brand/README.md`, and `docs/brand/mascot.md` for Glen |
+
+## Rules and traps
+
+- Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare
+  `<input type="date">` or `toLocaleDateString`. Stored days stay YYYY-MM-DD and are never read with `new Date()`, which shifts them a day
+  west of Greenwich. Text a date box can't read is `BAD_DATE` and isn't saved.
+- Every Copy button is `CopyButton.tsx`. `navigator.clipboard` doesn't exist on plain HTTP, which is how a home server is often reached.
+- The sidebar shows an account's bank and last four digits under its name, and drops them from the name only when they match (`accountLabel.ts`).
+  The account itself is never renamed.
+- `api.ts` and `auth.ts` keep their own copies of what the server sends. `test/web-types.test.ts` (in the repo's root) checks the ones it
+  lists during `pnpm typecheck`; add a line for a new one that has a matching core type. `Tx`, `TxPage` and `TransactionDetail` aren't
+  covered, so check those by hand.
+- Give an effect a body in braces unless it returns a clean-up. `useEffect(() => el.scrollIntoView())` crashed the screen: Chrome
+  150 and later return a Promise from scrolling, and React calls whatever an effect returns.
+- The bank's original is always visible next to the user's version.
+- A row in a tracking-only account (`Tx.tracking`) shows no category, picker, split or guess mark, and being new doesn't make it wait
+  (`needsApprove` in `rowState.ts`). Its one split control is "Remove split", when the stored split stops adding up. The add row has no
+  category field there, and its account's list has no Uncategorized tab.
+- Send the row's version with every change and show a 409 instead of overwriting. One user motion shares one `x-gmoney-action` id, so one
+  undo takes it all back. The undo stack is per tab in `sessionStorage`, never on the server.
+- The top bar holds what belongs to every screen (sync, undo and redo, household, user; search later). Anything for one screen stays in that
+  screen's header.
+- Account kinds: labels in `AccountDetailsDialog` (`SUBTYPES`) match the core's `ACCOUNT_SUBTYPES`. `src/network.ts` is a copy of the server's
+  `auth/network.ts`. Keep both in step.
+- Where passkeys can't work, don't offer one; say why in one line (`noPasskeysReason`). No warning about plain HTTP on a home network:
+  "Passkeys need HTTPS." shows in Settings only, never on the screens before the app.
+- What a role can't do is hidden, not just refused: `useCanEdit`/`useIsOwner` (`access.ts`) from the role App reads from
+  `GET /households`, and again after a 403 `view_only`/`owner_only` and on window focus. A new way to change the household
+  from a main screen checks `useCanEdit`, including its keyboard shortcut. Only the main entry points are hidden; the
+  server refuses the rest.
+- Ask Glen's conversation is kept per tab in `sessionStorage` (`askConversation.ts`).

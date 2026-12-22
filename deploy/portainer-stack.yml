@@ -1,0 +1,45 @@
+# Portainer stack for gmoney. In Portainer: Stacks > Add stack > Web editor, paste this file.
+# While the image is private, first add a registry in Portainer (a public image needs none):
+#   Registries > Add registry > Custom registry, URL ghcr.io,
+#   username = your GitHub username, password = a GitHub token with read:packages.
+services:
+  gmoney:
+    # Use :debug instead of :latest for a shell when troubleshooting; same data, switch back after.
+    image: ghcr.io/orangator96/gmoney:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - gmoney-data:/data
+    environment:
+      TZ: "America/New_York"
+      # Daily SimpleFIN sync runs once after this hour (local time).
+      SYNC_HOUR: "6"
+      # Optional: your own key for encrypting the stored SimpleFIN access URL (the read-only token gmoney uses
+      # to fetch your transactions; your bank logins stay with SimpleFIN). Without it a key file is generated
+      # inside the data volume; back up the whole volume either way.
+      # GMONEY_SECRET_KEY: "a-long-random-string"
+      # Optional: a claim code (12+ characters) that setting up gmoney always asks for. Without it, the first person
+      # to open gmoney from your home network or tailnet creates the owner account, and a public address needs the
+      # code printed in the log. Set it if this server can be reached from the internet (a proxy, tunnel, VPS or public IPv6).
+      # GMONEY_CLAIM_CODE: "a-long-claim-code-of-your-own"
+    restart: unless-stopped
+
+  # Optional: a model running at home, for gmoney's AI features. Off unless you ask for it:
+  #   docker compose --profile ai up -d      (in Portainer: edit the stack and add COMPOSE_PROFILES=ai)
+  # No published port: only gmoney, on this stack's own network, can reach it (http://ollama:11434).
+  # Models download from Settings, AI, only when you click, into the ollama-models volume. Processor only as written;
+  # to give it a graphics card, or on a Mac, see the README's "Run a model at home".
+  ollama:
+    image: ollama/ollama:0.40.23
+    profiles: ["ai"]
+    volumes:
+      - ollama-models:/root/.ollama
+    deploy:
+      resources:
+        limits:
+          memory: 12g
+    restart: unless-stopped
+
+volumes:
+  gmoney-data:
+  ollama-models:

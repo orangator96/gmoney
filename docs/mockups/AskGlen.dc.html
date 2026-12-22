@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Ask Glen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f6f2e7}
+.tb{display:flex;align-items:center;gap:6px;height:56px;box-sizing:border-box;padding:0 20px 0 24px;border-bottom:1px solid #e4dccb;background:#fbf8f0}
+.pill{display:flex;flex:none;align-items:center;gap:8px;white-space:nowrap;border:0;background:transparent;border-radius:8px;padding:7px 10px;font:500 13px Inter,sans-serif;color:#26332e}
+.pill.on{background:#e3ecdf;color:#1f4d3f;font-weight:600}
+.kbd{flex:none;white-space:nowrap;font:600 11px Inter,sans-serif;color:#5f6b66;border:1px solid #d9d0bb;border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fffdf8}
+.btn{border:1px solid #d9d0bb;background:#fffdf8;border-radius:8px;padding:6px 12px;font:500 13px Inter,sans-serif;color:#26332e}
+.btn.pri{background:#1f4d3f;border-color:#1f4d3f;color:#fff}
+.panel{box-sizing:border-box;width:400px;background:#fffdf8;border:1px solid #e4dccb;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 28px rgba(31,77,63,.12)}
+.ph{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #eee7d6}
+.ph strong{font-size:15px}
+.body{padding:14px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.5}
+.me{align-self:flex-end;max-width:85%;background:#1f4d3f;color:#fff;border-radius:12px 12px 2px 12px;padding:8px 12px}
+.glen{align-self:flex-start;max-width:96%;background:#f3eedf;border-radius:12px 12px 12px 2px;padding:10px 12px}
+.ex{display:block;text-align:left;border:1px solid #d9d0bb;background:#fff;border-radius:10px;padding:8px 12px;font:500 14px Inter,sans-serif;color:#26332e}
+.foot{padding:10px 14px;border-top:1px solid #eee7d6;display:flex;gap:8px;align-items:center}
+.in{flex:1;border:1px solid #d9d0bb;border-radius:8px;background:#fff;padding:8px 10px;font-size:14px;color:#8a9490}
+.small{font-size:12px;color:#5f6b66}
+.chip{display:inline-block;font:600 12px Inter,sans-serif;border:1px solid #cfdcc9;background:#e3ecdf;color:#1f4d3f;border-radius:999px;padding:1px 9px;margin:0 4px 4px 0}
+.warn{background:#fbf0cf;color:#6b5311;border-radius:8px;padding:8px 10px;font-size:13px}
+table{border-collapse:collapse;font-size:13px;width:100%;background:#fffdf8;border-radius:6px}
+th,td{padding:4px 8px;border-bottom:1px solid #e4dccb;text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66;margin:0 0 6px}
+details summary{cursor:pointer;font-size:12px;color:#5f6b66}
+.dots span{display:inline-block;width:7px;height:7px;border-radius:50%;background:#1f4d3f;margin-right:4px;opacity:.5}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#1c2622;background:#f6f2e7;padding:28px 32px;box-sizing:border-box">
+
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:4px"><h1 style="margin:0;font-size:22px">Ask Glen</h1><span style="color:#5f6b66">a right-hand panel over any screen</span></div>
+<p style="margin:0 0 16px;color:#4c5a54;font-size:14px;max-width:760px">Opened from the words "Ask Glen" in the top bar (or the G key when no field has focus). Glen is the face of the panel: he shows in the welcome and in gentle problems, not beside every answer, and the greeting Glen on Today is hidden while the panel is open, so there is never more than one on screen. Under every answer the panel says which model answered and where it runs. The conversation lives in this tab only; closing the tab forgets it.</p>
+
+<div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap">
+
+<!-- 1. Over Today, welcome -->
+<div style="flex:0 0 820px;border:1px solid #e4dccb;border-radius:12px;overflow:hidden;background:#f6f2e7;height:760px;display:flex;flex-direction:column">
+<div class="tb"><span style="flex:1"></span><span class="pill">Synced today</span><span class="pill on">Ask Glen <span class="kbd">G</span></span><span class="pill">Undo</span><span class="pill">Redo</span></div>
+<div style="display:flex;flex:1;min-height:0">
+<div style="flex:1;padding:20px 24px;opacity:.55">
+<h2 style="margin:0 0 4px;font-size:20px">Today</h2>
+<p style="margin:0 0 12px;color:#4c5a54;font-size:14px">The greeting (with Glen waving) is hidden while the panel is open.</p>
+<div style="background:#fffdf8;border:1px solid #e4dccb;border-radius:12px;padding:14px;margin-bottom:12px;height:90px"></div>
+<div style="background:#fffdf8;border:1px solid #e4dccb;border-radius:12px;padding:14px;height:150px"></div>
+</div>
+<div class="panel" style="width:380px;border-radius:0;border-width:0 0 0 1px;box-shadow:none">
+<div class="ph"><strong>Ask Glen</strong><span style="flex:1"></span><button class="btn" aria-label="Close">Close</button></div>
+<div class="body" style="align-items:center;text-align:center">
+<img src="/_blob/c293088b7a72f9f7adbb7ce5a06bc205" alt="Glen the gator, with his books" style="width:96px;height:120px;object-fit:contain">
+<div style="font-size:16px;font-weight:600">What would you like to know?</div>
+<div class="small">I look things up in your own transactions and show where each number came from.</div>
+<div style="display:flex;flex-direction:column;gap:6px;width:100%">
+<span class="ex">How much did I spend on groceries last month?</span>
+<span class="ex">What was my biggest charge this year?</span>
+<span class="ex">Which payees did I pay most often?</span>
+</div>
+<div class="small">Glen is using llama3.1:8b on your network.</div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><div class="in">Ask about your money…</div><button class="btn pri">Ask</button></div>
+</div>
+</div>
+</div>
+
+<!-- 2. Answer with a table, citations and what Glen looked at -->
+<div class="panel" style="min-height:760px">
+<div class="ph"><strong>Ask Glen</strong><span style="flex:1"></span><button class="btn">New conversation</button><button class="btn">Close</button></div>
+<div class="body">
+<div class="me">How much did I spend at coffee shops each month this fall?</div>
+<div class="glen">
+<p style="margin:0 0 8px">Here's coffee by month. The biggest single charge was <strong>$6.40</strong> at Bluebird Coffee.</p>
+<table><tr><th>Month</th><th class="n">Spent</th><th class="n">Visits</th></tr><tr><td>September</td><td class="n">$52.10</td><td class="n">11</td></tr><tr><td>October</td><td class="n">$47.85</td><td class="n">10</td></tr><tr><td>November</td><td class="n">$58.30</td><td class="n">12</td></tr></table>
+<div style="margin-top:8px"><div class="label">Transactions cited</div><span class="chip">Bluebird Coffee · Nov 8 · $6.40</span><span class="chip">Bluebird Coffee · Oct 19 · $5.95</span></div>
+<details style="margin-top:4px"><summary>What Glen looked at</summary>
+<div class="small" style="margin-top:6px;line-height:1.6">Tools that ran: spending_summary (by month), list_transactions.<br>Sent to llama3.1:8b: category names, payee names, bank descriptions, amounts, dates.<br>Never sent: account numbers, bank links, your name.</div></details>
+<div class="small" style="margin-top:6px">Glen is using llama3.1:8b on your network.</div>
+</div>
+<div class="small">The conversation stays when the panel is closed and opened again (and across a reload of the tab); New conversation starts over. Clicking a cited transaction opens its details panel on Transactions. Numbers come from tools that add up exactly, never from the model's own arithmetic.</div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><div class="in">Ask a follow-up…</div><button class="btn pri">Ask</button></div>
+</div>
+
+<!-- 3. Thinking -->
+<div class="panel" style="height:360px">
+<div class="ph"><strong>Ask Glen</strong><span style="flex:1"></span><button class="btn">Close</button></div>
+<div class="body">
+<div class="me">What did I spend at Bluebird Coffee in February?</div>
+<div class="glen"><span class="dots" aria-hidden="true"><span></span><span></span><span></span></span> <span class="small" role="status">Looking up spending_summary…</span></div>
+<div class="small">Each tool step shows as it runs. A slow home model can take a minute; Cancel stops it.</div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><div class="in">Ask about your money…</div><button class="btn">Cancel</button></div>
+</div>
+
+<!-- 4. No model connected -->
+<div class="panel" style="height:420px">
+<div class="ph"><strong>Ask Glen</strong><span style="flex:1"></span><button class="btn">Close</button></div>
+<div class="body" style="align-items:center;text-align:center">
+<img src="/_blob/ea34f1eefe1e4caa18a7936b6425e66e" alt="Glen the gator, puzzled" style="width:96px;height:120px;object-fit:contain">
+<div style="font-size:16px;font-weight:600">I need a model to think with</div>
+<div class="small">Connect a model in Settings → AI, then switch Ask Glen on. A model running at home keeps everything on your network.</div>
+<button class="btn pri">Open Settings → AI</button>
+<div class="small">The same panel says why when Ask Glen is switched off, or when a cloud model hasn't been allowed yet.</div>
+</div>
+</div>
+
+<!-- 5. Not recommended model -->
+<div class="panel" style="height:420px">
+<div class="ph"><strong>Ask Glen</strong><span style="flex:1"></span><button class="btn">Close</button></div>
+<div class="body">
+<div class="warn"><strong>Not recommended.</strong> Your test: 41% right. Small models often miss tool calls, so Ask Glen answers may be incomplete or wrong. Check any number that matters.</div>
+<div class="me">How much did I spend in October?</div>
+<div class="glen">I couldn't find a total for October. Try asking another way.<div class="small" style="margin-top:6px">Glen is using granite4:3b on your network.</div></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><div class="in">Ask about your money…</div><button class="btn pri">Ask</button></div>
+</div>
+
+</div>
+
+<h3 style="margin:28px 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#5f6b66">Rules for this panel</h3>
+<ul style="margin:0 0 0 18px;padding:0;line-height:1.7;font-size:14px;max-width:760px">
+<li>Answers show paragraphs, lists, bold and tables only. Links and images from a model are removed, so a reply can't leak data through an address.</li>
+<li>Glen only reads: no answer changes a transaction. He never gives investment advice.</li>
+<li>Glen is the face, the model is the engine: the model's name and where it runs are always under the answer.</li>
+<li>No Glen picture in the top bar: the entry is the words "Ask Glen" and the G key (free everywhere today; Transactions uses / n j k a c s x d e).</li>
+</ul>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

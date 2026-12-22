@@ -1,0 +1,48 @@
+# apps/server: the HTTP API
+
+Hono routes over the core, sign-in (`src/auth/`), households, `/mcp`, the daily sync. Uses any package except corpus. Clients get data from GET
+routes and change it only through commands. Tests: `pnpm test apps/server`.
+
+Ordinary routes: Sonnet, in small jobs, because `app.ts` doesn't check request bodies yet. **Anything in `src/auth/`, `mcp.ts`'s token check,
+household access or API tokens needs Opus.** Changing a route's path, input or output is an interface change: the web app, the CLI and
+people's scripts depend on it.
+
+## Rules and traps
+
+**Sign-in** (design: `docs/DESIGN.md`, "Signing in")
+- Every `/api` route needs a session, apart from the sign-in routes under `/api/auth` and a bare `/api/health`. A new route is behind it
+  automatically; keep it that way.
+- A Bearer header means the token alone decides: cookies are never read, CSRF is skipped, and it never reaches `/api/auth/*`. So a new
+  `/api/auth` route is session-only automatically. Scopes are `read` < `suggest` < `write`; only hashes are stored.
+- `deleteAccount` is refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`.
+- A new server needs a claim code only if `GMONEY_CLAIM_CODE` is set or the first visit comes from a public address.
+- Passwords (Argon2id through Node's `crypto`) have no strength rule, only advice under the field: it's the user's own data. Plain HTTP at a private or
+  Tailscale address is fine for a password. At a public address the app first shows how to secure it.
+- Recovery codes work like a reset code on the sign-in page. No email anywhere. gmoney never makes a self-signed certificate.
+- Built with `@simplewebauthn/server` on our own tables, not Better Auth.
+
+- **Reset links** (`POST /api/auth/people/:id/reset`): using one removes every way in, so a route under `signed` that
+  waits on something (a hash, a passkey check, the body) and then gives a way in asks `ended(c)` first, and a sign-in
+  checks its password or passkey still exists after verifying it.
+
+**Requests**
+- API commands record `user:<id>` as the actor, or `user:<id>/token:<tid>` for a token.
+- One request is one undoable action, or several share the `x-gmoney-action` header.
+- Each household has its own ledger API. A signed-in browser picks it with the `gmoney_household` cookie (a header is ignored); an API token
+  with the `x-gmoney-household` header, or its default household (a cookie is ignored). A household the user isn't in
+  answers 404, so its existence isn't revealed.
+- **Roles** (`app.ts`): the household app passes `role` on the env, never a header. A write needs member; `OWNER_ONLY` paths
+  need owner on every method; `PERSONAL_WRITES` are open to every role. A new owner-only route goes on the list (or, on the
+  household app's own routes, uses `owned()`). `/mcp` caps a token's scope by role.
+- A cookie naming a household the user isn't in is ignored (their own is served). Someone with no household gets
+  `{ current: null }` from `/api/households` and 404 `no_household` elsewhere. An error message never names a household
+  the reader isn't in: compare a new name only with the caller's own (`newFor` in `households.ts`).
+- **People** (`auth/people.ts`, members routes in `households.ts`): who may do what is checked in core's `Users`, whose
+  errors the household app turns into responses. A new person joins through the setup ticket (`purpose: "invite"`).
+  Wrong names when adding someone, and taken names when
+  joining, have their own rate limit (`nameMiss`). A household whose people are all gone doesn't sync (`isAbandoned`).
+- A household whose migration needs a decision answers 503 `migration_blocked`; the others keep working.
+- `/api/ai` is the only way to change AI settings. Its provider routes act for the signed-in user.
+
+**`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
+`GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.

@@ -1,0 +1,27 @@
+// Bundles the server, CLI and health check into plain JavaScript files in dist/,
+// so the production image needs only Node: no node_modules, no TypeScript runtime.
+import { build } from "esbuild";
+
+const entries = {
+  server: "apps/server/src/index.ts",
+  gmoney: "apps/cli/src/index.ts",
+  healthcheck: "scripts/healthcheck.ts",
+};
+
+await build({
+  entryPoints: entries,
+  outdir: "dist",
+  outExtension: { ".js": ".mjs" },
+  bundle: true,
+  platform: "node",
+  target: "node22",
+  format: "esm",
+  sourcemap: true,
+  legalComments: "external",
+  logLevel: "info",
+  // Release or dev build (see packages/core/src/build.ts): CI passes GMONEY_CHANNEL=release only for the default branch.
+  define: {
+    __GMONEY_CHANNEL__: JSON.stringify(process.env.GMONEY_CHANNEL === "release" ? "release" : "dev"),
+    __GMONEY_COMMIT__: JSON.stringify(process.env.GMONEY_COMMIT ?? ""),
+  },
+});
