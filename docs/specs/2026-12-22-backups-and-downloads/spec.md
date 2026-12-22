@@ -112,7 +112,7 @@ All are of the open household, made when asked for and streamed. Names: `gmoney-
 **gmoney file (`.gmoney`)**: the household's own SQLite database, uncompressed, so any SQLite tool reads it. A copy without `data_sources`, `source_accounts`,
 `ai_providers`, `ai_calls`, `ai_eval_runs` or `ai_eval_results` rows and with every AI feature off, then `VACUUM`, so no deleted secret stays in free pages. A test searches the bytes for the access link and key.
 
-**CSV**: one row per transaction, or one per split part. UTF-8 with a byte order mark, so Excel reads accents.
+**CSV**: all accounts in one file, or the one picked beside it (`?account=<id>`, 404 if it isn't in this household; its name joins the file's name). One row per transaction, or one per split part. UTF-8 with a byte order mark, so Excel reads accents.
 
 `Date, Account, Payee, Category, Memo, Amount, Status, Approved, Transfer account, Bank description, Transaction ID`
 
@@ -152,7 +152,7 @@ The new section uses `docs/agents/ui.md`; the rest of Settings keeps its old loo
 7. Every route by role, by token and for a server owner outside the household; nothing answers with another household's name or id.
 8. An id such as `../users` is 404.
 9. Web: a `restored` event and a lower sequence number both reload; the four views on the boards.
-10. CSV totals equal the account balances, with splits, transfers and a starting balance; formula cells, quotes, line breaks and accents survive.
+10. CSV totals equal the account balances, with splits, transfers and a starting balance; one account's file holds only its rows; formula cells, quotes, line breaks and accents survive.
 11. JSON holds no credential, and a gmoney file opened as a new household has the same rows, balances and history.
 12. A file with a trigger, a damaged file and a file of another kind are refused with nothing left behind.
 
@@ -160,4 +160,4 @@ The new section uses `docs/agents/ui.md`; the rest of Settings keeps its old loo
 
 - **Restore from a backup on the first-run screen** of a new server: the natural next step, but it changes sign-in, so it gets its own spec.
 - Copying backups to cloud storage, and locking a backup with a password (comes with encryption at rest).
-- Excel and QIF files, choosing dates or accounts for a CSV, and restoring a household that has been removed.
+- Excel and QIF files, choosing dates for a CSV, and restoring a household that has been removed.
