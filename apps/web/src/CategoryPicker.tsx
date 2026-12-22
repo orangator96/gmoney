@@ -57,7 +57,7 @@ function NewCategoryStep(p: {
       />
       <ul role="listbox" aria-label="Under">
         {options.map((o, i) => (
-          <li key={o.newParent ? "new" : (o.id ?? "top")} role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === null && !o.newParent ? "new-top" : ""} ${o.newParent ? "new" : ""}`} title={o.full} onMouseEnter={() => setHi(i)} onMouseDown={(e) => {
+          <li key={o.newParent ? "new" : (o.id ?? "top")} role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === null && !o.newParent ? "new-top" : ""} ${o.newParent ? "new" : ""}`} title={o.full} onMouseMove={() => setHi(i)} onMouseDown={(e) => {
             e.preventDefault();
             go(i, { approve: true });
           }}>
