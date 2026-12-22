@@ -1,0 +1,156 @@
+import { q, type Db, type Row } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
+import { shift } from "./match.ts";
+import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
+
+/** The category a new starting balance gets: Ready to Assign for an on-budget account that isn't a card. */
+export function startingBalanceCategory(db: Db, account: Row): string | null {
+  if (!account.on_budget || account.type === "credit") return null;
+  return (q.get(db, "SELECT c.id FROM categories c WHERE c.role = 'ready_to_assign' ORDER BY c.id LIMIT 1")?.id as string | undefined) ?? null;
+}
+
+/**
+ * The first time an account is imported, add a starting balance so the ledger balance equals the bank's:
+ * bank balance minus the posted transactions just imported (pending rows are not in the bank balance).
+ */
+export function ensureStartingBalance(ledger: Ledger, batchId: string, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined) {
+  const db = ledger.db;
+  if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1", accountId)) return;
+  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", accountId) as Row;
+  const amount = bankBalance - posted.s;
+  const acct = ledger.getAccount(accountId)!;
+  const earliest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0", accountId) as Row;
+  // Coverage starts at the earliest of: the requested window, the oldest row imported, the balance's own date.
+  const from = [windowStart, earliest?.d, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
+  const date = shift(from, -1);
+  q.run(db, "UPDATE accounts SET starting_balance_from = ? WHERE id = ?", from, accountId);
+  ledger.insertRow(
+    "transactions",
+    {
+      id: ledger.id(),
+      account_id: accountId,
+      date,
+      amount,
+      payee_id: ledger.ensurePayee("Starting Balance"),
+      category_id: startingBalanceCategory(db, acct),
+      category_source: "system",
+      approved: 1,
+      cleared: "reconciled",
+      is_starting_balance: 1,
+      created_batch_id: batchId,
+      created_at: ledger.now(),
+      updated_at: ledger.now(),
+    },
+    "transaction.starting_balance",
+    { accountId, amount },
+  );
+}
+
+/**
+ * A posted amount appeared or changed on a date the starting balance already covers:
+ * the bank balance it was computed from already included it, so move it out of the starting balance.
+ */
+export function adjustStartingBalance(ledger: Ledger, accountId: string, date: string, delta: number) {
+  if (!delta) return;
+  const sb = q.get(ledger.db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
+  const acct = q.get(ledger.db, "SELECT starting_balance_from FROM accounts WHERE id = ?", accountId);
+  if (!sb || !acct?.starting_balance_from || date >= acct.starting_balance_from) return;
+  const patch: Row = { amount: sb.amount - delta };
+  // The starting balance stays the account's first row: before the oldest transaction, not after it.
+  if (date <= sb.date) patch.date = shift(date, -1);
+  ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { date, delta } });
+}
+
+/**
+ * Put an account's starting balance right from scratch: the amount it was created with (the bank's balance minus
+ * the rows posted then) minus every row from the bank, posted and dated before the bank balance's coverage, that
+ * that amount didn't already count: rows that arrived after it was created, and rows that were pending then and
+ * posted since. A row it counted stays out even if the bank later moves its date earlier. When two rows it counted
+ * turn out to be one (a merged duplicate), the copy that went away is added back (countedCopies). Dated the day before the
+ * account's oldest transaction. Run after anything that removes or splits rows (a merged duplicate, an undone
+ * import, an unmatched record), which the per-row adjustments don't see. Does nothing when it is already right.
+ * Rows typed by hand never count: they were never in a starting balance (see applyBankUpdate). The exception is a
+ * row gmoney added as the other side of a transfer the user marked (markTransfer): dated before the balance's
+ * coverage, that money was already in it. Migration 10
+ * repaired existing data before that rule, except for merged copies; the next recompute of such an account applies it.
+ */
+export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
+  const db = ledger.db;
+  const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
+  const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
+  if (!sb || !from) return;
+  const created = q.get(db, "SELECT seq, data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
+  const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
+  if (typeof base !== "number") return;
+  const before = q.get(
+    db,
+    `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o
+      WHERE o.account_id = ? AND o.deleted = 0 AND o.pending = 0 AND o.is_starting_balance = 0 AND o.date < ?
+        AND ((o.manual = 0 -- a row entered by hand was never in the bank's balance; a later bank match moves nothing
+          AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id)
+          AND ((SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) > ?
+            OR EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.seq > ? AND e.type = 'transaction.bank_updated'
+                        AND json_extract(e.data, '$.after.pending') = 0
+                        AND json_extract(e.data, '$.undo.before.pending') = 1)))
+          -- ...except the other side of a transfer the user marked, which gmoney added: it moved money the balance
+          -- already held (commands.ts, markTransfer)
+          OR (o.manual = 1 AND (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) = ?
+            AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) > ?))`,
+    accountId,
+    from,
+    created!.seq,
+    created!.seq,
+    TRANSFER_SIDE_ADDED,
+    created!.seq,
+  ) as Row;
+  const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
+  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number);
+  const date = shift(oldest && oldest < from ? oldest : from, -1);
+  const patch: Row = {};
+  if (amount !== sb.amount) patch.amount = amount;
+  if (date !== sb.date) patch.date = date;
+  if (!Object.keys(patch).length) return;
+  ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
+}
+
+/**
+ * What a starting balance created at event `seq` counted twice: copies it counted that were merged, since then, into a
+ * row it also counted. Merged into a row that arrived later, that row takes the copy's place, so it isn't one. Nor is
+ * a copy whose record has been split off again: the new row stands in for it.
+ */
+function countedCopies(ledger: Ledger, accountId: string, seq: number): number {
+  const db = ledger.db;
+  const counted = (id: string) =>
+    `((SELECT MIN(e.seq) FROM events e WHERE e.entity_id = ${id}) < :seq
+      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = ${id} AND e.seq > :seq AND e.type = 'transaction.bank_updated'
+                        AND json_extract(e.data, '$.after.pending') = 0 AND json_extract(e.data, '$.undo.before.pending') = 1))`;
+  let copies = db
+    .prepare(
+      `SELECT o.id, o.amount, json_extract(m.data, '$.into') AS into_id FROM transactions o
+         JOIN events m ON m.seq = (SELECT MAX(e.seq) FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged')
+        WHERE o.account_id = :account AND o.deleted = 1 AND o.pending = 0 AND o.is_starting_balance = 0
+          AND m.seq > :seq AND ${counted("o.id")} AND ${counted("json_extract(m.data, '$.into')")}`,
+    )
+    .all({ account: accountId, seq }) as Row[];
+  if (!copies.length) return 0;
+  // Live rows split off since then, each with every row its record has been on. Read from the events, since undoing an
+  // import deletes the record but keeps the row. One dated before the coverage is already taken out as a new row.
+  const split = q.all(
+    db,
+    `SELECT (SELECT json_group_array(json_extract(e.data, '$.undo.before.transaction_id')) FROM events e
+              WHERE e.entity_id = s.entity_id AND e.type = 'record.relinked') AS was_on
+       FROM events s
+       JOIN transactions t ON t.id = json_extract(s.data, '$.after.transaction_id') AND t.deleted = 0 AND t.pending = 0
+       JOIN accounts a ON a.id = t.account_id AND t.date >= a.starting_balance_from
+      WHERE t.account_id = ? AND s.type = 'record.relinked' AND s.seq > ? AND json_extract(s.data, '$.after.match_kind') = 'unmatched'`,
+    accountId,
+    seq,
+  );
+  for (const r of split) {
+    const wasOn = JSON.parse(r.was_on as string) as string[];
+    // The copy's own record, or the kept row's (splitting either one leaves two rows again).
+    const back = copies.find((c) => wasOn.includes(c.id as string)) ?? copies.find((c) => wasOn.includes(c.into_id as string));
+    if (back) copies = copies.filter((c) => c !== back);
+  }
+  return copies.reduce((sum, c) => sum + (c.amount as number), 0);
+}

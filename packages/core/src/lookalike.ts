@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { q, type Db } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { CITY_STARTS, US_STATES, descriptionKey } from "./payee.ts";
-import { PROPOSAL_LIMITS } from "./proposals.ts";
+import { PROPOSAL_LIMITS } from "./types.ts";
 import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 
 /**

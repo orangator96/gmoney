@@ -446,6 +446,7 @@ choice.
 | SQLite through Node's built-in `node:sqlite`, one file per household | Nothing to run beside the app, and backing up, cloning or moving a household between editions is copying one file. |
 | One app of separate modules, not separate services | One thing to install and one transaction per change, while each module can still be understood and changed on its own. |
 | Every change is a command with a version check and an event | Two tabs, a sync or an assistant can't silently overwrite each other, and undo and history come from the same record. |
+| No import loops in the core; a command that runs other commands is handed `run` | A file in a loop can't be read, tested or changed on its own, and passing `run` in keeps one action id without the file importing `commands.ts` again. |
 | The bank owns its fields, the user owns theirs | A sync can run at any time without undoing the user's work, and the bank's original can always be checked. |
 | The other screens follow the sidebar to Tailwind, one at a time, and `styles.css` is deleted at the end | The sidebar trial worked. Order: Transactions, Today, Settings. The look is in `docs/agents/ui.md`. |
 | Menus and dialogs use the browser's own `popover` and `<dialog>` | They bring focus, Escape and layering without a library. |

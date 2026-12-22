@@ -46,6 +46,6 @@ designs the change and reviews it, even when Sonnet writes the code.
 | AI safety (`runner.ts`, `features.ts`, `data-classes.ts`, `scrub.ts`, `location.ts`, `pinned-fetch.ts` in `packages/ai/src`) | Opus | decides consent, limits and what leaves the machine |
 | Sign-in, users, API tokens, providers | Opus | security boundary |
 | Households and migrations | Opus | a mistake can damage the user's file |
-| Ledger, commands, importer and matching, category guesses, undo, history | Opus | money, and 12 files that import each other in a loop |
+| Ledger, commands, importer and matching, category guesses, undo, history | Opus | money |
 
 A feature that crosses modules is cut in two: the core first, then the screen against the finished interface.

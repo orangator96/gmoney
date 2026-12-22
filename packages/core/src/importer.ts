@@ -1,30 +1,17 @@
 import { createHash } from "node:crypto";
-import { q, type Db, type Row } from "./db.ts";
+import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { accountHints, descriptionKey, namesAccount, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
+import { descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
 import { categorize } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
-import { importedHint, reguessTransaction } from "./import-categories.ts";
+import { reguessTransaction } from "./import-categories.ts";
+import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
-import { eventStands } from "./undo.ts";
 import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
+import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
+import { pairTransfers } from "./transfers.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
-
-/** The event that adds a row as the other side of a transfer the user marked (commands.ts, markTransfer). */
-export const TRANSFER_SIDE_ADDED = "transaction.transfer_side_added";
-
-/** Thresholds and windows. Kept together so they can be tuned against the corpus. */
-export const MATCH = {
-  autoScore: 0.85,
-  suggestScore: 0.55,
-  uniqueMargin: 0.1,
-  windowManual: 4,
-  windowPending: 10,
-  windowCrossSource: 3,
-  tipMax: 0.35,
-  transferWindow: 7,
-  transferSuggest: 0.65,
-};
 
 interface Ctx {
   ledger: Ledger;
@@ -108,11 +95,11 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           // to a different moment than those transactions, so it isn't used to set the starting point.
           const hasHistory = !!q.get(ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? LIMIT 1", acct.accountId);
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
-          if (rows.length || (!hasHistory && balanceInWindow)) ensureStartingBalance(ctx, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
+          if (rows.length || (!hasHistory && balanceInWindow)) ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
         }
       }
 
-      pairTransfers(ctx);
+      pairTransfers(ledger, batchId, [...ctx.newTx, ...ctx.changed], summary);
       proposeLookalikes(ctx);
 
       q.run(ledger.db, "UPDATE import_batches SET finished_at = ?, summary = ? WHERE id = ?", ledger.now(), JSON.stringify(summary), batchId);
@@ -154,7 +141,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
         if (fingerprint !== rec.fingerprint) ledger.updateRow("imported_records", rec.id, { fingerprint }, "record.refingerprinted");
         refreshRecord(ctx, { ...rec, fingerprint }, row);
       }
-      pairTransfers(ctx);
+      pairTransfers(ledger, summary.batchId, [...ctx.newTx, ...ctx.changed], summary);
       proposeLookalikes(ctx);
       q.run(ledger.db, "UPDATE import_batches SET finished_at = ?, summary = ? WHERE id = ?", ledger.now(), JSON.stringify(summary), summary.batchId);
       ledger.appendEvent("batch.reapplied", "import_batches", summary.batchId, summary);
@@ -573,7 +560,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
     const wasPosted = !tx.pending;
     const isPosted = !row.pending;
     const delta = (isPosted ? row.amount : 0) - (wasPosted ? tx.amount : 0);
-    adjustStartingBalance(ctx, tx.account_id, row.date, delta);
+    adjustStartingBalance(ctx.ledger, tx.account_id, row.date, delta);
   }
   ctx.changed.add(tx.id);
   ctx.summary.updatedByBank++;
@@ -631,160 +618,8 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   );
   ctx.newTx.push(id);
   ctx.summary.created++;
-  if (!row.pending) adjustStartingBalance(ctx, accountId, row.date, row.amount);
+  if (!row.pending) adjustStartingBalance(ctx.ledger, accountId, row.date, row.amount);
   return id;
-}
-
-/**
- * A posted amount appeared or changed on a date the starting balance already covers:
- * the bank balance it was computed from already included it, so move it out of the starting balance.
- */
-function adjustStartingBalance(ctx: Ctx, accountId: string, date: string, delta: number) {
-  if (!delta) return;
-  const sb = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
-  const acct = q.get(ctx.ledger.db, "SELECT starting_balance_from FROM accounts WHERE id = ?", accountId);
-  if (!sb || !acct?.starting_balance_from || date >= acct.starting_balance_from) return;
-  const patch: Row = { amount: sb.amount - delta };
-  // The starting balance stays the account's first row: before the oldest transaction, not after it.
-  if (date <= sb.date) patch.date = shift(date, -1);
-  ctx.ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { date, delta } });
-}
-
-/**
- * Put an account's starting balance right from scratch: the amount it was created with (the bank's balance minus
- * the rows posted then) minus every row from the bank, posted and dated before the bank balance's coverage, that
- * that amount didn't already count: rows that arrived after it was created, and rows that were pending then and
- * posted since. A row it counted stays out even if the bank later moves its date earlier. When two rows it counted
- * turn out to be one (a merged duplicate), the copy that went away is added back (countedCopies). Dated the day before the
- * account's oldest transaction. Run after anything that removes or splits rows (a merged duplicate, an undone
- * import, an unmatched record), which the per-row adjustments don't see. Does nothing when it is already right.
- * Rows typed by hand never count: they were never in a starting balance (see applyBankUpdate). The exception is a
- * row gmoney added as the other side of a transfer the user marked (markTransfer): dated before the balance's
- * coverage, that money was already in it. Migration 10
- * repaired existing data before that rule, except for merged copies; the next recompute of such an account applies it.
- */
-export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
-  const db = ledger.db;
-  const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
-  const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
-  if (!sb || !from) return;
-  const created = q.get(db, "SELECT seq, data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
-  const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
-  if (typeof base !== "number") return;
-  const before = q.get(
-    db,
-    `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o
-      WHERE o.account_id = ? AND o.deleted = 0 AND o.pending = 0 AND o.is_starting_balance = 0 AND o.date < ?
-        AND ((o.manual = 0 -- a row entered by hand was never in the bank's balance; a later bank match moves nothing
-          AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id)
-          AND ((SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) > ?
-            OR EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.seq > ? AND e.type = 'transaction.bank_updated'
-                        AND json_extract(e.data, '$.after.pending') = 0
-                        AND json_extract(e.data, '$.undo.before.pending') = 1)))
-          -- ...except the other side of a transfer the user marked, which gmoney added: it moved money the balance
-          -- already held (commands.ts, markTransfer)
-          OR (o.manual = 1 AND (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) = ?
-            AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) > ?))`,
-    accountId,
-    from,
-    created!.seq,
-    created!.seq,
-    TRANSFER_SIDE_ADDED,
-    created!.seq,
-  ) as Row;
-  const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
-  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number);
-  const date = shift(oldest && oldest < from ? oldest : from, -1);
-  const patch: Row = {};
-  if (amount !== sb.amount) patch.amount = amount;
-  if (date !== sb.date) patch.date = date;
-  if (!Object.keys(patch).length) return;
-  ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
-}
-
-/** The category a new starting balance gets: Ready to Assign for an on-budget account that isn't a card. */
-export function startingBalanceCategory(db: Db, account: Row): string | null {
-  if (!account.on_budget || account.type === "credit") return null;
-  return (q.get(db, "SELECT c.id FROM categories c WHERE c.role = 'ready_to_assign' ORDER BY c.id LIMIT 1")?.id as string | undefined) ?? null;
-}
-
-/**
- * What a starting balance created at event `seq` counted twice: copies it counted that were merged, since then, into a
- * row it also counted. Merged into a row that arrived later, that row takes the copy's place, so it isn't one. Nor is
- * a copy whose record has been split off again: the new row stands in for it.
- */
-function countedCopies(ledger: Ledger, accountId: string, seq: number): number {
-  const db = ledger.db;
-  const counted = (id: string) =>
-    `((SELECT MIN(e.seq) FROM events e WHERE e.entity_id = ${id}) < :seq
-      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = ${id} AND e.seq > :seq AND e.type = 'transaction.bank_updated'
-                        AND json_extract(e.data, '$.after.pending') = 0 AND json_extract(e.data, '$.undo.before.pending') = 1))`;
-  let copies = db
-    .prepare(
-      `SELECT o.id, o.amount, json_extract(m.data, '$.into') AS into_id FROM transactions o
-         JOIN events m ON m.seq = (SELECT MAX(e.seq) FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged')
-        WHERE o.account_id = :account AND o.deleted = 1 AND o.pending = 0 AND o.is_starting_balance = 0
-          AND m.seq > :seq AND ${counted("o.id")} AND ${counted("json_extract(m.data, '$.into')")}`,
-    )
-    .all({ account: accountId, seq }) as Row[];
-  if (!copies.length) return 0;
-  // Live rows split off since then, each with every row its record has been on. Read from the events, since undoing an
-  // import deletes the record but keeps the row. One dated before the coverage is already taken out as a new row.
-  const split = q.all(
-    db,
-    `SELECT (SELECT json_group_array(json_extract(e.data, '$.undo.before.transaction_id')) FROM events e
-              WHERE e.entity_id = s.entity_id AND e.type = 'record.relinked') AS was_on
-       FROM events s
-       JOIN transactions t ON t.id = json_extract(s.data, '$.after.transaction_id') AND t.deleted = 0 AND t.pending = 0
-       JOIN accounts a ON a.id = t.account_id AND t.date >= a.starting_balance_from
-      WHERE t.account_id = ? AND s.type = 'record.relinked' AND s.seq > ? AND json_extract(s.data, '$.after.match_kind') = 'unmatched'`,
-    accountId,
-    seq,
-  );
-  for (const r of split) {
-    const wasOn = JSON.parse(r.was_on as string) as string[];
-    // The copy's own record, or the kept row's (splitting either one leaves two rows again).
-    const back = copies.find((c) => wasOn.includes(c.id as string)) ?? copies.find((c) => wasOn.includes(c.into_id as string));
-    if (back) copies = copies.filter((c) => c !== back);
-  }
-  return copies.reduce((sum, c) => sum + (c.amount as number), 0);
-}
-
-/**
- * The first time an account is imported, add a starting balance so the ledger balance equals the bank's:
- * bank balance minus the posted transactions just imported (pending rows are not in the bank balance).
- */
-function ensureStartingBalance(ctx: Ctx, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined) {
-  const db = ctx.ledger.db;
-  if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1", accountId)) return;
-  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", accountId) as Row;
-  const amount = bankBalance - posted.s;
-  const acct = ctx.ledger.getAccount(accountId)!;
-  const earliest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0", accountId) as Row;
-  // Coverage starts at the earliest of: the requested window, the oldest row imported, the balance's own date.
-  const from = [windowStart, earliest?.d, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
-  const date = shift(from, -1);
-  q.run(db, "UPDATE accounts SET starting_balance_from = ? WHERE id = ?", from, accountId);
-  ctx.ledger.insertRow(
-    "transactions",
-    {
-      id: ctx.ledger.id(),
-      account_id: accountId,
-      date,
-      amount,
-      payee_id: ctx.ledger.ensurePayee("Starting Balance"),
-      category_id: startingBalanceCategory(db, acct),
-      category_source: "system",
-      approved: 1,
-      cleared: "reconciled",
-      is_starting_balance: 1,
-      created_batch_id: ctx.batchId,
-      created_at: ctx.ledger.now(),
-      updated_at: ctx.ledger.now(),
-    },
-    "transaction.starting_balance",
-    { accountId, amount },
-  );
 }
 
 /**
@@ -925,125 +760,4 @@ function unlink(ctx: Ctx, tx: Row) {
   const peer = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", tx.transfer_peer_id);
   if (peer) ctx.ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
   ctx.ledger.updateRow("transactions", tx.id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
-}
-
-/** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
-function pairTransfers(ctx: Ctx) {
-  const db = ctx.ledger.db;
-  const waiting = q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND transfer_state = 'awaiting'").map((r) => r.id as string);
-  const ids = [...new Set([...ctx.newTx, ...ctx.changed, ...waiting])];
-  for (const id of ids) {
-    const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-    if (!t || t.deleted || t.transfer_peer_id || !["none", "awaiting"].includes(t.transfer_state)) continue;
-    if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) continue;
-    const cands = q.all(
-      db,
-      `SELECT t.*, a.last4 AS acct_last4, a.name AS acct_name FROM transactions t JOIN accounts a ON a.id = t.account_id
-       WHERE t.deleted = 0 AND t.is_starting_balance = 0 AND t.account_id != ? AND t.amount = ? AND t.transfer_peer_id IS NULL
-         AND t.transfer_state IN ('none', 'awaiting') AND t.date BETWEEN ? AND ?`,
-      t.account_id,
-      -t.amount,
-      shift(t.date, -MATCH.transferWindow),
-      shift(t.date, MATCH.transferWindow),
-    );
-    const mine = q.get(db, "SELECT last4, name FROM accounts WHERE id = ?", t.account_id) as Row;
-    const scored = cands
-      .filter((c) => !q.get(db, "SELECT 1 FROM match_suggestions WHERE kind = 'transfer' AND status = 'rejected' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", t.id, c.id, c.id, t.id))
-      .filter((c) => !q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", c.id, c.id))
-      .map((c) => {
-        const reasons: string[] = ["equal and opposite amounts"];
-        const days = Math.abs(dayDiff(t.date, c.date));
-        let score = 0.45 + 0.15 * (1 - days / MATCH.transferWindow);
-        if (t.transfer_like) score += 0.15;
-        if (c.transfer_like) score += 0.15;
-        if (t.transfer_like || c.transfer_like) reasons.push("reads like a transfer");
-        const hintT = accountHints(t.bank_description ?? "");
-        const hintC = accountHints(c.bank_description ?? "");
-        if ((c.acct_last4 && hintT.includes(c.acct_last4)) || (mine?.last4 && hintC.includes(mine.last4))) {
-          score += 0.25;
-          reasons.push("account number in description");
-        }
-        // "Harbor Card Payment" in checking, paying the "Harbor Rewards Card". Only when one side already reads like a
-        // transfer: a card named after a store ("Amazon Visa") would otherwise pair a refund with a purchase.
-        const named =
-          t.transfer_like || c.transfer_like ? (namesAccount(t.bank_description ?? "", c.acct_name) ?? namesAccount(c.bank_description ?? "", mine?.name)) : null;
-        if (named) {
-          score += 0.15;
-          reasons.push(`names the other account (${named.charAt(0)}${named.slice(1).toLowerCase()})`);
-        }
-        const learned =
-          q.get(db, "SELECT 1 FROM transfer_patterns WHERE account_id = ? AND payee_key = ? AND other_account_id = ?", t.account_id, descriptionKey(t.bank_description ?? ""), c.account_id) ||
-          q.get(db, "SELECT 1 FROM transfer_patterns WHERE account_id = ? AND payee_key = ? AND other_account_id = ?", c.account_id, descriptionKey(c.bank_description ?? ""), t.account_id);
-        if (learned) reasons.push("you paired these before");
-        if (days > 0) reasons.push(`${days} day${days > 1 ? "s" : ""} apart`);
-        return { c, score: Math.min(1, score), learned: !!learned, reasons, days };
-      })
-      .sort((a, b) => Number(b.learned) - Number(a.learned) || b.score - a.score || a.days - b.days);
-
-    const best = scored[0];
-    if (best?.learned) {
-      linkTransfer(ctx.ledger, t.id, best.c.id);
-      ctx.summary.transfersAutoLinked++;
-      continue;
-    }
-    if (best && best.score >= MATCH.transferSuggest) {
-      ctx.ledger.insertRow(
-        "match_suggestions",
-        {
-          id: ctx.ledger.id(),
-          kind: "transfer",
-          transaction_id: t.id,
-          other_transaction_id: best.c.id,
-          score: round(best.score),
-          reasons: JSON.stringify(best.reasons),
-          status: "open",
-          batch_id: ctx.batchId,
-          created_at: ctx.ledger.now(),
-        },
-        "suggestion.created",
-      );
-      for (const x of [t, best.c]) if (x.transfer_state !== "suggested") ctx.ledger.updateRow("transactions", x.id, { transfer_state: "suggested" }, "transfer.suggested");
-      ctx.summary.transferSuggestions++;
-      continue;
-    }
-    if (t.transfer_like && t.transfer_state === "none") {
-      if (declinedPayee(ctx, t)) {
-        // Doesn't wait, but stays 'none': it still pairs if its other side does turn up.
-        if (!eventStands(ctx.ledger.db, t.id, "transfer.declined")) {
-          ctx.ledger.appendEvent("transfer.declined", "transactions", t.id, { by_payee: true });
-        }
-        continue;
-      }
-      ctx.ledger.updateRow("transactions", t.id, { transfer_state: "awaiting" }, "transfer.awaiting");
-      ctx.summary.awaitingTransfers++;
-    }
-  }
-}
-
-/** The user said an earlier row of this payee, in this account, wasn't a transfer. */
-function declinedPayee(ctx: Ctx, t: Row): boolean {
-  if (!t.payee_id) return false;
-  return !!q.get(ctx.ledger.db, "SELECT 1 FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state = 'declined' AND id != ? LIMIT 1", t.payee_id, t.account_id, t.id);
-}
-
-/** Link two transactions as the two sides of one transfer. Transfers carry no category. */
-export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
-  for (const [x, y] of [[aId, bId], [bId, aId]]) {
-    ledger.updateRow("transactions", x, { transfer_peer_id: y, transfer_state: "linked", category_id: null, category_source: null, category_confidence: null }, "transaction.transfer_set");
-  }
-  ledger.appendEvent("transfer.linked", "transactions", aId, { a: aId, b: bId });
-}
-
-export function shift(date: string, days: number) {
-  const d = new Date(date + "T12:00:00Z");
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function dayDiff(a: string, b: string) {
-  return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86_400_000);
-}
-
-function round(n: number) {
-  return Math.round(n * 1000) / 1000;
 }

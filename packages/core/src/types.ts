@@ -367,3 +367,19 @@ export interface TransactionDetailData<T> {
   /** true when older history entries were cut (500 kept) */
   historyCut?: boolean;
 }
+
+export const PROPOSAL_LIMITS = {
+  itemsPerCall: 50,
+  openPerOrigin: 200,
+  openPerHousehold: 1000,
+  perOriginPerDay: 500,
+  reasonMax: 280,
+  nameMax: 80,
+  memoMax: 200,
+  partsMin: 2,
+  partsMax: 20,
+  dismissMax: 500,
+  patternMin: 3,
+  patternMax: 100,
+  payeeMax: 100,
+} as const;

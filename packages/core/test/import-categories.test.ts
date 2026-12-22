@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ConflictError, Ledger, buildHistory, openDb, q, type Command, type ImportTx } from "../src/index.ts";
 import { categorize, reguessWaiting } from "../src/categorize.ts";
-import { importedHint } from "../src/import-categories.ts";
+import { importedHint } from "../src/import-hints.ts";
 
 let L: Ledger;
 let chk: string;

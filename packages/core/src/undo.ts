@@ -51,6 +51,11 @@ export function eventStands(db: Db, entityId: string, type: string): boolean {
   return e.type === type || !!JSON.parse(e.data as string).redo;
 }
 
+/** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
+export function payeeSetByUser(ledger: Ledger, id: string): boolean {
+  return eventStands(ledger.db, id, "transaction.payee_set");
+}
+
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 const IGNORED_ON_INSERT = new Set(["version", "updated_at", "api_key_enc"]);
 
