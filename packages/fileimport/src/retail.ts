@@ -1,51 +1,13 @@
 // Order history from a store, as files the user exports (docs/specs/2026-12-16-retail-orders). Amazon is the only
 // store so far. The parser reports what one file says; joining files and earlier imports is the importer's job.
+import type { RetailItem, RetailOrder, RetailRefund } from "@gmoney/core";
 import { parseCsvRows } from "./csv.ts";
 import { decodeText, parseAmount, parseDateAs, sha } from "./values.ts";
 import { looksLikeZip, readZip } from "./zip.ts";
 
-/** All money is whole cents, positive as the store writes it. */
-export interface RetailItem {
-  productRef?: string;
-  name: string;
-  quantity: number;
-  /** Price times quantity, before tax */
-  amount: number;
-  /** With tax, shipping and discounts; null when the source doesn't say */
-  total: number | null;
-  shipDate?: string;
-  /** Items with the same one were shipped, and charged, together */
-  shipmentRef?: string;
-}
+export type { RetailItem, RetailOrder, RetailRefund };
 
-export interface RetailOrder {
-  orderRef: string;
-  date: string;
-  /**
-   * The whole order across every way of paying; null when this file doesn't say. When the gift card amount is unknown
-   * (`giftCard` null), it's what the items add up to.
-   */
-  total: number | null;
-  tax: number | null;
-  shipping: number | null;
-  /** Paid from a gift card balance: 0 none, null used but the file doesn't say how much, or the file doesn't know */
-  giftCard: number | null;
-  refunded: number;
-  digital: boolean;
-  cancelled: boolean;
-  /** The card's last four digits, when the file names exactly one */
-  last4?: string;
-  items: RetailItem[];
-  /** The rows this came from, keeping only the columns read here (no names or addresses) */
-  raw: Record<string, string>[];
-}
-
-export interface RetailRefund {
-  orderRef: string;
-  date: string;
-  amount: number;
-}
-
+/** What one file says, in the core's order types (`@gmoney/core`, retail-orders.ts). */
 export interface RetailFile {
   retailer: "amazon";
   /** Which export it is. `amazon-zip` also covers one CSV taken out of the zip. */

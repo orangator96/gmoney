@@ -13,7 +13,7 @@ interface change.
 
 - **Commands** (`ledger.execute(command, actor, actionId)`) are how a user or an assistant changes a household's data. Bad input
   throws `CommandError`, a stale version `ConflictError` (HTTP 409). A new kind of user change is a new command.
-- **Not commands,** and already there: imports and syncs (`importBatch`, `createDataSource`, `ensureSourceAccount`,
+- **Not commands,** and already there: imports and syncs (`importBatch`, `importRetailOrders`, `createDataSource`, `ensureSourceAccount`,
   `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
   themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
   results (`ai.ts`).
@@ -73,6 +73,14 @@ interface change.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
+
+**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`)
+- Kept beside the ledger: importing changes no transaction. `previewRetailOrders` is `importRetailOrders` rolled back, so
+  they can't disagree.
+- A file knows only part of an order (the extension splits totals and items across two files), so a value a file lacks
+  never replaces a stored one, and items that carry totals are never replaced by items that don't.
+- Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
+- `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows

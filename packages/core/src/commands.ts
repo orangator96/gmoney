@@ -1,4 +1,5 @@
 import { q, type Db, type Row } from "./db.ts";
+import { refuseRetailUndo } from "./retail-orders.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
@@ -642,6 +643,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const batch = q.get(db, "SELECT * FROM import_batches WHERE id = ?", batchId);
   if (!batch) throw new CommandError("Batch not found", "not_found");
   if (batch.undone) throw new CommandError("This import was already undone");
+  refuseRetailUndo(db, batchId);
   const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
   let reverted = 0;
   let kept = 0;
