@@ -36,7 +36,7 @@ type Menu = string | null;
  * Settings → Categories: the tree, any depth, driven from the keyboard (see docs/mockups/Categories.dc.html).
  * Every write is one undoable action; a stale row (409) reloads and says so inline.
  */
-export function Categories({ seq, notify, reload }: { seq: number; notify: Notify; reload: () => Promise<void> }) {
+export function Categories({ seq, notify, reload, highlight }: { seq: number; notify: Notify; reload: () => Promise<void>; /** A category to show: opened up to, scrolled to and selected. */ highlight?: string }) {
   const [list, setList] = useState<Category[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -83,6 +83,17 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
   const nudge = !!seed && list.length > 0 && isUntouchedSeed(list, flattenPaths(seed.tree));
 
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
+  const shownFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!highlight || shownFor.current === highlight || !byId.has(highlight)) return;
+    shownFor.current = highlight;
+    const above = new Set<string>();
+    for (let p = byId.get(highlight)!.parent_id; p; p = byId.get(p)?.parent_id ?? null) above.add(p);
+    setCollapsed((s) => new Set([...s].filter((x) => !above.has(x))));
+    setCursor(highlight);
+    // After the rows it was folded under are drawn.
+    requestAnimationFrame(() => box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "center" }));
+  }, [highlight, byId]);
   const kids = useCallback((parent: string | null) => list.filter((c) => c.parent_id === parent), [list]);
   const shown = useMemo(() => list.filter((c) => {
     for (let p = c.parent_id; p; p = byId.get(p)?.parent_id ?? null) if (collapsed.has(p)) return false;

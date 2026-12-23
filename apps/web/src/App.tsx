@@ -213,7 +213,9 @@ export function App({ joined }: { /** The household just joined by invite, said 
   }, [todaySeq]);
 
   useEffect(() => {
-    reload(true).catch((e) => notify(e.message, "error"));
+    // Back on the list that was left (from a link to Settings, say), the loaded rows stay, so the place is kept.
+    const query = queryNow();
+    reload(!query || JSON.stringify(query) !== listKey.current).catch((e) => notify(e.message, "error"));
   }, [view, search, filters, reload, notify]);
 
   useEffect(() => {
@@ -877,7 +879,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
             hideGlen={askOpen}
           />
         )}
-        {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} />}
+        {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} id={view.id} selectPayee={(id) => navigate({ kind: "settings", section: "payees", id }, { replace: true })} payeeTransactions={(payee) => {
+          setSearch("");
+          setFilters({ ...NO_FILTERS, payees: [payee] });
+          navigate({ kind: "transactions", tab: "all" });
+        }} />}
       </main>
       </NewRowsContext.Provider>
       </div>

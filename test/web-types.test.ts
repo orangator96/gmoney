@@ -28,6 +28,8 @@ describe("web types match the core's", () => {
     fits<web.BulkResult, core.BulkResult>();
     fits<web.SchemeNode, core.SchemeNode>();
     fits<web.CategoryScheme, core.CategoryScheme>();
+    fits<web.PayeeInfo, core.Payee>();
+    fits<web.LookalikePair, core.LookalikePair>();
     fits<web.Household, core.Household>();
     fits<web.MemberRole, core.Role>();
     fits<Omit<web.Member, "you">, core.Member>();

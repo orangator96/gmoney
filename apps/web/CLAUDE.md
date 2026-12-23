@@ -20,6 +20,9 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
   pickers and chips), that is the register's look: a new table uses these rather than drawing its own.
+- `src/payees/` is Settings → Payees (`PayeesView.tsx`, its details and merge dialog), plus the suggestion list every payee
+  field shares (`PayeeOptions.tsx`) and the field a row's and the details' payee is changed in (`PayeeInput.tsx`). The address
+  `/settings/payees/<id>` names the open payee. Hidden payees are never suggested, but typing one's exact name uses it.
 - Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
   is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
 
@@ -89,6 +92,8 @@ Transactions add row, add form, filter popovers and picker still take their look
   The list's Store column shows only once there are two stores.
 - `SplitEditor` picks the editor: a suggested order match whose detail has `byItem` gets `ItemSplit.tsx` (saves
   `splitByItem`), anything else is split by amount.
+- A picker changing a row ends in a way to its Settings page ("Manage payees", "Manage categories"), passed as `manage` to
+  `CategoryPicker`. The bulk bar and the add row don't pass it.
 - A toast's Undo takes an action id, or a function for what isn't an action (an order import).
 
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare

@@ -165,7 +165,7 @@ it("splits a row", async () => {
 it("renames a payee in place and changes the cleared mark", async () => {
   await open();
   fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
-  const box = screen.getByRole("textbox", { name: "Payee" });
+  const box = screen.getByRole("combobox", { name: "Payee" });
   fireEvent.change(box, { target: { value: "Corner Market" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await sent({ type: "setPayee", id: "t1", payee: "Corner Market" });
@@ -182,7 +182,7 @@ it.each([
   rows = rows.map((t) => ({ ...t, bank_description: "CORNER GROCER" }));
   await open();
   fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
-  const box = screen.getByRole("textbox", { name: "Payee" });
+  const box = screen.getByRole("combobox", { name: "Payee" });
   fireEvent.change(box, { target: { value: "Corner Market" } });
   fireEvent.keyDown(box, { key: "Enter" });
   expect(await screen.findByText(text, { selector: ".toast span" })).toBeTruthy();
@@ -192,7 +192,7 @@ const renameFirst = async () => {
   rows = rows.map((t) => ({ ...t, bank_description: "CORNER GROCER" }));
   await open();
   fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
-  const box = screen.getByRole("textbox", { name: "Payee" });
+  const box = screen.getByRole("combobox", { name: "Payee" });
   fireEvent.change(box, { target: { value: "Corner Market" } });
   fireEvent.keyDown(box, { key: "Enter" });
 };
@@ -204,7 +204,7 @@ it("says it shorter on a phone", async () => {
   await open();
   const media = window.matchMedia.bind(window);
   fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
-  const box = screen.getByRole("textbox", { name: "Payee" });
+  const box = screen.getByRole("combobox", { name: "Payee" });
   fireEvent.change(box, { target: { value: "Corner Market" } });
   vi.spyOn(window, "matchMedia").mockImplementation((q) => (q === PHONE ? ({ ...media(q), matches: true } as MediaQueryList) : media(q)));
   fireEvent.keyDown(box, { key: "Enter" });

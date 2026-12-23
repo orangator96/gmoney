@@ -4,6 +4,7 @@ import type { SettingsSection } from "../route.ts";
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "banks", label: "Banks and files" },
   { id: "categories", label: "Categories" },
+  { id: "payees", label: "Payees" },
   { id: "ai", label: "AI" },
   { id: "access", label: "Sign-in and tokens" },
   { id: "households", label: "Households" },

@@ -229,6 +229,8 @@ kbd { display: inline-block; font-family: inherit; font-size: 11px; line-height:
 .picker li.none { color: var(--muted); cursor: default; }
 /* Transfers with the other accounts come after the categories, under their own small heading. */
 .picker li.group { border-top: 1px solid var(--line); margin-top: 4px; padding: 6px 8px 2px; font-size: 11px; color: var(--muted); cursor: default; }
+.picker-manage { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.picker-manage.hi { background: var(--accent-soft); }
 .picker-keys { font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
 button.small { padding: 2px 8px; font-size: 12px; }
 .rule-idea { display: flex; align-items: center; gap: 10px; }
@@ -361,6 +363,7 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .payee-list [role="option"] { padding: 7px 9px; border-radius: 7px; font-size: 14px; cursor: pointer; }
 .payee-list [role="option"].hi { background: var(--accent-soft); }
 .payee-list .muted { font-size: 12px; color: var(--muted); }
+.payee-list [role="option"].apart { border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; margin-top: 4px; }
 .add-amount { display: flex; gap: 4px; }
 .register tr.add-row .add-amount input, .add-amount input { text-align: right; font-variant-numeric: tabular-nums; }
 .add-cat .cat-wrap { position: relative; }

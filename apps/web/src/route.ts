@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import type { TxList } from "./api.ts";
 
-export const SETTINGS_SECTION_IDS = ["banks", "categories", "ai", "access", "households", "people", "backups", "help"] as const;
+export const SETTINGS_SECTION_IDS = ["banks", "categories", "payees", "ai", "access", "households", "people", "backups", "help"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTION_IDS)[number];
 const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 
@@ -15,16 +15,22 @@ export type Route =
   | { kind: "today" }
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
-  | { kind: "settings"; section: SettingsSection };
+  /** `id`: the payee or category to show, on those two sections. */
+  | { kind: "settings"; section: SettingsSection; id?: string };
 
 export type Navigate = (route: Route, opts?: { replace?: boolean }) => void;
+
+const takesId = (s: SettingsSection) => s === "payees" || s === "categories";
 
 /** The tab each Transactions page opens on, which its address leaves out. */
 const defaultTab = (accountId?: string): TxList => (accountId ? "all" : "review");
 
 export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
-  if (r.kind === "settings") return r.section === "banks" ? "/settings" : `/settings/${r.section}`;
+  if (r.kind === "settings") {
+    if (r.section === "banks") return "/settings";
+    return r.id && takesId(r.section) ? `/settings/${r.section}/${encodeURIComponent(r.id)}` : `/settings/${r.section}`;
+  }
   if (r.kind === "orders") return r.tab === "all" ? "/orders" : `/orders/${r.tab}`;
   const base = r.accountId ? `/accounts/${encodeURIComponent(r.accountId)}` : "/transactions";
   return r.tab === defaultTab(r.accountId) ? base : `${base}/${r.tab}`;
@@ -40,7 +46,11 @@ export function parseRoute(pathname: string): Route {
     if (accountId) return { kind: "transactions", accountId, tab: tabOr(third, accountId) };
   }
   if (first === "orders") return { kind: "orders", tab: second === "unmatched" || second === "prices" ? second : "all" };
-  if (first === "settings") return { kind: "settings", section: SETTINGS_SECTION_IDS.find((s) => s === second) ?? "banks" };
+  if (first === "settings") {
+    const section = SETTINGS_SECTION_IDS.find((s) => s === second) ?? "banks";
+    const id = third && takesId(section) ? decoded(third) : null;
+    return id ? { kind: "settings", section, id } : { kind: "settings", section };
+  }
   return { kind: "today" };
 }
 

@@ -7,6 +7,8 @@ export interface TabItem<K extends string> {
   label: string;
   /** Shown after the label. */
   count?: number;
+  /** Say the count when there's nothing, too. */
+  zero?: boolean;
 }
 
 /** Two to four views of the same list: a bordered strip, the chosen one filled. */
@@ -42,7 +44,7 @@ export function Tabs<K extends string>(p: { label: string; items: TabItem<K>[]; 
           className="tw:m-0 tw:flex-none tw:cursor-pointer tw:whitespace-nowrap tw:rounded-md tw:border-0 tw:bg-transparent tw:px-3 tw:py-0 tw:text-sm tw:font-medium tw:text-muted-foreground tw:hover:bg-accent tw:hover:text-foreground tw:aria-selected:bg-primary tw:aria-selected:hover:bg-primary tw:aria-selected:hover:text-primary-foreground tw:aria-selected:font-semibold tw:aria-selected:text-primary-foreground"
         >
           {t.label}
-          {t.count ? <span className="tw:font-normal tw:opacity-80"> {num(t.count)}</span> : null}
+          {t.count || t.zero ? <span className="tw:font-normal tw:opacity-80"> {num(t.count ?? 0)}</span> : null}
         </button>
       ))}
     </div>

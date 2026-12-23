@@ -11,6 +11,7 @@ import { cn } from "../ui/cn.ts";
 import { Kbd } from "../ui/kbd.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { Icon } from "../Icons.tsx";
+import { matchPayees, payeeNamed, PayeeList } from "../payees/PayeeOptions.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { BankMark } from "./ClearedMark.tsx";
 import { SourceMark } from "./SourceMark.tsx";
@@ -65,7 +66,7 @@ export function useAddFields(p: AddFieldsInput) {
 
   const exact = useMemo(() => {
     const name = payee.trim().toLowerCase();
-    return name ? p.payees.find((x) => x.name.toLowerCase() === name) : undefined;
+    return name ? payeeNamed(p.payees, name) : undefined;
   }, [payee, p.payees]);
   // Like on import: money into an on-budget checking, savings or cash account is Ready to Assign; otherwise the payee's default.
   const acct = p.accounts.find((a) => a.id === accountId);
@@ -184,15 +185,8 @@ function PayeeBox({ f, listId }: { f: Fields; listId: string }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const text = f.payee.trim();
-  const matches = useMemo(() => {
-    const t = text.toLowerCase();
-    if (!t) return [];
-    return f.payees
-      .filter((x) => x.name.toLowerCase().includes(t))
-      .sort((a, b) => Number(b.name.toLowerCase().startsWith(t)) - Number(a.name.toLowerCase().startsWith(t)) || b.n - a.n)
-      .slice(0, 6);
-  }, [text, f.payees]);
-  const isNew = !!text && !matches.some((m) => m.name.toLowerCase() === text.toLowerCase());
+  const matches = useMemo(() => matchPayees(f.payees, text), [text, f.payees]);
+  const isNew = !!text && !payeeNamed(f.payees, text);
   const count = matches.length + (isNew ? 1 : 0);
   const shown = open && count > 0;
   useEffect(() => setHi(-1), [f.payee]);
@@ -241,38 +235,24 @@ function PayeeBox({ f, listId }: { f: Fields; listId: string }) {
         }}
       />
       {shown && (
-        <div className="payee-list" role="listbox" id={listId} aria-label="Payees">
-          {matches.map((m, i) => (
-            <div
-              key={m.id}
-              role="option"
-              aria-selected={i === hi}
-              className={i === hi ? "hi" : ""}
-              onMouseEnter={() => setHi(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(i);
-              }}
-            >
-              {m.name}
-              {m.defaultCategoryId && f.categoryName(m.defaultCategoryId) && <span className="muted"> · {f.categoryName(m.defaultCategoryId)!.split(" › ").pop()} last time</span>}
-            </div>
-          ))}
-          {isNew && (
-            <div
-              role="option"
-              aria-selected={hi === matches.length}
-              className={hi === matches.length ? "hi" : ""}
-              onMouseEnter={() => setHi(matches.length)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(matches.length);
-              }}
-            >
-              New payee “{text}”
-            </div>
-          )}
-        </div>
+        <PayeeList
+          id={listId}
+          hi={hi}
+          onHover={setHi}
+          onChoose={choose}
+          options={[
+            ...matches.map((m) => ({
+              key: m.id,
+              body: (
+                <>
+                  {m.name}
+                  {m.defaultCategoryId && f.categoryName(m.defaultCategoryId) && <span className="muted"> · {f.categoryName(m.defaultCategoryId)!.split(" › ").pop()} last time</span>}
+                </>
+              ),
+            })),
+            ...(isNew ? [{ key: "new", body: <>New payee “{text}”</>, apart: false }] : []),
+          ]}
+        />
       )}
     </div>
   );
