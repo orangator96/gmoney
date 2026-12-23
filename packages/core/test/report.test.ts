@@ -241,6 +241,66 @@ describe("the list behind a number", () => {
   });
 });
 
+describe("the detail a chart draws", () => {
+  const detail = (settings: ReportSettings = LAST3) => L.moneyReport(settings, { today: TODAY, detail: true });
+  const sum = (lines: { total: number }[]) => lines.reduce((s, l) => s + l.total, 0);
+  /** A split over two categories, a refund, a row without a payee, an uncategorized deposit from a known payee. */
+  function withExtras() {
+    seed();
+    load(chk, tx("2026-11-11", -1300, "CAFE"), tx("2026-11-12", -600, ""));
+    categorize("CAFE", cat("Dining Out"));
+    L.db.prepare("UPDATE transactions SET payee_id = NULL WHERE id = ?").run(row("").id);
+    const none = row("");
+    run({ type: "categorize", id: none.id, version: none.version, categoryId: cat("Groceries") });
+  }
+
+  it("adds up to each side's total, to each category's and in every interval", () => {
+    withExtras();
+    const r = detail();
+    expect(r.in.uncategorized!.total).not.toBe(0);
+    for (const side of ["in", "out"] as const) {
+      const s = r[side];
+      const all = [...s.payees!, ...(s.uncategorized ? [s.uncategorized] : []), ...s.tracking];
+      expect(sum(all)).toBe(s.total);
+      r.periods.forEach((period, i) => expect(all.reduce((t, l) => t + l.periods![i]!, 0)).toBe(period[side]));
+      for (const c of s.categories) {
+        expect(c.periods!.reduce((a, b) => a + b, 0)).toBe(c.total);
+        const under = subtreeIds(L.db, c.id!);
+        expect(sum(s.categories.filter((x) => under.includes(x.id!)).flatMap((x) => x.payees!))).toBe(c.total);
+      }
+    }
+    expect(r.out.payees!.map((p) => p.name)).toContain("No payee");
+    expect(r.whole).toBeUndefined();
+    expect(report().out.payees).toBeUndefined();
+  });
+
+  it("lists exactly each payee's rows, those without a payee too", () => {
+    withExtras();
+    const r = detail();
+    for (const side of ["in", "out"] as const) {
+      const top = r[side].categories.filter((c) => !c.parentId).map((c) => c.id!);
+      for (const p of r[side].payees!) {
+        const rows = L.listTransactions({ dateFrom: r.from, dateTo: r.to, accountIds: r.accountIds, payeeIds: [p.id ?? "none"], categoryIds: top, counted: side });
+        const parts = rows.flatMap((t) => {
+          const splits = q.all(L.db, "SELECT category_id, amount FROM splits WHERE transaction_id = ?", t.id) as { category_id: string; amount: number }[];
+          return splits.length ? splits : [{ category_id: t.category_id!, amount: t.amount }];
+        });
+        const listed = parts.filter((x) => x.category_id && (x.category_id === rta()) === (side === "in")).reduce((s, x) => s + x.amount, 0);
+        expect(side === "in" ? listed : -listed, p.name).toBe(p.total);
+      }
+    }
+  });
+
+  it("gives the whole report's totals beside a chosen category, whose payees are its total", () => {
+    withExtras();
+    const whole = detail();
+    const r = detail({ ...LAST3, categoryId: cat("Dining Out") });
+    expect(r.whole).toEqual({ in: whole.totals.in, out: whole.totals.out });
+    expect(sum(r.out.payees!)).toBe(r.out.total);
+    expect(r.counted).toBe(report({ ...LAST3, categoryId: cat("Dining Out") }).counted);
+  });
+});
+
 describe("a report's category", () => {
   it("keeps only its parts and those below, and refuses an unknown one", () => {
     seed();

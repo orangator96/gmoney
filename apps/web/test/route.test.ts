@@ -26,6 +26,7 @@ describe("a report's address", () => {
     ["/reports/in-and-out?dates=year-to-date", { kind: "report", settings: { dates: "year-to-date" } }],
     ["/reports/in-and-out?dates=2026-07-01..2026-09-15&accounts=all", { kind: "report", settings: { dates: { from: "2026-07-01", to: "2026-09-15" }, accounts: "all" } }],
     ["/reports/in-and-out?by=month&category=c-1", { kind: "report", settings: { by: "month", categoryId: "c-1" } }],
+    ["/reports/in-and-out?category=c-1&payees=1&chart=spending&view=ring", { kind: "report", settings: { categoryId: "c-1", payees: true, chart: "spending" }, view: "ring" }],
     ["/reports/in-and-out?accounts=a-1,a-2&by=2-weeks", { kind: "report", settings: { accounts: ["a-1", "a-2"], by: "2-weeks" } }],
   ])("%s is one page, both ways", (path, route) => {
     expect(parseRoute(path)).toEqual(route);

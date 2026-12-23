@@ -262,6 +262,10 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 (this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
 
+A ring beside the bars shows money out by category. Press a slice to go inside a category, down to its payees;
+**All categories** comes back out. The arrow in the ring's corner opens it large, where **Payees** adds each category's
+payees around it.
+
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
 the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. Tiles and the report's last

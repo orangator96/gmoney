@@ -13,8 +13,8 @@ export interface ReportSettingsStore {
 }
 
 const MAX_TILES = 12;
-const REPORTS = ["in-and-out"];
-const VISUALS = ["bars", "over-time", "running-total"];
+/** Each report and how its tile can be drawn. */
+const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"] };
 const WIDTHS = ["quarter", "half", "full"];
 
 const bad = (message: string) => new CommandError(message, "bad_query");
@@ -24,23 +24,40 @@ const text = (v: unknown, max = 100) => typeof v === "string" && v.length > 0 &&
 /** A report's settings as sent, held to what the report's own route takes. */
 function settings(value: unknown): ReportSettings {
   if (!isObject(value)) throw bad("A report's settings must be an object");
-  const { dates, accounts, by, categoryId } = value;
+  const { dates, accounts, by, categoryId, payees, chart } = value;
   const list = Array.isArray(accounts) && accounts.every((a) => text(a) && !(a as string).includes(","));
   if (accounts !== undefined && !list && !["on-budget", "all", "tracking"].includes(accounts as string)) throw bad("accounts must be a preset or a list of ids");
   if (by !== undefined && !(BY_CHOICES as readonly string[]).includes(by as string)) throw bad(`by must be ${BY_CHOICES.join(", ")}`);
   if (dates !== undefined && typeof dates !== "string" && !(isObject(dates) && text(dates.from) && text(dates.to))) throw bad("dates must be a preset or { from, to }");
   if (categoryId !== undefined && !text(categoryId)) throw bad("categoryId must be a category's id");
+  // Off is left out, so only the other value is sent.
+  if (payees !== undefined && typeof payees !== "boolean") throw bad("payees must be true or false");
+  if (chart !== undefined && chart !== "spending") throw bad("chart must be spending");
   return parseReportSettings({
     dates: isObject(dates) ? `${dates.from as string}..${dates.to as string}` : (dates as string | undefined),
     accounts: list ? (accounts as string[]).join(",") : (accounts as string | undefined),
     by: by as string | undefined,
     category: categoryId as string | undefined,
+    payees: payees ? "1" : undefined,
+    chart: chart as string | undefined,
   });
 }
 
+/** What the sidebar's Reports opens never starts inside a category: every report opens on the top-level ones. */
+function lastSettings(value: unknown): ReportSettings {
+  const { categoryId: _, ...rest } = settings(value);
+  return rest;
+}
+
+/** How a tile is drawn is its visual's to say, and it has no room for payees. */
+function tileSettings(value: unknown): ReportSettings {
+  const { payees: _, chart: __, ...rest } = settings(value);
+  return rest;
+}
+
 function tile(t: unknown) {
-  if (!isObject(t) || !text(t.id) || !REPORTS.includes(t.report as string) || !VISUALS.includes(t.visual as string) || !WIDTHS.includes(t.width as string)) throw bad("A tile needs an id, a report, a visual and a width");
-  return { id: t.id as string, report: t.report as string, settings: settings(t.settings), visual: t.visual as string, width: t.width as string };
+  if (!isObject(t) || !text(t.id) || !Object.hasOwn(VISUALS, t.report as string) || !VISUALS[t.report as string]!.includes(t.visual as string) || !WIDTHS.includes(t.width as string)) throw bad("A tile needs an id, a report, a visual and a width");
+  return { id: t.id as string, report: t.report as string, settings: tileSettings(t.settings), visual: t.visual as string, width: t.width as string };
 }
 
 function tiles(value: unknown) {
@@ -91,7 +108,7 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
     const { userId, token } = person(c.env);
     if (token) return c.json(refused, 403);
     const saved = (userId && store?.get(userId)) || { last: null, tiles: null };
-    return c.json({ for: owner(userId), last: kept(saved.last, settings), tiles: storedTiles(saved.tiles)?.readable ?? null });
+    return c.json({ for: owner(userId), last: kept(saved.last, lastSettings), tiles: storedTiles(saved.tiles)?.readable ?? null });
   });
 
   api.put("/reports/settings", async (c) => {
@@ -100,7 +117,7 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
     const body = (await c.req.json().catch(() => null)) as unknown;
     if (!isObject(body)) throw bad("Send what changed: last, tiles, or both");
     if (body.for !== owner(userId)) return c.json({ error: "You've since changed household or who is signed in, so this wasn't saved.", code: "conflict" }, 409);
-    const last = body.last === undefined ? undefined : settings(body.last);
+    const last = body.last === undefined ? undefined : lastSettings(body.last);
     const sent = body.tiles === undefined ? undefined : tiles(body.tiles);
     if (!userId || !store) return c.json({ ok: true });
     const unread = sent ? (storedTiles(store.get(userId).tiles)?.unread ?? []) : [];
