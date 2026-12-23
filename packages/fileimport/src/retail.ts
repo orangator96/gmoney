@@ -96,6 +96,8 @@ interface Table {
 const MAX_LINES = 200_000;
 const MAX_CELLS = 3_000_000;
 const MAX_SKIPPED = 100;
+/** The core's limit on an amount. */
+const MAX_CENTS = 100_000_000_000;
 // An order file is read whole into memory, so its size and each cell's are held far below what a bank export may be.
 const MAX_CHARS = 30 * 1024 * 1024;
 const MAX_CELL = 20_000;
@@ -324,6 +326,9 @@ function wrongSums({ order, receipt, subtotal, payments }: CostcoCopy): string |
   const total = order.total!;
   const items = order.items.reduce((s, i) => s + i.amount!, 0);
   if (total <= 0) return "This copy's total isn't above zero";
+  // Everything the core would refuse has to be refused here, since it keeps the payments of an order it doesn't have.
+  const amounts = [total, order.cardTotal!, order.giftCard!, order.tax!, order.shipping ?? 0, ...order.items.map((i) => i.amount!)];
+  if (amounts.some((a) => a < 0 || a > MAX_CENTS) || order.items.some((i) => i.quantity < 1) || payments.some((p) => p >= 0)) return "This copy has an amount that can't be right, so nothing was added";
   if (items !== subtotal || (receipt && subtotal + order.tax! !== total) || order.cardTotal! + order.giftCard! > total) return "This copy doesn't add up, so nothing was added";
   if (receipt && order.tax && !order.items.some((i) => i.spread)) return "This receipt has tax but no taxed item";
   if (payments.length && payments.reduce((s, p) => s - p, 0) !== order.cardTotal) return "This receipt's card payments don't add up, so nothing was added";
@@ -348,12 +353,6 @@ function costcoPasted(table: Table, out: RetailFile) {
         const number = get("order").trim();
         const receipt = !number;
         const ref = receipt ? `W${sha([date, ...["whse", "trm", "trn"].map((c) => required(get(c).trim() || null, "receipt's number"))].join("|"))}` : required(/^\d{6,20}$/.test(number) ? number : null, "order number");
-        // The same one twice would count its payments twice.
-        if (refs.has(ref)) {
-          skip(row, "This copy holds one order twice");
-          continue;
-        }
-        refs.add(ref);
         const order = emptyOrder(ref, date);
         order.total = required(money(get("total")), "total");
         order.cardTotal = receipt ? required(money(get("cardtotal")), "card total") : order.total;
@@ -394,6 +393,12 @@ function costcoPasted(table: Table, out: RetailFile) {
     }
     // A receipt's tax is shared over its taxed items; an online order's tax, shipping and discounts over all of them.
     order.spread = receipt ? order.tax! : order.total! - copy.subtotal;
+    // The same one twice would count its payments twice.
+    if (refs.has(order.orderRef)) {
+      skip(row, "This copy holds one order twice");
+      continue;
+    }
+    refs.add(order.orderRef);
     out.orders.push(order);
     for (const amount of copy.payments) out.entries.push({ orderRef: order.orderRef, date: order.date, amount, paidWith: "card" });
   }

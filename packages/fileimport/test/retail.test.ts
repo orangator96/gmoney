@@ -323,6 +323,10 @@ describe("the rows of a pasted Costco copy", () => {
       [receipt(good), line("1", "30.00"), card("-20.00"), card("-5.00")],
       [receipt({ ...good, subtotal: "0.00", total: "0.00", cardtotal: "0.00" }), line("1", "0.00")],
       [receipt({ ...good, order: "1100000001" }), line("1", "20.00")],
+      [receipt(good), line("1", "40.00"), line("2", "-10.00"), card("-20.00"), card("-10.00")],
+      [receipt({ ...good, subtotal: "31.00", tax: "-1.00" }), line("1", "31.00"), card("-20.00"), card("-10.00")],
+      [receipt(good), line("1", "30.00"), card("-40.00"), card("10.00")],
+      [receipt(good), line("1", "30.00", { quantity: "0" }), card("-30.00")],
     ];
     for (const rows of wrong) {
       const ledger = new Ledger(openDb(":memory:"));

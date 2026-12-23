@@ -25,7 +25,7 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 
 **`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports, and the
 rows of pasted pages (`source: "paste"`, one CSV the browser writes; `PASTE_COLUMNS` in `retail.ts` is the contract).
-  A `store` column says whose (blank is Amazon); Costco's copies add `COSTCO_COLUMNS`. One CSV, and one upload, holds one
+  A `store` column says whose (blank is Amazon); Costco's copies add `store`, `whse`, `trm`, `trn`, `subtotal` and `taxed`. One CSV, and one upload, holds one
   store. A third store is an entry in the core's `RETAILERS`, a `store` value and a reader here.
 - A Costco receipt's order number is `W` and a hash of its date, warehouse, register and transaction number. Those are
   never kept, in `raw` or anywhere: together they may be what the receipt's barcode holds. A copy that doesn't add up is
