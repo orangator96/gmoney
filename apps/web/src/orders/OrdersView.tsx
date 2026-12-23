@@ -10,6 +10,7 @@ import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFil
 import { Icon } from "../Icons.tsx";
 import { MID, PHONE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
+import { orderLabel, storeName } from "./stores.ts";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { TH } from "../table/cells.ts";
 import { FilterDialog } from "../table/FilterDialog.tsx";
@@ -27,18 +28,20 @@ const SHORTCUTS: ShortcutList = [
   [["?"], "Shortcuts", false],
 ];
 
-type Column = "date" | "order" | "items" | "total" | "charge";
-const TITLES: Record<Column, string> = { date: "Date", order: "Order", items: "Items", total: "Total", charge: "Card charge" };
+type Column = "date" | "store" | "order" | "items" | "total" | "charge";
+const TITLES: Record<Column, string> = { date: "Date", store: "Store", order: "Order", items: "Items", total: "Total", charge: "Card charge" };
 
 interface OrderFilters {
   date: ColumnFilters["date"];
+  store: string[];
+  /** By `orderLabel` */
   order: string[];
   items: string[];
   total: ColumnFilters["amount"];
   charge: "matched" | "none" | null;
 }
-const NONE: OrderFilters = { date: null, order: [], items: [], total: null, charge: null };
-const isOn = (f: OrderFilters, c: Column) => (c === "order" || c === "items" ? f[c].length > 0 : !!f[c]);
+const NONE: OrderFilters = { date: null, store: [], order: [], items: [], total: null, charge: null };
+const isOn = (f: OrderFilters, c: Column) => (c === "store" || c === "order" || c === "items" ? f[c].length > 0 : !!f[c]);
 
 const itemNames = (o: OrderListing) => o.items.map((i) => i.name);
 
@@ -48,7 +51,8 @@ function passes(o: OrderListing, f: OrderFilters, except?: Column): boolean {
     const { dateFrom, dateTo } = dateRange(f.date);
     if ((dateFrom && o.date < dateFrom) || (dateTo && o.date > dateTo)) return false;
   }
-  if (except !== "order" && f.order.length && !f.order.includes(o.orderRef)) return false;
+  if (except !== "store" && f.store.length && !f.store.includes(storeName(o.retailer))) return false;
+  if (except !== "order" && f.order.length && !f.order.includes(orderLabel(o))) return false;
   if (except !== "items" && f.items.length && !itemNames(o).some((n) => f.items.includes(n))) return false;
   if (except !== "total" && f.total) {
     const { min, max } = f.total;
@@ -70,7 +74,7 @@ function amountSearch(text: string): ((cents: number, signed: boolean) => boolea
 }
 
 function found(o: OrderListing, text: string): boolean {
-  if (!text || [o.orderRef, ...itemNames(o)].some((s) => s.toLowerCase().includes(text))) return true;
+  if (!text || [orderLabel(o), ...itemNames(o)].some((s) => s.toLowerCase().includes(text))) return true;
   const amount = amountSearch(text);
   return !!amount && ((o.total !== null && amount(o.total, false)) || o.charges.some((c) => amount(c.amount, true)));
 }
@@ -128,8 +132,10 @@ export function OrdersView(p: {
   // Copying a page is a computer job, so nothing about it is offered on a phone.
   const unpriced = useMemo(() => (phone ? [] : all.filter((o) => o.needsPrices)), [all, phone]);
   const tab = p.tab === "prices" && !unpriced.length ? "all" : p.tab;
+  // The Store column says something only once there are two.
+  const twoStores = new Set(all.map((o) => o.retailer)).size > 1;
   /** Amazon's list of payments may match one of these: an order a few days old that nothing has matched or listed. */
-  const listWouldHelp = !phone && unmatched.some((o) => !o.hasEntries && o.date < daysAgo(5));
+  const listWouldHelp = !phone && unmatched.some((o) => o.retailer === "amazon" && !o.hasEntries && o.date < daysAgo(5));
   const search = text.trim().toLowerCase();
   const searched = useMemo(() => (tab === "all" ? all : tab === "prices" ? unpriced : unmatched).filter((o) => found(o, search)), [tab, all, unpriced, unmatched, search]);
   const rows = useMemo(() => searched.filter((o) => passes(o, filters)), [searched, filters]);
@@ -137,10 +143,10 @@ export function OrdersView(p: {
   const matching = !!search || rows.length !== searched.length;
 
   /** A column's values with how many orders have each, within the search and the other filters. */
-  const counts = (column: "order" | "items") => async () => {
+  const counts = (column: "store" | "order" | "items") => async () => {
     const n = new Map<string, number>();
     for (const o of searched.filter((x) => passes(x, filters, column)))
-      for (const v of new Set(column === "order" ? [o.orderRef] : itemNames(o))) n.set(v, (n.get(v) ?? 0) + 1);
+      for (const v of new Set(column === "store" ? [storeName(o.retailer)] : column === "order" ? [orderLabel(o)] : itemNames(o))) n.set(v, (n.get(v) ?? 0) + 1);
     return [...n].map(([id, count]) => ({ id, n: count }));
   };
 
@@ -159,7 +165,7 @@ export function OrdersView(p: {
       default:
         return (
           <OptionsFilter
-            noun={column === "order" ? "order" : "item"}
+            noun={column === "items" ? "item" : column}
             load={counts(column)}
             selected={filters[column].map((v) => ({ id: v, label: v }))}
             items={(f) => f.map((o) => ({ id: o.id, label: o.id }))}
@@ -174,7 +180,7 @@ export function OrdersView(p: {
     .filter((c) => isOn(filters, c))
     .map((c) => ({ key: TITLES[c].toLowerCase(), label: `${TITLES[c]}: ${chipText(filters, c)}`, remove: () => setFilters((f) => ({ ...f, [c]: NONE[c] })) }));
 
-  const columns: Column[] = compact && !phone ? ["date", "order", "items", "total", "charge"] : ["date", "items", "total", "charge"];
+  const columns: Column[] = ["date", ...(twoStores ? (["store"] as const) : []), ...(compact && !phone ? (["order"] as const) : []), "items", "total", "charge"];
   const phoneSearch = { label: "Search orders", searchBox, open: searchOpen || !!search, setOpen: setSearchOpen, text, setText, onSearch: setText };
   const count = (
     <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
@@ -255,8 +261,11 @@ export function OrdersView(p: {
                   <span className="tw:tabular-nums">{o.total !== null && money(o.total)}</span>
                 </div>
                 <div className="tw:flex tw:justify-between tw:gap-2">
-                  <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">{showDate(o.date)}</span>
-                  <OrderLink url={o.url} orderRef={o.orderRef} />
+                  <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+                    {showDate(o.date)}
+                    {twoStores && ` · ${storeName(o.retailer)}`}
+                  </span>
+                  {!o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                 </div>
                 {o.charges.length ? (
                   [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className="tw:min-h-11 tw:justify-between" />)
@@ -288,14 +297,15 @@ export function OrdersView(p: {
               return (
                 <tr key={o.id} ref={window_.virt.measureElement} data-index={v.index}>
                   <td className={cn(td, "tw:pl-4 tw:text-muted-foreground tw:tabular-nums")}>{showDate(o.date)}</td>
+                  {twoStores && <td className={cn(td, "tw:truncate")}>{storeName(o.retailer)}</td>}
                   {compact && (
                     <td className={td}>
-                      <OrderLink url={o.url} orderRef={o.orderRef} className={narrow ? undefined : "tw:text-sm"} />
+                      <OrderLink url={o.url} orderRef={orderLabel(o)} className={narrow ? undefined : "tw:text-sm"} />
                     </td>
                   )}
                   <td className={td}>
                     <div className="tw:truncate" title={itemNames(o).join("\n")}>{itemNames(o).join(" · ")}</div>
-                    {!compact && <OrderLink url={o.url} orderRef={o.orderRef} />}
+                    {!compact && !o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                   </td>
                   <td className={cn(td, "tw:text-right tw:tabular-nums")}>{o.total !== null && money(o.total)}</td>
                   <td className={cn(td, !narrow && "tw:pl-6")}>
@@ -330,9 +340,9 @@ export function OrdersView(p: {
 /** The day `n` days before today, as YYYY-MM-DD. */
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-const WIDTHS: Record<Column, number | undefined> = { date: 128, order: 224, items: undefined, total: 110, charge: 296 };
+const WIDTHS: Record<Column, number | undefined> = { date: 128, store: 92, order: 224, items: undefined, total: 110, charge: 296 };
 /** Under 1280px wide, so that the items keep some room. */
-const NARROW: typeof WIDTHS = { date: 100, order: 184, items: undefined, total: 80, charge: 200 };
+const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 200 };
 
 /** A card charge: its date and amount, and the way to its transaction. */
 function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: string) => void; className?: string }) {
@@ -345,7 +355,7 @@ function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: s
 }
 
 function chipText(f: OrderFilters, c: Column): string {
-  if (c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");
+  if (c === "store" || c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");
   if (c === "charge") return f.charge === "matched" ? "Matched" : "No match";
   if (c === "date") return dateText(f.date!);
   const { min, max } = f.total!;

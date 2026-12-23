@@ -47,7 +47,7 @@ describe("receipts", () => {
     const { l, load } = setup();
     load([receipt("W1", [item("Oil", 1599), item("Towel", 1999, true), item("Battery", 1499, true)], 287)]);
     expect(totals(l)).toEqual([["Oil", 1599], ["Towel", 2163], ["Battery", 1622]]);
-    expect(listRetailOrders(l.db)[0]).toMatchObject({ total: 5384, url: null, receipt: true });
+    expect(listRetailOrders(l.db)[0]).toMatchObject({ total: 5384, url: null, receipt: true, tax: 287 });
   });
 
   it("shares a negative amount, and refuses items that don't add up to the total", () => {

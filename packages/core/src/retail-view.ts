@@ -37,6 +37,8 @@ export interface RetailOrderSummary {
   date: string;
   /** The whole order across every way of paying; null when unknown */
   total: number | null;
+  /** Sales tax, shown under a receipt's items, whose own prices are before it; null when unknown */
+  tax: number | null;
 }
 
 /** One item of a suggested charge, for filing it item by item. */
@@ -85,7 +87,7 @@ function wholeTotal(db: Db, o: Row): number | null {
 
 function summary(db: Db, o: Row): RetailOrderSummary {
   const store = isRetailer(o.retailer) ? RETAILERS[o.retailer] : undefined;
-  return { id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: store?.url(o.order_ref) ?? null, receipt: !!store?.receipt(o.order_ref), date: o.date, total: wholeTotal(db, o) };
+  return { id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: store?.url(o.order_ref) ?? null, receipt: !!store?.receipt(o.order_ref), date: o.date, total: wholeTotal(db, o), tax: o.tax ?? null };
 }
 
 const itemView = (i: Row): RetailOrderItem => ({ name: i.name, quantity: i.quantity, amount: i.amount });

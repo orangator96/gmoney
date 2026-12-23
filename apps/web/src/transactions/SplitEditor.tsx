@@ -1,13 +1,45 @@
-import { useState } from "react";
-import { categoryLabel as pathOf, money, parseMoney, shortCategoryLabel, type Category, type ReviewProposal, type Tx } from "../api.ts";
+import { useEffect, useState } from "react";
+import { api, categoryLabel as pathOf, money, parseMoney, shortCategoryLabel, type Category, type ReviewProposal, type TransactionOrder, type Tx } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import { newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
+import { ItemSplit } from "./ItemSplit.tsx";
+import { categoryMaker } from "./newCategory.ts";
 import type { Batch } from "./types.ts";
 
 /** `memo`: what the part paid for, when an order said; the editor shows it and saves it back. */
 type SplitPart = { categoryId: string; amount: string; memo?: string | null; create?: NewCategory };
 
-export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx; proposal?: ReviewProposal; categories: Category[]; batch: Batch; onDone: () => void }) {
+interface Props {
+  t: Tx;
+  proposal?: ReviewProposal;
+  categories: Category[];
+  batch: Batch;
+  onDone: () => void;
+}
+
+/** A row whose order match is only suggested can be filed item by item; anything else is split by amount. */
+export function SplitEditor(p: Props) {
+  const suggested = !!p.t.store_order?.suggested && !p.t.splits.length;
+  // undefined while it's being asked for
+  const [order, setOrder] = useState<TransactionOrder | null | undefined>(suggested ? undefined : null);
+  const [byAmount, setByAmount] = useState(false);
+  useEffect(() => {
+    if (!suggested) return;
+    let live = true;
+    api.transactionDetail(p.t.id).then(
+      (d) => live && setOrder(d.order ?? null),
+      () => live && setOrder(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [p.t.id, p.t.version, suggested]);
+  if (order === undefined) return <div className="split tw:text-muted-foreground">Loading…</div>;
+  if (order?.byItem && !byAmount) return <ItemSplit key={`${order.chargeId}:${order.version}:${p.t.version}`} t={p.t} order={order} categories={p.categories} batch={p.batch} byAmount={() => setByAmount(true)} onDone={p.onDone} />;
+  return <AmountSplit {...p} />;
+}
+
+function AmountSplit({ t, proposal, categories, batch, onDone }: Props) {
   const sign = t.amount < 0 ? -1 : 1;
   const initial: SplitPart[] = t.splits.length
     ? t.splits.map((s) => ({ categoryId: s.category_id ?? "", amount: (Math.abs(s.amount) / 100).toFixed(2), memo: s.memo }))
@@ -26,22 +58,11 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
   const save = async () => {
     // New categories made in a part are created and used as one action, so one undo takes both back.
     await batch(async (exec) => {
-      const made = new Map<string, string>();
+      const make = categoryMaker(exec);
       const splits: { categoryId: string | null; amount: number; memo?: string }[] = [];
       for (const [i, p] of parts.entries()) {
         let categoryId: string | null = p.categoryId || null;
-        if (p.create) {
-          const create = p.create;
-          const parentKey = `${create.parentId}|${create.newParent?.toLowerCase() ?? ""}`;
-          const key = `${parentKey}|${create.name.toLowerCase()}`;
-          if (!made.has(key)) {
-            // Two parts may share one new parent: make it once.
-            const parentId = create.newParent ? (made.get(parentKey) ?? (await exec({ type: "createCategory", parentId: create.parentId, name: create.newParent })).id) : create.parentId;
-            if (create.newParent) made.set(parentKey, parentId!);
-            made.set(key, (await exec({ type: "createCategory", parentId, name: create.name })).id);
-          }
-          categoryId = made.get(key)!;
-        }
+        if (p.create) categoryId = await make(p.create);
         splits.push({ categoryId, amount: cents[i]! * sign, ...(p.memo ? { memo: p.memo } : {}) });
       }
       await exec({ type: "split", id: t.id, version: t.version, splits });
