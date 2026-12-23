@@ -174,7 +174,19 @@ describe("a bank's spelled-out ACH entry", () => {
 
   it("names the payee from what comes before the labels, and reads as a transfer", () => {
     sync({ ...tx(description), raw: { type: "OTHER", name: "Withdrawal ACMEBK CK WEBXFR", memo } });
-    expect(name(description)).toBe("Withdrawal Acmebk Ck Webxfr");
+    expect(name(description)).toBe("Acmebk Ck Webxfr");
     expect(row(description).transfer_like).toBeTruthy();
+  });
+
+  const payment = (service: string) => `Withdrawal ${service} TYPE: PAYMENT ID: 5544332211 CO: ${service} NAME: JORDAN LEE Entry Class Code: WEB ACH Trace Number: 000999888777666`;
+
+  it("names a payment by the service when that is the only name, and the memo makes it no transfer", () => {
+    sync(tx(payment("PAYPAL")), tx(payment("VENMO")));
+    expect([name(payment("PAYPAL")), name(payment("VENMO"))]).toEqual(["Paypal", "Venmo"]);
+    expect(row(payment("PAYPAL")).transfer_like).toBeFalsy();
+  });
+
+  it("keeps a source's payee that is that service", () => {
+    expect(bankPayeeName({ description: payment("VENMO"), amount: -2000, raw: { payee: "Venmo" } })).toBe("Venmo");
   });
 });

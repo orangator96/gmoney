@@ -81,7 +81,9 @@ const BILLING_PHRASES = ["ONLINE PAYMENT", "ONLINE PMT", "BILL PAYMENT", "BILL P
 function beforeAchLabels(description: string): string {
   const labels = [...(description || "").matchAll(/\s+(TYPE|CO|NAME|ENTRY CLASS CODE|ACH TRACE NUMBER):/gi)];
   const head = labels.length >= 2 ? description.slice(0, labels[0].index).trim() : "";
-  return head || description;
+  if (!head) return description;
+  // "Withdrawal" or "Deposit" in front of the company only says which way the money went.
+  return head.replace(/^(WITHDRAWAL|DEPOSIT)\s+/i, "");
 }
 
 /** First words of two-word city names ("SAN FRANCISCO", "LOS ANGELES", "ST LOUIS"), left behind when the key drops "City ST". */
@@ -134,7 +136,8 @@ const SERVICE_ANY = new RegExp(`\\b(${SERVICE})\\b`, "g");
 const plainWords = (s: string) => s.toUpperCase().replace(/['’]/g, "").split(/[^A-Z0-9&]+/).filter((w) => w && !/^\d+$/.test(w));
 
 /** The source's payee when it says more than the description does; null when it's missing, generic or worse. */
-function usablePayee(payee: string, description: string): string | null {
+function usablePayee(payee: string, full: string): string | null {
+  const description = beforeAchLabels(full);
   const stated = payee.replace(/\s+/g, " ").trim();
   if (!stated || stated.toUpperCase() === description.replace(/\s+/g, " ").trim().toUpperCase()) return null;
   if (/\d{5,}|X{3,}\d|\*{2,}/i.test(stated)) return null; // a code, not a name
