@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
 import { PHONE } from "../src/layout.ts";
 import { formatRoute } from "../src/route.ts";
+import { peekStacks, putRedo } from "../src/undo.ts";
 import type { Account, Category, Review, State, Tx } from "../src/api.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -31,6 +32,12 @@ let detailHistory: object[];
 /** What the server adds to a command's result. */
 let commandResult: object;
 let undoable: boolean;
+/** The ids each move preview asked about, and what holds a move command back until a test lets it go. */
+let previewed: string[][];
+let holdMove: Promise<void> | null;
+let role: string;
+/** Ids the list matches but hasn't loaded. */
+let unloaded: string[];
 
 const state: State = {
   seq: 1,
@@ -45,12 +52,17 @@ const state: State = {
 function answer(path: string, body: any): unknown {
   if (path === "/state") return state;
   if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
-  if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
+  if (path === "/transactions") return { rows, total: rows.length + unloaded.length, approvable: rows.length, next: unloaded.length ? "more" : null };
   if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
   if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: detailHistory };
   if (path === "/review") return review;
   if (path === "/transactions/counts") return { review: rows.length, uncategorized: 0 };
-  if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
+  if (path === "/transactions/move-preview") {
+    previewed.push(body.ids);
+    return { rows: body.ids.map((id: string) => ({ id, version: 1 })), refused: [], possibleDuplicates: 0, accounts: [] };
+  }
+  if (path === "/transactions/resolve") return { rows: [...rows.map((t) => t.id), ...unloaded].map((id) => ({ id, version: 1 })) };
+  if (path === "/households") return { current: "home", households: [{ role, id: "home", name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
   if (path === "/payees") return [];
   if (path === "/ai") return { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
   if (path === "/commands") {
@@ -71,8 +83,13 @@ beforeEach(() => {
   detailHistory = [];
   commandResult = {};
   undoable = false;
+  previewed = [];
+  holdMove = null;
+  role = "owner";
+  unloaded = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.type === "moveTransactions" && holdMove) await holdMove;
     return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
   });
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
@@ -542,4 +559,96 @@ it("approves nothing from a mouse resting on the picker, or a key held down", as
   for (const key of ["Enter", "a"]) fireEvent.keyDown(document.body, { key, repeat: true });
   await settle();
   expect(commands).toEqual([]);
+});
+
+const moveDialog = () => screen.findByRole("dialog", { name: /^Move transaction/ });
+const chooseAndMove = async () => {
+  const dialog = within(await moveDialog());
+  fireEvent.change(await dialog.findByRole("combobox", { name: "To" }), { target: { value: "sav" } });
+  const move = dialog.getByRole("button", { name: /^Move/ }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(move.disabled).toBe(false));
+  fireEvent.click(move);
+};
+const checkBoth = async () => {
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+};
+
+it("moves the checked rows", async () => {
+  await checkBoth();
+  await chooseAndMove();
+  await sent({ type: "moveTransactions", accountId: "sav", rows: [{ id: "t1", version: 1 }, { id: "t2", version: 1 }] });
+  expect(previewed[0]).toEqual(["t1", "t2"]);
+});
+
+it("asks about every row of a whole-list selection, loaded or not", async () => {
+  unloaded = ["t3"];
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all 3 matching" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+  await moveDialog();
+  await vi.waitFor(() => expect(previewed[0]).toEqual(["t1", "t2", "t3"]));
+});
+
+it.each([
+  ["the message's Undo", async () => fireEvent.click(within((await screen.findByText("Moved 2 to Rainy Day", { selector: ".toast span" })).parentElement!).getByRole("button", { name: "Undo" }))],
+  ["Ctrl+Z", async () => {
+    await screen.findByText("Moved 2 to Rainy Day", { selector: ".toast span" });
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  }],
+])("leaves nothing to redo when a move is undone with %s", async (_, undo) => {
+  undoable = true;
+  commandResult = { moved: 2 };
+  await checkBoth();
+  await chooseAndMove();
+  await screen.findByText("Moved 2 to Rainy Day", { selector: ".toast span" });
+  putRedo({ actionId: "earlier", label: "Something undone before" });
+  await undo();
+  await screen.findByText("Undid: Moved 2 to Rainy Day");
+  expect(peekStacks().redo).toBeUndefined();
+});
+
+it("leaves the list's keys alone while a move is being sent", async () => {
+  let go = () => {};
+  holdMove = new Promise((r) => (go = r));
+  await open();
+  press("j");
+  press("x");
+  press("d");
+  await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+  await chooseAndMove();
+  press("a");
+  press("Escape");
+  press("j");
+  expect(screen.getByRole("complementary", { name: "Transaction details" })).toBeTruthy();
+  expect(current()).toBe("Corner Grocer");
+  go();
+  await sent({ type: "moveTransactions" });
+});
+
+it("opens the move dialog from the details' Account field", async () => {
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(within(panel).getByTitle("Move to another account"));
+  await moveDialog();
+  await vi.waitFor(() => expect(previewed[0]).toEqual(["t1"]));
+});
+
+it.each([
+  ["to someone who can only view", "view-only", 0],
+  ["on a starting balance", "owner", 1],
+])("shows the account as plain text %s", async (_, who, starting) => {
+  role = who;
+  rows[0] = { ...rows[0]!, is_starting_balance: starting };
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  expect(panel.textContent).toContain("Everyday Checking");
+  await vi.waitFor(() => expect(within(panel).queryByTitle("Move to another account")).toBeNull());
 });

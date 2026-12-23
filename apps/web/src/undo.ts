@@ -10,6 +10,8 @@ export interface UndoEntry {
   actionId: string;
   /** What it did, in the toast's words: "Approved 3", "Categorized as Groceries" */
   label: string;
+  /** A move is never redone, so undoing it empties the redo list. */
+  noRedo?: boolean;
 }
 
 const KEY = "gmoney.undo";
@@ -111,6 +113,10 @@ export function takeRedo(): UndoEntry | undefined {
 export function putRedo(entry: UndoEntry) {
   const s = read();
   write({ ...s, redo: [...s.redo, entry].slice(-CAP) });
+}
+
+export function clearRedo() {
+  write({ ...read(), redo: [] });
 }
 
 /** After a redo, what undoes it, without clearing the redo list. */

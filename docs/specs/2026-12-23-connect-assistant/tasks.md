@@ -4,10 +4,10 @@ Spec: [spec.md](spec.md). Two pull requests, in this order. Sonnet builds.
 
 ## 1. The switch (core, server; Opus review: sign-in and a migration)
 
-- [ ] Core: the `server_settings` migration, reading and setting `mcp` in `users.ts`, the `auth_log` entries
-- [ ] Server: `mcpEnabled(users)`, the two routes, the start log
-- [ ] Tests 1 to 5; `CLAUDE.md` of core and server; `docs/DESIGN.md` (the MCP server, the tables)
-- [ ] `README.md`: what `GMONEY_MCP` means now
+- [x] Core: the `server_settings` migration, reading and setting `mcp` in `users.ts`, the `auth_log` entries
+- [x] Server: `mcpEnabled(users)`, the two routes, the start log
+- [x] Tests 1 to 5; `CLAUDE.md` of core and server; `docs/DESIGN.md` (the MCP server, the tables)
+- [x] `README.md`: what `GMONEY_MCP` means now
 
 ## 2. The block (web; Sonnet review)
 

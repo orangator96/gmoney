@@ -44,7 +44,8 @@ Worked out from the rows, never by a model, for each top category (and Uncategor
   Pointing at a step or a row lights both. Clicking opens the row.
 - **Table:** in the same order, with categories that didn't change among them. A row opens its payees: "2 → 4 times, $41 each" (averages in whole dollars), the tag and the change; those with none are one line, "2 with no change".
 - **Clicks:** an amount opens its own range's transactions. A payee opens those of now, or of before when there are none now. Against an average, the average opens nothing.
-- **Phone:** the steps are rows, each with its bar where the last one ended. Tapping one opens its payees as a page (`inside=<id>`, as in [money-flow.md](money-flow.md)).
+- **Phone:** the steps are rows, each with its bar where the last one ended. Tapping one opens its payees as a page: `inside=<id>`, a history entry, which a wide screen ignores and a change of tab drops. It has the same "← All categories" button and heading as
+  the other reports ([ring.md](ring.md)).
 - **Tile:** half (the default) or full: the three or five largest changes and the difference. No quarter, no Show, no "By"; the settings have Against.
 - The steps draw one after another when the page opens and when the dates change, 2 seconds at most, with the rules in [play.md](play.md).
 

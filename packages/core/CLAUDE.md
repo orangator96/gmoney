@@ -33,7 +33,8 @@ interface change.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
   `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.
-  Sessions, tokens and codes are stored as hashes only. Errors: `UsersError`; providers use the two above.
+  Sessions, tokens and codes are stored as hashes only. `server_settings` holds what
+  is set in the app for the whole server: the switch for outside assistants (`assistantsChoice`, `setAssistants`, server owner only). Errors: `UsersError`; providers use the two above.
 
 ## Rules and traps
 

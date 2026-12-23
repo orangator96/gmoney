@@ -59,7 +59,8 @@ Worked top to bottom by `/run-backlog`. Each item is one feature; an item here c
 - [ ] Accounts that hold Roth and traditional money together (a 401(k), 403(b) or 457(b) with both kinds of contributions, or after-tax money awaiting a Roth conversion): one account with its balance split by tax treatment instead of one kind for the whole account, so the investments and retirement planning work can tell pre-tax from Roth dollars. Needs a design choice (sub-balances by tax treatment, entered by hand or from the bank where it reports them, versus separate linked accounts): spec first, ahead of the investments phase
 - [x] A Reports board in docs/mockups, to start phase 2 (ROADMAP.md)
 - [ ] Reports: In and out (spec: docs/specs/2026-12-23-reports; mockups: docs/mockups/Reports.dc.html and the five beside it): what came in, what went out and on what, over chosen dates and accounts; tiles pinned to Today; the tile in Ask Glen's answers. Steps 1 to 5 of its tasks.md
-- [ ] Reports: the ring of spending by category, and going inside a category (docs/specs/2026-12-23-reports/ring.md; step 6)
+- [ ] Reports: the ring of spending by category, going inside a category and back out, and optional payees (docs/specs/2026-12-23-reports/ring.md; step 6)
+- [ ] Reports: spending over time as stacked bars, on the report and as a tile (docs/specs/2026-12-23-reports/stacked-bars.md; step 6b)
 - [ ] Reports: Money flow (docs/specs/2026-12-23-reports/money-flow.md; step 7)
 - [ ] Reports: What changed, two stretches of time compared, with the reasons (what-changed.md in the same folder; steps 8 and 9)
 - [ ] Reports: charts that move, and Play for any dates (play.md; step 10)

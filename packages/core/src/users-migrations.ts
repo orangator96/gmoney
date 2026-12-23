@@ -116,4 +116,10 @@ ALTER TABLE users ADD COLUMN removed_at TEXT;`,
     sql: `CREATE TABLE report_settings (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, household_id TEXT NOT NULL,
   last TEXT, tiles TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, household_id));`,
   },
+  {
+    version: 9,
+    // Settings for the whole server that are changed in the app (docs/specs/2026-12-23-connect-assistant). The row
+    // `mcp` = on or off is whether outside assistants may connect; no row means nobody has used the switch.
+    sql: `CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);`,
+  },
 ];

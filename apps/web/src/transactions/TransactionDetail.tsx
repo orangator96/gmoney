@@ -1,11 +1,13 @@
 import { go } from "../route.ts";
 import { PayeeInput } from "../payees/PayeeInput.tsx";
 import { useCanEdit } from "../access.ts";
+import { accountLabel } from "../accountLabel.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { auth } from "../auth.ts";
 import { type ReviewProposal, ApiError, api, money, shortCategoryLabel, type Account, type Category, type DetailRecord, type HistoryBody, type HistoryEntry, type Tx, type TransactionDetail as Detail } from "../api.ts";
 import { makeNewCategory, newCategoryLabel } from "../categoryPaths.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
+import { Icon } from "../Icons.tsx";
 import { showDate, showMoment } from "../dates.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -38,6 +40,8 @@ export function TransactionDetail(p: {
   run: Run;
   batch: Batch;
   onClose: () => void;
+  /** Open the Move dialog for this row. */
+  onMove: () => void;
   onApprove: () => void;
   /** Open the inline split editor under the row; null when S isn't allowed on this row. */
   onSplit: (() => void) | null;
@@ -91,6 +95,8 @@ export function TransactionDetail(p: {
   }, [t.id, t.version, t.store_order?.suggested, t.store_order === null, t.store_order?.items.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const starting = !!t.is_starting_balance;
+  const here = p.accounts.find((a) => a.id === t.account_id);
+  const accountName = here ? accountLabel(here).name : t.account;
   const records = detail?.records ?? [];
   const primary = records.find((r) => r.matchKind === "new") ?? records[0];
   const others = records.filter((r) => r !== primary);
@@ -143,7 +149,9 @@ export function TransactionDetail(p: {
         <div className="tw:min-w-0 tw:flex-1">
           <h2 className="tw:m-0 tw:text-xl tw:font-bold tw:[overflow-wrap:anywhere]">{payeeName(t)}</h2>
           <div className="tw:text-xs tw:text-muted-foreground">
-            {showDate(t.date)} · {t.account}
+            {showDate(t.date)}
+            {/* The Account field says which account, while it is there. */}
+            {gone && ` · ${t.account}`}
           </div>
         </div>
         <div className={cn("tw:text-xl tw:font-bold tw:whitespace-nowrap tw:tabular-nums", t.amount < 0 ? "tw:text-destructive" : "tw:text-success")}>{money(t.amount)}</div>
@@ -181,6 +189,18 @@ export function TransactionDetail(p: {
                 )}
               </Field>
             )}
+            <Field label="Account">
+              {canEdit && !starting ? (
+                <button type="button" className={cn(CONTROL, SETTLED)} onClick={p.onMove} title="Move to another account">
+                  <span className="tw:truncate">{accountName}</span>
+                  <span className="tw:ml-auto tw:flex tw:flex-none tw:text-muted-foreground">
+                    <Icon name="chevronDown" size={16} />
+                  </span>
+                </button>
+              ) : (
+                <span className="tw:px-2">{accountName}</span>
+              )}
+            </Field>
             <fieldset className="plain" disabled={!canEdit}>
               <MemoField t={t} run={run} />
             </fieldset>
