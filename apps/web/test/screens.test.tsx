@@ -639,6 +639,16 @@ describe("on a phone", () => {
     expect((await screen.findByText("File · through 02/27/2026")).parentElement!.firstChild!.textContent).toBe("Old Savings");
   });
 
+  it("offers neither Undo nor Redo in the menu to someone who can only view", async () => {
+    role = "view-only";
+    windowWidth(390);
+    await open();
+    await screen.findByText("View only");
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(menu().getByRole("button", { name: /Ask Glen/ })).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /to (un|re)do|^(Undo|Redo)/ })).toEqual([]);
+  });
+
   it("has a bar and a menu for the sidebar, which choosing a place closes", async () => {
     windowWidth(390);
     await open();
