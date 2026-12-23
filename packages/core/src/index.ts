@@ -35,6 +35,7 @@ export { LOCAL_AI, LOCAL_AI_KEYS, localAiOn, type LocalAiKey } from "./local-ai.
 export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike, findLookalikeByName, proposeLookalike, type Lookalike, type LookalikeKind } from "./lookalike.ts";
 export { mergePayees } from "./payee-merge.ts";
 export { orderMatched, learnedCategory } from "./retail-settle.ts";
+export { listRetailOrders, transactionOrder, retailChargesToReview, type TransactionOrder, type RetailOrderListing, type RetailOrderStatus, type RetailOrderSummary, type RetailOrderCharge, type RetailOrderItem } from "./retail-view.ts";
 export { matchRetail, RETAILERS, type AmbiguousMatch } from "./retail-match.ts";
 export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
 export { investmentActivity, activityKind, type InvestmentActivity, type ActivityKind } from "./investment-activity.ts";

@@ -59,28 +59,26 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
+  let blank = true; // nothing but spaces in the cell so far, so a quote still opens it
   let quoted = false;
   let i = 0;
   const n = text.length;
   while (i < n) {
     const ch = text[i];
     if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"';
-          i += 2;
-          continue;
-        }
-        quoted = false;
-        i++;
-        continue;
-      }
-      cell += ch;
-      i++;
+      // Taken as one slice: adding a character at a time costs some 40 bytes of memory for each one in a long cell.
+      let end = text.indexOf('"', i);
+      while (end >= 0 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
+      if (end < 0) end = n;
+      cell += text.slice(i, end).replaceAll('""', '"');
+      blank = !cell.trim();
+      quoted = false;
+      i = end + 1;
       continue;
     }
-    if (ch === '"' && cell.trim() === "") {
+    if (ch === '"' && blank) {
       quoted = true;
+      blank = false;
       cell = "";
       i++;
       continue;
@@ -88,6 +86,7 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
     if (ch === delimiter) {
       row.push(cell);
       cell = "";
+      blank = true;
       i++;
       continue;
     }
@@ -96,12 +95,18 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
       rows.push(row);
       row = [];
       cell = "";
+      blank = true;
       if (ch === "\r" && text[i + 1] === "\n") i++;
       i++;
       continue;
     }
-    cell += ch;
-    i++;
+    // The run up to the next separator, taken as one slice too. Spaces stop at a quote, which may open the cell.
+    const spaces = blank && !ch.trim();
+    let j = i + 1;
+    while (j < n && text[j] !== delimiter && text[j] !== "\r" && text[j] !== "\n" && (!spaces || !text[j].trim())) j++;
+    cell += text.slice(i, j);
+    blank = spaces;
+    i = j;
   }
   if (cell !== "" || row.length) {
     row.push(cell);

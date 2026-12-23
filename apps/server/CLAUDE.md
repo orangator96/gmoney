@@ -51,5 +51,9 @@ and delete are the server owner's, restore is the open household's owner's, and 
 `auth_log` before the first byte. After a restore the household's cached API is dropped and its streams get a `restored`
 event. The hourly tick (`index.ts`) backs up before it syncs, also with `AUTO_SYNC=0`.
 
+**Store orders:** `POST /api/retail/import` (and `/:token/commit`) takes order files, with its own 100 MB cap;
+`GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
+`/api/commands`).
+
 **`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.

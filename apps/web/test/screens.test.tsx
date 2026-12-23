@@ -51,6 +51,8 @@ let state: State;
 let news: InvestmentNews[];
 let unanswered: string[];
 let complaints: unknown[];
+/** Past imports. */
+let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
 /** Every request made, with its query string. */
@@ -69,7 +71,7 @@ function answer(path: string): unknown {
   if (path === "/today/visit") return { accounts: news };
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
-  if (path === "/batches") return [];
+  if (path === "/batches") return batches;
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
   if (path === "/import/profiles") return [];
   if (path === "/import/categories") return [];
@@ -89,6 +91,7 @@ function answer(path: string): unknown {
 beforeEach(() => {
   state = full;
   news = [];
+  batches = [];
   role = "owner";
   unanswered = [];
   complaints = [];
@@ -752,6 +755,12 @@ describe("addresses", () => {
     render(<App />); // the address is as the reload found it
     expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
     expect(location.pathname).toBe("/accounts/chk/review");
+  });
+
+  it("describes an order import among the recent imports", async () => {
+    batches = [{ id: "b1", source: "retail:amazon", started_at: "2026-03-02T10:00:00Z", undone: 0, summary: { orders: { added: 3, updated: 1, unchanged: 0, cancelled: 0 } } }];
+    visit("/settings/banks");
+    expect(await screen.findByText("Amazon orders: 3 new, 1 updated")).toBeTruthy();
   });
 
   it("opens a settings section by its address", async () => {

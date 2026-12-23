@@ -801,6 +801,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
     api.batches().then(setBatches).catch(() => {});
   }, [state.seq]);
 
+  const describeOrders = (s: any) => (s ? `Amazon orders: ${s.orders.added} new, ${s.orders.updated} updated` : "");
   const describe = (s: any) => (s ? `${s.created} new, ${s.autoMatched} matched, ${s.updatedByBank} updated${s.transferSuggestions ? `, ${s.transferSuggestions} transfer(s) to review` : ""}${s.pendingRemoved ? `, ${s.pendingRemoved} pending dropped` : ""}` : "");
 
   return (
@@ -974,7 +975,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
                 <tr key={b.id} className={b.undone ? "muted" : ""}>
                   <td className="d">{showMoment(String(b.started_at))}</td>
                   <td>
-                    {b.undone ? "Undone" : describe(b.summary)}
+                    {b.undone ? "Undone" : String(b.source).startsWith("retail:") ? describeOrders(b.summary) : describe(b.summary)}
                     {String(b.source).startsWith("file:") && <span className="sub"> · file</span>}
                   </td>
                   <td className="actions">

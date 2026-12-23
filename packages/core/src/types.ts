@@ -147,6 +147,8 @@ export type Command =
   /** Merge a payee into another: its rows, aliases and rules move, its descriptions are learned (payee-merge.ts). */
   | { type: "mergePayees"; id: string; version: number; intoId: string }
   | { type: "dismissProposals"; ids: string[] }
+  /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
+  | { type: "dismissOrderMatch"; chargeId: string; version: number }
   | { type: "undoBatch"; batchId: string }
   /** Reverse one user action (see undo.ts). Redo is undoing the undo: send the id the first undo returned. */
   | { type: "undoAction"; actionId: string };

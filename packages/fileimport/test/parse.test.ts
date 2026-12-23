@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyCsvMapping, csvRowToTx, decodeText, detectCsv, outflowSign, parseAmount, parseDateAs, parseOfx, parseOfxTree } from "../src/index.ts";
+import { applyCsvMapping, csvRowToTx, decodeText, detectCsv, outflowSign, parseAmount, parseCsvRows, parseDateAs, parseOfx, parseOfxTree } from "../src/index.ts";
 
 const fixture = (name: string) => decodeText(new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", name))));
 const csv = (name: string) => {
@@ -314,5 +314,11 @@ describe("CSV detection", () => {
 
   it("explains files it can't read", () => {
     expect(() => detectCsv("just some words\nand more words\n")).toThrow();
+  });
+});
+
+describe("parseCsvRows", () => {
+  it("reads quotes the same wherever they fall in a cell", () => {
+    expect(parseCsvRows('a, "b ""c"", d" ,e"f\n"" "g",h', ",")).toEqual([["a", 'b "c", d', 'e"f'], ["g", "h"]]);
   });
 });
