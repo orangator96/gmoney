@@ -13,6 +13,8 @@ export interface Account {
   posted_balance: number;
   bank_balance: number | null;
   bank_balance_date: string | null;
+  /** Whether it agrees with the bank; null when the bank can't vouch for it (no balance, or an investment). */
+  bank_check: { agrees: boolean; through: string | null; difference: number } | null;
   unapproved: number;
   /** 1 when a bank connection (SimpleFIN) keeps the account up to date */
   synced: number;
@@ -908,7 +910,42 @@ export async function saveDownload(path: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
+export interface ReconcileRow {
+  id: string;
+  version: number;
+  date: string;
+  amount: number;
+  payee: string | null;
+  cleared: string;
+  description: string | null;
+}
+export interface TypedPair {
+  hand: ReconcileRow;
+  bank: ReconcileRow;
+  swapped: boolean;
+  canMerge: boolean;
+}
+export type ReconcileCause =
+  | { kind: "twice"; rows: [ReconcileRow, ReconcileRow] }
+  | ({ kind: "typed" } & TypedPair)
+  | { kind: "pending"; rows: ReconcileRow[] }
+  | { kind: "changed" | "removed" | "sign" | "size"; rows: [ReconcileRow] }
+  | { kind: "missing"; amount: number };
+export interface ReconcileReport {
+  balance: number;
+  balanceDate: string | null;
+  total: number;
+  check: { agrees: boolean; through: string | null; difference: number };
+  waiting: ReconcileRow[];
+  typed: TypedPair[];
+  days: { date: string; agrees: boolean }[];
+  lastAgreed: string | null;
+  firstOff: string | null;
+  causes: ReconcileCause[];
+}
+
 export const api = {
+  reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
   backups: () => call<Backups>("/backups"),
   backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
   setBackupSettings: (patch: { every?: string; keep?: number }) => call<unknown>("/backups/settings", { method: "PATCH", body: JSON.stringify(patch) }),

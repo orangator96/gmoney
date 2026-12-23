@@ -114,7 +114,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "list_accounts",
     title: "List accounts",
     description:
-      "Open accounts with their balance (every row), cleared and posted balances, how many rows await approval, how each connects, the bank's last reported balance and whether gmoney's posted total agrees with it. Money is integer cents.",
+      "Open accounts with their balance (every row), cleared and posted balances, how many rows await approval, how each connects, the bank's last reported balance and whether gmoney agrees with it (rows typed in that the bank doesn't have yet don't count against it). Money is integer cents.",
     shares: `account names, types and balances, how each connects and when it last synced, the bank's last reported balance; ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates"],
     inputSchema: {},
@@ -218,7 +218,7 @@ const READ_TOOLS: readonly ToolDef[] = [
   tool({
     name: "get_bank_balance",
     title: "Bank-reported balance",
-    description: "The balance the bank last reported for each account (or one), when, and how it differs from gmoney's posted total. Only the latest is stored, not a history.",
+    description: "The balance the bank last reported for each account (or one), when, whether gmoney agrees with it and, where it doesn't, how far its posted total is from it. A difference of 0 with agrees false means rows the balance already holds aren't marked cleared. Only the latest is returned.",
     shares: `account names, the bank's last reported balance and when, and the difference from gmoney's total; ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates"],
     inputSchema: { accountId: z.string().optional() },

@@ -13,7 +13,7 @@ import type { Account, Category, Review, State, Tx } from "../src/api.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
   id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
-  bank_balance: null, bank_balance_date: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
+  bank_balance: null, bank_balance_date: null, bank_check: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
 });
 const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null });
 const tx = (id: string, payee: string, amount: number, extra: Partial<Tx> = {}): Tx => ({

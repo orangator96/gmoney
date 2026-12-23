@@ -31,7 +31,7 @@ const cited = {
   changed_by_bank: false, needs_review: null, bank_conflict: null, transfer_state: "none", transfer_peer_id: null,
   transfer_account: null, is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [],
 };
-const account = { id: "chk", name: "Everyday Checking", type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 0, posted_balance: 0, bank_balance: null, bank_balance_date: null, unapproved: 0, synced: 0, has_files: 0 };
+const account = { id: "chk", name: "Everyday Checking", type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 0, posted_balance: 0, bank_balance: null, bank_balance_date: null, bank_check: null, unapproved: 0, synced: 0, has_files: 0 };
 
 it.each([
   ["from another screen", false, false],

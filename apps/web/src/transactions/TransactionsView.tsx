@@ -66,6 +66,7 @@ export function TransactionsView(p: {
   closedAccounts?: { id: string; name: string }[];
   /** Open an account's details panel (the Details button on an account's page). */
   onAccountDetails?: (id: string) => void;
+  onReconcile?: (id: string) => void;
   /** A transaction to show in the details panel (one Ask Glen cited); a new `n` asks again. */
   openTx?: { tx: Tx; n: number } | null;
   onOpened: () => void;
@@ -604,6 +605,7 @@ export function TransactionsView(p: {
         phone={phone}
         account={p.account}
         onAccountDetails={p.onAccountDetails}
+        onReconcile={p.onReconcile}
         searchBox={searchBox}
         text={text}
         setText={setText}

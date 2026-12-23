@@ -47,6 +47,15 @@ export const HELP_TOPICS = {
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
     ],
   },
+  reconcile: {
+    title: "Reconcile an account with the bank",
+    text: [
+      "Open the account in the sidebar and press **Reconcile**. It shows for an account whose bank or file reports a balance, except investments.",
+      "When gmoney agrees with the bank, press **Reconcile** to lock the cleared transactions: their amount and date can't change and they can't be deleted. Undo takes it back.",
+      "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the same.",
+      "An account kept by hand has no bank balance, so it can't be reconciled yet.",
+    ],
+  },
   "find-transactions": {
     title: "Search and filter transactions",
     text: [
@@ -150,7 +159,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports and charts, reconciling an account, bill reminders, investment holdings and performance, a payees page, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budgets, reports and charts, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, a payees page, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

@@ -273,6 +273,11 @@ The Bank column at the right of the table marks every row with a letter in a cir
 filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row.
 
+On an account's page, **Reconcile** checks it against the balance the bank last reported. When they agree, one press
+locks the cleared rows (Undo takes it back). When they don't, it shows the day they parted and the likely causes: a row
+that's there twice, an amount typed differently from the bank's, pending charges, a changed or removed row, a flipped
+sign or a missing transaction. An account gmoney can't agree with shows ≠ bank in the sidebar.
+
 ## Payee names
 
 A new transaction takes the bank's own payee when it says more than the description does. Cash taken from an ATM is
@@ -806,7 +811,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 |---|---|
 | `app_help` | a short help topic on using gmoney: where something is and the steps. No data of yours |
 | `list_households` | each household's id and name, and which one this connection reads |
-| `list_accounts` | open accounts: name, type, balances (all rows, cleared, posted), rows awaiting approval, how it connects, last sync, the bank's reported balance and whether gmoney's posted total agrees |
+| `list_accounts` | open accounts: name, type, balances (all rows, cleared, posted), rows awaiting approval, how it connects, last sync, the bank's reported balance and whether gmoney agrees with it |
 | `list_categories` | the category tree with each full path |
 | `find_payees` | payee names with how many transactions each has |
 | `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
@@ -814,7 +819,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month |
 | `net_change` | income, spending and the net over a date range |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
-| `get_bank_balance` | the balance each bank last reported, when, and the difference from gmoney's posted total |
+| `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
 
