@@ -1266,6 +1266,22 @@ describe("the list of imported orders", () => {
     expect(names.className).not.toContain("tw:truncate");
   });
 
+  it("says how many more items an order has, and lists them on a phone", async () => {
+    windowWidth(390);
+    await openOrders();
+    expect(screen.queryByRole("button", { name: /more item/ })).toBeNull();
+    cleanup();
+    listed = [{ ...listing("o4", "112-4", "Lamp", 5000, []), items: ["Lamp", "Bulb", "Shade"].map((name) => ({ name, quantity: 1, amount: 100 })) }];
+    render(<App />);
+    const more = await screen.findByRole("button", { name: "+2 more items" });
+    expect(screen.queryByText("Bulb")).toBeNull();
+    fireEvent.click(more);
+    expect(screen.getByText("Bulb")).toBeTruthy();
+    expect(screen.getByText("Shade")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText("Bulb")).toBeNull();
+  });
+
   it("filters by column, and opens a charge's transaction", async () => {
     windowWidth(1440);
     await openOrders();

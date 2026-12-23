@@ -19,14 +19,16 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `src/reports/` is the reports: `InAndOut.tsx` (the page, which fetches), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A
   number opens Transactions through `openList`, whose filter carries the report's `counted`, shown as the "In this report" chip.
-  A chart takes the report's periods and nothing about the page, so tiles can use it.
+  A chart takes the report's periods and nothing about the page, so tiles can use it. `InOutChart` measures its own width
+  and `axisLabels` thins the labels to fit, so a count alone never decides how many are written.
   `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings
   (`InOutChart` with `still` for Over time, `RunningChart` for Running total, which asks the report with `before=1`),
   and `useSavedReports.ts` holds the saved tiles and last settings. It writes nothing until the saved ones have arrived, so
   a failed load never overwrites them. Loads and saves go one at a time, and a load's answer is dropped if a save was asked for after it. A
   test that renders `App` has to answer `/reports/settings`. A tile spans Today's
   four columns by the room there is (container queries), not the window's width.
-- `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
+- `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
+  first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
   pickers and chips), that is the register's look: a new table uses these rather than drawing its own.

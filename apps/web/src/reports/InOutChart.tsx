@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { IntervalId, ReportPeriod } from "../api.ts";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
@@ -34,7 +34,19 @@ export function InOutChart(p: {
   const [over, setOver] = useState<string | null>(null);
   const at = p.periods.findIndex((x) => x.from === over);
   const told = p.periods[at];
-  const labels = axisLabels(p.periods, p.interval);
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = plot.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const labels = axisLabels(p.periods, p.interval, width);
   const bar = (cents: number, color: string) =>
     cents > 0 && <span className={cn("tw:block tw:min-w-0 tw:flex-1 tw:rounded-t-[4px]", color)} style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} />;
   return (
@@ -52,7 +64,7 @@ export function InOutChart(p: {
           ))}
         </div>
       )}
-      <div className="tw:min-w-0 tw:flex-1">
+      <div ref={plot} className="tw:min-w-0 tw:flex-1">
         <div className="tw:relative" style={{ height: p.height }}>
           {(p.axis ? ticks : [0]).map((t) => (
             <span key={t} aria-hidden="true" className="tw:absolute tw:inset-x-0 tw:border-t tw:border-border" style={{ bottom: `${(t / top) * 100}%` }} />
