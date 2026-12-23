@@ -128,15 +128,16 @@ export const HELP_TOPICS = {
     ],
   },
   "store-orders": {
-    title: "Amazon and Costco orders",
+    title: "Amazon, Costco and Sam's Club orders",
     text: [
       "Request your data from Amazon, then drop the zip Amazon sends (or the two CSVs from the Order History Reporter extension) into gmoney, or use **Import a file**. Charges that match an order show what you bought and a suggested split by category. Nothing is filed until you approve; **Not this order** in the details removes a wrong match.",
       "Imported orders are listed on **Store orders**, with a **No match** tab for ones no charge matched. Open it with **All orders** in a matched transaction's details, or from the import preview.",
       "To get recent orders in without waiting for Amazon, copy a whole page at Amazon and paste it into gmoney on a computer: the Orders page, one order's page, or Transactions (Payments, then Transactions). **Import** on Store orders has links to them. The Orders page gives items and what your card paid, an order's page adds prices, and Transactions adds each charge and refund.",
       "**Needs prices** on Store orders lists the orders a price would help split: open one, copy its page and paste it.",
       "Costco: on a computer, copy an in-warehouse receipt's text and paste it into gmoney. It's imported at once, with **Undo**. A receipt that doesn't add up is left out. Costco.com orders aren't read yet.",
+      "Sam's Club: on a computer, copy an order's page with its items open, or the text of the receipt shared from the phone app, and paste it into gmoney. It's imported at once, with **Undo**, and the driver tip is an item of its own. Paste it again if the final charge differs from the hold. Fuel and returns aren't read.",
       "While a match is still a suggestion, splitting the transaction lists its items: give each a category, or press **Split by amount**.",
-      "gmoney never signs in to Amazon or Costco, and it reads only order numbers, dates, amounts and item names from what you paste. Other stores aren't supported yet.",
+      "gmoney never signs in to a store, and it reads only order numbers, dates, amounts and item names from what you paste. Other stores aren't supported yet.",
     ],
   },
   "from-other-apps": {

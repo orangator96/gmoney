@@ -24,7 +24,7 @@ const order = (orderRef: string, date: string, total: number, items: Item[], mor
 });
 
 export function storeOrders(): Scenario {
-  const s = new ScenarioBuilder(new Rng(112), "store-orders", "Amazon and Costco charges and the orders behind them: whole, in shipments, combined, refunded and lookalike.", "2026-10-05", "2026-11-02");
+  const s = new ScenarioBuilder(new Rng(112), "store-orders", "Amazon, Costco and Sam's Club charges and the orders behind them: whole, in shipments, combined, refunded and lookalike.", "2026-10-05", "2026-11-02");
   s.account(CARD, SUMMIT_CARD);
   const buy = (date: string, amount: number, orderItems?: string[], descriptor = "AMAZON MKTPL*AB12CD34") => {
     const t = s.add({ accountId: CARD.id, kind: amount > 0 ? "refund" : "purchase", purchaseDate: date, postDelay: 1, amount, payee: "Amazon", category: "Shopping", descriptor });
@@ -58,6 +58,16 @@ export function storeOrders(): Scenario {
   shop("2026-10-21", -17_17);
   shop("2026-10-22", -17_17);
 
+  // Sam's Club: a tip and Sam's Cash, an order dated after the day its card was charged, a negative line nobody knows, and a
+  // fuel charge that equals one item's share of the card amount.
+  const sams = (date: string, amount: number, orderItems?: string[], descriptor = "SAMSCLUB #0001") => {
+    const t = s.add({ accountId: CARD.id, kind: "purchase", purchaseDate: date, postDelay: 1, amount, payee: "Sam's Club", category: "Shopping", descriptor });
+    t.orderItems = orderItems;
+  };
+  sams("2026-10-07", -37_00, ["Driver tip", "Scent beads", "Towel pack"]);
+  sams("2026-10-13", -38_50, ["Coffee pods", "Trail mix"]);
+  sams("2026-10-09", -16_44, undefined, "SAMS CLUB GAS #0001");
+
   const s0 = s.build(["store-orders"]);
   return {
     ...s0,
@@ -89,6 +99,15 @@ export function storeOrders(): Scenario {
         orders: [
           order("W-0003", "2026-10-21", 17_17, [["AA BATT 48", 17_17, { total: 17_17 }]]),
           order("W-0004", "2026-10-21", 17_17, [["WOOL SOCKS", 17_17, { total: 17_17 }]]),
+        ],
+        refunds: [],
+      },
+      {
+        availableFrom: "2026-10-17",
+        retailer: "sams_club" as const,
+        orders: [
+          order("100000000000001", "2026-10-09", 47_00, [["Scent beads", 20_00, { total: 21_00 }], ["Towel pack", 20_00, { total: 21_00 }], ["Driver tip", 5_00, { total: 5_00 }]], { giftCard: 10_00, cardTotal: 37_00 }),
+          order("100000000000002", "2026-10-16", 38_50, [["Coffee pods", 20_00, { total: 19_25 }], ["Trail mix", 20_00, { total: 19_25 }]], { cardTotal: 38_50 }),
         ],
         refunds: [],
       },

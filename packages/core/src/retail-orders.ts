@@ -1,7 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { nameAcceptedCharges, shares } from "./retail-match.ts";
-import { isRetailer, type Retailer } from "./retail-stores.ts";
+import { isRetailer, RETAILERS, type Retailer } from "./retail-stores.ts";
 import { chargesOfOrder, releaseCharge, releaseOrders } from "./retail-settle.ts";
 import { CommandError } from "./types.ts";
 
@@ -105,6 +105,8 @@ export interface RetailImportOptions {
 const MAX_CENTS = 100_000_000_000;
 const isCents = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_CENTS;
 const isCentsOrNull = (v: unknown) => v === null || isCents(v);
+const isEntry = (e: RetailEntry) =>
+  !!e.orderRef && isDay(e.date) && Number.isInteger(e.amount) && !!e.amount && isCents(Math.abs(e.amount)) && (e.paidWith === "card" || e.paidWith === "gift_card");
 const isDay = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T12:00:00Z`).toJSON()?.startsWith(v) === true;
 
 function problemWith(o: RetailOrder): string | null {
@@ -158,6 +160,46 @@ function withRows(stored: string[], incoming: string[]) {
   return [...stored, ...incoming.filter((r) => !(left.get(r)! > 0 && left.set(r, left.get(r)! - 1)))];
 }
 
+/**
+ * For a store where the latest copy wins: its amounts and payments are the order's, 0 included, and of the two dates
+ * the later is kept, since the card is charged near it.
+ */
+function latest(cur: Row | undefined, o: RetailOrder): Row {
+  const stored: string[] = JSON.parse(cur?.source_rows ?? "[]").map((r: unknown) => JSON.stringify(r));
+  return {
+    date: cur && cur.date > o.date ? cur.date : o.date,
+    total: o.total,
+    card_total: o.cardTotal ?? null,
+    tax: o.tax,
+    shipping: o.shipping,
+    gift_card: o.giftCard,
+    cancelled: o.cancelled ? 1 : 0,
+    refunded: Math.max(cur?.refunded ?? 0, o.refunded),
+    digital: cur?.digital || o.digital ? 1 : 0,
+    last4: o.last4 ?? cur?.last4 ?? null,
+    source_rows: `[${withRows(stored, o.raw.map((r) => JSON.stringify(r))).join(",")}]`,
+  };
+}
+
+/**
+ * Makes an order's stored payments the latest copy's, dated as the order is. Returns what it wrote, or null when they're
+ * the same already.
+ */
+function replaceEntries(ledger: Ledger, retailer: string, ref: string, date: string, entries: RetailEntry[], batchId: string, start: () => void) {
+  const db = ledger.db;
+  const stored = q.all(db, "SELECT id, date, amount, paid_with FROM retail_entries WHERE retailer = ? AND order_ref = ?", retailer, ref);
+  const key = (e: { date: unknown; amount: unknown; paid: unknown }) => JSON.stringify([e.date, e.amount, e.paid]);
+  const have = stored.map((e) => key({ date: e.date, amount: e.amount, paid: e.paid_with })).sort().join();
+  const want = entries.map((e) => key({ date, amount: e.amount, paid: e.paidWith })).sort().join();
+  if (have === want) return null;
+  start();
+  for (const e of stored) ledger.deleteRow("retail_entries", e.id as string, "retail_entry.removed");
+  for (const e of entries) {
+    ledger.insertRow("retail_entries", { id: ledger.id(), retailer, order_ref: ref, date, amount: e.amount, paid_with: e.paidWith, batch_id: batchId, created_at: ledger.now() }, "retail_entry.added");
+  }
+  return entries.length;
+}
+
 /** The order's columns once `o` is added to what's stored (`cur`, with its items). */
 function merged(cur: Row | undefined, curItems: Row[], o: RetailOrder): Row {
   const fuller = detailed(o.items);
@@ -204,6 +246,7 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
   const { retailer } = input;
   const batchId = ledger.id();
   const source = `retail:${retailer}`;
+  const { latestWins } = RETAILERS[retailer];
   const result: RetailImportResult = { batchId: null, orders: { added: 0, updated: 0, unchanged: 0, cancelled: 0 }, items: 0, refunds: { added: 0, unchanged: 0 }, entries: { added: 0, unchanged: 0 }, priced: 0, skipped: [], from: null, to: null };
 
   /** The batch is made at the first write, so a file with nothing new leaves no empty import behind. */
@@ -220,6 +263,11 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
       const touched = new Map<string, "added" | "updated" | "unchanged">();
       /** Orders whose items or payments are new, so a charge that named no items may name some now. */
       const fresh = new Set<string>();
+      /**
+       * Orders whose payments come with the order itself, so the list below leaves them alone: a rejected copy's mustn't be
+       * added to the stored ones either.
+       */
+      const paidWithOrder = new Set(latestWins ? input.orders.map((o) => o.orderRef) : []);
       for (const given of input.orders) {
         const problem = problemWith(given);
         const out = problem ?? spreadOut(given);
@@ -232,13 +280,20 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
         if (!result.to || o.date > result.to) result.to = o.date;
         const cur = orderByRef(db, retailer, o.orderRef);
         const curItems = cur ? itemsOf(db, cur.id) : [];
-        const next = merged(cur, curItems, o);
+        const entries = latestWins ? (input.entries ?? []).filter((e) => e.orderRef === o.orderRef && isEntry(e)) : [];
+        // Once a match is accepted, the order is what the user agreed to: another copy of it changes nothing.
+        if (latestWins && cur && isAccepted(db, cur.id)) {
+          if (!touched.has(o.orderRef)) touched.set(o.orderRef, "unchanged");
+          continue;
+        }
+        const next = latestWins ? latest(cur, o) : merged(cur, curItems, o);
         const now = ledger.now();
         if (!cur) {
           start();
           const id = ledger.id();
           ledger.insertRow("retail_orders", { id, retailer, order_ref: o.orderRef, ...next, batch_id: batchId, created_at: now, updated_at: now }, "retail_order.added");
           for (const i of o.items) ledger.insertRow("retail_items", { id: ledger.id(), order_id: id, ...itemColumns(i) }, "retail_item.added");
+          if (latestWins) result.entries.added += replaceEntries(ledger, retailer, o.orderRef, next.date, entries, batchId, start) ?? 0;
           touched.set(o.orderRef, "added");
           continue;
         }
@@ -260,7 +315,12 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
               return Object.keys(change).length ? [[s.id as string, change] as const] : [];
             });
         const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => (cur[k] ?? null) !== v));
-        if (!replace && !filled.length && !Object.keys(patch).length) {
+        const paid = latestWins ? replaceEntries(ledger, retailer, o.orderRef, next.date, entries, batchId, start) : null;
+        if (paid != null) {
+          result.entries.added += paid;
+          releaseOrders(ledger, [cur.id]);
+        }
+        if (!replace && !filled.length && !Object.keys(patch).length && paid == null) {
           if (!touched.has(o.orderRef)) touched.set(o.orderRef, "unchanged");
           continue;
         }
@@ -314,10 +374,11 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
       // equal refunds stay two. An entry for an order that isn't here waits for it.
       const counted = new Map<string, number>();
       for (const e of input.entries ?? []) {
-        if (!e.orderRef || !isDay(e.date) || !Number.isInteger(e.amount) || !e.amount || !isCents(Math.abs(e.amount)) || (e.paidWith !== "card" && e.paidWith !== "gift_card")) {
+        if (!isEntry(e)) {
           result.skipped.push({ orderRef: String(e.orderRef ?? ""), reason: "A payment that can't be read" });
           continue;
         }
+        if (paidWithOrder.has(e.orderRef)) continue;
         const key = JSON.stringify([e.orderRef, e.date, e.amount, e.paidWith]);
         const nth = (counted.get(key) ?? 0) + 1;
         counted.set(key, nth);
@@ -379,7 +440,7 @@ function touchedBy(db: Db, batchId: string) {
     let orderId = data?.undo?.row?.order_id as string | undefined;
     if (e.type === "retail_item.added" || e.type === "retail_item.updated") orderId ??= q.get(db, "SELECT order_id FROM retail_items WHERE id = ?", id)?.order_id as string;
     if (e.type === "retail_charge.added") orderId ??= q.get(db, "SELECT order_id FROM retail_charges WHERE id = ?", id)?.order_id as string;
-    if (e.type === "retail_entry.added") {
+    if (e.type === "retail_entry.added" || e.type === "retail_entry.removed") {
       const entry = data?.undo?.row ?? q.get(db, "SELECT retailer, order_ref FROM retail_entries WHERE id = ?", id);
       if (entry) {
         keys.add(`${entry.retailer}|${entry.order_ref}`);

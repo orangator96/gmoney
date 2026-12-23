@@ -80,6 +80,11 @@ Transactions add row, add form, filter popovers and picker still take their look
   read yet), and `costcoCsv`'s columns match
   `packages/fileimport`. One purchase that passed its checks is committed at once, in an upload of its own, so an open
   Amazon preview is left alone. `test/paste-costco.test.ts` (repo root) holds the made-up copies.
+- A pasted Sam's Club page or receipt text is read by `orders/samsPage.ts`, asked after Costco's and before Amazon's. It
+  takes a copy only when it names the club and adds up to the cent, sends no address, card digits or link, and is
+  committed at once like a Costco receipt. Purchase history and an order with its items closed only get a message.
+  `test/paste-sams.test.ts` holds the made-up copies. Both stores' rows are written by `pasteRows` in
+  `orders/pageText.ts`.
 - What the screens call a store, and what stands for a receipt where an order number goes, are in `orders/stores.ts`.
   The list's Store column shows only once there are two stores.
 - `SplitEditor` picks the editor: a suggested order match whose detail has `byItem` gets `ItemSplit.tsx` (saves

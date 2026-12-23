@@ -76,6 +76,8 @@ export interface ScenarioOrder {
   tax: number | null;
   shipping: number | null;
   giftCard: number | null;
+  /** What the card paid, when the store states it */
+  cardTotal?: number;
   refunded: number;
   digital: boolean;
   cancelled: boolean;
@@ -93,7 +95,7 @@ export interface Scenario {
   rows: SourceRow[];
   truth: TruthTx[];
   /** store order files the user imports, each on its day */
-  orderFiles?: { availableFrom: string; /** Amazon when left out */ retailer?: "costco"; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
+  orderFiles?: { availableFrom: string; /** Amazon when left out */ retailer?: "costco" | "sams_club"; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
   /** the edge cases this scenario exercises, for reporting */
   tags: string[];
 }

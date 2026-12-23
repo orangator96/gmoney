@@ -8,6 +8,7 @@ const PAGES = [
   { name: "Amazon Orders", open: "Open Orders", note: "", url: "https://www.amazon.com/gp/css/order-history" },
   { name: "Amazon Transactions", open: "Open Transactions", note: "Optional: refunds and orders charged in parts", url: "https://www.amazon.com/cpe/yourpayments/transactions" },
   { name: "Costco", open: "", note: "A receipt's text", url: "" },
+  { name: "Sam's Club", open: "Open Purchases", note: "An order with its items open", url: "https://www.samsclub.com/orders" },
 ];
 
 export function OrderImportDialog(p: { onClose: () => void; pickFile: () => void }) {
