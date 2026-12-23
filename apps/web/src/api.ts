@@ -365,6 +365,9 @@ export interface RetailPreview {
   updated: number;
   unchanged: number;
   cancelled: number;
+  priced: number;
+  payments: number;
+  wholeFoods: number;
   newest: { date: string; items: string[]; total: number }[];
   skipped: { file?: string; row?: number; reason: string }[];
 }
@@ -375,6 +378,8 @@ export interface RetailImported {
   updated: number;
   unchanged: number;
   cancelled: number;
+  priced: number;
+  payments: number;
   toReview: number;
 }
 
@@ -402,6 +407,10 @@ export interface OrderListing {
   status: "open" | "matched" | "ignored" | "cancelled";
   items: OrderItem[];
   charges: OrderCharge[];
+  /** A suggested charge that the items' prices would let gmoney split */
+  needsPrices: boolean;
+  /** The store's list of payments names this order */
+  hasEntries: boolean;
 }
 
 /** The order (or orders) behind one transaction's charge (the server's `TransactionOrder`). */
@@ -415,6 +424,8 @@ export interface TransactionOrder {
     url: string;
     date: string;
     items: OrderItem[];
+    /** `items` are the whole order's: which of them this charge paid for isn't known */
+    partial: boolean;
     otherCharges: { transactionId: string; date: string; amount: number; items: OrderItem[] }[];
   }[];
 }

@@ -9,7 +9,7 @@ import { showDate } from "../dates.ts";
 import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, dateText, type Chip, type ColumnFilters } from "../Filters.tsx";
 import { Icon } from "../Icons.tsx";
 import { MID, PHONE, useMedia } from "../layout.ts";
-import { OrderLink } from "../OrderLink.tsx";
+import { OpenLink, OrderLink } from "../OrderLink.tsx";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { TH } from "../table/cells.ts";
 import { FilterDialog } from "../table/FilterDialog.tsx";
@@ -76,8 +76,8 @@ function found(o: OrderListing, text: string): boolean {
 }
 
 export function OrdersView(p: {
-  tab: "all" | "unmatched";
-  onTab: (tab: "all" | "unmatched") => void;
+  tab: "all" | "prices" | "unmatched";
+  onTab: (tab: "all" | "prices" | "unmatched") => void;
   /** The ledger's last event: a change to it asks for the orders again. */
   seq: number;
   pickFile: () => void;
@@ -125,8 +125,13 @@ export function OrdersView(p: {
 
   const all = useMemo(() => (orders ?? []).filter((o) => o.status !== "cancelled"), [orders]);
   const unmatched = useMemo(() => all.filter((o) => !o.charges.length), [all]);
+  // Copying a page is a computer job, so nothing about it is offered on a phone.
+  const unpriced = useMemo(() => (phone ? [] : all.filter((o) => o.needsPrices)), [all, phone]);
+  const tab = p.tab === "prices" && !unpriced.length ? "all" : p.tab;
+  /** Amazon's list of payments may match one of these: an order a few days old that nothing has matched or listed. */
+  const listWouldHelp = !phone && unmatched.some((o) => !o.hasEntries && o.date < daysAgo(5));
   const search = text.trim().toLowerCase();
-  const searched = useMemo(() => (p.tab === "all" ? all : unmatched).filter((o) => found(o, search)), [p.tab, all, unmatched, search]);
+  const searched = useMemo(() => (tab === "all" ? all : tab === "prices" ? unpriced : unmatched).filter((o) => found(o, search)), [tab, all, unpriced, unmatched, search]);
   const rows = useMemo(() => searched.filter((o) => passes(o, filters)), [searched, filters]);
   const window_ = useRowWindow<HTMLTableSectionElement & HTMLDivElement>(rows, phone ? 100 : compact ? 32 : 45);
   const matching = !!search || rows.length !== searched.length;
@@ -217,9 +222,10 @@ export function OrdersView(p: {
           label="Which orders"
           items={[
             { key: "all" as const, label: "All" },
+            ...(unpriced.length ? [{ key: "prices" as const, label: "Needs prices", count: unpriced.length }] : []),
             { key: "unmatched" as const, label: "No match", count: unmatched.length },
           ]}
-          value={p.tab}
+          value={tab}
           onChange={p.onTab}
         />
         {!phone && (
@@ -229,6 +235,13 @@ export function OrdersView(p: {
           </div>
         )}
       </div>
+      {tab === "prices" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Open an order, copy its page and paste it here.</p>}
+      {tab === "unmatched" && listWouldHelp && canEdit && (
+        <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">
+          Amazon's Transactions page may match more of these.
+          <OpenLink url="https://www.amazon.com/cpe/yourpayments/transactions" label="Open Amazon's Transactions page" />
+        </p>
+      )}
       <Chips chips={chips} total={rows.length} onClear={() => setFilters(NONE)} />
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
       {phone ? (
@@ -313,6 +326,9 @@ export function OrdersView(p: {
     </section>
   );
 }
+
+/** The day `n` days before today, as YYYY-MM-DD. */
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 const WIDTHS: Record<Column, number | undefined> = { date: 128, order: 224, items: undefined, total: 110, charge: 296 };
 /** Under 1280px wide, so that the items keep some room. */

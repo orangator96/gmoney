@@ -31,6 +31,8 @@ import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
+import { pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
+import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
@@ -429,6 +431,21 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [dragging, setDragging] = useState(false);
   const queue = useRef<File[]>([]);
   const [orders, setOrders] = useState<RetailPreview | null>(null);
+  /** The dialog of pages to copy, behind the Import button on Store orders. */
+  const [choosingOrders, setChoosingOrders] = useState(false);
+  /** The pages pasted into the open preview, and whether one's prices didn't add up. */
+  const pasted = useRef<AmazonPage[]>([]);
+  const [pricesOff, setPricesOff] = useState(false);
+  /** Pastes are taken one at a time: each adds to what the one before sent. */
+  const pasting = useRef<Promise<unknown>>(Promise.resolve());
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+  const closeOrders = useCallback(() => {
+    pasted.current = [];
+    setPricesOff(false);
+    setOrders(null);
+    ordersRef.current = null;
+  }, []);
   const picker = useRef<HTMLInputElement>(null);
 
   const undoImport = useCallback(
@@ -446,16 +463,49 @@ export function App({ joined }: { /** The household just joined by invite, said 
 
   /** Import the previewed order files and say what came of it. */
   const importOrders = useCallback(
-    async (token: string) => {
+    async (token: string, say?: string) => {
       const r = await api.commitOrders(token);
       const n = r.added + r.updated;
       const review = r.toReview ? ` · ${r.toReview} ${r.toReview === 1 ? "charge" : "charges"} to review` : "";
       const batch = r.batchId;
       const text = n ? `Imported ${n} ${n === 1 ? "order" : "orders"}${review}` : batch ? `Order details imported${review}` : "Nothing new in these orders";
-      notify(text, "done", batch ? () => undoImport(batch) : undefined);
+      notify(say ?? text, "done", batch ? () => undoImport(batch) : undefined);
       await reload();
     },
     [notify, reload, undoImport],
+  );
+
+  /**
+   * A pasted Amazon page: one order's own page that only adds to an order already here is applied at once; anything
+   * else goes into the preview, with every page pasted into it so far.
+   */
+  const takePage = useCallback(
+    async (result: NonNullable<PasteResult>) => {
+      if ("problem" in result) {
+        return notify(result.problem === "plain" ? "Copy the page itself, not just its text, and paste it again." : "Couldn't read this page. Amazon may have changed it.", "trouble");
+      }
+      const open = ordersRef.current;
+      const pages = [...(open ? pasted.current : []), result];
+      const file = () => new File([pasteCsv(pages)], "Pasted from Amazon.csv", { type: "text/csv" });
+      // An upload kept too long is gone; the pages are all still here.
+      const preview = await api.uploadOrders(file(), open?.token).catch((e) => (open ? api.uploadOrders(file()) : Promise.reject(e)));
+      if (!preview) throw new Error("Couldn't read this page. Amazon may have changed it.");
+      setChoosingOrders(false);
+      const off = pages.some((p) => p.pricesOff);
+      const news = preview.added + preview.updated + preview.payments;
+      if (!open && !news && !preview.skipped.length && !preview.wholeFoods && !preview.cancelled) {
+        return notify(off ? "These prices don't add up to the total, so they were left out" : "Nothing new in these orders", off ? "trouble" : "info");
+      }
+      if (!open && result.kind === "order" && !off && !preview.added && preview.updated) {
+        const priced = preview.priced;
+        return importOrders(preview.token, priced ? `Added prices to ${priced} ${priced === 1 ? "item" : "items"}` : undefined);
+      }
+      pasted.current = pages;
+      setPricesOff(off);
+      setOrders(preview);
+      ordersRef.current = preview;
+    },
+    [notify, importOrders],
   );
 
   // A history import's Undo takes back its whole batch.
@@ -564,6 +614,12 @@ export function App({ joined }: { /** The household just joined by invite, said 
       if (!canEditRef.current || importing || document.querySelector(".modal-backdrop")) return;
       const data = e.clipboardData;
       if (!data) return;
+      const page = readAmazonPage(data.getData("text/html"), data.getData("text/plain"));
+      if (page) {
+        e.preventDefault();
+        pasting.current = pasting.current.then(() => takePage(page)).catch((err) => notify((err as Error).message, "trouble"));
+        return;
+      }
       const csv = csvFromClipboard(data.getData("text/html"), data.getData("text/plain"));
       if (!csv) {
         if (data.getData("text/plain").trim()) notify("That doesn't look like a table. Copy the rows of a transaction table, with its column headings, and paste again.", "trouble");
@@ -574,7 +630,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     };
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
-  }, [addFiles, importing, notify]);
+  }, [addFiles, importing, notify, takePage]);
 
   canEditRef.current = canEdit;
   const pickFile = () => picker.current?.click();
@@ -748,7 +804,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             tab={view.tab}
             onTab={(tab) => navigate({ kind: "orders", tab })}
             seq={state.seq}
-            pickFile={pickFile}
+            pickFile={phone ? pickFile : () => setChoosingOrders(true)}
             openCharge={(id) => api.transactionDetail(id).then((d) => openTransaction(d.transaction), (e) => notify((e as Error).message, "trouble"))}
           />
         )}
@@ -806,21 +862,31 @@ export function App({ joined }: { /** The household just joined by invite, said 
           }}
         />
       )}
+      {choosingOrders && !orders && (
+        <OrderImportDialog
+          onClose={() => setChoosingOrders(false)}
+          pickFile={() => {
+            setChoosingOrders(false);
+            pickFile();
+          }}
+        />
+      )}
       {orders && (
         <RetailImportDialog
           preview={orders}
+          pricesOff={pricesOff}
           onClose={() => {
-            setOrders(null);
+            closeOrders();
             nextFile();
           }}
           onList={() => {
-            setOrders(null);
+            closeOrders();
             navigate({ kind: "orders", tab: "all" });
             nextFile();
           }}
           onImport={async () => {
             await importOrders(orders.token);
-            setOrders(null);
+            closeOrders();
           }}
         />
       )}
