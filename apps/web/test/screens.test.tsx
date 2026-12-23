@@ -1015,6 +1015,7 @@ describe("store orders", () => {
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     fireEvent.change(picker, { target: { files: [new File(["x"], "orders.csv"), new File(["y"], "items.csv")] } });
     const dialog = within(await screen.findByRole("dialog", { name: "Import Amazon orders" }));
+    expect(dialog.getByRole("button", { name: "Imported orders" })).toBeTruthy();
     expect(dialog.getByText("Lamp, Ruler and 1 more")).toBeTruthy();
     expect(asked.filter((u) => u.startsWith("/api/retail/import?")).map((u) => u.includes("add=up"))).toEqual([false, true]);
     fireEvent.click(dialog.getByRole("button", { name: "Import 3 orders" }));
@@ -1067,6 +1068,48 @@ describe("the list of imported orders", () => {
     await vi.waitFor(() => expect(location.pathname).toBe("/accounts/chk"));
   });
 
+  it("keeps the older charge behind +1 in compact rows, and filters by item and date", async () => {
+    windowWidth(1440);
+    await openOrders();
+    expect(screen.getByRole("heading", { name: "Store orders" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    expect(screen.getByRole("columnheader", { name: /^Order/ })).toBeTruthy();
+    expect(screen.getByText("+1").getAttribute("title")).toBe("03/08/2026 −$33.36");
+    fireEvent.click(screen.getByRole("button", { name: "Filter by items" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Board game/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Filter by date" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "From" }), { target: { value: "03/01/2026" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.getByText("Date: Since 03/01/2026")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    localStorage.clear();
+  });
+
+  it("finds an amount as the register does", async () => {
+    windowWidth(1440);
+    await openOrders();
+    const box = screen.getByRole("textbox", { name: "Search orders" });
+    fireEvent.change(box, { target: { value: "-11.76" } });
+    expect(screen.getByText("Dish soap")).toBeTruthy();
+    expect(screen.queryByText("Board game")).toBeNull();
+    fireEvent.change(box, { target: { value: "$38" } });
+    expect(screen.getByText("Board game")).toBeTruthy();
+    expect(screen.queryByText("Dish soap")).toBeNull();
+  });
+
+  it("on a phone has a way back, search, filter and import, and the order number in each row", async () => {
+    windowWidth(390);
+    await openOrders();
+    for (const name of ["Back", "Search", "Filter", "Import"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "112-2" })).toBeTruthy();
+    const charges = screen.getAllByRole("button", { name: /03\/(08|10)\/2026/ }).map((b) => b.textContent);
+    expect(charges[0]).toContain("03/10/2026");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await vi.waitFor(() => expect(location.pathname).toBe("/transactions"));
+  });
+
   it("is reached from a transaction's order", async () => {
     order = { chargeId: "c1", version: 1, state: "suggested", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [], otherCharges: [] }] };
     orderHistory = [];
@@ -1076,6 +1119,18 @@ describe("the list of imported orders", () => {
     await screen.findByText("Corner Grocer");
     fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
     fireEvent.click(await screen.findByRole("link", { name: "All orders" }));
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(location.pathname).toBe("/orders");
+  });
+});
+
+describe("the way from the import preview to the orders", () => {
+  it("leaves the upload and opens the list", async () => {
+    listed = [];
+    await open();
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [new File(["x"], "orders.csv")] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Imported orders" }));
     expect(await screen.findByText("No orders yet")).toBeTruthy();
     expect(location.pathname).toBe("/orders");
   });

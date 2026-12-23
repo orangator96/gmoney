@@ -23,6 +23,12 @@ export function dateRange(d: NonNullable<ColumnFilters["date"]>, today = localTo
   return { dateFrom: d.from || undefined, dateTo: d.to || undefined };
 }
 
+/** A date filter as its chip says it. */
+export function dateText(d: NonNullable<ColumnFilters["date"]>): string {
+  const r = dateRange(d);
+  return r.dateFrom && r.dateTo ? `${showDate(r.dateFrom)} – ${showDate(r.dateTo)}` : r.dateFrom ? `Since ${showDate(r.dateFrom)}` : r.dateTo ? `Through ${showDate(r.dateTo)}` : "";
+}
+
 /** The filters as query fields (presets resolved against the local date now). */
 export function filtersToQuery(f: ColumnFilters, today = localToday()): Partial<TxQuery> {
   const q: Partial<TxQuery> = {};
@@ -354,8 +360,7 @@ export function FilterChips(p: {
   const names = (list: string[]) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} +${list.length - 3} more` : list.join(", "));
   const chips: Chip[] = [];
   if (f.date) {
-    const r = dateRange(f.date);
-    const text = r.dateFrom && r.dateTo ? `${showDate(r.dateFrom)} – ${showDate(r.dateTo)}` : r.dateFrom ? `Since ${showDate(r.dateFrom)}` : r.dateTo ? `Through ${showDate(r.dateTo)}` : "";
+    const text = dateText(f.date);
     if (text) chips.push({ key: "date", label: `Date: ${text}`, remove: () => p.onChange({ ...f, date: null }) });
   }
   if (f.payees.length) chips.push({ key: "payee", label: `Payee: ${names(f.payees.map((x) => x.name))}`, remove: () => p.onChange({ ...f, payees: [] }) });

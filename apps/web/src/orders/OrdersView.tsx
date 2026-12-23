@@ -6,9 +6,9 @@ import { createPortal } from "react-dom";
 import { useCanEdit } from "../access.ts";
 import { api, money, num, type OrderCharge, type OrderListing } from "../api.ts";
 import { showDate } from "../dates.ts";
-import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, type Chip, type ColumnFilters } from "../Filters.tsx";
+import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, dateText, type Chip, type ColumnFilters } from "../Filters.tsx";
 import { Icon } from "../Icons.tsx";
-import { PHONE, useMedia } from "../layout.ts";
+import { MID, PHONE, useMedia } from "../layout.ts";
 import { OrderLink } from "../OrderLink.tsx";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { TH } from "../table/cells.ts";
@@ -58,8 +58,22 @@ function passes(o: OrderListing, f: OrderFilters, except?: Column): boolean {
   return true;
 }
 
-const found = (o: OrderListing, text: string) =>
-  !text || [o.orderRef, ...itemNames(o), o.total === null ? "" : money(o.total), ...o.charges.map((c) => money(c.amount))].some((s) => s.toLowerCase().includes(text));
+/** A typed amount, read as the register's search reads one: "$1,234" finds any cents, "-60.42" only money out. */
+function amountSearch(text: string): ((cents: number, signed: boolean) => boolean) | null {
+  const m = /^([+-]?)(\d*)(?:\.(\d{0,2}))?$/.exec(text.replace(/[$,\s]/g, "").replace(/−/g, "-"));
+  if (!m || (!m[2] && !m[3])) return null;
+  const [, sign, whole, dec] = m;
+  const lo = Number(whole || "0") * 100 + Number((dec || "").padEnd(2, "0"));
+  const hi = dec ? lo : lo + 99;
+  // An order's total has no direction, so a sign only narrows charges.
+  return (cents, signed) => Math.abs(cents) >= lo && Math.abs(cents) <= hi && (!sign || !signed || (sign === "-") === cents < 0);
+}
+
+function found(o: OrderListing, text: string): boolean {
+  if (!text || [o.orderRef, ...itemNames(o)].some((s) => s.toLowerCase().includes(text))) return true;
+  const amount = amountSearch(text);
+  return !!amount && ((o.total !== null && amount(o.total, false)) || o.charges.some((c) => amount(c.amount, true)));
+}
 
 export function OrdersView(p: {
   tab: "all" | "unmatched";
@@ -71,6 +85,8 @@ export function OrdersView(p: {
 }) {
   const canEdit = useCanEdit();
   const phone = useMedia(PHONE);
+  const narrow = !useMedia(MID);
+  const widths = narrow ? NARROW : WIDTHS;
   const bar = useContext(PhoneBarContext);
   const [orders, setOrders] = useState<OrderListing[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -157,8 +173,8 @@ export function OrdersView(p: {
   const phoneSearch = { label: "Search orders", searchBox, open: searchOpen || !!search, setOpen: setSearchOpen, text, setText, onSearch: setText };
   const count = (
     <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
-      {num(rows.length)}
-      {matching && " matching"}
+      {orders && num(rows.length)}
+      {orders && matching && " matching"}
     </span>
   );
 
@@ -182,7 +198,7 @@ export function OrdersView(p: {
       {!phone && (
         <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
           <div className="tw:flex tw:items-baseline tw:gap-3">
-            <h1 className="tw:m-0 tw:text-xl tw:font-bold">Amazon orders</h1>
+            <h1 className="tw:m-0 tw:text-xl tw:font-bold">Store orders</h1>
             {count}
           </div>
           <div className="tw:ml-auto tw:flex tw:max-w-full tw:min-w-0 tw:items-center tw:gap-3">
@@ -230,7 +246,7 @@ export function OrdersView(p: {
                   <OrderLink url={o.url} orderRef={o.orderRef} />
                 </div>
                 {o.charges.length ? (
-                  o.charges.map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className="tw:min-h-11 tw:justify-between" />)
+                  [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className="tw:min-h-11 tw:justify-between" />)
                 ) : (
                   <span className="tw:text-muted-foreground">No match</span>
                 )}
@@ -243,7 +259,7 @@ export function OrdersView(p: {
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c} className={cn(TH, c === "date" && "tw:pl-4", c === "total" && "tw:text-right", c === "charge" && "tw:pl-6")} style={{ width: WIDTHS[c] }}>
+                <th key={c} className={cn(TH, c === "date" && "tw:pl-4", c === "total" && "tw:text-right", c === "charge" && !narrow && "tw:pl-6")} style={{ width: widths[c] }}>
                   {TITLES[c]}
                   <FunnelButton label={TITLES[c].toLowerCase()} on={isOn(filters, c)} open={open === c} onClick={() => setOpen(open === c ? null : c)} />
                   {open === c && filterOf(c, () => setOpen(null))}
@@ -261,7 +277,7 @@ export function OrdersView(p: {
                   <td className={cn(td, "tw:pl-4 tw:text-muted-foreground tw:tabular-nums")}>{showDate(o.date)}</td>
                   {compact && (
                     <td className={td}>
-                      <OrderLink url={o.url} orderRef={o.orderRef} className="tw:text-sm" />
+                      <OrderLink url={o.url} orderRef={o.orderRef} className={narrow ? undefined : "tw:text-sm"} />
                     </td>
                   )}
                   <td className={td}>
@@ -269,12 +285,12 @@ export function OrdersView(p: {
                     {!compact && <OrderLink url={o.url} orderRef={o.orderRef} />}
                   </td>
                   <td className={cn(td, "tw:text-right tw:tabular-nums")}>{o.total !== null && money(o.total)}</td>
-                  <td className={cn(td, "tw:pl-6")}>
+                  <td className={cn(td, !narrow && "tw:pl-6")}>
                     {!o.charges.length ? (
                       <span className="tw:text-muted-foreground">No match</span>
                     ) : compact ? (
                       <span className="tw:flex tw:items-center tw:gap-2">
-                        <Charge charge={o.charges[o.charges.length - 1]} open={p.openCharge} />
+                        <Charge charge={o.charges[o.charges.length - 1]} open={p.openCharge} className={narrow ? "tw:gap-3" : undefined} />
                         {o.charges.length > 1 && (
                           <span className="tw:text-xs tw:text-muted-foreground" title={o.charges.slice(0, -1).map((c) => `${showDate(c.date)} ${money(c.amount)}`).join("\n")}>
                             +{o.charges.length - 1}
@@ -282,7 +298,7 @@ export function OrdersView(p: {
                         )}
                       </span>
                     ) : (
-                      [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} />)
+                      [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className={narrow ? "tw:gap-3" : undefined} />)
                     )}
                   </td>
                 </tr>
@@ -292,12 +308,15 @@ export function OrdersView(p: {
           </tbody>
         </table>
       )}
+      {!orders && !failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>}
       {orders && !rows.length && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">{all.length ? "Nothing matches" : "No orders yet"}</p>}
     </section>
   );
 }
 
 const WIDTHS: Record<Column, number | undefined> = { date: 128, order: 224, items: undefined, total: 110, charge: 296 };
+/** Under 1280px wide, so that the items keep some room. */
+const NARROW: typeof WIDTHS = { date: 100, order: 160, items: undefined, total: 80, charge: 200 };
 
 /** A card charge: its date and amount, and the way to its transaction. */
 function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: string) => void; className?: string }) {
@@ -312,10 +331,7 @@ function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: s
 function chipText(f: OrderFilters, c: Column): string {
   if (c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");
   if (c === "charge") return f.charge === "matched" ? "Matched" : "No match";
-  if (c === "date") {
-    const { dateFrom, dateTo } = dateRange(f.date!);
-    return [dateFrom ? showDate(dateFrom) : "", dateTo ? showDate(dateTo) : ""].join(" – ");
-  }
+  if (c === "date") return dateText(f.date!);
   const { min, max } = f.total!;
   return [min !== undefined ? `at least ${money(min)}` : "", max !== undefined ? `at most ${money(max)}` : ""].filter(Boolean).join(", ");
 }

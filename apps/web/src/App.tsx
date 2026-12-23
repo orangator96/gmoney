@@ -60,7 +60,7 @@ function pageTitle(view: Route, state: State | null) {
   const page =
     view.kind === "today" ? "Today"
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
-    : view.kind === "orders" ? "Amazon orders"
+    : view.kind === "orders" ? "Store orders"
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -657,7 +657,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Amazon orders" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
