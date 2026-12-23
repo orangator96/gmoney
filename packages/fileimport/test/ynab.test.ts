@@ -177,6 +177,13 @@ describe("scrubbing a register", () => {
     expect(f.notes).toEqual([]);
   });
 
+  it("keeps a flag's color and nothing else written there", () => {
+    const flagged = (flag: string) => file().replace(`"${CHK}","","08/14/2024"`, `"${CHK}","${flag}","08/14/2024"`);
+    const out = (flag: string) => scrubFile(new TextEncoder().encode(flagged(flag)), "Register.csv", { seed: "s" }).text;
+    expect(out("Purple")).toContain("Purple");
+    expect(out("Reimburse Jordan")).not.toContain("Jordan");
+  });
+
   it("scrubs the lines kept on records in a debug bundle", () => {
     const L = ledger();
     const files = new FileImports(L);

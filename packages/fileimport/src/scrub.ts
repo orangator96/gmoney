@@ -208,7 +208,8 @@ export class Scrubber {
    * `Starting Balance`, the Inflow categories, and a transfer's account keeps the name it has in the Account column.
    */
   ynabCell(header: string, cell: string, decimal?: Decimal, format?: DateFormat): string {
-    if (!cell || header === "Cleared" || header === "Flag") return cell;
+    // YNAB's flags are colors; anything else under Flag is the user's own words.
+    if (!cell || header === "Cleared" || (header === "Flag" && /^(red|orange|yellow|green|blue|purple)$/i.test(cell))) return cell;
     if (header === "Date") {
       const f = format ?? DATE_FORMATS.find((x) => parseDateAs(cell, x));
       const d = f && parseDateAs(cell, f);

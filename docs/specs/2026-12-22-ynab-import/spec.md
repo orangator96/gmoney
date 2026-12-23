@@ -25,8 +25,9 @@ the register is read. They are CSV, or TSV for a currency with a decimal comma. 
 ```
 
 YNAB documents neither the columns nor what a row looks like. They come from the published parser `parse-ynab-export` and its samples
-(2019 to 2022) and from a current converter's notes. **So these are assumptions until a real export has been read**, and the parser must
-report a file that breaks one, never guess:
+(2019 to 2022) and from a current converter's notes. The parser must
+report a file that breaks one, never guess. A real export read on December 23, 2026 (comma separated, month first) bore them all out,
+except that it had no hidden categories and no transfer inside a split, so those two are still assumptions:
 
 | Assumed | If it doesn't hold |
 | --- | --- |
