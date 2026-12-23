@@ -5,7 +5,8 @@ import type { Ledger } from "./ledger.ts";
 import { payeeChosenByUser } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
-import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
+import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } from "./payee.ts";
+import { isHistorySource } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
@@ -177,6 +178,43 @@ function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
   return ledger.ensurePayee(name);
 }
 
+/** `bankPayeeName` for a row already imported: any of the bank's records may carry it. */
+export function bankPayeeOf(db: Db, txId: string, amount: number): string | null {
+  for (const r of q.all(db, "SELECT source, description, raw FROM imported_records WHERE transaction_id = ?", txId)) {
+    const name = isHistorySource(r.source) ? null : bankPayeeName({ description: r.description, amount, raw: r.raw == null ? null : JSON.parse(r.raw) });
+    if (name) return name;
+  }
+  return null;
+}
+
+export function payeeIdByName(db: Db, name: string): string | null {
+  return (q.get(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE", name)?.id as string | undefined) ?? null;
+}
+
+/**
+ * Name the waiting rows that the bank says are ATM withdrawals and that still carry a name gmoney made, whenever they
+ * were imported. A row a person named, one whose description they renamed and one a rule names stay as they are.
+ */
+export function nameAtmWithdrawals(ledger: Ledger): void {
+  const db = ledger.db;
+  const atm = payeeIdByName(db, ATM_PAYEE);
+  const rows = q.all(
+    db,
+    `SELECT * FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL
+       AND t.bank_description IS NOT NULL AND t.amount < 0 AND t.payee_id IS NOT ?
+       AND t.id IN (SELECT transaction_id FROM imported_records WHERE (raw LIKE '%ATM%' OR description LIKE '%ATM%') AND transaction_id IS NOT NULL)`,
+    atm,
+  );
+  const ids = rows.filter(
+    (t) =>
+      bankPayeeOf(db, t.id, t.amount) &&
+      !payeeChosenByUser(ledger, t.id) &&
+      !q.get(db, "SELECT 1 AS x FROM payee_aliases WHERE key = ?", descriptionKey(t.bank_description)) &&
+      !matchingRule(db, t.bank_description, descriptionKey(t.bank_description))?.set_payee,
+  );
+  if (ids.length) reguessWaiting(ledger, { onlyIds: new Set(ids.map((t) => t.id as string)) });
+}
+
 /**
  * After a new rule, a payee rename or a category the user picked, redo gmoney's guesses on the rows still waiting for review, so the user
  * doesn't fix the same thing again on every copy in the list. Approved rows are left alone, and so is anything
@@ -185,11 +223,11 @@ function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
  * key (a rename), `onlyPayeeId` to one payee's rows (a category picked for that payee), `onlyAccountId` to one account's
  * (it went on budget); `skipId` leaves out the row the user just edited. Returns how many rows changed.
  */
-export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPayeeId?: string; onlyAccountId?: string; skipId?: string; /** told each row that changed, and whether its payee did */ changed?: (id: string, payeeMoved: boolean) => void } = {}): number {
+export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPayeeId?: string; onlyAccountId?: string; onlyIds?: Set<string>; skipId?: string; /** told each row that changed, and whether its payee did */ changed?: (id: string, payeeMoved: boolean) => void } = {}): number {
   const db = ledger.db;
   const base = "SELECT * FROM transactions WHERE deleted = 0 AND approved = 0 AND is_starting_balance = 0 AND bank_description IS NOT NULL";
   const rows = (opts.onlyPayeeId ? q.all(db, `${base} AND payee_id = ?`, opts.onlyPayeeId) : q.all(db, base)).filter(
-    (t) => t.id !== opts.skipId && (!opts.onlyAccountId || t.account_id === opts.onlyAccountId) && (!opts.onlyKey || descriptionKey(t.bank_description) === opts.onlyKey),
+    (t) => t.id !== opts.skipId && (!opts.onlyAccountId || t.account_id === opts.onlyAccountId) && (!opts.onlyKey || descriptionKey(t.bank_description) === opts.onlyKey) && (!opts.onlyIds || opts.onlyIds.has(t.id)),
   );
   if (!rows.length) return 0;
   let count = 0;
@@ -205,13 +243,15 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     // Picking a category refreshes the payee's other rows' categories; on a split description it must not rename them
     // (it follows bulk changes, which rename only their own rows).
     const keeps = !!alias?.split && (named || !!opts.onlyPayeeId);
-    const payee = keeps ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
-    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split }, similar);
+    // An ATM withdrawal is named by the bank, and only that payee's history speaks for it.
+    const bank = named || alias ? null : bankPayeeOf(db, t.id, t.amount);
+    const payee = keeps ? t.payee_id : bank ? payeeIdByName(db, bank) : (alias?.id ?? t.payee_id ?? null);
+    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split || !!bank }, similar);
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
     if (!named && !keeps) {
-      const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : cleanerName(ledger, t, key));
+      const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : bank ? ledger.ensurePayee(bank) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;
         extra.payee_by = alias ? alias.by : guess.payee ? "rule" : "name";

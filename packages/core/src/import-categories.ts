@@ -6,7 +6,7 @@
 import { isTracking } from "./txquery.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { categorize } from "./categorize.ts";
+import { bankPayeeOf, categorize, payeeIdByName } from "./categorize.ts";
 import { importedHint, type ImportHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
@@ -143,10 +143,12 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   // A tracking row gets no guess, and keeps the one stored from before.
   if (isTracking(db, t.account_id)) return false;
   const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
-  const payee = alias?.split && payeeChosenByUser(ledger, t.id) ? t.payee_id : (alias?.id ?? null);
+  const named = payeeChosenByUser(ledger, t.id);
+  const bank = alias || named ? null : bankPayeeOf(db, t.id, t.amount);
+  const payee = alias?.split && named ? t.payee_id : bank ? payeeIdByName(db, bank) : (alias?.id ?? null);
   const guess = categorize(
     ledger,
-    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split },
+    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split || !!bank },
     similar,
   );
   const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
