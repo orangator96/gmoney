@@ -134,7 +134,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const payeeLine = (e: Row, payeeId: unknown, how: unknown, ruleId: unknown) => {
     const payee = names.payee(payeeId);
     if (!payee) return;
-    const h = how === "rule" || how === "alias" || how === "name" || how === "learned" ? how : undefined;
+    const h = how === "rule" || how === "alias" || how === "name" || how === "learned" || how === "bank" ? how : undefined;
     const pattern = h === "rule" ? names.rule(ruleId) : undefined;
     push(e, { kind: "payee_named", payee, ...(h ? { how: h } : {}), ...(pattern ? { rulePattern: pattern } : {}) });
   };

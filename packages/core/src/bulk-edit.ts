@@ -107,7 +107,8 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cm
         const key = keyOf.get(c.id);
         const learn = !key || ((namesByKey.get(key)?.size ?? 0) <= 1 && !keptKeys.has(key));
         const r = row();
-        setPayeeOn(ledger, r, c.payee.to, r.version, { learn, changeBack: false });
+        // A bulk change never teaches the bank's payee: rows outside its list would follow.
+        setPayeeOn(ledger, r, c.payee.to, r.version, { learn, changeBack: false, teachBank: false });
       }
     }
     if (c.categoryId) {

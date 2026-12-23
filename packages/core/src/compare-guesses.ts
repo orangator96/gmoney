@@ -2,7 +2,7 @@
 // testing the guessers: it writes nothing and calls no model. docs/specs/2026-12-22-compare-guessers
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { historyCategory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput } from "./categorize.ts";
+import { merchantHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
@@ -45,7 +45,8 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   const description = String(t.bank_description);
   const alias = new PayeeLookup(ledger).find({ id, description, date: t.date, amount: t.amount });
   const payeeId = alias?.split && payeeChosenByUser(ledger, id) ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
-  const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, accountId: t.account_id, onePayee: alias?.split };
+  const stated = !alias && !t.manual && bankPayeeOf(db, id, t.amount) !== null;
+  const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, accountId: t.account_id, onePayee: alias?.split, stated };
   const ids = merchantIds(db, input);
   const rule = matchingRule(db, input.description, input.key);
   const hint = importedHint(db, id);
@@ -60,7 +61,7 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
 
   add("rule", picked(rule ? ruleCategory(db, rule) : null, "no_match"));
   addIfAny("inflow", picked(inflowCategory(db, t.amount, t.account_id), "no_match"));
-  add("history", picked(historyCategory(db, ids, id)?.categoryId ?? null, "no_history"));
+  add("history", picked(merchantHistory(db, input, ids, id)?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
   add("similar", similarAnswer(ledger, id, similarInput(input, ids)));
   add("model", picked(suggestion(db, id, "!="), "no_suggestion"));

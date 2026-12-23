@@ -114,13 +114,14 @@ export function findChangeBack(ledger: Ledger, t: Row, key: string, aliasPayeeId
  * guess unless a person set one since. An assistant's guess comes back with its proposal open. Approved rows never
  * change. `renamedId` is the row being typed into: it has its name already and only its guess goes back.
  */
-export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, usualId: string, changed: (id: string, payeeMoved: boolean) => void) {
+export function putBack(ledger: Ledger, back: ChangeBack, key: string, renamedId: string, usualId: string, changed: (id: string, payeeMoved: boolean) => void) {
   const db = ledger.db;
   const source = back.sourceId ? q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", back.sourceId) : undefined;
   for (const [id, events] of movedBy(ledger, back.actions)) {
     const earlierPayee = before(events, "payee_id")?.payee_id;
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-    if (!earlierPayee || !t || t.deleted || t.approved) continue;
+    // A rename of the bank's payee moved rows with other descriptions too; only this description changes back.
+    if (!earlierPayee || !t || t.deleted || t.approved || descriptionKey(t.bank_description ?? "") !== key) continue;
     const patch: Row = {};
     if (id !== renamedId) {
       if (payeeChosenByUser(ledger, id) || t.payee_id !== source?.payee_id) continue;

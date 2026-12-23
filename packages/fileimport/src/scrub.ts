@@ -120,7 +120,9 @@ export class Scrubber {
    * Free text: dates moved, masked numbers keep their mask, long numbers replaced, words replaced;
    * punctuation, short numbers and two-letter codes kept.
    */
-  text(s: string, dateFormat?: DateFormat | DateFormat[]) {
+  text(s: string, dateFormat?: DateFormat | DateFormat[]): string {
+    // A learned bank payee's alias key: the prefix is gmoney's own word and has to survive (core `bankAliasKey`).
+    if (s.startsWith("bank:")) return `bank:${this.text(s.slice(5), dateFormat)}`;
     const dates: string[] = [];
     const formats = dateFormat == null ? [] : Array.isArray(dateFormat) ? dateFormat : [dateFormat];
     if (formats.length) {
