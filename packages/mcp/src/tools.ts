@@ -1,4 +1,4 @@
-import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -105,21 +105,25 @@ const serverDay = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** Category lines with their full path, so a parent's total (which includes its children's) reads as one. */
-function reportLines(lines: ReportLine[]) {
+/**
+ * Category lines with their full path, so a parent's total (which includes its children's) reads as one. In a report
+ * about one category, the lines above it hold only its money, so they are left to the path.
+ */
+function reportLines(lines: ReportLine[], categoryId: string | null) {
   const byId = new Map(lines.map((l) => [l.id, l]));
   const path = (l: ReportLine): string => {
     const parent = l.parentId ? byId.get(l.parentId) : undefined;
     return parent ? `${path(parent)} > ${l.name}` : l.name;
   };
-  return lines.map((l) => ({ id: l.id, category: maskNumbers(path(l)), total: l.total, totalText: money(l.total) }));
+  const within = (l: ReportLine | undefined): boolean => !!l && (l.id === categoryId || within(byId.get(l.parentId)));
+  return lines.filter((l) => !categoryId || within(l)).map((l) => ({ id: l.id, category: maskNumbers(path(l)), total: l.total, totalText: money(l.total) }));
 }
 
 const both = <K extends string>(key: K, cents: number) => ({ [key]: cents, [`${key}Text`]: money(cents) }) as Record<K | `${K}Text`, number | string>;
 
 function projectReport(r: MoneyReport, withPeriods: boolean) {
   const side = (s: MoneyReport["out"]) => ({
-    categories: reportLines(s.categories),
+    categories: reportLines(s.categories, r.categoryId),
     ...(s.uncategorized ? { uncategorized: both("total", s.uncategorized.total) } : {}),
     ...(s.tracking.length ? { trackingAccounts: s.tracking.map((l) => ({ account: maskNumbers(l.name), ...both("total", l.total) })) } : {}),
   });
@@ -272,7 +276,9 @@ const READ_TOOLS: readonly ToolDef[] = [
       // The report falls back to the accounts on budget for ids it doesn't know, which would answer another question.
       if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
       const tile: ReportTileRef = { report: "in-and-out", settings, days: { from: report.from, to: report.to }, visual: by && by !== "auto" ? "over-time" : "bars" };
-      return { ...projectReport(report, !!by), ...(ctx.caller?.kind === "feature" ? { forUser: tile } : {}) };
+      // A category's tile draws money out, so Ready to Assign (money in) would read $0 beside the right answer: no tile.
+      const moneyIn = !!categoryId && ctx.ledger.listCategories().some((c) => c.id === categoryId && c.role === READY_TO_ASSIGN);
+      return { ...projectReport(report, !!by), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
     },
   }),
   tool({

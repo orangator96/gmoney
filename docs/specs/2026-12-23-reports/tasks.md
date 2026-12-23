@@ -39,7 +39,8 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 - [x] `in_and_out` in place of `net_change` everywhere it's named (Glen's prompt, `AskGlen.tsx`, `README.md`, the server's, MCP's and the eval's tests); `categoryId` and its chip on the report
 - [x] Tiles in answers, with Pin to Today
-- [x] Test 7; the Ask Glen eval before and after
+- [x] Test 7
+- [ ] The Ask Glen eval before and after (needs a reachable model)
 - [x] `packages/mcp/CLAUDE.md`, `packages/ai/CLAUDE.md`, `help.ts`, `docs/DESIGN.md`
 
 ## 6. The ring, and going inside a category (core, web; Opus review)

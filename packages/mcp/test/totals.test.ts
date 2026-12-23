@@ -114,6 +114,26 @@ describe("in_and_out", () => {
     expect(r.forUser).toEqual({ report: "in-and-out", settings: {}, days: { from: "2026-12-01", to: "2026-12-31" }, visual: "bars" });
   });
 
+  it("lists only the category asked about and those under it, under its full name", () => {
+    const child = cats().find((c) => c.parent_id)!;
+    const parent = cats().find((c) => c.id === child.parent_id)!;
+    add(acct, "2026-12-02", -700, "Cafe");
+    const id = (L.pageTransactions({ search: "Cafe" } as any, {}).rows[0] as any).id;
+    L.execute({ type: "categorize", id, version: 1, categoryId: child.id } as any);
+    const r = ok("in_and_out", { categoryId: child.id }, feature);
+    expect(r.moneyOut.categories).toEqual([{ id: child.id, category: `${parent.name} > ${child.name}`, total: 700, totalText: "$7.00" }]);
+  });
+
+  it("draws no tile for Ready to Assign, whose money is all in", () => {
+    const income = L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    add(acct, "2026-12-02", 500000, "Employer");
+    const id = (L.pageTransactions({ search: "Employer" } as any, {}).rows[0] as any).id;
+    L.execute({ type: "categorize", id, version: 1, categoryId: income.id } as any);
+    const r = ok("in_and_out", { categoryId: income.id }, feature);
+    expect(r.totals).toMatchObject({ in: 500000, out: 0 });
+    expect(r).not.toHaveProperty("forUser");
+  });
+
   it("says so rather than answer about other accounts or categories", () => {
     for (const args of [{ accountIds: [acct, "nope"] }, { categoryId: "nope" }, { dateTo: "2026-12-01" }, { dateFrom: "soon" }])
       expect(callTool("in_and_out", args, ctx()).ok, JSON.stringify(args)).toBe(false);
