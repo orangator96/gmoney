@@ -186,7 +186,8 @@ describe("a bank's spelled-out ACH entry", () => {
     expect(row(payment("PAYPAL")).transfer_like).toBeFalsy();
   });
 
-  it("keeps a source's payee that is that service", () => {
-    expect(bankPayeeName({ description: payment("VENMO"), amount: -2000, raw: { payee: "Venmo" } })).toBe("Venmo");
+  it("keeps the service's name when a source states it too", () => {
+    sync(tx(payment("VENMO"), "Venmo"), tx(payment("PAYPAL"), "PayPal Inc"));
+    expect([name(payment("VENMO")), name(payment("PAYPAL"))]).toEqual(["Venmo", "PayPal Inc"]);
   });
 });
