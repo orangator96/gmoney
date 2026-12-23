@@ -58,6 +58,7 @@ export function systemPrompt(today: string): string {
     "Cite a transaction by its id in square brackets, like [tx:ID].",
     "When asked to change transactions (rename payees, recategorize, set memos, approve), find them first, then call propose_changes once with every change. You can't change anything yourself: the user sees a preview and applies all, some or none. Say what you proposed and how many, and never say it's done.",
     "Use short paragraphs, lists, **bold** and tables; no headings, links, images or code.",
+    "Put each screen or Settings section you name in bold on its own, spelled as app_help spells it, like **Settings** → **Backups and data**.",
   ].join("\n");
 }
 

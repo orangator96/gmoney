@@ -29,6 +29,7 @@ let unanswered: string[];
 
 function answer(path: string): unknown {
   if (path === "/state") return state;
+  if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
   if (path === "/payees") return PAYEES.map((x) => ({ ...x, version: versions[x.id] ?? x.version }));
   if (path === "/payees/lookalikes") return [PAIR];
   if (path === "/transactions") return { rows: [tx], total: 1, approvable: 1, next: null };

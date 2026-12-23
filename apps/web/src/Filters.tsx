@@ -82,7 +82,9 @@ export function Popover(p: { title: string; align?: "left" | "right"; onClose: (
   /** What opened it, where the clicks left to it are its own trigger's alone and not any column funnel's. */
   anchor?: RefObject<HTMLElement | null>;
   /** Left out where there is nothing to clear. */
-  onClear?: () => void; note?: string; children: ReactNode }) {
+  onClear?: () => void;
+  /** What the button for `onClear` says. */
+  clearLabel?: string; note?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
@@ -112,6 +114,7 @@ export function Popover(p: { title: string; align?: "left" | "right"; onClose: (
       p.onClose();
     } else if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {
       e.preventDefault();
+      e.stopPropagation(); // a popover around this one isn't applied by it
       if (p.canApply) p.onApply?.();
     }
   };
@@ -122,7 +125,7 @@ export function Popover(p: { title: string; align?: "left" | "right"; onClose: (
         <div className="pop-actions">
           {p.onClear && (
             <button type="button" className="link" onClick={p.onClear}>
-              Clear
+              {p.clearLabel ?? "Clear"}
             </button>
           )}
           <span className="grow" />
@@ -140,6 +143,7 @@ const PRESETS: { key: DatePreset; label: string }[] = [
   { key: "this-month", label: "This month" },
   { key: "last-month", label: "Last month" },
   { key: "last-90", label: "Last 90 days" },
+  { key: "year-to-date", label: "Year to date" },
   { key: "this-year", label: "This year" },
 ];
 
@@ -171,6 +175,10 @@ export function DateFilter(p: { value: ColumnFilters["date"]; onApply: (v: Colum
             {pr.label}
           </button>
         ))}
+        {/* Every date, which is no date filter. */}
+        <button type="button" className="opt" aria-pressed={!preset && !from.trim() && !to.trim()} onClick={clear}>
+          All
+        </button>
       </div>
       <label className="field">
         From

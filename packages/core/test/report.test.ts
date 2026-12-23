@@ -283,7 +283,10 @@ describe("accounts and dates", () => {
     expect(presetRange("last-3-months", "2028-02-29", null)).toEqual({ from: "2027-12-01", to: "2028-02-29" });
     expect(presetRange("this-month", "2028-02-29", null)).toEqual({ from: "2028-02-01", to: "2028-02-29" });
     expect(presetRange("last-12-months", "2026-12-31", null)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+    expect(presetRange("year-to-date", "2028-02-29", null)).toEqual({ from: "2028-01-01", to: "2028-02-29" });
     expect(presetRange("last-year", "2026-12-31", null)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(periodBefore("year-to-date", { from: "2026-01-01", to: "2026-03-05" })).toEqual({ from: "2025-01-01", to: "2025-03-05" });
+    expect(periodBefore("year-to-date", { from: "2028-01-01", to: "2028-02-29" })).toEqual({ from: "2027-01-01", to: "2027-02-28" });
     expect(periodBefore("this-month", { from: "2026-03-01", to: "2026-03-31" })).toEqual({ from: "2026-02-01", to: "2026-02-28" });
     expect(periodBefore({ from: "2026-03-10", to: "2026-03-19" }, { from: "2026-03-10", to: "2026-03-19" })).toEqual({ from: "2026-02-28", to: "2026-03-09" });
   });

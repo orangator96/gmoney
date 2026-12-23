@@ -12,6 +12,7 @@ import { BundleError, FileImports, ImportError, MAX_RETAIL_BYTES, RetailImports,
 import { bodyLimit } from "hono/body-limit";
 import { AiError } from "@gmoney/ai";
 import { AI_ONLY_COMMANDS, createAiRoutes, type AiRouteOptions } from "./ai.ts";
+import { reportSettingsRoutes, type ReportSettingsStore } from "./report-settings.ts";
 
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
@@ -20,7 +21,7 @@ const SESSION_ONLY_COMMANDS = new Set(["deleteAccount"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
-export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/];
+export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/, /^\/reports\/settings$/];
 const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
 
 const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
@@ -41,7 +42,7 @@ function timeZoneOr(name: string | undefined): string {
  * /api/stream server-sent events, which carry new sequence numbers.
  */
 
-export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** The household's name, for the names of its downloads. */ name?: () => string; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
+export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** The household's name, for the names of its downloads. */ name?: () => string; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null }; /** Each person's report settings and pinned tiles (Users.reportSettings). */ reportSettings?: ReportSettingsStore } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
   let connecting = 0;
@@ -147,6 +148,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const since = userId && !viaToken(c) ? (opts.visit?.(userId).previous ?? null) : null;
     return c.json({ accounts: since ? investmentActivity(ledger.db, since) : [] });
   });
+
+  reportSettingsRoutes(api, opts.reportSettings);
 
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));

@@ -8,9 +8,10 @@ export const PRESET_LABELS: Record<DatePresetId, string> = {
   "last-3-months": "Last 3 months",
   "last-6-months": "Last 6 months",
   "last-12-months": "Last 12 months",
+  "year-to-date": "Year to date",
   "this-year": "This year",
   "last-year": "Last year",
-  "all-time": "All time",
+  "all-time": "All",
 };
 
 export const INTERVAL_LABELS: Record<IntervalId, string> = { day: "Day", week: "Week", "2-weeks": "2 weeks", month: "Month", quarter: "Quarter", year: "Year" };

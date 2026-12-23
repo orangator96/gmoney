@@ -37,7 +37,6 @@ export { compareGuesses, type GuessWay, type WayResult } from "./compare-guesses
 export { trainingRows } from "./training.ts";
 export { reguessImported, listImportCategories, importCategoryMap, type ImportCategorySetting, type ImportCategoryItem } from "./import-categories.ts";
 export { importedHint, importedCategory, type ImportHint } from "./import-hints.ts";
-export { LOCAL_AI, LOCAL_AI_KEYS, localAiOn, type LocalAiKey } from "./local-ai.ts";
 export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike, findLookalikeByName, proposeLookalike, type Lookalike, type LookalikeKind, type LookalikePair } from "./lookalike.ts";
 export { mergePayees } from "./payee-merge.ts";
 export type { Payee } from "./payee-list.ts";
