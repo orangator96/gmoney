@@ -30,15 +30,15 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 - **Core:** `moneyReport` takes `detail: true` (and its route `detail=1`), on the same walk, since the rows already carry the payee and each part's side. It adds:
   - `payees` on each side, shaped like a `ReportLine` with the payee's id, or null for none. It holds only the parts that have a category, in accounts on budget, so
     **payees + uncategorized + tracking = the side's total**, and nothing is counted twice. With a category chosen, payees alone are the total.
-  - `periods` on every line, payees too: its amount in each interval drawn, beside `amounts` for the table's columns.
-  - `whole`: money in and out without the category, when one is chosen.
+  - `periods` on every line, on its `own` and on payees: its amount in each interval drawn, beside `amounts` for the table's columns.
+  - `whole`: the whole report's money in and out, all categories, when one is chosen.
 - **Filter:** `payeeIds` in `TransactionQuery` takes `"none"`, alone or beside ids. A payee's list is `payeeIds`, `counted` for its side and `categoryIds`: the chosen category, or the
   side's top categories, which keeps out uncategorized and tracking rows as the number does.
 - Slices, Other and percentages are one plain function in the web app with tests; the ring is SVG, no library.
 
 ## Tests
 
-1. Payees, uncategorized and tracking lines add up to their side's total, in cents, on both sides and in each interval, with a split over two categories, a refund a row without a payee, an uncategorized deposit from a known payee and a tracking account. Each payee equals its list, "No payee" too.
+1. Payees, uncategorized and tracking lines add up to their side's total, in cents, on both sides and in each interval, with a split over two categories, a refund, a row without a payee, an uncategorized deposit from a known payee and a tracking account. Each payee equals its list, "No payee" too.
 2. Slices: six, seven and eight categories, one below zero, all below zero, Uncategorized alone, percentages that add up to 100.
 3. A month: a full range, one that ends after today, one that starts mid-month. Of money out when the whole is zero or below.
 4. `category` and `view` survive a reload; Back steps out one level at a time; a category that was deleted falls back to the whole report.
