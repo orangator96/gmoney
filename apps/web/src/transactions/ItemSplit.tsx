@@ -95,7 +95,7 @@ export function ItemSplit(p: { t: Tx; order: TransactionOrder; categories: Categ
         ))}
       </div>
       <div className="tw:flex tw:items-center tw:gap-2">
-        <Button variant="link" className="tw:mr-auto" onClick={p.byAmount}>
+        <Button variant="link" className="tw:mr-auto tw:pointer-coarse:min-h-11" onClick={p.byAmount}>
           Split by amount
         </Button>
         <Button variant="ghost" size="control" onClick={p.onDone}>

@@ -73,6 +73,14 @@ Transactions add row, add form, filter popovers and picker still take their look
   them all as one upload. `test/paste-pages.test.ts` holds the made-up pages. Traps the reader guards against: "Buy it
   again" is a button on each item as well as a suggestions heading, a quantity is only worked out when no other price stands
   among the items, and only real delivery headings split an order.
+- A pasted Costco receipt or order page is read by `orders/costcoPage.ts`, asked before the Amazon reader. It refuses
+  anything that doesn't add up, never reads member or card numbers, and `costcoCsv`'s columns match
+  `packages/fileimport`. One purchase that passed its checks is committed at once, in an upload of its own, so an open
+  Amazon preview is left alone. `test/paste-costco.test.ts` (repo root) holds the made-up copies.
+- What the screens call a store, and what stands for a receipt where an order number goes, are in `orders/stores.ts`.
+  The list's Store column shows only once there are two stores.
+- `SplitEditor` picks the editor: a suggested order match whose detail has `byItem` gets `ItemSplit.tsx` (saves
+  `splitByItem`), anything else is split by amount.
 - A toast's Undo takes an action id, or a function for what isn't an action (an order import).
 
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare
