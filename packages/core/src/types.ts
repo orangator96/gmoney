@@ -154,6 +154,11 @@ export type Command =
   | { type: "applyChanges"; changes: BulkChange[] }
   /** Merge a payee into another: its rows, aliases and rules move, its descriptions are learned (payee-merge.ts). */
   | { type: "mergePayees"; id: string; version: number; intoId: string }
+  /** The payees page (docs/specs/2026-12-23-payees). Refused with `payee_exists` when another payee has the name. */
+  | { type: "renamePayee"; id: string; version: number; name: string }
+  | { type: "setPayeesHidden"; payees: { id: string; version: number }[]; hidden: boolean }
+  /** "These two look alike but aren't the same": they aren't asked about again. */
+  | { type: "keepPayeesApart"; id: string; otherId: string }
   | { type: "dismissProposals"; ids: string[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }

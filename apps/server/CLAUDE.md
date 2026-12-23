@@ -57,6 +57,9 @@ private folder beside the household's database, opened, unlinked and streamed. A
 which holds off a restore. `POST /households/bundle` takes a gmoney file or a debug bundle, told apart by the first bytes,
 streamed to disk (500 MB, a bundle 200 MB).
 
+**Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are
+commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.
+
 **Store orders:** `POST /api/retail/import` (and `/:token/commit`) takes order files, with its own 100 MB cap;
 `GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
 `/api/commands`).

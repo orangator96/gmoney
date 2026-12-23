@@ -4,14 +4,14 @@ Spec: [spec.md](spec.md). Two pull requests, in this order.
 
 ## 1. Core and server (Opus review)
 
-- [ ] Migration, `Payee` types, bundle rule, JSON download
-- [ ] `renamePayee`, with the learning shared with `mergePayees`
-- [ ] `setPayeesHidden`, and showing a payee again when a row gets it
-- [ ] `keepPayeesApart`; `listLookalikes`
-- [ ] `listPayees` and `getPayee`; the server's routes
-- [ ] Undo labels, history wording
-- [ ] Tests 1 to 7, the full suite and the scorecard
-- [ ] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`; `docs/DESIGN.md` (the `payees` row, look-alikes on demand)
+- [x] Migration, `Payee` types, bundle rule, JSON download
+- [x] `renamePayee`, with the learning shared with `mergePayees`
+- [x] `setPayeesHidden`, and showing a payee again when a row gets it
+- [x] `keepPayeesApart`; `listLookalikes`
+- [x] `listPayees` and `getPayee`; the server's routes
+- [x] Undo labels, history wording
+- [x] Tests 1 to 7, the full suite and the scorecard
+- [x] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`; `docs/DESIGN.md` (the `payees` row, look-alikes on demand)
 
 ## 2. Screen
 

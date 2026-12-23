@@ -19,6 +19,9 @@ import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, rena
 import { applyAiCommand } from "./ai.ts";
 import { setImportCategories } from "./import-categories.ts";
 import { mergePayees } from "./payee-merge.ts";
+import { renamePayee } from "./payee-rename.ts";
+import { setPayeesHidden } from "./payee-hidden.ts";
+import { keepPayeesApart } from "./lookalike.ts";
 import { applyChanges } from "./bulk-edit.ts";
 import { keptByUndo } from "./history-import.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
@@ -573,6 +576,15 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return applyChanges(ledger, cmd, (c) => applyCommand(ledger, c));
     case "mergePayees":
       return mergePayees(ledger, cmd);
+
+    case "renamePayee":
+      return renamePayee(ledger, cmd);
+
+    case "setPayeesHidden":
+      return setPayeesHidden(ledger, cmd);
+
+    case "keepPayeesApart":
+      return keepPayeesApart(ledger, cmd);
     case "acceptProposal":
       return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals": {

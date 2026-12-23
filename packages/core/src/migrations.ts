@@ -694,4 +694,9 @@ INSERT INTO bank_balances (id, account_id, date, balance, reported_at)
   SELECT lower(hex(randomblob(16))), id, bank_balance_date, bank_balance, '1970-01-01T00:00:00.000Z'
     FROM accounts WHERE bank_balance IS NOT NULL;`,
   },
+  {
+    version: 26,
+    // A hidden payee isn't offered any more; its rows keep it (docs/specs/2026-12-23-payees). Null when shown.
+    sql: `ALTER TABLE payees ADD COLUMN hidden_at TEXT;`,
+  },
 ];

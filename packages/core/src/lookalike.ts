@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { q, type Db } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { CITY_STARTS, US_STATES, descriptionKey } from "./payee.ts";
-import { PROPOSAL_LIMITS } from "./types.ts";
+import { CommandError, PROPOSAL_LIMITS } from "./types.ts";
 import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 
 /**
@@ -156,6 +156,160 @@ function bestFor(db: Db, name: string, selfId: string | null, skip?: ReadonlySet
     if (!best || cand.score > best.score || (cand.score === best.score && (cand.name.localeCompare(best.name, "en", { sensitivity: "base" }) || (cand.payeeId < best.payeeId ? -1 : 1)) < 0)) best = cand;
   }
   return best;
+}
+
+export interface LookalikePair {
+  /** the one to merge away: fewer transactions, the newer on a tie */
+  from: { id: string; name: string; version: number; n: number };
+  into: { id: string; name: string; version: number; n: number };
+  kind: LookalikeKind;
+  score: number;
+}
+
+interface Named {
+  id: string;
+  name: string;
+  version: number;
+  n: number;
+  created: string;
+  key: string;
+  words: number;
+  /** how many of each character of the key, for the quick bound below */
+  chars: Uint8Array;
+}
+
+/**
+ * Whether two keys can reach `fuzzyMin` at all, from their lengths, shared characters and common start. Jaro-Winkler
+ * can't find more matches than the characters the two share, so this never rules out a pair that would pass.
+ */
+function canBeFuzzy(a: Named, b: Named): boolean {
+  let start = 0;
+  while (start < 4 && start < a.key.length && a.key[start] === b.key[start]) start++;
+  const jaro = (PAYEE_LOOKALIKE.fuzzyMin - start * 0.1) / (1 - start * 0.1);
+  const need = (3 * jaro - 1) / (1 / a.key.length + 1 / b.key.length) - 1e-9;
+  if (Math.min(a.key.length, b.key.length) < need) return false;
+  let shared = 0;
+  for (let i = 0; i < a.chars.length; i++) shared += Math.min(a.chars[i], b.chars[i]);
+  return shared >= need;
+}
+
+/** A space, a digit or a capital: everything `lookalikeKey` leaves. */
+function charCounts(key: string): Uint8Array {
+  const out = new Uint8Array(37);
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    const at = c >= 65 ? c - 65 : c >= 48 ? c - 48 + 26 : 36;
+    if (out[at] < 255) out[at]++;
+  }
+  return out;
+}
+
+/**
+ * The pairs on the payees page, by the same rules as the question an import asks: each payee at most once as the one
+ * to merge away, with its best match. Hidden payees and pairs kept apart are left out; a pair already asked about in
+ * To review is listed. Read only. Only names that can match are compared: `same` and `prefix` share a first word,
+ * `fuzzy` the number of words (a typo can be in the first one).
+ */
+export function listLookalikes(db: Db): LookalikePair[] {
+  if (!localAiOn(db, LOCAL_AI.lookalike)) return [];
+  const apart = new Set(
+    q.all(db, "SELECT dedupe_key FROM proposals WHERE kind = 'payee_merge' AND status = 'dismissed' AND dedupe_key IS NOT NULL").map((r) => r.dedupe_key as string),
+  );
+  const payees: Named[] = q
+    .all(
+      db,
+      `SELECT p.id, p.name, p.version, p.created_at,
+         (SELECT COUNT(*) FROM transactions t WHERE t.payee_id = p.id AND t.deleted = 0) AS n
+       FROM payees p WHERE p.name != 'Starting Balance' AND p.hidden_at IS NULL
+         AND EXISTS (SELECT 1 FROM transactions t WHERE t.payee_id = p.id AND t.deleted = 0 AND t.transfer_like = 0 AND t.is_starting_balance = 0)`,
+    )
+    .map((r) => {
+      const key = lookalikeKey(r.name);
+      return { id: r.id, name: r.name, version: r.version, n: r.n, created: r.created_at, key, words: key.split(" ").length, chars: charCounts(key) };
+    })
+    .filter((p) => letters(p.key) >= PAYEE_LOOKALIKE.minLetters);
+
+  const best = new Map<string, { from: Named; into: Named; kind: LookalikeKind; score: number }>();
+  const seen = new Set<string>();
+  const consider = (a: Named, b: Named) => {
+    const pair = a.id < b.id ? `${a.id}\n${b.id}` : `${b.id}\n${a.id}`;
+    if (seen.has(pair)) return;
+    seen.add(pair);
+    const hit = compareKeys(a.key, b.key);
+    if (!hit || (apart.size && apart.has(dedupeKey(a.id, b.id)))) return;
+    const newer = (x: Named, y: Named) => x.created > y.created || (x.created === y.created && x.id > y.id);
+    const [from, into] = a.n < b.n || (a.n === b.n && newer(a, b)) ? [a, b] : [b, a];
+    const old = best.get(from.id);
+    if (!old || hit.score > old.score || (hit.score === old.score && (into.name.localeCompare(old.into.name, "en", { sensitivity: "base" }) || (into.id < old.into.id ? -1 : 1)) < 0)) {
+      best.set(from.id, { from, into, ...hit });
+    }
+  };
+
+  const group = (key: (p: Named) => string) => {
+    const out = new Map<string, Named[]>();
+    for (const p of payees) {
+      const k = key(p);
+      const list = out.get(k);
+      if (list) list.push(p);
+      else out.set(k, [p]);
+    }
+    return out.values();
+  };
+  for (const list of group((p) => p.key.split(" ", 1)[0])) {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) consider(list[i], list[j]);
+  }
+  const long = (p: Named) => letters(p.key) >= PAYEE_LOOKALIKE.fuzzyMinLetters;
+  for (const list of group((p) => (long(p) ? `${p.words} ${numberWords(p.key)}` : ""))) {
+    if (!long(list[0])) continue;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (canBeFuzzy(list[i], list[j])) consider(list[i], list[j]);
+  }
+
+  const side = (p: Named) => ({ id: p.id, name: p.name, version: p.version, n: p.n });
+  return [...best.values()]
+    .map((x) => ({ from: side(x.from), into: side(x.into), kind: x.kind, score: x.score }))
+    .sort((a, b) => a.from.name.localeCompare(b.from.name, "en", { sensitivity: "base" }) || (a.from.id < b.from.id ? -1 : 1));
+}
+
+/**
+ * The user says two payees aren't the same, having never been asked: recorded as a dismissed question, so the pair
+ * isn't listed or asked about again. An open question about them is dismissed instead.
+ */
+export function keepPayeesApart(ledger: Ledger, cmd: { id: string; otherId: string }) {
+  const db = ledger.db;
+  const me = q.get(db, "SELECT id, name FROM payees WHERE id = ?", cmd.id);
+  const other = q.get(db, "SELECT id, name FROM payees WHERE id = ?", cmd.otherId);
+  if (!me || !other) throw new CommandError("Payee not found", "not_found");
+  if (me.id === other.id) throw new CommandError("Pick two different payees.");
+  const key = dedupeKey(me.id, other.id);
+  const now = ledger.now();
+  const asked = q.all(db, "SELECT id, status FROM proposals WHERE kind = 'payee_merge' AND dedupe_key = ? AND status IN ('open', 'dismissed')", key);
+  const open = asked.filter((p) => p.status === "open");
+  for (const p of open) ledger.updateRow("proposals", p.id, { status: "dismissed", resolved_at: now }, "proposal.dismissed");
+  if (asked.length) return { id: asked[0].id as string };
+  const hit = compareNames(me.name, other.name);
+  const id = ledger.id();
+  const stamp = { origin_kind: "gmoney", origin_name: "lookalike" };
+  ledger.insertRow(
+    "proposals",
+    {
+      id,
+      kind: "payee_merge",
+      status: "dismissed",
+      payee_id: me.id,
+      other_payee_id: other.id,
+      match_type: hit?.kind ?? null,
+      name: me.name,
+      confidence: hit?.score ?? null,
+      dedupe_key: key,
+      ...stamp,
+      created_at: now,
+      updated_at: now,
+      resolved_at: now,
+    },
+    "proposal.created",
+    { kind: "payee_merge", payee_id: me.id, other_payee_id: other.id, ...stamp },
+  );
+  return { id };
 }
 
 /** Writes one `payee_merge` proposal for the new payee's best look-alike. Returns its id, or null when none. */

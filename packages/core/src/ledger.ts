@@ -10,7 +10,7 @@ import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { applyCommand } from "./commands.ts";
-import { payeeDefaults, reguessWaiting } from "./categorize.ts";
+import { reguessWaiting } from "./categorize.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
@@ -21,6 +21,9 @@ import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
+import { showPayee } from "./payee-hidden.ts";
+import { payeeList, type Payee } from "./payee-list.ts";
+import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
@@ -60,6 +63,8 @@ export class Ledger {
   private currentBatch: string | null = null;
   private currentAction: string | null = null;
   private currentActor = "user";
+  /** Payees already checked in this database transaction, so an import looks each one up once. */
+  private readonly checkedShown = new Set<string>();
 
   constructor(readonly db: Db) {
     this.bus.setMaxListeners(100);
@@ -95,6 +100,7 @@ export class Ledger {
     this.currentActor = opts.actor ?? "user";
     this.currentBatch = opts.batchId ?? null;
     this.currentAction = opts.actionId ?? null;
+    this.checkedShown.clear();
     this.db.exec("BEGIN IMMEDIATE");
     let result: T;
     try {
@@ -224,6 +230,14 @@ export class Ledger {
       ...extra,
       undo: { op: "insert", table, id: row[pk], ...(pk === "id" ? {} : { pk }), ...(this.currentAction ? { row } : {}) },
     });
+    if (table === "transactions" && !row.deleted) this.offerAgain(row.payee_id, eventType);
+  }
+
+  /** A hidden payee that a live transaction gets is shown again. Undo puts back what was there, so it is left out. */
+  private offerAgain(payeeId: unknown, eventType: string) {
+    if (typeof payeeId !== "string" || eventType === "undo.applied" || this.checkedShown.has(payeeId)) return;
+    if (this.inTx) this.checkedShown.add(payeeId);
+    showPayee(this, payeeId);
   }
 
   /**
@@ -248,6 +262,10 @@ export class Ledger {
     if (versioned) params.push(this.now());
     q.run(this.db, `UPDATE ${table} SET ${sets.join(", ")} WHERE ${pk} = ?`, ...params, id);
     this.appendEvent(eventType, table, pk === "id" ? id : null, { ...(opts.extra ?? {}), after: patch, undo: { op: "update", table, id, ...(pk === "id" ? {} : { pk }), before } });
+    // Given a payee, or brought back with the one it had.
+    if (table === "transactions" && (patch.payee_id || patch.deleted === 0) && !(patch.deleted ?? current.deleted)) this.offerAgain(patch.payee_id ?? current.payee_id, eventType);
+    // Hidden again: a row later in this transaction has to be noticed.
+    if (table === "payees" && patch.hidden_at) this.checkedShown.delete(id);
     return current;
   }
 
@@ -400,19 +418,21 @@ export class Ledger {
     return id;
   }
 
-  /** Every payee with its row count and its default category (`payeeDefault`, for the add row's guess). */
-  listPayees(): { id: string; name: string; n: number; defaultCategoryId: string | null }[] {
-    const defaults = payeeDefaults(this.db);
-    return q
-      .all(
-        this.db,
-        `SELECT p.id, p.name, (SELECT COUNT(*) FROM transactions t WHERE t.payee_id = p.id AND t.deleted = 0) AS n
-         FROM payees p WHERE p.name != 'Starting Balance' ORDER BY n DESC, p.name COLLATE NOCASE`,
-      )
-      .map((r) => {
-        const d = defaults.get(r.id) ?? null;
-        return { id: r.id, name: r.name, n: r.n, defaultCategoryId: d && categoryVisible(this.db, d) ? d : null };
-      });
+  /**
+   * Every payee but gmoney's own: its row count, when it was last used, the bank descriptions learned for it and its
+   * default category (`payeeDefault`, for the add row's guess). Hidden ones are listed, marked.
+   */
+  listPayees(): Payee[] {
+    return payeeList(this.db);
+  }
+
+  getPayee(id: string): Payee | undefined {
+    return payeeList(this.db, id)[0];
+  }
+
+  /** Pairs of payees that look like one, for the payees page (lookalike.ts). Read only. */
+  listLookalikes(): LookalikePair[] {
+    return listLookalikes(this.db);
   }
 
   /** Every source's category setting with the categories its rows carry (Settings → Files from your bank). */

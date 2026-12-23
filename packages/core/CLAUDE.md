@@ -229,6 +229,19 @@ agree on another category. `similar` is local (naive Bayes over approved rows, i
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 
+**The payees page** (`payee-rename.ts`, `payee-hidden.ts`, `payee-list.ts`, `docs/specs/2026-12-23-payees`)
+- `renamePayee` writes no transaction row (they point at the payee by id). It learns where the old name came from the way
+  `mergePayees` does (`payee-learn.ts`, shared), or the next import would bring the old name back. A taken name is refused
+  with `payee_exists`.
+- A hidden payee (`payees.hidden_at`) is shown again by `insertRow`/`updateRow` when a live transaction gets it, so no
+  caller has to remember to. It is checked once per payee and database transaction. Undo puts back what was there, and
+  undoing an import doesn't hide it again. Hiding changes no transaction and no learned name.
+- `listPayees` includes hidden ones, marked; whoever offers payees leaves them out (assistants' `find_payees` doesn't).
+  `descriptions` are the learned aliases only, so a payee nothing was learned for has none.
+- `listLookalikes` must answer what comparing every pair with `compareNames` would (a test does that), so a change to the
+  matching rules has to be followed in its grouping and in `canBeFuzzy`'s bound.
+- `keepPayeesApart` records a dismissed `payee_merge` proposal with no transaction.
+
 **Look-alike payees and proposals**
 - An import that creates a payee close to an existing one writes a `payee_merge` proposal (`lookalike.ts`, no model). `mergePayees`
   is one undoable action.
