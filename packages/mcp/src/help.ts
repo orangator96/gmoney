@@ -72,6 +72,7 @@ export const HELP_TOPICS = {
     text: [
       "gmoney suggests matching pairs: press **Confirm** on the row. To mark one yourself, open the category box on the row and choose \"Transfer to …\" or \"Transfer from …\" with the other account.",
       "A transfer takes no category and isn't counted as income or spending. To undo a wrong pair, press **Unlink** in its details.",
+      "A Venmo or Zelle payment, like a cash withdrawal, starts as ordinary spending: give it a category, or choose \"Transfer to …\" if the money moved to another of your accounts (add one by hand for a wallet or app balance gmoney doesn't import).",
       "A row marked **Transfer? waiting** has a **Find it** button: it lists likely other sides to link (only an equal amount can be linked), and lets you say the other account isn't in gmoney yet, the other side is older than its history, or it isn't a transfer.",
       "A transfer older than the other account's history is marked **Transfer, before history** on its own: it needs no category, and pairs if that history is imported later.",
     ],

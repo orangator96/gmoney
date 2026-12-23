@@ -128,9 +128,9 @@ export function household(seed = 2026, startDate = "2026-08-03", days = 112): Sc
       s.add({ accountId: CHECKING.id, kind: "cash", purchaseDate: date, postDelay: 0, amount: -rng.int(4, 10) * 20_00, payee: "Cash", category: "Household", descriptor: "ATM WITHDRAWAL 000412 NW 23RD AVE PORTLAND OR" });
     }
 
-    // Venmo to friends (other side not linked).
+    // Venmo to friends: spending, though it moves money through another account.
     if (rng.chance(0.05)) {
-      s.add({ accountId: CHECKING.id, kind: "one-sided-transfer", purchaseDate: date, postDelay: 0, amount: -rng.int(1, 8) * 10_00, payee: "Venmo", category: "Dining Out", descriptor: `VENMO PAYMENT ${rng.digits(10)} WEB ID: 3264681992` });
+      s.add({ accountId: CHECKING.id, kind: "purchase", purchaseDate: date, postDelay: 0, amount: -rng.int(1, 8) * 10_00, payee: "Venmo", category: "Dining Out", descriptor: `VENMO PAYMENT ${rng.digits(10)} WEB ID: 3264681992` });
     }
 
     // Monthly savings transfer on the 2nd; savings posts 1-3 business days later.
@@ -156,5 +156,5 @@ export function household(seed = 2026, startDate = "2026-08-03", days = 112): Sc
     }
   }
 
-  return s.build(["household", "pending-to-posted", "transfer", "card-payment", "identical-same-day", "pending-vanishes", "backdated", "one-sided-transfer", "refund", "split"]);
+  return s.build(["household", "pending-to-posted", "transfer", "card-payment", "identical-same-day", "pending-vanishes", "backdated", "refund", "split"]);
 }

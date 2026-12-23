@@ -68,9 +68,24 @@ export function edgeCases(): Scenario[] {
   }
 
   {
-    const s = b("one-sided-venmo", "A Venmo payment leaves checking; the other side is in an account that is not linked.");
+    const s = b("venmo-spending", "A Venmo payment to a friend leaves checking: spending, not a transfer waiting for its other side.");
     s.account(CHECKING, NORTHWIND_CHECKING);
-    s.add({ accountId: CHECKING.id, kind: "one-sided-transfer", purchaseDate: "2026-10-08", postDelay: 0, amount: -40_00, payee: "Venmo", category: "Dining Out", descriptor: "VENMO PAYMENT 1029384756 WEB ID: 3264681992" });
+    s.add({ accountId: CHECKING.id, kind: "purchase", purchaseDate: "2026-10-08", postDelay: 0, amount: -40_00, payee: "Venmo", category: "Dining Out", descriptor: "VENMO PAYMENT 1029384756 WEB ID: 3264681992" });
+    out.push(s.build([]));
+  }
+
+  {
+    const s = b("zelle-between-accounts", "A Zelle payment from checking arrives in savings the same day: a transfer to ask about.");
+    s.account(CHECKING, NORTHWIND_CHECKING);
+    s.account(SAVINGS, NORTHWIND_SAVINGS);
+    s.transfer({ from: CHECKING.id, to: SAVINGS.id, date: "2026-10-08", amount: 75_00, lagDays: 0, fromDescriptor: "ZELLE TO JORDAN LEE", toDescriptor: "ZELLE FROM JORDAN LEE" });
+    out.push(s.build(["transfer"]));
+  }
+
+  {
+    const s = b("one-sided-transfer", "A transfer leaves checking; the other side is in an account that is not linked.");
+    s.account(CHECKING, NORTHWIND_CHECKING);
+    s.add({ accountId: CHECKING.id, kind: "one-sided-transfer", purchaseDate: "2026-10-08", postDelay: 0, amount: -40_00, payee: "Harbor", category: "Dining Out", descriptor: "EXTERNAL TRANSFER TO HARBOR 1029384756" });
     out.push(s.build(["one-sided-transfer"]));
   }
 

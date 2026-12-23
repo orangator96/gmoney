@@ -24,8 +24,8 @@ describe("not a transfer", () => {
 
   it("answers for every waiting row of the payee in the account, and new ones don't wait", () => {
     sync([
-      tx({ externalId: "v1", date: "2026-11-01", amount: -2000, description: "VENMO PAYMENT 1001" }),
-      tx({ externalId: "v2", date: "2026-11-08", amount: -3500, description: "VENMO PAYMENT 1002" }),
+      tx({ externalId: "v1", date: "2026-11-01", amount: -2000, description: "VENMO TRANSFER 1001" }),
+      tx({ externalId: "v2", date: "2026-11-08", amount: -3500, description: "VENMO TRANSFER 1002" }),
     ]);
     const [a, b] = rows();
     expect([a.transfer_state, b.transfer_state]).toEqual(["awaiting", "awaiting"]);
@@ -36,7 +36,7 @@ describe("not a transfer", () => {
     expect(L.reviewQueue().awaitingTransfers).toHaveLength(0);
     expect(L.transactionDetail(a.id)!.history.at(-1)).toMatchObject({ kind: "not_transfer", by: "you" });
 
-    sync([tx({ externalId: "v3", date: "2026-11-15", amount: -900, description: "VENMO PAYMENT 1003" })]);
+    sync([tx({ externalId: "v3", date: "2026-11-15", amount: -900, description: "VENMO TRANSFER 1003" })]);
     const c = rows().find((t) => t.amount === -900)!;
     expect(c.transfer_state).toBe("none");
     expect(L.reviewQueue().awaitingTransfers).toHaveLength(0);
@@ -44,7 +44,7 @@ describe("not a transfer", () => {
   });
 
   it("choosing a category for a waiting row answers it too", () => {
-    sync([tx({ externalId: "z1", date: "2026-11-01", amount: -2000, description: "ZELLE TO SAM" })]);
+    sync([tx({ externalId: "z1", date: "2026-11-01", amount: -2000, description: "ZELLE TRANSFER TO SAM" })]);
     const t = rows()[0];
     expect(t.transfer_state).toBe("awaiting");
     L.execute({ type: "categorize", id: t.id, version: t.version, categoryId: cat("Dining Out") });
@@ -53,10 +53,10 @@ describe("not a transfer", () => {
 
   it("a declined payee's new row doesn't wait, but still pairs when its other side turns up", () => {
     const sav = (L.execute({ type: "createAccount", name: "Savings" }).result as any).id;
-    sync([tx({ externalId: "v1", date: "2026-11-01", amount: -2000, description: "VENMO PAYMENT 1001" })]);
+    sync([tx({ externalId: "v1", date: "2026-11-01", amount: -2000, description: "VENMO TRANSFER 1001" })]);
     const a = rows()[0];
     L.execute({ type: "notTransfer", id: a.id, version: a.version });
-    sync([tx({ externalId: "v2", date: "2026-11-10", amount: -7000, description: "VENMO PAYMENT 1002" })]);
+    sync([tx({ externalId: "v2", date: "2026-11-10", amount: -7000, description: "VENMO TRANSFER 1002" })]);
     const b = rows().find((t) => t.amount === -7000)!;
     expect(b.transfer_state).toBe("none");
     expect(L.reviewQueue().awaitingTransfers).toHaveLength(0);

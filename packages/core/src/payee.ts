@@ -179,11 +179,17 @@ const TRANSFER_PATTERNS = [
   /\bPMT\s+RECEIVED\b/,
   /\bCRD\s+PMT\b|\bCARD\s+PMT\b|\bCREDIT\s+CRD\b|\bCREDIT\s+CARD\s+PAYMENT\b/,
   /\bEPAY\b/,
-  /\bZELLE\s+(TO|FROM)\b/,
-  /\bVENMO\b/,
   /\bFROM\s+(CHK|CHECKING|SAV|SAVINGS)\b/,
   /\bTO\s+(CHK|CHECKING|SAV|SAVINGS)\b/,
 ];
+
+/**
+ * Money sent through a payment app. The name alone says nothing about whether it is a transfer or spending, so it isn't
+ * in the patterns above. It never makes a row wait; it counts toward pairing it with a matching row in another account.
+ */
+export function isPaymentApp(description: string): boolean {
+  return /\b(VENMO|ZELLE|CASH APP)\b/.test((description || "").toUpperCase());
+}
 
 /** True when a description reads like money moving between accounts, not spending. */
 export function isTransferLike(description: string): boolean {

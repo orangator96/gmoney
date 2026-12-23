@@ -6,7 +6,7 @@ import { runImport } from "./importer.ts";
 import { historyAccounts, importHistory, planHistory } from "./history-import.ts";
 import { subscribeRetailMatch } from "./retail-match.ts";
 import { rowOrder, transactionOrder, type TransactionOrder } from "./retail-view.ts";
-import { linkTransfer } from "./transfers.ts";
+import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { applyCommand } from "./commands.ts";
@@ -896,9 +896,9 @@ function learnTransferPatterns(events: LedgerEvent[], ledger: Ledger) {
   };
   for (const s of q.all(ledger.db, "SELECT * FROM match_suggestions WHERE kind = 'transfer' AND status = 'open'")) {
     if (!known(s.transaction_id, s.other_transaction_id) && !known(s.other_transaction_id, s.transaction_id)) continue;
-    const a = q.get(ledger.db, "SELECT transfer_peer_id, deleted FROM transactions WHERE id = ?", s.transaction_id);
-    const b = q.get(ledger.db, "SELECT transfer_peer_id, deleted FROM transactions WHERE id = ?", s.other_transaction_id);
-    if (!a || !b || a.deleted || b.deleted || a.transfer_peer_id || b.transfer_peer_id) continue;
+    const a = q.get(ledger.db, "SELECT id, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.transaction_id);
+    const b = q.get(ledger.db, "SELECT id, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.other_transaction_id);
+    if (!a || !b || a.deleted || b.deleted || a.transfer_peer_id || b.transfer_peer_id || !mayAutoLink(ledger.db, a, b)) continue;
     ledger.updateRow("match_suggestions", s.id, { status: "accepted" }, "suggestion.auto_accepted", { extra: { reason: "learned pattern" } });
     linkTransfer(ledger, s.transaction_id, s.other_transaction_id);
   }
