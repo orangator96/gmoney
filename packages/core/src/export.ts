@@ -124,7 +124,7 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
     // Every balance the bank reported, one for each day.
     bankBalances: accounts.flatMap((a) => bankBalances(db, a.id as string).map((b) => ({ accountId: a.id, date: b.date, balance: b.balance }))),
     categories: listCategories(db).map((c) => ({ id: c.id, parentId: c.parent_id, name: c.name, hidden: !!c.hidden, role: c.role })),
-    payees: q.all(db, "SELECT id, name FROM payees ORDER BY name COLLATE NOCASE, id"),
+    payees: q.all(db, "SELECT id, name, hidden_at AS hiddenAt FROM payees ORDER BY name COLLATE NOCASE, id"),
     rules: q.all(db, "SELECT * FROM rules ORDER BY priority, created_at, id").map((r) => ({
       id: r.id, matchType: r.match_type, pattern: r.pattern, payee: r.set_payee, categoryId: r.set_category_id, priority: r.priority,
     })),

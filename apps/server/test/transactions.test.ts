@@ -20,6 +20,21 @@ beforeEach(() => {
   for (let i = 0; i < 30; i++) st.run(`t${String(i).padStart(2, "0")}`, acct, `2026-11-${String(i + 1).padStart(2, "0")}`, i % 2 ? "COFFEE" : "TEA", NOW, NOW);
 });
 
+describe("payees", () => {
+  it("lists them with look-alikes and one by id, and takes the payees page's commands", async () => {
+    for (const payee of ["Starbucks", "Starbuck"]) L.execute({ type: "addTransaction", accountId: acct, date: "2026-11-01", amount: -500, payee });
+    const pairs = (await (await api.request("/payees/lookalikes")).json()) as any[];
+    expect(pairs).toHaveLength(1);
+    const { id, version } = pairs[0].from;
+    const renamed = await post("/commands", { type: "renamePayee", id, version, name: pairs[0].into.name });
+    expect(renamed.status).toBe(400);
+    expect(await renamed.json()).toMatchObject({ code: "payee_exists" });
+    expect((await post("/commands", { type: "setPayeesHidden", payees: [{ id, version }], hidden: true })).status).toBe(200);
+    expect(await (await api.request(`/payees/${id}`)).json()).toMatchObject({ id, hidden: true, n: 1, lastUsed: "2026-11-01", descriptions: [] });
+    expect((await api.request("/payees/nope")).status).toBe(404);
+  });
+});
+
 describe("reconcile", () => {
   it("says how an account compares with its bank, and refuses one with no balance", async () => {
     expect((await api.request(`/accounts/${acct}/reconcile`)).status).toBe(400);

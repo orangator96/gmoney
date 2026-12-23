@@ -61,13 +61,15 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     }
     // Bringing a row back is settled below, like a row the import created.
     if (e.type === "transaction.reimported" || e.type === "record.reimported") continue;
+    // Payees are harmless to keep and may be referenced, and one the import showed again stays shown.
+    if (u.table === "payees") continue;
 
     if (u.op === "insert") {
       // Rows and their records are settled below; a suggestion that loses a row is closed there.
       if (u.table === "transactions") {
         if (row(u.id)?.is_starting_balance) openings.push(u.id);
       } else if (u.table === "proposals") q.run(db, "DELETE FROM proposals WHERE id = ? AND status = 'open'", u.id); // a Keep separate outlives the import
-      else if (u.table !== "imported_records" && u.table !== "match_suggestions" && u.table !== "payees") {
+      else if (u.table !== "imported_records" && u.table !== "match_suggestions") {
         q.run(db, `DELETE FROM ${u.table} WHERE ${u.pk ?? "id"} = ?`, u.id);
         reverted++;
       }

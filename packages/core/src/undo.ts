@@ -134,8 +134,13 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
       else if (u.table === "transactions" && cur.deleted && !deletedHere.has(u.id) && !MERGE_MOVES.has(e.type === "undo.applied" ? e.data.of : e.type)) flag();
       else if (Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
       else if (Object.keys(u.before ?? {}).length || u.table === "transactions" || u.table === "accounts") {
-        ledger.updateRow(u.table, u.id, u.before ?? {}, "undo.applied", { extra: meta, pk });
-        undone++;
+        try {
+          ledger.updateRow(u.table, u.id, u.before ?? {}, "undo.applied", { extra: meta, pk });
+          undone++;
+        } catch (err) {
+          if (!isConstraint(err)) throw err;
+          flag(); // something else took the old value since (a payee's name)
+        }
       }
     } else if (u.op === "insert") {
       const row: Row = u.row ?? {};

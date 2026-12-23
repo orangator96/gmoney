@@ -152,7 +152,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 | `accounts` | Name, type (checking, savings, credit, cash, investment, loan, other) and a kind within it (`subtype`: 401(k), Roth IRA, mortgage...; the investment kinds say how it's taxed), on budget or tracking only, the bank's name (`institution`, copied from a synced account's connection), last four digits, notes, opened and closed dates (a closed account leaves the sidebar and is reopened from Settings), card and loan terms (credit limit in cents, interest rate in thousandths of a percent, payment due day), the bank's reported balance, sort order. Edited in the account details panel (`updateAccount`), opened from the account's page, the sidebar's Edit mode (⋯) or Settings → Closed accounts. Deleted there too (`deleteAccount`, after typing its name; signed-in sessions only, never an API token): the account and every transaction, split, imported record, file profile and bank link go in one undoable action, and a transfer's other side goes back to waiting. A bank that still shares a deleted account brings it back as a new one on the next sync |
 | `transactions` | Bank-owned, user-owned and core-owned fields as above; transfer peer; review flags |
 | `splits` | Parts of a transaction across categories; always sum to the transaction |
-| `payees`, `payee_aliases` | Readable payee names (versioned, so a merge checks the version it was shown) and the cleaned bank descriptions learned to map to them; `split_at` marks a description that covers more than one payee |
+| `payees`, `payee_aliases` | Readable payee names (versioned, so a merge checks the version it was shown) and the cleaned bank descriptions learned to map to them; `split_at` marks a description that covers more than one payee. `hidden_at` marks a payee that isn't offered any more; a transaction that gets it shows it again |
 | `categories` | A tree of any depth (`parent_id`, `sort`, `hidden`, `role`, `version`); any category can hold transactions, splits and rules. `role = 'ready_to_assign'` marks the category starting balances use. Create, rename, move, hide and delete (merging what used it) are commands; budget levels and labels come with the budget engine |
 | `imported_records` | Every row each source reported, as received, with its fingerprint and the transaction it matched |
 | `match_suggestions` | Possible duplicates and transfers waiting for the user, with scores and reasons |
@@ -211,8 +211,9 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    by a filler word or two, or the same number of words spelled almost alike (Jaro-Winkler) make a `payee_merge`
    proposal, shown as "Same as Starbucks?" under the payee in To review. Merge (`mergePayees` in `payee-merge.ts`, one
    undoable action) moves rows, aliases and rules to the existing payee and learns the bank descriptions; Keep separate
-   blocks the pair for good. Only new payees are asked about, never an existing pile; the payees page reuses the same
-   command.
+   blocks the pair for good. Only new payees are asked about. For the ones already there, the payees page lists the
+   pairs when it's opened (`listLookalikes`, worked out on each read, nothing stored) and merges with the same command;
+   keeping a pair apart there records it as a dismissed question (`docs/specs/2026-12-23-payees/`).
 7. Categories that come with a source (a file's Category column, as in an Empower export) are a per-source setting, asked
    once: map them to gmoney categories or ignore them. They are only ever guesses, ranked after the payee's history and
    before the similar-rows guess, waiting in To review with their own mark; they never approve a row and never replace a

@@ -44,7 +44,7 @@ const RULES: Record<string, Record<string, Rule>> = {
     id: "keep", parent_id: "keep", name: "text", sort: "keep", hidden: "keep", role: "keep",
     created_at: "stamp", updated_at: "stamp", version: "keep",
   },
-  payees: { id: "keep", name: "unique-text", created_at: "stamp", version: "keep", updated_at: "stamp" },
+  payees: { id: "keep", name: "unique-text", created_at: "stamp", version: "keep", updated_at: "stamp", hidden_at: "stamp" },
   payee_aliases: { key: "text", payee_id: "keep", split_at: "stamp" },
   import_batches: { id: "keep", source: "keep", started_at: "stamp", finished_at: "stamp", summary: "json", undone: "keep" },
   transactions: {

@@ -163,6 +163,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   });
   api.get("/category-schemes", (c) => c.json(CATEGORY_SCHEMES));
   api.get("/payees", (c) => c.json(ledger.listPayees()));
+  // Before "/payees/:id", which would take "lookalikes" for an id.
+  api.get("/payees/lookalikes", (c) => c.json(ledger.listLookalikes()));
+  api.get("/payees/:id", (c) => {
+    const payee = ledger.getPayee(c.req.param("id"));
+    return payee ? c.json(payee) : c.json({ error: "Payee not found", code: "not_found" }, 404);
+  });
   // One query-string encoding for the list and the facets: show, accountId, q, from, to, dir, min, max, status, and
   // repeated payee, category, account.
   const queryFromParams = (c: Context): TransactionQuery =>
