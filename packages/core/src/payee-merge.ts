@@ -26,11 +26,11 @@ export function mergePayees(ledger: Ledger, cmd: { id: string; version: number; 
   }
 
   // Aliases move; every description of the moved rows becomes one, unless it already means another payee.
-  for (const a of q.all(db, "SELECT key FROM payee_aliases WHERE payee_id = ?", from.id)) {
-    ledger.updateRow("payee_aliases", a.key, { payee_id: into.id }, "payee.alias_merged", { pk: "key", extra: { from_id: from.id, into_id: into.id } });
+  for (const a of q.all(db, "SELECT key, split_at FROM payee_aliases WHERE payee_id = ?", from.id)) {
+    ledger.updateRow("payee_aliases", a.key, { payee_id: into.id, split_at: a.split_at }, "payee.alias_merged", { pk: "key", extra: { from_id: from.id, into_id: into.id } });
   }
   for (const key of keys) {
-    if (!q.get(db, "SELECT 1 FROM payee_aliases WHERE key = ?", key)) ledger.insertRow("payee_aliases", { key, payee_id: into.id }, "payee.alias_learned", {}, { pk: "key" });
+    if (!q.get(db, "SELECT 1 FROM payee_aliases WHERE key = ?", key)) ledger.insertRow("payee_aliases", { key, payee_id: into.id, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
   }
 
   // Rules that set the old name now set the target's.

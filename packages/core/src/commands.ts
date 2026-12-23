@@ -712,8 +712,11 @@ function undoBatch(ledger: Ledger, batchId: string) {
       }
       // The day a kept starting balance covers from stays with it.
       if (u.table === "accounts" && openedHere.some((sb) => sb.account_id === u.id && isKept(sb.id as string))) continue;
-      // A name the user has since pointed elsewhere is theirs now.
-      if (u.table === "payee_aliases" && u.op === "insert" && q.get(db, "SELECT payee_id FROM payee_aliases WHERE key = ?", u.id)?.payee_id !== data.payee_id) continue;
+      // A name the user has since pointed elsewhere, or split, is theirs now.
+      if (u.table === "payee_aliases" && u.op === "insert") {
+        const now = q.get(db, "SELECT payee_id, split_at FROM payee_aliases WHERE key = ?", u.id);
+        if (now?.payee_id !== data.payee_id || now?.split_at) continue;
+      }
     } else if (u.table === "transactions") {
       const cur = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
       if (cur?.user_touched) {
