@@ -61,8 +61,8 @@ beforeEach(() => {
     tx({ externalId: "c2", date: "2026-11-03", amount: -500, description: "BEAN CO #12 PORTLAND OR" }),
     tx({ externalId: "g1", date: "2026-11-04", amount: -3100, description: "GREEN GROCER" }),
     tx({ externalId: "s1", date: "2026-11-05", amount: -2000, description: "SPLIT SHOP" }),
-    tx({ externalId: "v1", date: "2026-11-06", amount: -2500, description: "VENMO PAYMENT 1001" }),
-    tx({ externalId: "v2", date: "2026-11-07", amount: -3500, description: "VENMO PAYMENT 1002" }),
+    tx({ externalId: "v1", date: "2026-11-06", amount: -2500, description: "VENMO TRANSFER 1001" }),
+    tx({ externalId: "v2", date: "2026-11-07", amount: -3500, description: "VENMO TRANSFER 1002" }),
     tx({ externalId: "d1", date: "2026-11-08", amount: -1200, description: "DUP SHOP A" }),
     tx({ externalId: "d2", date: "2026-11-08", amount: -1200, description: "DUP SHOP B" }),
     tx({ externalId: "m1", date: "2026-11-09", amount: -700, description: "MULTI RECORD" }),
@@ -100,7 +100,7 @@ describe("undo and redo give the ledger back as it was", () => {
     ["linkTransfer", () => ({ type: "linkTransfer", id: byDesc("LINK A").id, otherId: byDesc("LINK B").id })],
     ["markTransfer (links the other side)", () => withV({ type: "markTransfer", accountId: L.getTransaction(byDesc("LINK B").id)!.account_id }, byDesc("LINK A").id)],
     ["markTransfer (adds the other side)", () => withV({ type: "markTransfer", accountId: hand }, byDesc("GREEN GROCER").id)],
-    ["notTransfer", () => withV({ type: "notTransfer" }, byDesc("VENMO PAYMENT 1001").id)],
+    ["notTransfer", () => withV({ type: "notTransfer" }, byDesc("VENMO TRANSFER 1001").id)],
     ["unmatch", () => ({ type: "unmatch", recordId: "rec2" })],
     ["resolveConflict (take the bank)", () => withV({ type: "resolveConflict", acceptBank: true }, byDesc("CONFLICT SHOP").id)],
     ["resolveConflict (keep mine)", () => withV({ type: "resolveConflict", acceptBank: false }, byDesc("CONFLICT SHOP").id)],
@@ -254,15 +254,15 @@ describe("facts in the event log", () => {
   });
 
   it("after undoing notTransfer the next import lets the payee wait again", () => {
-    const t = byDesc("VENMO PAYMENT 1001");
+    const t = byDesc("VENMO TRANSFER 1001");
     expect(t.transfer_state).toBe("awaiting");
     const a = run(withV({ type: "notTransfer" }, t.id));
-    sync(chk, [tx({ externalId: "v3", date: "2026-11-15", amount: -900, description: "VENMO PAYMENT 1003" })]);
-    expect(byDesc("VENMO PAYMENT 1003").transfer_state).toBe("none");
+    sync(chk, [tx({ externalId: "v3", date: "2026-11-15", amount: -900, description: "VENMO TRANSFER 1003" })]);
+    expect(byDesc("VENMO TRANSFER 1003").transfer_state).toBe("none");
     undo(a.actionId);
-    sync(chk, [tx({ externalId: "v4", date: "2026-11-16", amount: -901, description: "VENMO PAYMENT 1004" })]);
-    expect(byDesc("VENMO PAYMENT 1004").transfer_state).toBe("awaiting");
-    expect(byDesc("VENMO PAYMENT 1001").transfer_state).toBe("awaiting");
+    sync(chk, [tx({ externalId: "v4", date: "2026-11-16", amount: -901, description: "VENMO TRANSFER 1004" })]);
+    expect(byDesc("VENMO TRANSFER 1004").transfer_state).toBe("awaiting");
+    expect(byDesc("VENMO TRANSFER 1001").transfer_state).toBe("awaiting");
   });
 });
 

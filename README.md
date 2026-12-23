@@ -879,7 +879,7 @@ charges disappear, that transfers are paired and nothing else is, and that each 
 
 | Corpus | What it covers |
 | --- | --- |
-| 13 edge cases | tip changes the amount and id, $1 gas pre-authorization, hotel hold posted lower, two identical same-day coffees, declined pending charge, transfer posting 3 days later, card autopay, one-sided Venmo, opposite amounts that aren't a transfer, bank reporting the cleared date a week later, backdated post, refund, description changing on post |
+| 14 edge cases | tip changes the amount and id, $1 gas pre-authorization, hotel hold posted lower, two identical same-day coffees, declined pending charge, transfer posting 3 days later, card autopay, Venmo as spending, a one-sided transfer, opposite amounts that aren't a transfer, bank reporting the cleared date a week later, backdated post, refund, description changing on post |
 | 3 households | 112 to 182 days each, 4 accounts at 3 fictional banks with different pending, id and date behaviour |
 
 The current result is perfect on every scenario with syncs every 1, 2, 3 or 5 days, and every transfer

@@ -179,7 +179,13 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    could pair with (a card's payment: bank accounts; a bank's card payment: cards; otherwise any other; starting
    balances don't count) is a transfer with no category and isn't waiting. It is worked out on each read, so older
    history, an undone import or a changed account can't leave it stale, and it still pairs if that history arrives.
-   Money sent to a person (Venmo, Zelle) reads like a transfer but is often spending, so it is never marked on its own.
+   **Payment apps and cash:** the name of an app (Venmo, Zelle) is not evidence of a transfer, as "ATM" isn't: the row
+   starts as ordinary spending and the person says which it is. What still counts is the bank's wording ("transfer"), an
+   equal and opposite row in another account (a payment app's row is asked about as readily as one worded as a transfer,
+   without ever waiting on its own), and a pair the person has linked before. A learned pair never links over a category
+   the person gave or approved, nor two rows they unlinked or undid. Turned down: treating the app's name as a transfer, which left money
+   paid to people waiting and uncategorized. Rows already waiting are left as they are (they are never marked "before
+   history" on their own).
    When gmoney doesn't see a transfer (a bare company name with no transfer wording), the user marks it: the category picker
    ends with "Transfer to/from <account>" for every other open account (`markTransfer`, Dec 2026). It links the
    unlinked row there with the equal and opposite amount, closest in date within the transfer window; without one it
@@ -526,6 +532,7 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
 | Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. Changing one row back covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
 | An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
+| Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
