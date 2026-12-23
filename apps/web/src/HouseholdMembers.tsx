@@ -66,13 +66,14 @@ export function HouseholdMembers({ household, serverOwner, invites, onChanged, n
     restartAtHome();
   };
 
-  if (!members) return null;
-  const add = owner && (
+  // The heading and its actions don't wait for the list.
+  const list = members ?? [];
+  const add = owner && members && (
     <Button variant={phone ? "primary" : "outline"} size="control" className={cn(phone && "tw:h-11 tw:w-full")} onClick={() => setAsking({ kind: "add" })}>
       Add someone
     </Button>
   );
-  const owners = members.filter((m) => m.role === "owner");
+  const owners = list.filter((m) => m.role === "owner");
   const soleOwner = (m: Member) => m.role === "owner" && owners.length === 1;
   const setRole = (m: Member, role: MemberRole) => change(() => api.setRole(household.id, m.userId, role, m.version));
 
@@ -90,7 +91,7 @@ export function HouseholdMembers({ household, serverOwner, invites, onChanged, n
           </>
         }
       >
-        {members.map((m) => (
+        {list.map((m) => (
           <Row key={m.userId} className="tw:pl-2">
             <Avatar name={m.name} you={m.you} />
             <RowName
@@ -156,14 +157,14 @@ export function HouseholdMembers({ household, serverOwner, invites, onChanged, n
         ))}
       </Block>
       {!owner && <Note>Only an owner can add people, change roles, rename the household or remove it.</Note>}
-      {owner && members.length === 1 && <Note>{PRIVACY_LINE}</Note>}
+      {owner && members?.length === 1 && <Note>{PRIVACY_LINE}</Note>}
       {phone && sync}
       {phone && add}
 
       {asking?.kind === "add" && (
         <AddSomeone
           household={household}
-          members={members}
+          members={list}
           serverOwner={serverOwner}
           onClose={() => {
             setAsking(undefined);
@@ -178,7 +179,7 @@ export function HouseholdMembers({ household, serverOwner, invites, onChanged, n
           text={`You lose access right away, and your API tokens for ${household.name} stop working. Nothing in ${household.name} changes. To come back, an owner has to add you again.`}
           action={`Leave ${household.name}`}
           onClose={() => setAsking(undefined)}
-          onConfirm={() => leave(members.find((m) => m.you)!)}
+          onConfirm={() => leave(list.find((m) => m.you)!)}
         />
       )}
       {asking?.kind === "remove" && (

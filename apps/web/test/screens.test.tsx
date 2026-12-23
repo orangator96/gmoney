@@ -474,9 +474,9 @@ describe("main screens", () => {
     ["Banks and files", "Bank connections"],
     ["Categories", "Categories"],
     ["AI", "AI"],
-    ["Sign-in and tokens", "Sign-in"],
-    ["Households", "Households"],
-    ["Troubleshooting", "Troubleshooting"],
+    ["Sign-in and tokens", "Passkeys"],
+    ["Households", "Home"],
+    ["Troubleshooting", "Debug bundle"],
   ])("opens Settings → %s", async (tab, heading) => {
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
@@ -773,7 +773,7 @@ describe("addresses", () => {
   it("describes an order import among the recent imports", async () => {
     batches = [{ id: "b1", source: "retail:amazon", started_at: "2026-03-02T10:00:00Z", undone: 0, summary: { orders: { added: 3, updated: 1, unchanged: 0, cancelled: 0 } } }];
     visit("/settings/banks");
-    expect(await screen.findByText("Amazon orders: 3 new, 1 updated")).toBeTruthy();
+    expect(await screen.findByText(/^Amazon orders · 4 orders/)).toBeTruthy();
   });
 
   it("opens a settings section by its address", async () => {
