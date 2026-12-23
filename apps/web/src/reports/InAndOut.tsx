@@ -1,14 +1,13 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { api, dollars, money, num, type Account, type Category, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
+import { useState } from "react";
+import { dollars, money, type Account, type Category, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
 import { localToday } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
-import { cameFrom, linkProps, type Navigate, type Route } from "../route.ts";
-import { PhoneBarContext } from "../phoneBar.ts";
+import { linkProps, type Navigate, type Route } from "../route.ts";
 import { Icon } from "../Icons.tsx";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
+import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
@@ -43,49 +42,6 @@ function ChartSwitch(p: { spending: boolean; onChange: (spending: boolean) => vo
   );
 }
 
-/** A small on-off switch with its word. */
-function Switch(p: { label: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <Button variant="outline" size="control" role="switch" aria-checked={p.on} onClick={() => p.onChange(!p.on)}>
-      <span aria-hidden="true" className={cn("tw:flex tw:h-4 tw:w-7 tw:items-center tw:rounded-full tw:p-0.5", p.on ? "tw:justify-end tw:bg-primary" : "tw:justify-start tw:bg-input")}>
-        <span className="tw:size-3 tw:rounded-full tw:bg-card" />
-      </span>
-      {p.label}
-    </Button>
-  );
-}
-
-/**
- * The way out of a category, the same on every report: a button naming the level above, and the category's name. It
- * stays at the top while the page scrolls, since on a phone the category is chosen far below.
- */
-export function WayBack({ to, name, onUp }: { to: string; name: string; onUp: () => void }) {
-  return (
-    <div className="tw:sticky tw:top-14 tw:z-[8] tw:-my-2 tw:flex tw:items-center tw:gap-4 tw:bg-background tw:py-2 tw:max-lg:-mx-4 tw:max-lg:px-4">
-      <Button variant="outline" size="control" className="tw:flex-none tw:pointer-coarse:h-11" onClick={onUp}>
-        <Icon name="back" size={16} />
-        {to}
-      </Button>
-      <h2 className="tw:m-0 tw:min-w-0 tw:truncate tw:text-xl tw:font-bold">{name}</h2>
-    </div>
-  );
-}
-
-function Figure(p: { label: string; cents: number; dot?: string; signed?: boolean; open: () => void }) {
-  const sign = p.signed && p.cents > 0 ? "+" : "";
-  return (
-    <button type="button" className="tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-foreground" aria-label={`${p.label}: ${money(p.cents)}`} onClick={p.open}>
-      <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">
-        {p.dot && <span className={cn("tw:size-3 tw:rounded-[4px]", p.dot)} />}
-        {p.label}
-      </div>
-      <div className={cn("tw:text-xl tw:font-bold tw:tabular-nums", p.signed && p.cents > 0 && "tw:text-success")} title={money(p.cents)}>
-        {sign + dollars(p.cents)}
-      </div>
-    </button>
-  );
-}
-
 export function InAndOut(p: {
   settings: ReportSettings;
   /** The ring opened large. */
@@ -104,7 +60,6 @@ export function InAndOut(p: {
   onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
-  const bar = useContext(PhoneBarContext);
   const [chartBox, room] = useRoom(phone ? 0 : AXIS);
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room, false, true);
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
@@ -136,58 +91,11 @@ export function InAndOut(p: {
     );
   const open = (filter: Filter) => shown && p.openList({ from: shown.from, to: shown.to, accountIds: shown.accountIds, categoryIds: shown.categoryId ? [shown.categoryId] : undefined, ...filter });
   const list = (counted: ReportList["counted"]) => open({ counted });
-  const link = "tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-primary tw:hover:underline tw:pointer-coarse:min-h-11";
-  const notes = shown && (
-    <div className="tw:flex tw:flex-wrap tw:gap-x-6 tw:gap-y-1 tw:max-lg:flex-col tw:max-lg:items-start">
-      {shown.unapproved > 0 && (
-        <button type="button" className={link} onClick={() => list("unapproved")}>
-          {num(shown.unapproved)} of {num(shown.counted)} not approved
-        </button>
-      )}
-      {shown.leftOut.count > 0 && (
-        <button type="button" className={link} title={money(shown.leftOut.amount)} onClick={() => list("leftOut")}>
-          {num(shown.leftOut.count)} possible {shown.leftOut.count === 1 ? "transfer" : "transfers"} left out, {dollars(shown.leftOut.amount)}
-        </button>
-      )}
-    </div>
-  );
-  const category = p.settings.categoryId;
-  const chosen = category ? p.categories.find((c) => c.id === category) : undefined;
-  const categoryName = category && (chosen?.name ?? "Unknown category");
-  // A category that was deleted falls back to the whole report.
-  const gone = !!category && !!p.categories.length && !chosen;
-  useEffect(() => {
-    if (gone) p.onSettings({ ...p.settings, categoryId: undefined });
-  }, [gone]);
+  const notes = shown && <Notes report={shown} open={list} />;
+  const to = (categoryId: string | undefined, view = p.view): Route => ({ kind: "report", settings: { ...p.settings, categoryId }, view });
+  const { category, chosen, name: categoryName, inside, up, upLabel, leave } = useCategory({ ...p, to, moving: () => setOver(null) });
   // Ready to Assign holds money in, so a report about it looks at that side.
   const side: Side = chosen?.role === "ready_to_assign" ? "in" : "out";
-
-  const to = (categoryId: string | undefined, view = p.view): Route => ({ kind: "report", settings: { ...p.settings, categoryId }, view });
-  /** Back where the page before is that one, so the history doesn't grow on the way out. */
-  const leave = (route: Route) => (cameFrom(route) ? history.back() : p.navigate(route, { replace: true }));
-  const inside = (categoryId: string) => {
-    setOver(null);
-    p.navigate(to(categoryId));
-  };
-  const parent = chosen?.parent_id ? p.categories.find((c) => c.id === chosen.parent_id) : undefined;
-  const upLabel = parent?.name ?? "All categories";
-  const up = () => {
-    setOver(null);
-    leave(to(parent?.id));
-  };
-  const escape = useRef(up);
-  escape.current = up;
-  useEffect(() => {
-    if (!category || p.covered) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      // A field, a popover or a dialog that is open has its own use for the key.
-      if ((e.target as HTMLElement).closest?.("input, textarea, select") || document.querySelector('[role="dialog"], [role="menu"], dialog[open]')) return;
-      escape.current();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [category, p.covered]);
 
   // The stacked bars' pieces come from the whole range, so a tapped interval doesn't move or recolor them.
   const spending = p.settings.chart === "spending";
@@ -245,19 +153,11 @@ export function InAndOut(p: {
     const amount = totals[side];
     const months = monthsCounted(period?.from ?? report.from, period?.to ?? report.to, localToday());
     const whole = shown?.whole;
-    const stat = (label: string, value: string, title?: string) => (
-      <div>
-        <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
-        <div className="tw:text-xl tw:font-bold tw:tabular-nums" title={title}>
-          {value}
-        </div>
-      </div>
-    );
     figures = (
       <>
         <Figure label={categoryName} cents={amount} dot={side === "out" ? "tw:bg-spend" : "tw:bg-success"} open={() => list(side)} />
-        {months > 1 && stat("A month", dollars(Math.round(amount / months)), money(Math.round(amount / months)))}
-        {whole && whole[side] > 0 && amount > 0 && stat(side === "out" ? "Of money out" : "Of money in", `${Math.round((amount * 100) / whole[side])}%`)}
+        {months > 1 && <Stat label="A month" value={dollars(Math.round(amount / months))} title={money(Math.round(amount / months))} />}
+        {whole && whole[side] > 0 && amount > 0 && <Stat label={side === "out" ? "Of money out" : "Of money in"} value={`${Math.round((amount * 100) / whole[side])}%`} />}
       </>
     );
   }
@@ -334,27 +234,7 @@ export function InAndOut(p: {
 
   return (
     <section className="tw:flex tw:flex-col tw:gap-4">
-      {/* On a phone the bar names it. */}
-      {!phone && (
-        <header className="tw:flex tw:items-center tw:justify-between tw:gap-3">
-          <h1 className="tw:m-0 tw:text-xl tw:font-bold">In and out</h1>
-          {p.onPin && (
-            <Button variant="outline" size="control" onClick={p.onPin}>
-              <Icon name="pin" size={14} />
-              Pin to Today
-            </Button>
-          )}
-        </header>
-      )}
-      {phone &&
-        p.onPin &&
-        bar.actions &&
-        createPortal(
-          <Button variant="icon" size="icon" className="tw:size-11" aria-label="Pin to Today" title="Pin to Today" onClick={p.onPin}>
-            <Icon name="pin" size={20} />
-          </Button>,
-          bar.actions,
-        )}
+      <ReportHeader report="in-and-out" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       {backLink}
       {large && phone && wayBack}
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -387,7 +267,7 @@ export function InAndOut(p: {
             )}
           </Card>
           {phone && category && (
-            <button type="button" className={cn(link, "tw:self-start tw:font-semibold")} onClick={() => list(side)}>
+            <button type="button" className={cn(LINK, "tw:self-start tw:font-semibold")} onClick={() => list(side)}>
               Transactions
             </button>
           )}

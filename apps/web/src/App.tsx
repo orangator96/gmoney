@@ -30,6 +30,8 @@ import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
+import { MoneyFlow } from "./reports/MoneyFlow.tsx";
+import { REPORTS } from "./reports/registry.ts";
 import { Tiles } from "./reports/Tiles.tsx";
 import { useSavedReports } from "./reports/useSavedReports.ts";
 import { importedText, needsFile } from "./freshness.ts";
@@ -51,7 +53,7 @@ function pageTitle(view: Route, state: State | null) {
     view.kind === "today" ? "Today"
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
     : view.kind === "orders" ? "Store orders"
-    : view.kind === "report" ? "In and out"
+    : view.kind === "report" ? REPORTS[view.report ?? "in-and-out"].name
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -928,7 +930,21 @@ export function App({ joined }: { /** The household just joined by invite, said 
             }
           />
         )}
-        {view.kind === "report" && (
+        {view.kind === "report" && view.report === "money-flow" && (
+          <MoneyFlow
+            settings={view.settings}
+            onSettings={(settings) => navigate({ kind: "report", report: "money-flow", settings }, { replace: true })}
+            navigate={navigate}
+            covered={askOpen || menuOpen}
+            seq={state.seq}
+            accounts={state.accounts}
+            closedAccounts={state.closedAccounts ?? []}
+            categories={state.categories}
+            openList={openReportList}
+            onPin={reports.tiles && (() => reports.pin("money-flow", view.settings))}
+          />
+        )}
+        {view.kind === "report" && !view.report && (
           <InAndOut
             settings={view.settings}
             onSettings={(settings) => navigate({ kind: "report", settings, view: view.view }, { replace: true })}

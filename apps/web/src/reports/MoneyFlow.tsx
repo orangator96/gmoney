@@ -1,0 +1,207 @@
+import { useEffect, useState } from "react";
+import { dollars, money, type Account, type Category, type ClosedAccount, type MoneyReport, type ReportSettings } from "../api.ts";
+import { PHONE, useMedia } from "../layout.ts";
+import type { Navigate, Route } from "../route.ts";
+import { Card } from "../ui/card.tsx";
+import { cn } from "../ui/cn.ts";
+import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
+import { insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
+import { FlowChart } from "./FlowChart.tsx";
+import { accountsText, PRESET_LABELS, rangeText } from "./labels.ts";
+import { AccountsPicker, DatesPicker } from "./Pickers.tsx";
+import type { ReportList } from "./ReportTable.tsx";
+import type { Filter, Side } from "./ring.ts";
+import { useReport } from "./useReport.ts";
+
+/** The chart is this wide at least for the payees to stand as its last column. */
+const PAYEES_FROM = 1000;
+/** A line of the payees' column takes this much of the chart's height. */
+const PAYEE_LINE = 24;
+
+/** An element's width in px, followed as it changes; 0 until it has one. */
+function useWidth() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const measure = () => setWidth(el.offsetWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return [setEl, width] as const;
+}
+
+export function MoneyFlow(p: {
+  settings: ReportSettings;
+  navigate: Navigate;
+  /** Something is open over the page, so Escape is its own. */
+  covered?: boolean;
+  onSettings: (settings: ReportSettings) => void;
+  /** The ledger's last event: a change to it asks again. */
+  seq: number;
+  accounts: Account[];
+  closedAccounts: ClosedAccount[];
+  categories: Category[];
+  openList: (list: ReportList) => void;
+  /** Pins what is on screen to Today. Left out until the tiles are known. */
+  onPin?: () => void;
+}) {
+  const phone = useMedia(PHONE);
+  const [measure, width] = useWidth();
+  // There is no time axis here, so "By" asks for nothing; it stays in the settings for In and out.
+  const { by: _, chart: __, ...asked } = p.settings;
+  const { report, failed, current } = useReport(asked, p.seq, false, true);
+  // Only a report of the category now chosen shows under its name.
+  const shown = report && report.categoryId === (p.settings.categoryId ?? null) ? report : undefined;
+  // What is open in the lists under the chart, at the level it was opened on: the browser's Back changes the level too.
+  const [openedAt, setOpened] = useState<{ level?: string; keys: ReadonlySet<string> }>({ keys: new Set() });
+  const opened = openedAt.level === p.settings.categoryId ? openedAt.keys : new Set<string>();
+  const to = (categoryId: string | undefined): Route => ({ kind: "report", report: "money-flow", settings: { ...p.settings, categoryId } });
+  const { category, chosen, name, inside, up, upLabel } = useCategory({ ...p, to, moving: () => setOpened({ keys: new Set() }) });
+  const side: Side = chosen?.role === "ready_to_assign" ? "in" : "out";
+  const change = (patch: Partial<ReportSettings>) => {
+    setOpened({ keys: new Set() });
+    p.onSettings({ ...p.settings, ...patch });
+  };
+
+  const open = (filter: Filter) => shown && p.openList({ from: shown.from, to: shown.to, accountIds: shown.accountIds, categoryIds: shown.categoryId ? [shown.categoryId] : undefined, ...filter });
+  const list = (counted: ReportList["counted"]) => open({ counted });
+  const choose = (s: Stream) => {
+    if (s.members) setOpened({ level: category, keys: new Set(opened.has(s.key) ? [...opened].filter((k) => k !== s.key) : [...opened, s.key]) });
+    else if (s.categoryId) inside(s.categoryId);
+    else if (s.list) open(s.list);
+  };
+
+  const dates = p.settings.dates ?? "this-month";
+  const accounts = p.settings.accounts ?? "on-budget";
+  // At the deepest level the streams are payees already.
+  const deepest = !!category && !!shown && !shown[side].categories.some((c) => c.parentId === category);
+  const room = !phone && width >= PAYEES_FROM && !deepest;
+  const within = shown && category ? insideFlow(shown, side) : undefined;
+  const flow: Flow | null | undefined = shown && (within ? within.flow : topFlow(shown));
+  const withPayees = room && !!p.settings.payees && !!flow;
+  const height = phone ? (category ? 240 : 480) : withPayees ? 620 : category ? 460 : 560;
+  const payees = withPayees ? payeeColumn(shown!, side, flow.right, Math.floor(height / PAYEE_LINE)) : [];
+  const all = flow ? [...flow.left, ...flow.right, ...payees] : [];
+  // A phone draws no left side, so what only stands there is said in words.
+  const unsaid = phone && !category ? (flow?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key.endsWith(":refunded")) : [];
+
+  const figures = shown && !category && (
+    <>
+      <Figure label="In" cents={shown.totals.in} dot="tw:bg-success" open={() => list("in")} />
+      <Figure label="Out" cents={shown.totals.out} dot="tw:bg-spend" open={() => list("out")} />
+      <Figure label="Difference" cents={shown.totals.net} signed open={() => list("all")} />
+    </>
+  );
+  const share = (r: MoneyReport) => (r.whole && r.whole[side] > 0 && r[side].total > 0 ? Math.round((r[side].total * 100) / r.whole[side]) : null);
+  const percent = shown && category ? share(shown) : null;
+
+  /** A line of a list under the chart: what a stream would do, for those a stream can't stand for. */
+  const row = (s: Stream) => (
+    <li key={s.key}>
+      {s.kind === "gap" ? (
+        <span className="tw:flex tw:min-h-8 tw:items-center tw:justify-between tw:gap-3 tw:text-sm">
+          <span>{s.label}</span>
+          <span className="tw:font-semibold tw:text-destructive tw:tabular-nums" title={money(s.cents)}>
+            {dollars(s.cents)}
+          </span>
+        </span>
+      ) : (
+        <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-8 tw:w-full tw:cursor-pointer tw:items-center tw:justify-between tw:gap-3 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11" onClick={() => choose(s)}>
+          <span className="tw:min-w-0 tw:truncate">{s.label}</span>
+          <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
+            {dollars(s.cents)}
+          </span>
+        </button>
+      )}
+      {s.members && opened.has(s.key) && <ul className="tw:m-0 tw:list-none tw:p-0 tw:pl-5">{s.members.map(row)}</ul>}
+    </li>
+  );
+  const listed = (streams: Stream[], label: string) => (
+    <ul aria-label={label} className="tw:m-0 tw:flex tw:max-w-md tw:list-none tw:flex-col tw:p-0">
+      {streams.map(row)}
+    </ul>
+  );
+
+  return (
+    <section className="tw:flex tw:flex-col tw:gap-4">
+      <ReportHeader report="money-flow" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+        <DatesPicker
+          value={dates}
+          label={
+            typeof dates === "string" ? (
+              <>
+                <span>{PRESET_LABELS[dates]}</span>
+                {!phone && report && <span className="tw:text-muted-foreground tw:tabular-nums">{rangeText(report)}</span>}
+              </>
+            ) : (
+              <span className="tw:tabular-nums">{rangeText(dates)}</span>
+            )
+          }
+          onChange={(v) => change({ dates: v })}
+          className="tw:max-lg:flex-1"
+        />
+        <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => change({ accounts: v })} className="tw:max-lg:flex-1" />
+        {room && <Switch label="Payees" on={!!p.settings.payees} onChange={(on) => change({ payees: on || undefined })} />}
+        {!phone && shown && (
+          <div className="tw:ml-auto">
+            <Notes report={shown} open={list} />
+          </div>
+        )}
+      </div>
+      {category && <WayBack to={upLabel} name={name!} onUp={up} />}
+      {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
+      {!shown && !failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>}
+      <Card className={cn("tw:gap-6 tw:p-4 tw:lg:p-6", !shown && "tw:hidden", !current && "tw:opacity-60")} aria-busy={!current}>
+        {category && shown ? (
+          <div className="tw:flex tw:gap-8">
+            <Figure label={name!} cents={shown[side].total} dot={side === "out" ? "tw:bg-spend" : "tw:bg-success"} open={() => list(side)} />
+            {percent !== null && <Stat label={side === "out" ? "Of money out" : "Of money in"} value={`${percent}%`} />}
+          </div>
+        ) : (
+          <div className={cn("tw:flex tw:gap-8", phone && "tw:justify-between tw:gap-2")}>{figures}</div>
+        )}
+        {unsaid.length > 0 && listed(unsaid, "Also")}
+        {/* Always there, so it has a width to measure before the report is in. */}
+        <div ref={measure} className="tw:min-w-0">
+          {shown && shown.counted === 0 ? (
+            <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>
+          ) : flow ? (
+            flow.right.length > 0 && <FlowChart flow={flow} payees={payees} width={width || 800} height={height} left={!phone || !!category} onChoose={choose} opened={opened} />
+          ) : (
+            within && listed(within.lines, `Inside ${name}`)
+          )}
+        </div>
+        {all.filter((s) => s.members && opened.has(s.key)).map((s) => (
+          <div key={s.key}>
+            <h3 className="tw:m-0 tw:text-xs tw:font-semibold tw:text-muted-foreground">{s.label}</h3>
+            {listed(s.members!, s.label)}
+          </div>
+        ))}
+        {flow && (
+          <table className="tw:sr-only">
+            <caption>Money flow</caption>
+            <tbody>
+              {all.map((s) => (
+                <tr key={s.key}>
+                  <th scope="row">{s.label}</th>
+                  <td>{money(s.cents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      {category && shown && (
+        <button type="button" className={cn(LINK, "tw:self-start tw:font-semibold")} onClick={() => list(side)}>
+          Transactions
+        </button>
+      )}
+      {phone && shown && <Notes report={shown} open={list} />}
+    </section>
+  );
+}

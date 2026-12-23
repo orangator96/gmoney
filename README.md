@@ -258,7 +258,9 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 
 ## Reports
 
-**Reports** in the sidebar shows **In and out**: money in and out as a chart, and by category and month. Pick the dates
+**Reports** in the sidebar holds two reports, chosen by the tabs under its title.
+
+**In and out** is money in and out as a chart, and by category and month. Pick the dates
 (this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
 
@@ -269,9 +271,14 @@ A ring beside the bars shows money out by category. Press a slice to go inside a
 **All categories** comes back out. The arrow in the ring's corner opens it large, where **Payees** adds each category's
 payees around it.
 
+**Money flow** draws where money came from and where it went: who paid, then the top-level categories, with **Not spent**
+(or **More out than in**) so both sides add up. Click a category to go inside it, and anything else to open its
+transactions. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
+
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
-the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. Tiles and the report's last
+the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. A Money flow tile is half or full width
+(full adds who paid). Tiles and the report's last
 settings are saved for you in each household, so every device shows the same.
 
 ## On a phone
