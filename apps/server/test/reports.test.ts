@@ -18,6 +18,8 @@ describe("GET /reports/in-and-out", () => {
 
     expect((await h.req("/reports/in-and-out?dates=someday")).status).toBe(400);
     expect((await h.req("/reports/in-and-out?today=yesterday")).status).toBe(400);
+    expect((await h.req("/reports/in-and-out?today=9999-12-31")).status).toBe(400);
+    expect((await h.req("/reports/in-and-out?dates=2026-01-01..9999-12-31")).status).toBe(400);
     expect((await h.req("/reports/in-and-out?category=nope")).status).toBe(404);
     expect((await h.req("/transactions?counted=some")).status).toBe(400);
     expect((await h.app.request("/reports/in-and-out")).status).toBe(401);

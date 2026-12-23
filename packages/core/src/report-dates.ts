@@ -99,7 +99,10 @@ export function intervalsIn(range: DayRange, id: IntervalId, limit = Infinity): 
   const out: DayRange[] = [];
   for (let start = range.from; start <= range.to && out.length < limit; ) {
     const following = next(start);
-    out.push({ from: start, to: following > range.to ? range.to : addDays(following, -1) });
+    // Days are compared as text, which breaks past year 9999: a step that doesn't move forward ends the range.
+    const last = following <= start || following > range.to;
+    out.push({ from: start, to: last ? range.to : addDays(following, -1) });
+    if (last) break;
     start = following;
   }
   return out;

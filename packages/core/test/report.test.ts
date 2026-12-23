@@ -128,6 +128,16 @@ describe("what counts", () => {
     expect(report().totals.out).toBe(5000);
   });
 
+  it("puts a transfer older than history in neither figure", () => {
+    load(card, tx("2026-10-01", 50000, "PAYMENT THANK YOU"));
+    load(chk, tx("2026-11-01", -1200, "CORNER CAFE"));
+    expect(row("PAYMENT THANK YOU").transfer_state).toBe("before_history");
+    expect(report().totals).toEqual({ in: 0, out: 1200, net: -1200 });
+    expect(report().leftOut).toEqual({ count: 0, amount: 0 });
+    expect(leftOut()).toEqual([]);
+    expect(counted("PAYMENT THANK YOU")).toBe(false);
+  });
+
   it("works on an account's own setting: a tracking row outside an investment account counts its purchases", () => {
     load(loan, tx("2026-11-01", -900, "PURCHASE"));
     expect(report().out.total).toBe(900);
@@ -305,6 +315,13 @@ describe("accounts and dates", () => {
     const { intervals } = chooseInterval({ from: "2026-01-01", to: "2026-12-31" }, "auto");
     expect(intervals.find((i) => i.id === "day")).toMatchObject({ allowed: false, reason: expect.stringContaining("62") });
     expect(intervals.find((i) => i.id === "week")!.allowed).toBe(true);
+  });
+
+  it("refuses days far out of range, and never loops on them", () => {
+    for (const dates of ["2026-01-01..9999-12-31", "1000-01-01..2026-01-01"]) expect(() => parseReportSettings({ dates }), dates).toThrow(/1900 to 2199/);
+    const range = { from: "9998-01-01", to: "9999-12-31" };
+    for (const { id } of INTERVALS) expect(intervalsIn(range, id, 1000).at(-1)!.to, id).toBe(intervalsIn(range, id, 1000).length < 1000 ? "9999-12-31" : expect.any(String));
+    expect(tableColumns(range)).toHaveLength(2);
   });
 
   it("reads settings the way an address holds them", () => {

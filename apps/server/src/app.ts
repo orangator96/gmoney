@@ -248,13 +248,13 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const guesses = ledger.compareGuesses(c.req.param("id"));
     return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
   });
-  // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   // The report's settings as its address holds them, the person's local `today`, and `before=1` for the running total.
   api.get("/reports/in-and-out", (c) => {
     const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category") });
     const today = c.req.query("today");
     return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1" }));
   });
+  // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));
   api.get("/batches", (c) => c.json(ledger.listBatches()));
 

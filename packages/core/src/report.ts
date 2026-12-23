@@ -111,11 +111,15 @@ export interface ReportSettings {
 
 const bad = (message: string) => new CommandError(message, "bad_query");
 
-const isDay = (v: string) => /^[1-9]\d{3}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().startsWith(v);
+/** Days from outside stay in these years, so a range can't be cut into endless columns. */
+const FIRST_DAY = "1900-01-01";
+const LAST_DAY = "2199-12-31";
+const isDay = (v: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= FIRST_DAY && v <= LAST_DAY && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().startsWith(v);
 
 /** A day sent from outside, such as the person's today. */
 export function reportDay(value: unknown, name: string): string {
-  if (typeof value !== "string" || !isDay(value)) throw bad(`${name} must be a date like 2026-12-31`);
+  if (typeof value !== "string" || !isDay(value)) throw bad(`${name} must be a date like 2026-12-31, from 1900 to 2199`);
   return value;
 }
 
