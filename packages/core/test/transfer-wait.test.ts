@@ -108,6 +108,16 @@ describe("before history", () => {
     expect(one(chk, "ONLINE TRANSFER")).toMatchObject({ transfer_state: "before_history", category_id: null });
   });
 
+  it("an approval given before 'not in gmoney yet' doesn't answer the wait", () => {
+    sync(card, [tx("c1", "2026-09-01", 50000, "PAYMENT THANK YOU")]);
+    L.execute({ type: "createRule", pattern: "PAYMENT THANK YOU", categoryId: L.listCategories()[0].id } as any);
+    L.execute({ type: "approve", id: cardPayment().id, version: cardPayment().version });
+    L.execute({ type: "setTransferWait", id: cardPayment().id, version: cardPayment().version, until: "account" });
+    sync(chk, [tx("k1", "2026-09-01", -50000, "WITHDRAWAL")]);
+    L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+    expect(cardPayment().transfer_state).toBe("expected");
+  });
+
   it("a rule that reached a marked row while a pair was suggested is taken off again", () => {
     sync(card, [tx("c1", "2026-09-01", 50000, "PAYMENT THANK YOU")]);
     const rule = (pattern: string) => L.execute({ type: "createRule", pattern, categoryId: L.listCategories()[0].id } as any);
@@ -201,7 +211,8 @@ describe("what the user says about a waiting row", () => {
       L.execute({ type: "createRule", pattern: "PAYMENT THANK YOU", categoryId: category } as any);
       L.execute({ type: "approve", id: cardPayment().id, version: cardPayment().version });
       L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
-      expect(cardPayment()).toMatchObject({ transfer_state: "declined", category_id: category, approved: true });
+      // Marked before history, the guess can only have arrived with the pair; waiting for an account, it proves nothing.
+      expect(cardPayment()).toMatchObject({ transfer_state: until === "history" ? "declined" : "expected", category_id: category, approved: true });
     });
 
     it("is kept when the import that suggested a pair is undone", () => {
