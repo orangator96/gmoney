@@ -185,7 +185,7 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
         <table className={cn("register tw:w-full tw:table-fixed tw:border-separate tw:border-spacing-0 tw:rounded-2xl tw:border tw:border-border tw:bg-card", compact && "compact")}>
           <thead>
             <tr>
-              {th("when", "When", "tw:pl-4", narrow ? 156 : 190)}
+              {th("when", "When", "tw:pl-4", narrow ? 172 : 190)}
               {th("from", "From")}
               {COUNTS.map((c) => (
                 <th key={c.key} className={cn(TH, "tw:text-right")} style={{ width: narrow ? 72 : 100 }}>
@@ -200,7 +200,7 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
           <tbody>
             {rows.map((b) => (
               <tr key={b.id} className={b.undone ? "tw:text-muted-foreground" : undefined}>
-                <td className={cn(td, "tw:pl-4")}>{showMoment(b.started_at)}</td>
+                <td className={cn(td, "tw:pl-4 tw:whitespace-nowrap")}>{showMoment(b.started_at)}</td>
                 <td className={cn(td, compact && "tw:truncate")} title={fromText(b)}>
                   {fromText(b)}
                 </td>

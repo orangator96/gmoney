@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, categoryLabel, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
 import { isUntouchedSeed } from "./categoryPaths.ts";
 import { Icon } from "./Icons.tsx";
+import { PHONE, useMedia } from "./layout.ts";
 import { Block } from "./settings/Block.tsx";
 import { Shortcuts, type ShortcutList, type ShortcutsHandle } from "./table/Shortcuts.tsx";
 import { Button } from "./ui/button.tsx";
@@ -13,7 +14,7 @@ type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: stri
 
 /** Rows indent by a fixed step and stop adding indent past this level; a depth number shows instead. */
 const MAX_INDENT = 6;
-const READY_NOTE = "Needed for starting balances";
+const READY_NOTE = "Starting balances";
 
 const SHORTCUTS: ShortcutList = [
   [["↑", "↓"], "Move", false],
@@ -42,6 +43,7 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const canEdit = useCanEdit();
+  const phone = useMedia(PHONE);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
@@ -349,10 +351,9 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
       <Block
         title="Categories"
         hint="Shape your own categories, as deep as you like. Any category can hold transactions; the ones below it are optional detail. Every change can be undone."
-        flush
         actions={
           <>
-            <Shortcuts ref={shortcuts} list={SHORTCUTS} />
+            {!phone && <Shortcuts ref={shortcuts} list={SHORTCUTS} />}
             {canEdit && (
               <>
                 <Button variant="outline" size="control" aria-label="Start from a template" title="Start from a template" onClick={() => setTemplating(true)}>

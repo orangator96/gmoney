@@ -210,7 +210,6 @@ table.sample { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .tabs button[aria-selected="true"], .tabs a[aria-current="page"] { background: var(--accent); color: var(--panel); font-weight: 600; box-shadow: 0 1px 2px rgba(31, 77, 63, 0.25); }
 .tabs .n { font-weight: 400; color: var(--muted); }
 .tabs button[aria-selected="true"] .n { color: inherit; opacity: 0.8; }
-.settings-tabs { width: fit-content; max-width: 100%; flex-wrap: wrap; margin: 4px 0 8px; }
 kbd { display: inline-block; font-family: inherit; font-size: 11px; line-height: 16px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel); color: var(--ink); }
 .cat-button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 8px; font-size: 13px; text-align: left; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-button.guessed { border-style: dashed; }
@@ -603,20 +602,11 @@ fieldset.plain { display: contents; }
 .user-menu .menu { position: absolute; right: 0; top: 46px; z-index: 20; min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.14); display: flex; flex-direction: column; }
 .user-menu .menu button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 6px; }
 .user-menu .menu button:hover { background: var(--hover); }
-.passkey-row, .add-passkey { padding: 6px 0; }
-.add-passkey { margin-top: 8px; }
 .password-form { display: flex; flex-direction: column; gap: 12px; max-width: 360px; }
 @media (max-width: 640px) { .user-pill .label { display: none; } }
 
 /* One Glen per screen: while Ask Glen's panel is open, page-level Glens step aside. */
 main.ask-open img[src^="/glen-"] { display: none; }
-/* Settings → API tokens */
-.api-tokens .token-row { padding: 10px 0; border-top: 1px solid var(--line); margin-top: 8px; }
-.api-tokens .prefix { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
-.api-tokens .access { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
-.api-tokens .access.write { background: var(--warn-soft); color: var(--warn); }
-.api-tokens .token-gone { margin-top: 10px; color: var(--muted); }
-.api-tokens .token-gone summary { cursor: pointer; }
 .modal.api-token-dialog { width: min(560px, 100%); }
 .api-token-dialog .field { display: block; margin-bottom: 12px; border: 0; padding: 0; }
 .api-token-dialog .field input:not([type="radio"]), .api-token-dialog .field select { display: block; width: 100%; margin-top: 4px; }
@@ -662,15 +652,6 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .nowrap { white-space: nowrap; }
 
 /* People and invites (boards People.dc.html, Households.dc.html) */
-.people-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.people-head .grow { flex: 1; min-width: 220px; }
-.people-list { padding-top: 0; padding-bottom: 0; }
-.people-list > .sub { padding: 12px 0; border-top: 1px solid var(--line); }
-.person { display: flex; align-items: center; gap: 12px; padding: 12px 0; flex-wrap: wrap; }
-.person + .person { border-top: 1px solid var(--line); }
-.person .grow { flex: 1; min-width: 180px; }
-.avatar.other { background: var(--accent-soft); color: var(--accent); }
-.person .pill, .people-list .pill { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 10px; padding: 1px 8px; background: var(--accent-soft); color: var(--accent); }
 .modal.people-dialog { width: min(560px, 100%); }
 .people-dialog p { margin: 0 0 12px; }
 .people-dialog form { display: flex; flex-direction: column; gap: 12px; }
@@ -691,16 +672,7 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .handover-ways p { margin: 0; }
 .invite-code { font-size: 20px; letter-spacing: 0.05em; line-height: 1.4; }
 .mono { font-family: ui-monospace, Menlo, monospace; }
-@media (pointer: coarse) { .people-dialog button, .people-dialog input:not([type="radio"]):not([type="checkbox"]), .people-dialog select, .person button { min-height: 44px; } }
-.household-head, .household-new { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.household-head { padding-bottom: 8px; }
-.household-head .grow, .household-new .grow { flex: 1; min-width: 120px; }
-.household-new { margin-bottom: 10px; }
-.household .pill { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 10px; padding: 1px 8px; background: var(--accent-soft); color: var(--accent); }
-.members .person { border-top: 1px solid var(--line); }
-.members .person p { margin: 0; }
-.members .person .grow { min-width: 120px; }
-@media (pointer: coarse) { .members select, .household-head button, .household-new button { min-height: 44px; } }
+@media (pointer: coarse) { .people-dialog button, .people-dialog input:not([type="radio"]):not([type="checkbox"]), .people-dialog select { min-height: 44px; } }
 .warn-box { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 12px; }
 
 /* ---- The dialog element (ui/modal.tsx): the element is the shade, its child the box. */
@@ -713,7 +685,6 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .shell.phone { grid-template-columns: minmax(0, 1fr); }
 .shell.phone main { padding: 16px; }
 /* The bar holds the page's title. */
-.shell.phone .settings-head { display: none; }
 /* 16px, or iOS zooms the page when a field takes the cursor. */
 .shell.phone input:not([type="checkbox"]):not([type="radio"]), .shell.phone select, .shell.phone textarea { font-size: 16px; }
 .shell.phone main:has(> .transactions) { padding: 8px 0; }

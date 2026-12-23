@@ -549,6 +549,9 @@ function SpeedLine({ s }: { s: SpeedState }) {
 const hwLine = (hw: AiHardware) =>
   `${gb(hw.memoryBytes)} of memory · ${hw.cores} cores${hw.cpuModel ? ` (${hw.cpuModel})` : ""} · ${hw.gpu === null ? "no graphics card found yet (Ollama says once a model runs)" : hw.gpu ? "graphics card in use" : "no graphics card in use"}`;
 
+/** The same on one line; the processor and what's still unknown are behind "Why". */
+const hwShort = (hw: AiHardware) => `${gb(hw.memoryBytes)} · ${hw.cores} cores · ${hw.gpu ? "graphics card in use" : hw.gpu === null ? "no graphics card found" : "no graphics card in use"}`;
+
 /** The hardware advice behind a button: one line says enough until it's wanted. */
 function Why({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -654,9 +657,9 @@ function ThisComputer({ hw, notify, onAdded }: { hw: AiHardware; notify: Notify;
   return (
     <Block title="This computer">
       <Row>
-        <RowName name={hwLine(hw)} sub={hw.tooSlow ? TOO_SLOW : undefined} tone="warn" />
+        <RowName name={hwShort(hw)} sub={hw.tooSlow ? TOO_SLOW : undefined} tone="warn" />
         <Why>
-          {hw.advice}
+          {hwLine(hw)}. {hw.advice}
           {!hw.ollama && !hw.tooSlow && hw.class !== "cloud" && " No Ollama found. The README's \"Run a model at home\" shows the optional Compose service, or the native Ollama app on a Mac."}
         </Why>
       </Row>

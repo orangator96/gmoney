@@ -51,7 +51,7 @@ export function SettingsPage({ state, notify, reload, pickFile, section, setSect
             <a
               key={t.id}
               aria-current={section === t.id ? "page" : undefined}
-              className="tw:flex tw:h-[30px] tw:flex-none tw:items-center tw:rounded-md tw:px-3 tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:no-underline tw:hover:bg-accent tw:hover:text-foreground tw:aria-[current=page]:bg-primary tw:aria-[current=page]:font-semibold tw:aria-[current=page]:text-primary-foreground tw:pointer-coarse:h-[42px]"
+              className="tw:flex tw:h-[30px] tw:flex-none tw:items-center tw:rounded-md tw:px-[10px] tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:no-underline tw:hover:bg-accent tw:hover:text-foreground tw:aria-[current=page]:bg-primary tw:aria-[current=page]:font-semibold tw:aria-[current=page]:text-primary-foreground tw:pointer-coarse:h-[42px]"
               {...linkProps({ kind: "settings", section: t.id }, () => setSection(t.id))}
             >
               {t.label}
