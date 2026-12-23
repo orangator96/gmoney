@@ -830,7 +830,7 @@ export interface AiFeature {
   follows: boolean;
   uses: { providerId: string | null; model: string | null; consentEpoch: number | null; location: string | null };
   /** Category guesses only: the job that guesses. */
-  guesses?: { running: { done: number; total: number } | null; line: string | null; paused: boolean; waiting: number };
+  guesses?: { running: { done: number; total: number } | null; due: boolean; line: string | null; paused: boolean; waiting: number };
 }
 /** How well a model suits a feature (Good, Okay, Not recommended), and where that came from. */
 export interface AiRating {

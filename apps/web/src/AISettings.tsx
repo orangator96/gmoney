@@ -73,7 +73,7 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
   }, [evalTick, load]);
   // While guesses are being made (or are about to be), the row follows along.
   const job = ai?.features.find((f) => f.id === "categorize");
-  const busy = !!job?.enabled && !!job.guesses && !job.guesses.paused && (!!job.guesses.running || (job.guesses.waiting > 0 && !job.guesses.line));
+  const busy = !!job?.enabled && !!job.guesses && !job.guesses.paused && (!!job.guesses.running || job.guesses.due);
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(load, 3000);
@@ -589,21 +589,23 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
     // A model is never picked for the person: suggestions show first in the list and on the model's row, and they choose.
     // (Only a provider with a single model has nothing to choose between.)
     const model = chosen ?? (provider && providerId !== f.providerId && provider.models?.length === 1 ? provider.models[0] : null);
+    // Changing the model of a feature that's on asks about a Not recommended one, as switching on does.
+    const body = { providerId, model, ...(f.enabled && providerId && model ? { enabled: true } : {}) };
     // A cloud provider (or a feature that now shares more) needs permission first.
     if (provider?.location === "cloud" && !(f.uses.providerId === provider.id && f.consented)) {
-      setAsking({ feature: f, provider, body: { providerId, model }, now: f.enabled });
+      setAsking({ feature: f, provider, body, now: f.enabled });
       return;
     }
-    await send(f, { providerId, model });
+    await send(f, body);
   };
-  /** Switching on, or Allow on a paused row: what a follower sends says which provider the dialog showed. */
-  const permit = (f: AiFeature, provider: AiProvider, enable: boolean) => {
-    const followed = f.follows ? { follow: true, consentProviderId: provider.id, consentEpoch: provider.consent_epoch } : { providerId: provider.id, model: f.uses.model };
+  /** Permission for what a feature uses (or is about to follow): a follower's Allow says which provider the dialog showed. */
+  const permit = (f: AiFeature, provider: AiProvider, enable: boolean, follow = f.follows) => {
+    const followed = follow ? { follow: true, consentProviderId: provider.id, consentEpoch: provider.consent_epoch } : { providerId: provider.id, model: f.uses.model };
     setAsking({ feature: f, provider, body: { ...followed, ...(enable ? { enabled: true } : {}) }, now: true });
   };
   const toggle = (f: AiFeature, on: boolean) => {
     const provider = ai.providers.find((p) => p.id === f.uses.providerId);
-    if (on && f.follows && provider?.location === "cloud" && !f.consented) return permit(f, provider, true);
+    if (on && provider?.location === "cloud" && !f.consented) return permit(f, provider, true);
     send(f, { enabled: on, ...(f.follows ? { follow: true } : {}) });
   };
   const send = async (f: AiFeature, body: Record<string, unknown>) => {
@@ -612,13 +614,18 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
     } catch (e) {
       // Advice, never a block: a model rated Not recommended asks once before it is switched on.
       if (e instanceof ApiError && e.body?.code === "not_recommended") return setAnyway({ feature: f, body, message: e.message });
-      notify((e as Error).message, "trouble");
-      if (!(e instanceof ApiError) || e.body?.code !== "consent_stale") return;
-      // Ask Glen moved since the dialog opened: ask again about where it is now.
+      const code = e instanceof ApiError ? e.body?.code : undefined;
+      // Going back to Ask Glen's model may need permission for where that is.
+      const asksPermission = code === "consent_required" && body.follow === true;
+      if (!asksPermission) notify((e as Error).message, "trouble");
+      if (!asksPermission && code !== "consent_stale") return;
+      // Ask about where the model is now; it may have moved since the dialog opened.
       const now = await reload();
       const fresh = now?.features.find((x) => x.id === f.id);
-      const provider = now?.providers.find((p) => p.id === fresh?.uses.providerId);
-      if (fresh && provider) permit(fresh, provider, !!body.enabled);
+      const follow = body.follow === true;
+      const uses = follow ? now?.features.find((x) => x.id === "ask")?.uses : fresh?.uses;
+      const provider = now?.providers.find((p) => p.id === uses?.providerId);
+      if (fresh && provider?.location === "cloud") permit(fresh, provider, !!body.enabled, follow);
     }
   };
 
@@ -648,7 +655,7 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
                   aria-label={`Model provider for ${f.name}`}
                   id={`ai-p-${f.id}`}
                   value={follower && f.follows ? "follow" : (f.providerId ?? "")}
-                  onChange={(e) => (e.target.value === "follow" ? send(f, { follow: true }) : choose(f, e.target.value || null, null))}
+                  onChange={(e) => (e.target.value === "follow" ? send(f, { follow: true, ...(f.enabled ? { enabled: true } : {}) }) : choose(f, e.target.value || null, null))}
                 >
                   {follower ? <option value="follow">Same as Ask Glen</option> : <option value="">Choose a provider</option>}
                   {f.providerId && !ai.providers.some((p) => p.id === f.providerId) && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
@@ -720,9 +727,21 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
                   </button>
                 </>
               )}
-              <button type="button" className="link tw:ml-auto" aria-expanded={!!shares[f.id]} onClick={() => setShares((m) => ({ ...m, [f.id]: !m[f.id] }))}>
+              {/* Not a <button>: the disabled fieldset around these rows would stop someone who isn't an owner reading it. */}
+              <span
+                role="button"
+                tabIndex={0}
+                className="tw:ml-auto tw:cursor-pointer tw:text-[color:var(--accent)]"
+                aria-expanded={!!shares[f.id]}
+                onClick={() => setShares((m) => ({ ...m, [f.id]: !m[f.id] }))}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  setShares((m) => ({ ...m, [f.id]: !m[f.id] }));
+                }}
+              >
                 What it shares ({f.dataClasses.length}) {shares[f.id] ? "▾" : "▸"}
-              </button>
+              </span>
             </div>
             {shares[f.id] && (
               <div className="ai-details">
@@ -760,12 +779,12 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
       })}
       <Row className="tw:text-xs tw:text-muted-foreground">Watching for subscriptions and odd charges comes in a later update.</Row>
       {anyway && (
-        <Modal label="Turn it on anyway?" onClose={() => setAnyway(null)}>
+        <Modal label={anyway.feature.enabled ? "Use it anyway?" : "Turn it on anyway?"} onClose={() => setAnyway(null)}>
           <div className="modal add-account">
             <header>
-              <h1>Turn it on anyway?</h1>
+              <h1>{anyway.feature.enabled ? "Use it anyway?" : "Turn it on anyway?"}</h1>
             </header>
-            <p>{anyway.message}</p>
+            <p>{anyway.feature.enabled ? anyway.message.replace(/ Turn it on anyway\?$/, "") : anyway.message}</p>
             <p className="sub">This is advice, not a block. You can switch it off again any time.</p>
             <footer>
               <button onClick={() => setAnyway(null)}>Not now</button>
@@ -777,7 +796,7 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
                   await send(a.feature, { ...a.body, acceptRating: true });
                 }}
               >
-                Turn it on anyway
+                {anyway.feature.enabled ? "Use it anyway" : "Turn it on anyway"}
               </button>
             </footer>
           </div>

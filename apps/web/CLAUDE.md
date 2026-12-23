@@ -44,7 +44,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - Settings → AI is `AISettings.tsx` (models, the feature rows, Activity) with its parts in `src/settings/`: `TestResults.tsx`
   (the one place a model is tested), `evalRun.ts` (follows the test running on the server from outside any component),
   `ModelPicker.tsx` and `aiText.tsx`. Category guesses follows Ask Glen when `follows`, so read `uses` for what it runs on;
-  Allow on a follower sends back the provider and consent epoch the dialog showed.
+  Allow on a follower sends back the provider and consent epoch the dialog showed. The page polls only while the job is
+  `running` or `due`, never because rows are waiting (they stay waiting after Stop or a failure). A model change on a
+  feature that's on sends `enabled: true`, so the server asks about a Not recommended model. The rows sit in a
+  `fieldset` disabled for non-owners, so anything they may open must not be a `<button>`.
 - `src/settings/` is the Settings page: `SettingsPage.tsx` (the strip of sections), a file per section that had none of its own, and the parts
   they're built from. A section is one or more `Block`s (a heading with its actions over one bordered box of `Row`s, `Block.tsx`); a row's extra
   actions go in `RowMenu.tsx`. The Imports table (`Imports.tsx`) reuses the register's parts in `src/table/` and `Filters.tsx`.

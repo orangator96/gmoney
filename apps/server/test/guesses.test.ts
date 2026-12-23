@@ -492,6 +492,36 @@ describe("testing a model on your own rows, and asking about one row", () => {
   });
 });
 
+describe("what the screens are told", () => {
+  it("says whether a row can be asked about", async () => {
+    await useForAsk(local);
+    bring(tx("CORNER CAFE"));
+    const id = row("CORNER CAFE").id;
+    const ask = async () => (await send("GET", `/transactions/${id}/guesses`)).body.ask;
+    expect(await ask()).toBe(false);
+    await switchOn();
+    await settle();
+    await send("POST", `/transactions/${id}/ask-guess`);
+    expect(await ask()).toBe(true);
+    // Money moving between your own accounts has nothing to guess.
+    const savings = (L.execute({ type: "createAccount", name: "Savings" }).result as any).id;
+    L.execute({ type: "markTransfer", id, version: row("CORNER CAFE").version, accountId: savings });
+    expect((await send("GET", `/transactions/${id}/guesses`)).body).toEqual({ guesses: [], ask: false });
+  });
+
+  it("says when a job is about to start, and not after Stop", async () => {
+    await useForAsk(local);
+    await switchOn();
+    await settle();
+    expect((await guessing()).guesses.due).toBe(false);
+    bring(tx("CORNER CAFE"));
+    await send("POST", "/ai/features/ask", { model: "bigger" });
+    expect((await guessing()).guesses).toMatchObject({ due: true, line: null });
+    expect((await send("DELETE", "/ai/features/categorize/job")).status).toBe(200);
+    expect((await guessing()).guesses).toMatchObject({ due: false, running: null });
+  });
+});
+
 describe("a household that goes away while its guesses are being made", () => {
   /** A model on this machine that never answers, and notes when a request is given up on. */
   const silentModel = async () => {

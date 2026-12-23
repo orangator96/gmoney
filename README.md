@@ -791,8 +791,8 @@ provider also needs `--allow-cloud`.
 
 ### Category guesses from a model
 
-Switch on **Category guesses** under Settings → AI and a model suggests categories for new transactions that gmoney
-couldn't categorize. It starts on the model Ask Glen uses, and a cloud model asks for your consent first. Guesses wait in
+Switch on **Category guesses** under Settings → AI and a model suggests categories for transactions that gmoney
+couldn't categorize: the ones already waiting for review, then new ones as they arrive. It starts on the model Ask Glen uses, and a cloud model asks for your consent first. Guesses wait in
 To review like any other. **Test models** compares models on your own approved transactions or on made-up ones, next to what
 similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
 that one row.
