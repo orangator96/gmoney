@@ -25,7 +25,7 @@ Three pull requests, in this order. Sonnet builds; Opus reviews the first two (m
 
 ## 3. Screen
 
-- [ ] `YnabImport.tsx` from the board, opened from the file import
-- [ ] Tests: the choices sent, leftovers shown and hidden, an error keeps the choices, Undo
-- [ ] Screenshots with made-up data beside the board
-- [ ] `README.md`: moving from YNAB, connecting banks first; tick the item in `BACKLOG.md`
+- [x] `YnabImport.tsx` from the board, opened from the file import
+- [x] Tests: the choices sent, leftovers shown and hidden, an error keeps the choices, Undo
+- [x] Screenshots with made-up data beside the board
+- [x] `README.md`: moving from YNAB, connecting banks first; tick the item in `BACKLOG.md`
