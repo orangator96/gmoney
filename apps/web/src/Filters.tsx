@@ -77,7 +77,8 @@ export function FunnelButton(p: { label: string; on: boolean; open: boolean; dis
 }
 
 /** The popover frame: closes on Escape or a click outside (without applying), applies on Enter. */
-export function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; /** Left out where a choice takes at once: no Apply. */
+export function Popover(p: { title: string; align?: "left" | "right"; /** For what doesn't fit a filter's width. */
+  wide?: boolean; onClose: () => void; /** Left out where a choice takes at once: no Apply. */
   onApply?: () => void; canApply: boolean;
   /** What opened it, where the clicks left to it are its own trigger's alone and not any column funnel's. */
   anchor?: RefObject<HTMLElement | null>;
@@ -119,7 +120,7 @@ export function Popover(p: { title: string; align?: "left" | "right"; onClose: (
     }
   };
   return (
-    <div ref={ref} role="dialog" aria-label={p.title} className={`popover ${p.align === "right" ? "right" : ""}`} onKeyDown={key}>
+    <div ref={ref} role="dialog" aria-label={p.title} className={`popover ${p.align === "right" ? "right" : ""}${p.wide ? " wide" : ""}`} onKeyDown={key}>
       {p.children}
       {p.onApply && (
         <div className="pop-actions">

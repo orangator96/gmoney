@@ -27,6 +27,8 @@ const PATHS = {
       <path d="M12 13v7" />
     </>
   ),
+  bars: <path d="M5 7h14M5 12h10M5 17h7" />,
+  line: <path d="M4 17l5-6 4 3 7-8" />,
   more: <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth={3} />,
   calendar: (
     <>

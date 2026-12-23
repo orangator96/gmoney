@@ -15,7 +15,8 @@ export function scale(max: number): number[] {
 
 /**
  * Money in and out per interval, as pairs of bars on one scale. No bar for nothing, or for money out below zero. Each
- * pair is a button: hover and focus give its dates and amounts, and `onSelect` (a phone) picks one.
+ * pair is a button: hover and focus give its dates and amounts, and `onSelect` (a phone) picks one. A `still` chart is
+ * a picture, described in words, for a tile that is one link as a whole.
  */
 export function InOutChart(p: {
   periods: ReportPeriod[];
@@ -24,6 +25,7 @@ export function InOutChart(p: {
   axis?: boolean;
   height: number;
   selected?: string | null;
+  still?: boolean;
   onSelect?: (from: string | null) => void;
 }) {
   const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => [x.in, x.out])));
@@ -36,7 +38,11 @@ export function InOutChart(p: {
   const bar = (cents: number, color: string) =>
     cents > 0 && <span className={cn("tw:block tw:min-w-0 tw:flex-1 tw:rounded-t-[4px]", color)} style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} />;
   return (
-    <div role="group" aria-label="Money in and out over time" className="tw:flex tw:min-w-0 tw:gap-2">
+    <div
+      role={p.still ? "img" : "group"}
+      aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`).join("; ") : "Money in and out over time"}
+      className="tw:flex tw:min-w-0 tw:gap-2"
+    >
       {p.axis && (
         <div aria-hidden="true" className="tw:relative tw:w-14 tw:flex-none tw:text-xs tw:text-muted-foreground tw:tabular-nums" style={{ height: p.height }}>
           {ticks.map((t) => (
@@ -67,6 +73,13 @@ export function InOutChart(p: {
           <div className="tw:absolute tw:inset-0 tw:flex">
             {p.periods.map((x) => {
               const text = `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`;
+              if (p.still)
+                return (
+                  <span key={x.from} className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-end tw:justify-center tw:gap-0.5 tw:px-px">
+                    {bar(x.in, "tw:bg-success")}
+                    {bar(x.out, "tw:bg-spend")}
+                  </span>
+                );
               return (
                 <button
                   key={x.from}
