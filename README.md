@@ -262,6 +262,9 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 (this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
 
+Above the bars, **Spending** draws money out alone, one bar for each interval, split by category. Pinned from there, the
+tile draws the same.
+
 A ring beside the bars shows money out by category. Press a slice to go inside a category, down to its payees;
 **All categories** comes back out. The arrow in the ring's corner opens it large, where **Payees** adds each category's
 payees around it.

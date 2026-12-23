@@ -60,6 +60,7 @@ const PATHS = {
     </>
   ),
   openLarge: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
+  stacked: <path d="M7 20v-4M7 13V9M12 20v-7M12 10V4M17 20v-3M17 14v-3" strokeWidth={3} />,
   chevronDown: <path d="M6 9l6 6 6-6" strokeWidth={2.4} />,
   chevronRight: <path d="M9 6l6 6-6 6" strokeWidth={2.4} />,
   collapse: (

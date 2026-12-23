@@ -35,6 +35,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   lives in `InAndOut`, since the chart and the table show it too. Going inside a category and opening the large ring add a
   history entry; `WayBack`, Escape and the ring's middle go Back when `cameFrom` says the entry before is that page, and
   replace otherwise. The six slice colors (`--slice-1`…) are for slices only.
+  `StackedChart.tsx` is the Spending bars (`chart=spending`, a tile's visual `stacked`): its pieces are `stackPieces` over
+  the whole range, so a category keeps its place and color in every bar.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's

@@ -57,10 +57,10 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 ## 6b. Stacked bars (web; Sonnet review)
 
-- [ ] The switch, the bars, going inside, phone
-- [ ] The tile's visual `stacked`, and pinning it
-- [ ] `stacked-bars.md`'s tests; the same comparison with the boards
-- [ ] `apps/web/CLAUDE.md`, `README.md`, `help.ts`
+- [x] The switch, the bars, going inside, phone
+- [x] The tile's visual `stacked`, and pinning it
+- [x] `stacked-bars.md`'s tests; the same comparison with the boards
+- [x] `apps/web/CLAUDE.md`, `README.md`, `help.ts`
 
 ## 7. Money flow (web; Sonnet review)
 
