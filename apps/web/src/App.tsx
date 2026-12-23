@@ -433,6 +433,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [orders, setOrders] = useState<RetailPreview | null>(null);
   /** The dialog of pages to copy, behind the Import button on Store orders. */
   const [choosingOrders, setChoosingOrders] = useState(false);
+  const choosingRef = useRef(choosingOrders);
+  choosingRef.current = choosingOrders;
   /** The pages pasted into the open preview, and whether one's prices didn't add up. */
   const pasted = useRef<AmazonPage[]>([]);
   const [pricesOff, setPricesOff] = useState(false);
@@ -611,15 +613,19 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const paste = (e: ClipboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      if (!canEditRef.current || importing || document.querySelector(".modal-backdrop")) return;
+      if (!canEditRef.current || importing) return;
       const data = e.clipboardData;
       if (!data) return;
+      // A page can also be pasted into the two dialogs that wait for one; no other dialog takes a paste.
+      const covered = !!document.querySelector(".modal-backdrop");
+      if (covered && !ordersRef.current && !choosingRef.current) return;
       const page = readAmazonPage(data.getData("text/html"), data.getData("text/plain"));
       if (page) {
         e.preventDefault();
         pasting.current = pasting.current.then(() => takePage(page)).catch((err) => notify((err as Error).message, "trouble"));
         return;
       }
+      if (covered) return;
       const csv = csvFromClipboard(data.getData("text/html"), data.getData("text/plain"));
       if (!csv) {
         if (data.getData("text/plain").trim()) notify("That doesn't look like a table. Copy the rows of a transaction table, with its column headings, and paste again.", "trouble");

@@ -63,6 +63,11 @@ Transactions add row, add form, filter popovers and picker still take their look
 
 - A dropped `.zip` or `.csv` is offered to the order reader first (`api.uploadOrders`; null means read it as a bank file),
   and order files dropped together make one import (`RetailImportDialog.tsx`).
+- A pasted Amazon page is read in the browser (`orders/amazonPage.ts`, by labels and link shapes, never class names) and
+  sent as CSV rows: keep its columns in step with `PASTE_COLUMNS` in `packages/fileimport`. The copied page, names,
+  addresses and card digits never leave the browser. The paste handler in `App.tsx` asks it before the bank-table path,
+  and it also takes pastes while the order preview or the dialog of pages is open. Each preview keeps its pages and sends
+  them all as one upload. `test/paste-pages.test.ts` holds the made-up pages.
 - A toast's Undo takes an action id, or a function for what isn't an action (an order import).
 
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare

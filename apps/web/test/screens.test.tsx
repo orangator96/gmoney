@@ -32,6 +32,9 @@ let proposals: unknown[];
 let order: unknown;
 let listed: unknown[] = [];
 let orderHistory: unknown[] = [];
+/** What the server says an upload of orders would add. */
+let upload: Record<string, unknown>;
+const UPLOAD = { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, priced: 0, payments: 0, wholeFoods: 0, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
 const full: State = {
   seq: 1,
   accounts: [account("chk", "Everyday Checking"), account("ira", "Retirement Fund", { type: "investment", on_budget: 0, unapproved: 0 })],
@@ -68,7 +71,7 @@ function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
-  if (path === "/retail/import") return { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
+  if (path === "/retail/import") return upload;
   if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, toReview: 1 };
   if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
   if (path === "/transactions/facets") return { options: [{ value: "chk", label: "Everyday Checking", n: 2 }] };
@@ -102,6 +105,7 @@ beforeEach(() => {
   state = full;
   news = [];
   batches = [];
+  upload = UPLOAD;
   rows = BANK_ROWS;
   proposals = [];
   order = null;
@@ -1188,5 +1192,73 @@ describe("the way from the import preview to the orders", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Imported orders" }));
     expect(await screen.findByText("No orders yet")).toBeTruthy();
     expect(location.pathname).toBe("/orders");
+  });
+});
+
+describe("the Needs prices tab", () => {
+  const row = (id: string, orderRef: string, extra: object) => ({
+    id, orderRef, url: `https://www.amazon.com/gp/css/summary/print.html?orderID=${orderRef}`, date: "2026-03-07", total: 3000, status: "matched",
+    items: [{ name: orderRef, quantity: 1, amount: null }], charges: [{ transactionId: "t1", date: "2026-03-08", amount: -3000 }], needsPrices: false, hasEntries: false, ...extra,
+  });
+
+  it("is offered only while an order needs prices, and lists just those", async () => {
+    windowWidth(1440);
+    listed = [row("o1", "112-1", { needsPrices: true }), row("o2", "112-2", {})];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Needs prices 1" }));
+    expect(location.pathname).toBe("/orders/prices");
+    expect(screen.getByText("Open an order, copy its page and paste it here.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "112-1" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "112-2" })).toBeNull();
+  });
+});
+
+describe("a pasted Amazon page", () => {
+  const link = (href: string, text: string) => `<a href="https://www.amazon.com${href}">${text}</a>`;
+  const ordersPage = (order: string) =>
+    `<div><span>Order placed</span><span>March 9, 2026</span></div><div><span>Total</span><span>$30.00</span></div><div><span>Order # ${order}</span>${link(`/gp/css/summary/print.html?orderID=${order}`, "View invoice")}</div><div><h4>Delivered March 11</h4>${link("/dp/B000000001", "Cat litter")}</div>`;
+  const invoicePage = `<h1>Order Summary</h1><div>Order placed March 9, 2026</div><div>Order #111-0000001-0000001</div><div>${link("/dp/B000000001", "Cat litter")}<div>$30.00</div></div><table><tr><td>Item(s) Subtotal:</td><td>$30.00</td></tr><tr><td>Grand Total:</td><td>$30.00</td></tr></table>`;
+  const paste = (html: string, text = "page") => fireEvent.paste(document.body, { clipboardData: { getData: (type: string) => (type === "text/html" ? html : text) } });
+  const uploads = () => asked.filter((u) => u.startsWith("/api/retail/import?"));
+  const preview = () => screen.findByRole("dialog", { name: "Import Amazon orders" });
+
+  it("opens the order preview, and takes more pages while it is open", async () => {
+    await open();
+    paste(ordersPage("111-0000001-0000001"));
+    await preview();
+    expect(uploads().map((u) => u.includes("add=up"))).toEqual([false]);
+    paste(ordersPage("111-0000002-0000002"));
+    await vi.waitFor(() => expect(uploads().map((u) => u.includes("add=up"))).toEqual([false, true]));
+  });
+
+  it("applies one order's prices at once, with a way back", async () => {
+    upload = { ...UPLOAD, added: 0, updated: 1, priced: 2 };
+    await open();
+    paste(invoicePage);
+    expect(await screen.findByText("Added prices to 2 items")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Import Amazon orders" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.waitFor(() => expect(asked).toContain("/api/batches/b9/undo"));
+  });
+
+  it("asks for the page itself when only its text was copied", async () => {
+    await open();
+    paste("", "Order placed\nMarch 9, 2026\nOrder # 111-0000001-0000001");
+    expect(await screen.findByText("Copy the page itself, not just its text, and paste it again.")).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("is pasted into the dialog of pages to copy, too", async () => {
+    windowWidth(1440);
+    listed = [];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    await screen.findByText("No orders yet");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("link", { name: "Open Orders" });
+    paste(ordersPage("111-0000001-0000001"));
+    expect(await screen.findByRole("button", { name: "Import 3 orders" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open Orders" })).toBeNull();
   });
 });

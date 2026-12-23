@@ -17,9 +17,10 @@ screens are merged.
 - [x] The rows a paste sends, read by `parseRetailFile`.
 
 ## Web
-- [ ] Check what Safari and Firefox put on the clipboard.
-- [ ] Read the three pages in the browser, and open the order preview from a paste.
-- [ ] The screens on the `AmazonPaste` board, with the Needs prices tab.
+- [ ] Check what Safari and Firefox put on the clipboard. Not checked: only Chromium was at hand. A copy without HTML is
+      told to copy the page itself.
+- [x] Read the three pages in the browser, and open the order preview from a paste.
+- [x] The screens on the `AmazonPaste` board, with the Needs prices tab.
 
 ## Later
 - [ ] Digital orders from their own tab, once someone has checked what a copy of it holds.
