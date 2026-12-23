@@ -19,8 +19,11 @@ A row moves when it was typed by hand, or came only from files, and none of thes
 | Starting balance | It belongs to its account | Starting balance |
 | Linked to a transfer, or added by gmoney as a transfer's other side | Its link names the account. Unlink it first | Linked transfer |
 | Counted in its account's starting balance (below) | Taking it out would change a figure worked out from the bank's | Part of the starting balance |
-| Another row was merged into it | Two rows' records and events would have to be untangled | Merged with another |
-| The new account already holds the same file row (same format and id), or a reconciled row it would be a duplicate of | It is already there | Already in the other account |
+| Another row was merged into it, or one of its records was ever on another row (a `record.relinked` or `record.reimported` event names it) | It may stand in for a row the starting balance counted (`takesPlaces`), and two rows' records would have to be untangled | Merged with another |
+| An open duplicate question names it | Answered after the move, Merge would fold rows of two accounts into one | Possible duplicate: answer that first |
+| The new account already has a live record of the same format and id | It is the same row | Already in the other account |
+| The new account has an undone record of the same format and id | The unique index on (`source`, `external_id`) counts it. Importing the file there again brings the row back | Its import there was undone |
+| It looks like a row there that Merge couldn't join without losing something ("Duplicates") | The user can delete the typed one, or undo the import | Already in the other account |
 
 Also refused, for the whole move: the same account, a closed or unknown account, and going between an on-budget and a tracking-only
 account (categories would appear or vanish). The picker shows those accounts greyed out. Every household is its own database, so another
@@ -37,15 +40,31 @@ all of it (409). For each row, through the row writers:
    `transaction.moved` event with both account ids. Date, amount, description, payee, category and its source, splits, memo, approval
    and store order stay. A hand-typed row becomes uncleared, since the mark was about the old bank; a file row stays cleared.
    `transfer_like` is worked out again, because it depends on the account's type.
-2. **Its file records** are filed under the new account: `account_id`, the source's account part
-   (`file:<format>:<account>`) and the fingerprint. What the bank sent (id, date, amount, description, raw) is never touched.
-   Where the new account already has that fingerprint, the next free occurrence number is used.
-3. **Open transfer questions** on the row are closed, and the other row goes back with `resting`. Pairing then runs again for the moved
-   rows with the ordinary rules.
-4. **Duplicates.** A moved row that looks like one already in the new account gets the ordinary duplicate question, never a merge. The
-   same scores and windows as an import. The moved row is always `other_transaction_id`, the one kept, so Merge keeps the user's edits and takes
-   the bank's facts from the row that was there. Two hand-typed rows aren't compared.
+2. **Its file records** (every one, undone ones too) are filed under the new account with a `record.moved` event: `account_id`, the source's
+   account part (`file:<format>:<account>`) and the fingerprint. What the bank sent (id, date, amount, description, raw) is never touched.
+   A row without an id whose fingerprint the new account already has takes the next free occurrence number.
+3. **Open transfer questions** on the row are closed, and both rows go back with `resting`. Pairing then runs again, as after an import,
+   for the moved rows that aren't approved, split or given a category by the user: linking clears a category, and a move never clears one the
+   user chose. A learned pair links at once, as today, and a guessed category goes with it.
+4. **Duplicate questions** are asked where the table below says so.
 5. **Starting balances** of both accounts are recomputed.
+
+### Duplicates
+
+Each moved row is compared with the live rows of the new account, one to one, best score first. It uses the import's scoring, with the window for typed rows when one side is
+typed and the cross-source window otherwise. Every pair is compared, two file rows of the same format included, except two typed rows.
+
+Merge (`acceptSuggestion`) keeps `other_transaction_id`, copies date, amount, description and pending from the row it drops, and loses whatever the user did on that one. So a
+question is asked only when nothing can be lost. *Worked on* means `user_touched` (before the move), approved, a memo, splits or an accepted store order.
+
+| Moved row | Row already there | What happens |
+| --- | --- | --- |
+| Typed or file | From a bank or file, posted, not worked on, not reconciled | Question; the moved row is kept |
+| Typed | The same, but pending | Question; the moved row is kept |
+| File, not worked on | Typed, not worked on or worked on | Question; the typed row is kept |
+| Anything else that looks alike | | The row is refused |
+
+`acceptSuggestion` also starts refusing two rows in different accounts, whatever raised the question.
 
 ### Why the records move too
 
@@ -53,7 +72,15 @@ The file belongs to the other account, so its ids and fingerprints do as well. I
 recognizes the rows as already there. Leaving the records under the old account would be worse than a duplicate: ids are only unique within
 one account, so the old account's own file could "recognize" a moved row and overwrite it, or drop its own row as already imported.
 
-Importing the wrong file into the wrong account a second time adds the rows there again. The import's preview shows them as new.
+### The remembered file settings
+
+An import profile remembers which account a file goes to, and a remembered file imports without a question. After a move that would quietly add the
+rows to the old account again. So a preview whose account comes from a profile isn't `ready` when a file row of that format was moved out of that account since the profile's `last_import_at` (a
+standing `transaction.moved` event). It asks for the account, with the remembered one filled in and the reason "You moved rows from this account to
+Riverstone CU Visa". Importing sets `last_import_at`, which ends it. The profile itself isn't changed. Someone who still picks the old account gets the rows there again, shown as new.
+
+Correcting a profile with "apply again" (`updateProfile` with `reapply`) skips records with a standing `record.moved` event, in both accounts: they were read with the old account's
+columns and signs, and the new account's settings would misread them.
 
 A sync of the new account that returns the same purchase matches the moved row as it matches any file or hand-typed row today.
 
@@ -72,8 +99,18 @@ corrects it.
 
 ### Undo
 
-The ordinary undo of the action. It is refused, with nothing changed, when since the move a sync or another file reported the row in its new
-account, the row was reconciled there, or a starting balance was worked out with it. Version and field conflicts are caught as usual.
+The ordinary undo of the action, then both starting balances are recomputed in it. It is refused, with a reason and nothing changed, when since the move:
+
+- the row got a record or a merge the move didn't bring (a sync, another file, an answered duplicate question), or was reconciled;
+- a starting balance was created in either account, with or without the row;
+- the old account got a record with the same format and id, or the same fingerprint, undone ones included;
+- the import that brought the row was undone, or the old account was deleted.
+
+Version and field conflicts are caught as usual. Check these before writing: `undoAction` doesn't turn a constraint error on an update into a refusal.
+
+Undoing an older action must not reach across a move either: `undoAction` refuses a reversal that would leave two rows of one account linked as a transfer.
+
+Undoing the import that brought a moved row keeps the row in its new account, like any row a person changed.
 
 ## Preview
 
