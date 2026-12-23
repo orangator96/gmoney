@@ -1,0 +1,21 @@
+# Tasks: Costco
+
+Spec: `spec.md` in this folder. Each section is its own pull request, in this order. Build after
+`docs/specs/2026-12-23-paste-store-orders`.
+
+## Core (Opus reviews)
+- [ ] Accept a second retailer: settings per store in `RETAILERS`, the order link, the proposal's origin, and undoing an import
+      when a later one touched other orders.
+- [ ] One part for items without a category, and `splitByItem`, with its history line.
+- [ ] Mock receipts in the scorecard. `packages/core/CLAUDE.md`: how to add a store.
+
+## File parser
+- [ ] The rows a pasted receipt sends, with the store in them. `packages/fileimport/CLAUDE.md`.
+
+## Web
+- [ ] Read a receipt and an online order in the browser, and import them from a paste.
+- [ ] Store names instead of "Amazon", and the Store column.
+- [ ] Choosing categories item by item (board `CostcoReceipts`).
+
+## Later
+- [ ] Returns and gas receipts, once a real copy of each has been checked.
