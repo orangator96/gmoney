@@ -26,7 +26,8 @@ function useReport(settings: ReportSettings | null, seq: number) {
       live = false;
     };
   }, [key, seq]);
-  return { report: state?.report, failed: state?.failed, current: state?.key === key };
+  // An error is the request's it came from: one for other settings isn't told under these.
+  return { report: state?.report, failed: state?.key === key ? state?.failed : undefined, current: state?.key === key };
 }
 
 /** The narrowest an interval of the chart gets: an 8px pair of bars and its padding. */

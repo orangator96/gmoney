@@ -1576,17 +1576,44 @@ describe("the In and out report", () => {
     expect(location.search).toBe("?by=day");
   });
 
-  it("shows a tapped interval on a phone, and says when it can't", async () => {
+  it("shows a tapped interval on a phone, and keeps one's error from the next", async () => {
     windowWidth(390);
+    const week = (from: string, to: string, out: number) => ({ from, to, in: 0, out, running: 0 });
+    report = { ...REPORT, periods: [week("2026-03-01", "2026-03-07", 100), week("2026-03-08", "2026-03-14", 200)] };
     await openReport();
-    const bar = await screen.findByRole("button", { name: /: in \$1,000.00/ });
+    const first = await screen.findByRole("button", { name: /^03\/01\/2026/ });
+    const second = screen.getByRole("button", { name: /^03\/08\/2026/ });
     const plain = globalThis.fetch;
-    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("dates=2026-03-01") ? new Response(JSON.stringify({ error: "No luck" }), { status: 500 }) : plain(url, init)));
-    fireEvent.click(bar);
+    let answerSecond = () => {};
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.includes("dates=2026-03-01")) return new Response(JSON.stringify({ error: "No luck" }), { status: 500 });
+      if (url.includes("dates=2026-03-08")) await new Promise<void>((done) => (answerSecond = done));
+      return plain(url, init);
+    });
+    fireEvent.click(first);
     expect((await screen.findByRole("alert")).textContent).toBe("No luck");
     expect(screen.queryByRole("table", { name: "By category" })).toBeNull();
-    fireEvent.click(bar);
+
+    fireEvent.click(second);
+    screen.getByRole("heading", { name: "03/08/2026 – 03/14/2026" });
+    screen.getByText("Loading…");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("table", { name: "By category" })).toBeNull();
+    report = { ...REPORT, from: "2026-03-08", to: "2026-03-14" };
+    await act(async () => answerSecond());
     await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: "Out: $2.00" }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject({ from: "2026-03-08", to: "2026-03-14", counted: "out" });
+  });
+
+  it("closes a picker that the focus leaves", async () => {
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: /^This month/ }));
+    screen.getByRole("dialog", { name: "Dates" });
+    act(() => screen.getByRole("button", { name: "On budget" }).focus());
+    expect(screen.queryByRole("dialog", { name: "Dates" })).toBeNull();
   });
 
   it("says when there is nothing, or no report", async () => {
