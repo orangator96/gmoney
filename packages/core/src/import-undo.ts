@@ -19,6 +19,8 @@ const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { reverted: number; kept: number } {
   const db = ledger.db;
   const row = (id: string) => q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  // A row the user edited, or reconciled, is theirs to keep. A starting balance is always "reconciled", so not that one.
+  const byPerson = (t: Row | undefined) => !!t && (!!t.user_touched || (t.cleared === "reconciled" && !t.is_starting_balance));
   const kept = new Set<string>();
   const touched = new Set<string>();
   const accounts = new Set<string>();
@@ -33,7 +35,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
     if (!cur) return;
     const patch: Row = {};
-    for (const [c, v] of Object.entries(u.before as Row)) if (c !== "version" && c !== "updated_at" && same(cur[c], after[c])) patch[c] = v;
+    for (const [c, v] of Object.entries(u.before as Row)) if (c in after && c !== "version" && c !== "updated_at" && same(cur[c], after[c])) patch[c] = v;
     const cols = Object.keys(patch);
     if (!cols.length) return;
     if (u.table === "transactions") ledger.updateRow("transactions", u.id, patch, "transaction.import_undone");
@@ -70,7 +72,13 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
         reverted++;
       }
     } else if (u.op === "update") {
-      if (u.table === "transactions" && row(u.id)?.user_touched) kept.add(u.id);
+      const t = u.table === "transactions" ? row(u.id) : undefined;
+      if (byPerson(t) && t!.cleared === "reconciled") {
+        // The row stays as it was reconciled, but a question this import raised on it goes with the import.
+        kept.add(u.id);
+        const { bank_conflict, needs_review } = (data.after ?? {}) as Row;
+        revert(u, { ...(bank_conflict !== undefined && { bank_conflict }), ...(needs_review !== undefined && { needs_review }) });
+      } else if (t?.user_touched) kept.add(u.id);
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
       else revert(u, data.after ?? {});
     } else if (u.op === "delete") {
@@ -104,12 +112,12 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
         WHERE r.transaction_id = ? AND r.gone = 0 AND b.undone = 0 AND r.source NOT LIKE 'history:%'`,
       id,
     );
-    if (t.user_touched) kept.add(id);
+    if (byPerson(t)) kept.add(id);
     if (reported) {
       if (t.deleted) ledger.updateRow("transactions", id, { deleted: 0 }, "transaction.import_undone");
       goneRecords(id);
     } else if (t.manual) goneRecords(id);
-    else if (!t.user_touched) {
+    else if (!byPerson(t)) {
       // Only a row a bank or a file reported can go: one with no such record isn't this undo's to judge.
       if (!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%'", id)) continue;
       goneRecords(id);

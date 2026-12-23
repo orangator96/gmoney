@@ -104,7 +104,7 @@ describe("undo and redo give the ledger back as it was", () => {
     ["unmatch", () => ({ type: "unmatch", recordId: "rec2" })],
     ["resolveConflict (take the bank)", () => withV({ type: "resolveConflict", acceptBank: true }, byDesc("CONFLICT SHOP").id)],
     ["resolveConflict (keep mine)", () => withV({ type: "resolveConflict", acceptBank: false }, byDesc("CONFLICT SHOP").id)],
-    ["reconcile", () => ({ type: "reconcile", accountId: chk, throughDate: "2026-11-30" })],
+    ["reconcile", () => ({ type: "reconcile", accountId: chk, throughDate: "2026-11-30", balance: L.db.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared != 'uncleared' AND date <= '2026-11-30'").get(chk)!.s as number })],
     ["createRule", () => ({ type: "createRule", pattern: "BEAN CO", categoryId: cat("Coffee"), payee: "Bean Co" })],
     ["createAccount with a balance", () => ({ type: "createAccount", name: "New Card", accountType: "credit", startingBalance: -30000, startingDate: "2026-11-01" })],
     ["updateAccount", () => ({ type: "updateAccount", id: hand, version: L.getAccount(hand)!.version, name: "Wallet", last4: "0001" })],
