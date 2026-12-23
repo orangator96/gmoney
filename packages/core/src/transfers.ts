@@ -5,10 +5,23 @@ import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
 import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
 import type { ImportSummary } from "./types.ts";
-import { eventStands } from "./undo.ts";
+import { eventStands, standingEvents } from "./undo.ts";
 
 /** The event that adds a row as the other side of a transfer the user marked (commands.ts, markTransfer). */
 export const TRANSFER_SIDE_ADDED = "transaction.transfer_side_added";
+
+/**
+ * What a row goes back to when a question or a link about it falls away: what the user last said about its wait, if
+ * they said anything and haven't unlinked it or called it no transfer since, else gmoney's own reading.
+ */
+export function restingState(db: Db, t: Row): string {
+  const said = standingEvents(db, t.id, ["transfer.expected", "transfer.before_history", "transfer.declined", "transfer.unlinked"])
+    .filter((e) => e.type !== "transfer.unlinked" || JSON.parse(String(e.data ?? "{}")).by_user)
+    .at(-1)?.type;
+  if (said === "transfer.expected") return "expected";
+  if (said === "transfer.before_history") return "before_history";
+  return t.transfer_like ? "awaiting" : "none";
+}
 
 /** Link two transactions as the two sides of one transfer. Transfers carry no category. */
 export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
@@ -131,14 +144,14 @@ export function retireLinks(ledger: Ledger, id: string) {
   // Find the other side from both ends: an undo may already have cleared this row's own link
   // (when the link was made in the same batch) while a kept, user-edited row still points here.
   for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
-    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: restingState(db, peer) }, "transfer.unlinked");
   }
   if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
   for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
     ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
     const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
     if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
-      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+      ledger.updateRow("transactions", other.id, { transfer_state: restingState(db, other) }, "transfer.state_reset");
     }
   }
 }

@@ -108,7 +108,7 @@ export function reguessImported(ledger: Ledger, key: string, onlyTexts?: Set<str
   const rows = q.all(
     db,
     `SELECT t.* FROM transactions t
-      WHERE t.deleted = 0 AND t.approved = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL AND t.bank_description IS NOT NULL
+      WHERE t.deleted = 0 AND t.approved = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state != 'before_history' AND t.bank_description IS NOT NULL
         AND (t.category_source IS NULL OR t.category_source IN ('imported', 'similar'))
         AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
         AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.category_key = ?)`,

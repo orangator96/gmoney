@@ -74,6 +74,40 @@ describe("before history", () => {
     expect(cardPayment().transfer_state).toBe("awaiting");
   });
 
+  it("leaves money sent to a person waiting, so it stays spending", () => {
+    sync(chk, [tx("v1", "2026-09-01", -5000, "VENMO PAYMENT"), tx("z1", "2026-09-02", -2000, "ZELLE TO SAM")]);
+    sync(card, [tx("c9", "2026-10-15", -900, "BOOKSHOP")]);
+    expect(L.listTransactions({ accountId: chk }).map((t) => t.transfer_state)).toEqual(["awaiting", "awaiting"]);
+    expect(L.summary({}).totals.outflow).toBe(7900);
+  });
+
+  it("comes back when the only account it could pair with is deleted", () => {
+    payCard();
+    laterChecking();
+    const a = L.listAccounts().find((x) => x.id === chk)!;
+    L.execute({ type: "deleteAccount", id: chk, version: a.version, confirm: a.name } as any);
+    expect(cardPayment().transfer_state).toBe("awaiting");
+  });
+
+  it("splitting a row marked by hand counts it as spending", () => {
+    sync(chk, [tx("x1", "2026-09-01", -5000, "ONLINE TRANSFER")]);
+    let t = one(chk, "ONLINE TRANSFER");
+    L.execute({ type: "setTransferWait", id: t.id, version: t.version, until: "history" });
+    t = one(chk, "ONLINE TRANSFER");
+    const [a, b] = L.listCategories();
+    L.execute({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: a.id, amount: -2000 }, { categoryId: b.id, amount: -3000 }] });
+    expect(one(chk, "ONLINE TRANSFER").transfer_state).toBe("declined");
+    expect(L.summary({}).totals.outflow).toBe(5000);
+  });
+
+  it("a rule doesn't put a category on a row marked by hand", () => {
+    sync(chk, [tx("x1", "2026-09-01", -5000, "ONLINE TRANSFER")]);
+    const t = one(chk, "ONLINE TRANSFER");
+    L.execute({ type: "setTransferWait", id: t.id, version: t.version, until: "history" });
+    L.execute({ type: "createRule", pattern: "ONLINE TRANSFER", categoryId: L.listCategories()[0].id } as any);
+    expect(one(chk, "ONLINE TRANSFER")).toMatchObject({ transfer_state: "before_history", category_id: null });
+  });
+
   it("choosing a category takes it out of the transfers", () => {
     payCard();
     laterChecking();
@@ -104,6 +138,49 @@ describe("what the user says about a waiting row", () => {
     expect(cardPayment().transfer_state).toBe("before_history");
     sync(chk, [tx("k1", "2026-09-01", -50000, "HARBOR CARD AUTOPAY")]);
     expect(cardPayment().transfer_state === "suggested" || cardPayment().transfer_peer_id).toBeTruthy();
+  });
+
+  describe.each([
+    ["account", "expected"],
+    ["history", "before_history"],
+  ] as const)("said '%s'", (until, state) => {
+    const said = () => {
+      sync(card, [tx("c1", "2026-09-01", 50000, "PAYMENT THANK YOU")]);
+      const t = cardPayment();
+      L.execute({ type: "setTransferWait", id: t.id, version: t.version, until });
+    };
+    const pairUp = () => sync(chk, [tx("k1", "2026-09-01", -50000, "WITHDRAWAL")], "file:csv");
+
+    it("is kept when a suggested pair is turned down", () => {
+      said();
+      pairUp();
+      expect(cardPayment().transfer_state).toBe("suggested");
+      L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+      expect(cardPayment().transfer_state).toBe(state);
+    });
+
+    it("is kept when the import that suggested a pair is undone", () => {
+      said();
+      L.execute({ type: "undoBatch", batchId: pairUp().batchId });
+      expect(cardPayment().transfer_state).toBe(state);
+    });
+
+    it("is kept when the account on the other end is deleted", () => {
+      said();
+      pairUp();
+      L.execute({ type: "acceptSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+      const a = L.listAccounts().find((x) => x.id === chk)!;
+      L.execute({ type: "deleteAccount", id: chk, version: a.version, confirm: a.name } as any);
+      expect(cardPayment().transfer_state).toBe(state);
+    });
+
+    it("is dropped once the user unlinks the pair", () => {
+      said();
+      pairUp();
+      L.execute({ type: "acceptSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+      L.execute({ type: "unlinkTransfer", id: cardPayment().id });
+      expect(cardPayment().transfer_state).toBe("none");
+    });
   });
 
   it("'not a transfer' covers rows of the payee in any waiting state", () => {
@@ -148,7 +225,27 @@ describe("finding the other side", () => {
     expect(L.listTransactions({ accountId: chk }).find((x) => x.amount === -5000)!.transfer_account).toBe("Northwind Savings");
   });
 
-  it("linking drops a split and frees a third row a question pointed at; Undo restores both", () => {
+  it("linking frees the row an open question pointed at", () => {
+    sync(sav, [tx("s9", "2026-12-04", 100000, "TRANSFER FROM CHK")]);
+    const asked = one(sav, "TRANSFER FROM CHK");
+    expect(asked.transfer_state).toBe("suggested");
+    const other = one(sav, "ACH DEPOSIT RIVERBEND CU");
+    const t = row();
+    L.execute({ type: "linkTransfer", id: t.id, version: t.version, otherId: other.id, otherVersion: other.version });
+    expect(one(sav, "TRANSFER FROM CHK").transfer_state).toBe("awaiting");
+    expect(L.reviewQueue().suggestions).toEqual([]);
+  });
+
+  it("won't link a starting balance or an unresolved reconciled row", () => {
+    const other = one(sav, "ACH DEPOSIT RIVERBEND CU");
+    const t = row();
+    L.db.prepare("UPDATE transactions SET needs_review = 'reconciled_changed' WHERE id = ?").run(other.id);
+    expect(() => L.execute({ type: "linkTransfer", id: t.id, otherId: other.id })).toThrow(/bank change/);
+    L.db.prepare("UPDATE transactions SET needs_review = NULL, is_starting_balance = 1 WHERE id = ?").run(other.id);
+    expect(() => L.execute({ type: "linkTransfer", id: t.id, otherId: other.id })).toThrow(/starting balance/);
+  });
+
+  it("linking drops a split, and Undo restores it", () => {
     const t = row();
     const same = L.transferCandidates(t.id, { days: 30, within: 0 })[0];
     const cats = L.listCategories();

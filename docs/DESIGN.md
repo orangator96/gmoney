@@ -179,6 +179,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    could pair with (a card's payment: bank accounts; a bank's card payment: cards; otherwise any other; starting
    balances don't count) is a transfer with no category and isn't waiting. It is worked out on each read, so older
    history, an undone import or a changed account can't leave it stale, and it still pairs if that history arrives.
+   Money sent to a person (Venmo, Zelle) reads like a transfer but is often spending, so it is never marked on its own.
    When gmoney doesn't see a transfer (a bare company name with no transfer wording), the user marks it: the category picker
    ends with "Transfer to/from <account>" for every other open account (`markTransfer`, Dec 2026). It links the
    unlinked row there with the equal and opposite amount, closest in date within the transfer window; without one it

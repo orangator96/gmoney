@@ -12,7 +12,7 @@ import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
-import { pairTransfers } from "./transfers.ts";
+import { pairTransfers, restingState } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
@@ -623,7 +623,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       // A similar-rows or imported guess never replaces Glen's model guess (its proposal stays open).
       const keepsModel = tx.category_source === "model" && (guess.source === "similar" || guess.source === "imported");
       // A tracking row gets no guess, and keeps the one stored from before.
-      if (tx.category_source !== "user" && !tx.transfer_peer_id && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id) && !hasOrderSuggestion(ctx.ledger.db, tx.id)) {
+      if (tx.category_source !== "user" && !tx.transfer_peer_id && tx.transfer_state !== "before_history" && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id) && !hasOrderSuggestion(ctx.ledger.db, tx.id)) {
         const category = patch.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
         patch.category_id = category;
         patch.category_source = category ? guess.source : null;
@@ -857,13 +857,13 @@ function closeSuggestions(ctx: Ctx, txId: string) {
     const other = s.transaction_id === txId ? s.other_transaction_id : s.transaction_id;
     const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", other);
     if (s.kind === "transfer" && o && o.transfer_state === "suggested") {
-      ctx.ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+      ctx.ledger.updateRow("transactions", o.id, { transfer_state: restingState(ctx.ledger.db, o) }, "transfer.state_reset");
     }
   }
 }
 
 function unlink(ctx: Ctx, tx: Row) {
   const peer = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", tx.transfer_peer_id);
-  if (peer) ctx.ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
+  if (peer) ctx.ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: restingState(ctx.ledger.db, peer) }, "transfer.unlinked");
   ctx.ledger.updateRow("transactions", tx.id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
 }
