@@ -53,6 +53,15 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
   const [dropOn, setDropOn] = useState<{ id: string; where: "before" | "inside" | "after" } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const shortcuts = useRef<ShortcutsHandle>(null);
+  // Back to the tree once the delete dialog has gone: while it's open the tree can't take focus.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (deleting) asked.current = true;
+    else if (asked.current) {
+      asked.current = false;
+      box.current?.focus();
+    }
+  }, [deleting]);
 
   const refresh = useCallback(async () => {
     try {
@@ -396,16 +405,12 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
         <DeleteDialog
           target={byId.get(deleting.id) ?? deleting}
           list={list}
-          onCancel={() => {
-            setDeleting(null);
-            box.current?.focus();
-          }}
+          onCancel={() => setDeleting(null)}
           onDelete={async (c, mergeInto) => {
             const ok = await write({ type: "deleteCategory", id: c.id, version: c.version, mergeInto }, `Deleted ${c.name}`);
             if (ok) {
               setCursor(next(c));
               setDeleting(null);
-              box.current?.focus();
             }
           }}
         />

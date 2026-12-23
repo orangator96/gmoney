@@ -607,11 +607,15 @@ function LocalModel({ provider, hw, measured, notify, onDownloaded }: { provider
     <div className="ai-local">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         <div className="sub tw:min-w-0 tw:flex-1">
-          <b>This computer:</b> {hwLine(hw)}
+          <b>This computer:</b> {hwShort(hw)}
           {!measured && hw.tooSlow && <div className="tw:text-warning">{TOO_SLOW}</div>}
         </div>
         {/* Once the speed is measured, that line above says it better than a guess from the hardware. */}
-        {!measured && <Why>{hw.advice}</Why>}
+        <Why>
+          {hwLine(hw)}
+          {/* Once the speed is measured, that says it better than a guess from the hardware. */}
+          {!measured && `. ${hw.advice}`}
+        </Why>
       </div>
       {hw.ollamaElsewhere && !measured && <div className="sub">Ollama runs outside gmoney's container here, so these numbers may not describe its computer. Test connection measures its real speed.</div>}
       {owner && s && !have && (
@@ -736,7 +740,9 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                   </span>
                 }
               />
-              <select className={FIELD} aria-label={`Model provider for ${f.name}`} id={`ai-p-${f.id}`} disabled={!!mine} title={mine ? "The built-in test is running on this model" : undefined} value={f.providerId ?? ""} onChange={(e) => choose(f, e.target.value || null, null)}>
+              {/* On a phone the two get the whole width, one above the other. */}
+              <div className="tw:flex tw:w-[400px] tw:max-w-full tw:items-start tw:gap-2 tw:max-lg:w-full tw:max-lg:flex-col tw:max-lg:items-stretch tw:max-lg:[&>.model-picker]:flex-none">
+              <select className={cn(FIELD, "tw:max-w-44 tw:max-lg:max-w-full")} aria-label={`Model provider for ${f.name}`} id={`ai-p-${f.id}`} disabled={!!mine} title={mine ? "The built-in test is running on this model" : undefined} value={f.providerId ?? ""} onChange={(e) => choose(f, e.target.value || null, null)}>
                 <option value="">Choose a provider</option>
                 {f.providerId && !provider && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
                 {ai.providers.filter((p) => p.usable).map((p) => (
@@ -746,6 +752,7 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                 ))}
               </select>
               <ModelPicker id={`ai-m-${f.id}`} provider={provider} value={f.model} disabled={!!mine || !f.providerId} title={mine ? "The built-in test is running on this model" : undefined} onChange={(m) => choose(f, f.providerId, m)} />
+              </div>
               {f.available ? (
                 <Toggle on={f.enabled} disabled={!f.providerId || !f.model} label={`${f.name} on or off`} title={!f.providerId || !f.model ? "Choose a model first" : undefined} onChange={(on) => send(f, { enabled: on })} />
               ) : (
@@ -754,7 +761,7 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
             </div>
             {f.providerUnavailable && (
               <p className="error-text" role="status">
-                {f.providerName ?? "The model this feature used"} is no longer shared with this household, so {f.name} can't run. Choose another model below.
+                {f.providerName ?? "The model this feature used"} is no longer shared with this household, so {f.name} can't run. Choose another model above.
               </p>
             )}
             {!f.providerUnavailable && f.providerSharedBy && (

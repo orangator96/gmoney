@@ -144,7 +144,6 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .toast .toast-undo:hover { text-decoration: underline; }
 .toast .toast-undo:focus-visible { outline: 2px solid #e3b341; outline-offset: 2px; }
 .toast.error .toast-undo, .toast.trouble .toast-undo { color: #f3ead2; }
-.glen-inline { flex: none; margin: -6px 4px -6px -4px; }
 .card.with-glen { display: flow-root; }
 .glen-side { float: right; margin: -6px 0 -6px 16px; }
 
@@ -162,7 +161,6 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 /* File import */
 .buttons.center { justify-content: center; }
 .card.compact .grow { flex: 1; min-width: 0; }
-a.button-link { color: var(--accent); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .drop-overlay { position: fixed; inset: 0; background: rgb(31 77 63 / 0.94); color: #f3ead2; display: grid; place-content: center; text-align: center; z-index: 30; pointer-events: none; border: 3px dashed #e3b341; }
 .drop-overlay div { font-size: 28px; font-weight: 700; }
 .drop-overlay p { margin: 6px 0 0; opacity: 0.85; }
@@ -194,8 +192,6 @@ table.sample { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .column-editor .grid > label { color: var(--muted); font-size: 13px; }
 .column-editor .grid > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
-.bundle-made { margin-top: 10px; border-top: 1px solid var(--line, #e5e0d0); padding-top: 8px; }
-.bundle-made ul { margin: 0 0 8px; padding-left: 18px; }
 
 .household-switch { display: block; padding: 0 12px 8px; }
 .household-switch select { width: 100%; }

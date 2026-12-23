@@ -57,6 +57,10 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
   const [open, setOpen] = useState<Column | null>(null);
   const [compact, setCompact] = useRowHeight();
   const searchBox = useRef<HTMLInputElement>(null);
+  // Opened by the button or the / key: the box takes the cursor once it's there.
+  useEffect(() => {
+    if (searchOpen) searchBox.current?.focus();
+  }, [searchOpen]);
   const shortcuts = useRef<ShortcutsHandle>(null);
 
   useEffect(() => {
@@ -93,7 +97,9 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
   };
   const undoButton = (b: Batch) =>
     b.undone ? (
-      <Tag plain>Undone</Tag>
+      <Tag plain className={phone ? undefined : "tw:align-middle"}>
+        Undone
+      </Tag>
     ) : (
       canEdit && (
         <Button variant="outline" size={phone ? "control" : "inline"} className={phone ? "tw:h-11" : undefined} onClick={() => undo(b.id)}>
@@ -185,14 +191,14 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
         <table className={cn("register tw:w-full tw:table-fixed tw:border-separate tw:border-spacing-0 tw:rounded-2xl tw:border tw:border-border tw:bg-card", compact && "compact")}>
           <thead>
             <tr>
-              {th("when", "When", "tw:pl-4", narrow ? 172 : 190)}
+              {th("when", "When", "tw:pl-4", narrow ? 164 : 176)}
               {th("from", "From")}
               {COUNTS.map((c) => (
-                <th key={c.key} className={cn(TH, "tw:text-right")} style={{ width: narrow ? 72 : 100 }}>
+                <th key={c.key} className={cn(TH, "tw:text-right")} style={{ width: narrow ? 70 : 82 }}>
                   {c.title}
                 </th>
               ))}
-              <th className={TH} style={{ width: 90 }}>
+              <th className={TH} style={{ width: 80 }}>
                 <span className="sr-only">Undo</span>
               </th>
             </tr>
@@ -201,7 +207,7 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
             {rows.map((b) => (
               <tr key={b.id} className={b.undone ? "tw:text-muted-foreground" : undefined}>
                 <td className={cn(td, "tw:pl-4 tw:whitespace-nowrap")}>{showMoment(b.started_at)}</td>
-                <td className={cn(td, compact && "tw:truncate")} title={fromText(b)}>
+                <td className={cn(td, "tw:truncate")} title={fromText(b)}>
                   {fromText(b)}
                 </td>
                 {COUNTS.map((c) => {
@@ -212,7 +218,9 @@ export function Imports({ seq, notify, reload }: { seq: number; notify: (t: stri
                     </td>
                   );
                 })}
-                <td className={cn(td, "tw:text-right")}>{undoButton(b)}</td>
+                <td className={td}>
+                  <div className="tw:flex tw:justify-end">{undoButton(b)}</div>
+                </td>
               </tr>
             ))}
           </tbody>

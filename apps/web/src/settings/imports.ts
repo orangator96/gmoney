@@ -31,7 +31,9 @@ export function fromText(b: Batch): string {
   const [kind, name = ""] = b.source.split(":");
   if (kind === "file") return "File";
   if (kind === "simplefin") return "SimpleFIN";
-  if (kind !== "retail") return kind;
+  // History brought over from another budgeting app.
+  if (kind === "history") return name === "ynab" ? "YNAB" : "History";
+  if (kind !== "retail") return "Other";
   const store = `${name.charAt(0).toUpperCase()}${name.slice(1)} orders`;
   const o = b.summary?.orders;
   if (!o) return store;
