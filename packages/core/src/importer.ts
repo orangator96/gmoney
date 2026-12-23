@@ -178,6 +178,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     // A record whose import was undone doesn't mean "already imported".
     if (rec && !isUndone(db, rec)) {
       ctx.seenRecords.add(rec.id);
+      claim(ctx, rec);
       refreshRecord(ctx, rec, row);
       return;
     }
@@ -189,6 +190,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   if (fpRec && !ctx.seenRecords.has(fpRec.id) && (fpRec.source !== source || !fpRec.external_id)) {
     ctx.seenRecords.add(fpRec.id);
     if (fpRec.source === source) {
+      claim(ctx, fpRec);
       refreshRecord(ctx, fpRec, row);
     } else if (fpRec.transaction_id && !ctx.matchedTx.has(fpRec.transaction_id)) {
       const recId = insertRecord(ctx, accountId, row, fingerprint, fpRec.transaction_id, "fingerprint", 1);
@@ -456,6 +458,16 @@ function payeeSimilarity(ctx: Ctx, tx: Row, key: string): number {
 
 function isUndone(db: Db, rec: Row): boolean {
   return !!rec.gone && !!q.get(db, "SELECT 1 FROM import_batches WHERE id = ? AND undone = 1", rec.batch_id);
+}
+
+/**
+ * A record still standing although its import was undone (its row was edited, so it was kept) is seen again: it is
+ * this import's now, so the row has a live import behind it even if the edit is taken back.
+ */
+function claim(ctx: Ctx, rec: Row) {
+  if (q.get(ctx.ledger.db, "SELECT 1 FROM import_batches WHERE id = ? AND undone = 1", rec.batch_id)) {
+    ctx.ledger.updateRow("imported_records", rec.id, { batch_id: ctx.batchId }, "record.reimported");
+  }
 }
 
 /** This source's record of the row from an import that was undone: by its id, else by what it looks like. */

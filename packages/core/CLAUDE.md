@@ -82,7 +82,8 @@ interface change.
   hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
-  same source that only saw it again doesn't keep the row.
+  same source that only saw it again doesn't keep the row. The exception: a record left standing by an
+  undone import (an edited row) passes to the next import that sees it (`claim`, `importer.ts`).
 - A file imported again whose row another source kept reattaches there, and changes the row only if the file now says
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,

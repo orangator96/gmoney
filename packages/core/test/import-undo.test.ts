@@ -180,6 +180,46 @@ describe("undoing a bank or file import", () => {
     expect(posted()).toBe(BANK - 300);
   });
 
+  it.each(["ids", "no ids"])("keeps a row a later import of the file reports, once the edit that kept it is undone (%s)", (kind) => {
+    const source = kind === "ids" ? "file:ofx:a" : "file:csv:b";
+    const a = imp(source, [GROCER]);
+    const g = grocers()[0];
+    const memo = L.execute({ type: "setMemo", id: g.id, version: g.version, memo: "kept" });
+    undo(a);
+    imp(source, [GROCER]);
+    L.execute({ type: "undoAction", actionId: memo.actionId });
+    undo(sync(GROCER, CAFE));
+    expect(grocers()).toHaveLength(1);
+  });
+
+  it("doesn't let a file's pending copy take back a row another source posted", () => {
+    const pending = (amount: number) => L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: card, transactions: [{ externalId: "g", date: "2026-12-01", amount, description: "GROCER", pending: true }] }] }).batchId;
+    const a = pending(-4200);
+    sync(GROCER, CAFE);
+    sync(["g", "2026-12-01", -4500, "GROCER"], CAFE);
+    undo(a);
+    pending(-4300);
+    expect(grocers().map((t) => [t.pending, t.amount])).toEqual([[false, -4500]]);
+  });
+
+  it("still learns that a description covers two payees from a row brought back", () => {
+    const D = "PINE STAND 12";
+    const one = () => file(["1", "2026-12-01", -1100, D]);
+    const at = (amount: number) => rest().find((t) => t.amount === amount)!;
+    const name = (amount: number, payee: string) => L.execute({ type: "setPayee", id: at(amount).id, version: at(amount).version, payee });
+    const first = one();
+    sync(["2", "2026-12-03", -2200, D], ["3", "2026-12-05", -3300, D]);
+    const category = L.db.prepare("SELECT id FROM categories WHERE role IS NULL AND parent_id IS NOT NULL LIMIT 1").get() as { id: string };
+    const old = at(-3300).payee!;
+    L.execute({ type: "categorize", id: at(-3300).id, version: at(-3300).version, categoryId: category.id });
+    L.execute({ type: "approve", id: at(-3300).id, version: at(-3300).version });
+    undo(first);
+    name(-2200, "Pine Orchard");
+    one();
+    name(-1100, old);
+    expect(L.db.prepare("SELECT 1 FROM payee_aliases WHERE split_at IS NOT NULL").get()).toBeTruthy();
+  });
+
   it("says a row brought back was downloaded, with the payee it has now", () => {
     const f = file();
     undo(f);
