@@ -4,6 +4,7 @@ import { money, type OrderItem, type TransactionOrder } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
+import { CandidateActions } from "../orders/ClosestMatch.tsx";
 import { orderLabel } from "../orders/stores.ts";
 import { go, linkProps } from "../route.ts";
 import { Button } from "../ui/button.tsx";
@@ -26,13 +27,7 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
           </div>
           {o.partial && <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Paid for some of these</p>}
           <Items items={o.items} first={o.receipt ? FIRST : undefined} />
-          {/* A receipt's prices are before tax. */}
-          {o.receipt && !!o.tax && !o.partial && (
-            <div className="tw:flex tw:gap-2 tw:border-t tw:border-border tw:pt-2 tw:text-muted-foreground">
-              <span className="tw:flex-1">Tax</span>
-              <span className="tw:tabular-nums">{money(o.tax)}</span>
-            </div>
-          )}
+          <Tax order={o} />
           {o.otherCharges.map((c) => (
             <div key={c.transactionId} className="tw:flex tw:flex-col tw:gap-1 tw:border-t tw:border-border tw:pt-2">
               <div className="tw:flex tw:gap-2 tw:text-xs tw:font-semibold tw:text-muted-foreground">
@@ -63,6 +58,37 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
         </Button>
       )}
     </section>
+  );
+}
+
+/** An order offered for a row already decided. It isn't the row's order until attached. */
+export function PossibleOrder({ order, run, canEdit, onFailed }: { order: TransactionOrder; run: Run; canEdit: boolean; onFailed: () => void }) {
+  return (
+    <section aria-label="Possible order" className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-dashed tw:border-input tw:p-3">
+      {order.orders.map((o) => (
+        <div key={o.id} className="tw:flex tw:flex-col tw:gap-2">
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
+            <h3 className="tw:m-0 tw:flex-1 tw:whitespace-nowrap tw:text-xs tw:font-semibold tw:text-muted-foreground">Possible order · {o.receipt ? orderLabel(o) : showDate(o.date)}</h3>
+            {!o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} className="tw:font-semibold" />}
+          </div>
+          {o.partial && <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Paid for some of these</p>}
+          <Items items={o.items} first={o.receipt ? FIRST : undefined} />
+          <Tax order={o} />
+        </div>
+      ))}
+      {canEdit && <CandidateActions key={`${order.chargeId}:${order.version}`} chargeId={order.chargeId} version={order.version} run={run} onFailed={onFailed} />}
+    </section>
+  );
+}
+
+/** A receipt's prices are before tax. */
+function Tax({ order: o }: { order: TransactionOrder["orders"][number] }) {
+  if (!o.receipt || !o.tax || o.partial) return null;
+  return (
+    <div className="tw:flex tw:gap-2 tw:border-t tw:border-border tw:pt-2 tw:text-muted-foreground">
+      <span className="tw:flex-1">Tax</span>
+      <span className="tw:tabular-nums">{money(o.tax)}</span>
+    </div>
   );
 }
 

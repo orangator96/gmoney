@@ -8,6 +8,6 @@
 - [x] Tests, `packages/core/CLAUDE.md`, `docs/DESIGN.md`.
 
 ## Web
-- [ ] Store orders: the account on charges, the closest match, Attach and Not this one, both widths and row heights.
-- [ ] The "Order?" mark on rows and "Possible order" in the details.
-- [ ] Tests, `apps/web/CLAUDE.md` and `transactions.md`, the help topic, `docs/mockups/README.md`, screenshots.
+- [x] Store orders: the account on charges, the closest match, Attach and Not this one, both widths and row heights.
+- [x] The "Order?" mark on rows and "Possible order" in the details.
+- [x] Tests, `apps/web/CLAUDE.md` and `transactions.md`, the help topic, `docs/mockups/README.md`, screenshots.

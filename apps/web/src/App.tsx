@@ -888,6 +888,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             tab={view.tab}
             onTab={(tab) => navigate({ kind: "orders", tab })}
             seq={state.seq}
+            run={run}
             pickFile={phone ? pickFile : () => setChoosingOrders(true)}
             openCharge={(id) => api.transactionDetail(id).then((d) => openTransaction(d.transaction), (e) => notify((e as Error).message, "trouble"))}
           />
