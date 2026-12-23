@@ -94,6 +94,8 @@ describe("AI routes", () => {
 
   it("ignores a late answer for an address the provider no longer has", async () => {
     const id = (await json(await send("POST", "/ai/providers", { name: "Home", adapter: "openai", baseUrl: "http://ollama:11434/v1" }))).providers[0].id;
+    // Stored as "cloud", so the old address's late "network" would be written if it weren't checked.
+    store["db"].prepare("UPDATE ai_providers SET location = 'cloud'").run();
     let answer!: () => void;
     slowLookup = new Promise((r) => (answer = r));
     await send("GET", "/ai");
