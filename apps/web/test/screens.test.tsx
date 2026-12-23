@@ -57,6 +57,7 @@ const REPORT: MoneyReport = {
   counted: 3, unapproved: 2, leftOut: { count: 0, amount: 0 },
 };
 
+let report: MoneyReport;
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
 const hardware: AiHardware = {
   memoryBytes: 16e9, cores: 4, cpuModel: null, gpu: null, class: "small", tooSlow: false, advice: "", suggested: null,
@@ -99,7 +100,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
-  if (path === "/reports/in-and-out") return REPORT;
+  if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
@@ -120,6 +121,7 @@ function answer(path: string): unknown {
 
 beforeEach(() => {
   state = full;
+  report = REPORT;
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -1503,5 +1505,98 @@ describe("the In and out report", () => {
     fireEvent.click(dates.getByRole("button", { name: "All time" }));
     fireEvent.click(dates.getByRole("button", { name: "Apply" }));
     expect(location.search).toBe("?dates=all-time&by=day");
+  });
+
+  const listQuery = () => new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+  const openReport = async (query = "") => {
+    history.replaceState(null, "", `/reports/in-and-out${query}`);
+    render(<App />);
+    await screen.findByRole("heading", { name: "In and out" });
+  };
+
+  it.each<[string, Record<string, string>]>([
+    ["In: $1,000.00", { counted: "in" }],
+    ["Out: $51.62", { counted: "out" }],
+    ["Difference: $948.38", { counted: "all" }],
+    ["2 of 3 not approved", { counted: "unapproved" }],
+    ["1 possible transfer left out, $5", { counted: "leftOut" }],
+    ["Food, other: $11.00", { counted: "out", category: "food", exact: "1" }],
+    ["Retirement Fund: $7.00", { counted: "out", account: "ira" }],
+  ])("opens the list behind %s", async (name, query) => {
+    const food = { ...line("food", "Food", 5162), own: { amounts: [1100], total: 1100 } };
+    report = { ...REPORT, leftOut: { count: 1, amount: 500 }, out: { ...side(5162, [food]), tracking: [line("ira", "Retirement Fund", 700)] } };
+    await openReport();
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    fireEvent.click(table.getByRole("button", { name: "Food" }));
+    // Difference is also a row of the table: the figure comes first.
+    fireEvent.click(screen.getAllByRole("button", { name })[0]!);
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("takes accounts and the interval from their pickers, one open at a time", async () => {
+    report = { ...REPORT, intervals: [{ id: "day", allowed: false, reason: "More than 62 pairs of bars" }, { id: "week", allowed: true }] };
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: /^This month/ }));
+    const onBudget = screen.getByRole("button", { name: "On budget" });
+    fireEvent.mouseDown(onBudget);
+    fireEvent.click(onBudget);
+    expect(screen.queryByRole("dialog", { name: "Dates" })).toBeNull();
+    const accounts = within(screen.getByRole("dialog", { name: "Accounts" }));
+    fireEvent.click(accounts.getByRole("checkbox", { name: "Cash" }));
+    fireEvent.click(accounts.getByRole("button", { name: "Apply" }));
+    // Nothing ticked means on budget, which the address leaves out.
+    expect(location.search).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "On budget" }));
+    const again = within(screen.getByRole("dialog", { name: "Accounts" }));
+    fireEvent.click(again.getByRole("checkbox", { name: "Retirement Fund" }));
+    fireEvent.click(again.getByRole("button", { name: "Apply" }));
+    expect(location.search).toBe("?accounts=chk,ira");
+    fireEvent.click(screen.getByRole("button", { name: /^By week/ }));
+    const by = within(screen.getByRole("dialog", { name: "By" }));
+    expect((by.getByRole("button", { name: "Day" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(by.queryByRole("button", { name: "Apply" })).toBeNull();
+    fireEvent.click(by.getByRole("button", { name: "Week" }));
+    expect(location.search).toBe("?accounts=chk,ira&by=week");
+  });
+
+  it("tells an interval's dates and amounts on keyboard focus", async () => {
+    await openReport();
+    fireEvent.focus(await screen.findByRole("button", { name: /: in \$1,000.00, out \$51.62$/ }));
+    expect(screen.getByRole("tooltip").textContent).toBe("03/01/2026 – 03/31/2026In $1,000.00Out $51.62");
+  });
+
+  it("draws a longer interval where the chart is too narrow", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(84);
+    const day = { from: "2026-03-01", to: "2026-03-01", in: 0, out: 0, running: 0 };
+    report = { ...REPORT, interval: "day", periods: [day, { ...day, from: "2026-03-02" }, { ...day, from: "2026-03-03" }] };
+    await openReport("?by=day");
+    await waitFor(() => expect(asked.some((u) => u.startsWith("/api/reports/in-and-out?by=week"))).toBe(true));
+    expect(location.search).toBe("?by=day");
+  });
+
+  it("shows a tapped interval on a phone, and says when it can't", async () => {
+    windowWidth(390);
+    await openReport();
+    const bar = await screen.findByRole("button", { name: /: in \$1,000.00/ });
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("dates=2026-03-01") ? new Response(JSON.stringify({ error: "No luck" }), { status: 500 }) : plain(url, init)));
+    fireEvent.click(bar);
+    expect((await screen.findByRole("alert")).textContent).toBe("No luck");
+    expect(screen.queryByRole("table", { name: "By category" })).toBeNull();
+    fireEvent.click(bar);
+    await screen.findByRole("table", { name: "By category" });
+  });
+
+  it("says when there is nothing, or no report", async () => {
+    report = { ...REPORT, counted: 0 };
+    await openReport();
+    await screen.findByText("Nothing in these dates");
+    cleanup();
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/reports/") ? new Response(JSON.stringify({ error: "No report" }), { status: 500 }) : plain(url, init)));
+    await openReport();
+    expect((await screen.findByRole("alert")).textContent).toBe("No report");
   });
 });

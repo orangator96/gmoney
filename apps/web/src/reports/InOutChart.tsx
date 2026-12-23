@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { IntervalId, ReportPeriod } from "../api.ts";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
@@ -27,6 +28,10 @@ export function InOutChart(p: {
 }) {
   const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => [x.in, x.out])));
   const top = ticks[ticks.length - 1] || 1;
+  // The interval pointed at or focused, whose dates and amounts show over the chart.
+  const [over, setOver] = useState<string | null>(null);
+  const at = p.periods.findIndex((x) => x.from === over);
+  const told = p.periods[at];
   const labels = axisLabels(p.periods, p.interval);
   const bar = (cents: number, color: string) =>
     cents > 0 && <span className={cn("tw:block tw:min-w-0 tw:flex-1 tw:rounded-t-[4px]", color)} style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} />;
@@ -46,6 +51,19 @@ export function InOutChart(p: {
           {(p.axis ? ticks : [0]).map((t) => (
             <span key={t} aria-hidden="true" className="tw:absolute tw:inset-x-0 tw:border-t tw:border-border" style={{ bottom: `${(t / top) * 100}%` }} />
           ))}
+          {/* A phone shows the tapped interval's figures instead. */}
+          {told && !p.onSelect && (
+            <div
+              role="tooltip"
+              className="tw:pointer-events-none tw:absolute tw:top-0 tw:z-10 tw:flex tw:flex-col tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-3 tw:py-2 tw:text-xs tw:whitespace-nowrap tw:tabular-nums tw:shadow-lg"
+              // Slides from its left edge to its right one along the chart, so it never leaves it.
+              style={{ left: `${((at + 0.5) / p.periods.length) * 100}%`, transform: `translateX(-${((at + 0.5) / p.periods.length) * 100}%)` }}
+            >
+              <span className="tw:font-semibold">{periodName(told, p.interval)}</span>
+              <span>In {money(told.in)}</span>
+              <span>Out {money(told.out)}</span>
+            </div>
+          )}
           <div className="tw:absolute tw:inset-0 tw:flex">
             {p.periods.map((x) => {
               const text = `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`;
@@ -54,7 +72,10 @@ export function InOutChart(p: {
                   key={x.from}
                   type="button"
                   aria-label={text}
-                  title={text}
+                  onPointerEnter={() => setOver(x.from)}
+                  onPointerLeave={() => setOver(null)}
+                  onFocus={() => setOver(x.from)}
+                  onBlur={() => setOver(null)}
                   aria-pressed={p.onSelect ? p.selected === x.from : undefined}
                   onClick={p.onSelect && (() => p.onSelect!(p.selected === x.from ? null : x.from))}
                   className={cn(

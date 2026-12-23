@@ -27,17 +27,26 @@ function Picker(p: {
   const phone = useMedia(PHONE);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  // Tabbing on to something else closes the popover, so two are never open. On a phone it's a dialog, which keeps focus.
+  useEffect(() => {
+    if (!open || phone) return;
+    const moved = (e: FocusEvent) => {
+      if (!wrapper.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, [open, phone]);
   const run = () => {
     p.apply!.run();
     close();
   };
   return (
-    <div className={cn("tw:relative", p.className)}>
+    <div ref={wrapper} className={cn("tw:relative", p.className)}>
       <Button
         variant="outline"
         size="control"
         className="tw:w-full"
-        data-funnel
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
@@ -69,7 +78,7 @@ function Picker(p: {
             )}
           </Modal>
         ) : (
-          <Popover title={p.title} align={p.align} onClose={close} onApply={p.apply && run} canApply={p.apply?.can ?? true} note={p.apply?.note}>
+          <Popover anchor={wrapper} title={p.title} align={p.align} onClose={close} onApply={p.apply && run} canApply={p.apply?.can ?? true} note={p.apply?.note}>
             {p.children(close)}
           </Popover>
         ))}

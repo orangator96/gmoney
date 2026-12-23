@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { categoryLabel, parseMoney, type Account, type Category, type FacetOption, type TxList, type TxQuery } from "./api.ts";
 import { BAD_DATE, localToday, parseDay, showDate, presetRange, type DatePreset } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
@@ -78,15 +78,20 @@ export function FunnelButton(p: { label: string; on: boolean; open: boolean; dis
 
 /** The popover frame: closes on Escape or a click outside (without applying), applies on Enter. */
 export function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; /** Left out where a choice takes at once: no Apply. */
-  onApply?: () => void; canApply: boolean; /** Left out where there is nothing to clear. */
+  onApply?: () => void; canApply: boolean;
+  /** What opened it, where the clicks left to it are its own trigger's alone and not any column funnel's. */
+  anchor?: RefObject<HTMLElement | null>;
+  /** Left out where there is nothing to clear. */
   onClear?: () => void; note?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
+  const anchor = useRef(p.anchor);
+  anchor.current = p.anchor;
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
-      if (!t || ref.current?.contains(t) || t.closest("[data-funnel]")) return;
+      if (!t || ref.current?.contains(t) || (anchor.current ? anchor.current.current?.contains(t) : t.closest("[data-funnel]"))) return;
       close.current();
     };
     document.addEventListener("mousedown", down);
