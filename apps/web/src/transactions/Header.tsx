@@ -31,7 +31,7 @@ const SHORTCUTS: ShortcutList = [
   [["?"], "Shortcuts", false],
 ];
 
-/** The screen's title and count, an account's page's balance line, the search box and the add button. */
+/** The screen's title and count, an account's page's balance line, and the search box. */
 export function Header(p: {
   /** The bar holds the title, search and Add; what's left here is an account's page's own lines. */
   phone: boolean;
@@ -44,7 +44,6 @@ export function Header(p: {
   total: number;
   /** A search or a column filter is on. */
   matching: boolean;
-  onAdd: () => void;
 }) {
   const canEdit = useCanEdit();
   const details = canEdit && p.account && p.onAccountDetails && (
@@ -81,23 +80,12 @@ export function Header(p: {
       </div>
       <div className="tw:ml-auto tw:flex tw:max-w-full tw:min-w-0 tw:items-center tw:gap-3">
         <SearchBox label="Search transactions" searchBox={p.searchBox} text={p.text} setText={p.setText} onSearch={p.onSearch} />
-        {canEdit && (
-          <Button variant="primary" size="control" aria-label="Add transaction" title="Add a transaction by hand (N)" onClick={p.onAdd}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add
-            <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
-              N
-            </Kbd>
-          </Button>
-        )}
       </div>
     </header>
   );
 }
 
-/** The tabs, and the list's own tools at the right: the review actions, row height, the keyboard shortcuts. */
+/** The tabs, and the list's own tools at the right: the review actions, row height, the keyboard shortcuts, and Add. */
 export function TabsRow(p: {
   /** The tabs alone, scrolling sideways; the review actions, row height and shortcuts are for a desktop. */
   phone: boolean;
@@ -118,6 +106,7 @@ export function TabsRow(p: {
   onDownload?: () => void;
   /** A tracking account's own list, where nothing is ever uncategorized. */
   tracking: boolean;
+  onAdd: () => void;
 }) {
   const canEdit = useCanEdit();
   const items = TABS.filter((tab) => !(p.tracking && tab.key === "uncategorized")).map((tab) => ({
@@ -152,6 +141,17 @@ export function TabsRow(p: {
         )}
         <RowHeight compact={p.compact} onDensity={p.onDensity} comfortableTitle="Comfortable: the bank's description under each payee" compactTitle="Compact: one line per row; the bank's description shows on hover" />
         <Shortcuts ref={p.shortcuts} list={SHORTCUTS} />
+        {canEdit && (
+          <Button variant="primary" size="control" aria-label="Add transaction" title="Add a transaction by hand (N)" onClick={p.onAdd}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add
+            <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
+              N
+            </Kbd>
+          </Button>
+        )}
       </div>
     </div>
   );
