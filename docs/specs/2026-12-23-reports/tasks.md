@@ -43,7 +43,7 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 ## 6. The ring, and going inside a category (core, web; Opus review)
 
-- [ ] `payees` in `moneyReport` and its route
+- [ ] `detail` in `moneyReport` and its route (payees, amounts per interval, the whole); `"none"` in `payeeIds`
 - [ ] The ring's card, pointing, choosing a category, payees at the deepest level
 - [ ] The large page (`view=ring`), history entries, phone
 - [ ] The six colors in `styles.css`, `tailwind.css` and `docs/agents/ui.md`

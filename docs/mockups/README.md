@@ -37,7 +37,7 @@ canvas without changing the files here.
 | `ReportsToday.dc.html`, `ReportsTiles.dc.html` | **Approved, not built** (same spec). Reports pinned to Today; the tile's three visuals, its widths, the intervals and its settings |
 | `ReportsGlen.dc.html` | **Approved, not built** (same spec, last step). A report's tile inside Ask Glen's answers |
 | `ReportsRing.dc.html`, `ReportsRingHover.dc.html`, `ReportsRingFood.dc.html`, `ReportsRingLarge.dc.html`, `ReportsRingPhone.dc.html` | **Approved, not built** (`ring.md` in the same folder). The ring of spending by category on In and out: pointing at a category, going inside it, the large page, the phone |
-| `ReportsFlow.dc.html`, `ReportsFlowShort.dc.html`, `ReportsFlowPhone.dc.html` | **Approved, not built** (`money-flow.md` in the same folder). Money flow, the second report: a usual range, a month with more out than in, the phone and the tile |
+| `ReportsFlow.dc.html`, `ReportsFlowShort.dc.html`, `ReportsFlowPhone.dc.html` | **Approved, not built** (`money-flow.md` in the same folder). Money flow, the second report: a usual range, a month with more out than in (its own example, before the second paycheck), the phone and the tile |
 | `ReportsArrange.dc.html` | *A later step, not specified in detail.* Moving, removing and adding Today's cards |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
