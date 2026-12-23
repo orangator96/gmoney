@@ -1,6 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
+import { hasHistoryRecord } from "./history-records.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -65,6 +66,11 @@ export function standingEvents(db: Db, entityId: string, types: string[]): Row[]
   return q
     .all(db, `SELECT seq, type, data, action_id FROM events WHERE entity_id = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`, entityId, ...types)
     .filter((e) => stands(e.seq));
+}
+
+/** Named by the user, here or in the app their history was imported from. */
+export function payeeChosenByUser(ledger: Ledger, id: string): boolean {
+  return payeeSetByUser(ledger, id) || hasHistoryRecord(ledger.db, id);
 }
 
 /** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */

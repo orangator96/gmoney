@@ -87,7 +87,7 @@ interface HistoryRow {
 interface HistoryPlan {
   accounts: { older: number; matched: number; known: number; changed: number; leftovers: { date: string; payee: string; amount: number }[] }[];
 }
-interface HistoryResult extends HistoryPlan { batchId: string; added: number; summary: ImportSummary }
+interface HistoryResult extends HistoryPlan { batchId: string; added: number; unpairedTransfers: number; summary: ImportSummary }
 ```
 
 Bad input (an unknown account or category, splits that don't add up, an amount that isn't whole cents) throws `CommandError` before anything is
@@ -137,6 +137,10 @@ update of the same type.
 
 Date, amount, bank description and cleared never change. Open proposals about a row that changed are settled (`settleProposals`).
 
+A matched row is approved only when what it holds is the user's: a category they chose, splits or a transfer. A guess
+gmoney already had doesn't approve it. A row waiting for its other side that takes a category stops waiting
+(`declined`), as choosing one by hand does.
+
 **Records**: every added or matched row gets an `imported_records` row (`external_id` null, `match_kind` `new` or `history`, `raw` as
 `{ account, lines }`, `source_category` and `category_key = origin`). When a split is taken apart, every part gets a record with its own amount and the *original* row's
 fingerprint, so the row is known next time. It counts once in `older`; `added` counts transactions.
@@ -146,6 +150,10 @@ each used once. Link the two transactions with `linkTransfer`, unless one is alr
 suggestion for exactly that pair is accepted; any other open suggestion on either row means no link. A transfer whose other side isn't
 found, for any reason (the account is skipped, a leftover left out, a matched split), keeps `transfer_state = 'none'` with `transfer_like = 1`: it pairs by itself if the other
 side arrives later. Until then it counts as uncategorized, as an unlinked transfer does today, so the result says how many there are. Not `awaiting`: every sync would look at each of them again.
+
+A transfer with a category is set to `declined` whether or not its other side is found, so nothing links it later and
+drops the category. A side imported earlier that is still unlinked and that nobody has decided about can be linked to a
+side the new import writes, so skipping an account and importing it later still pairs them.
 
 **Starting balances**, last, once per account:
 - One that no history import made: YNAB's is ignored. Call `recomputeStartingBalance`, which takes the older rows out of it, so the total doesn't move.
@@ -177,9 +185,22 @@ Each comes with a test that fails first.
 - `recomputeStartingBalance` and `adjustStartingBalance` hand over to the rule above for an opening balance from YNAB.
 - `reguessWaiting` may guess a category for a row with a `history:` record, but never changes its payee.
 - `unmatch` refuses a `history:` record, and its check that a row keeps another record counts bank records only. Otherwise YNAB's copy would become a second row.
-- `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one.
+- `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one. Rows that only have a `history:` record never set `starting_balance_from`: it says what the bank has covered.
 
 ### Undo
+
+Also kept: an added row that a record from a later import is on; the other pieces of a split taken apart, when one of
+them is kept; and an opening balance worked out from the bank after the import gets the removed rows' money back.
+Undoing a bank import drops the `history:` records of the rows it removes, so the history can bring them back.
+
+History imports are best undone newest first: undoing an earlier one keeps the rows a later one matched, and nothing
+then removes those.
+
+An order's undecided suggestion on a matched row is withdrawn when the history sets the row's category or approves it:
+an import accepts no match and teaches no product.
+
+A split taken apart counts as one row when it is seen again: matched whole, and when its amount changed, asked about
+piece by piece (a leftover when the pieces no longer correspond).
 
 `undoBatch` assumes every table's key is `id`. Use the event's `pk`, or an alias makes the undo fail. For a `history:` batch it also decides differently which rows to keep; other
 imports undo as today.

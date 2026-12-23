@@ -77,6 +77,18 @@ interface change.
   longer has stay.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
+**History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`)
+- `planHistory` (writes nothing) and `importHistory` take whole histories (`HistoryInput`); they know nothing about any
+  one app. `historyAccounts(origin)` says which account each name went to before. One batch, source `history:<origin>`;
+  each account's records use `history:<origin>:<accountId>`.
+- A `history:` record is not a bank's (`history-records.ts`). Anything that asks "is this row from a bank?" counts
+  bank records only: a row with just history is still hand-entered, a bank's copy never renames or recategorizes a row
+  with history, `unmatch` refuses its record, and merging it into a bank row changes none of the bank's fields.
+- Writes under the actor `sync`, so no transfer pattern is learned. It never sets `user_touched` (the import couldn't be
+  undone) and writes payee aliases directly, never `setPayeeOn` (that marks each row and guesses again each time).
+- An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
+- Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.
+
 **Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`)
 - Kept beside the ledger: importing changes no transaction. `previewRetailOrders` is `importRetailOrders` rolled back, so
   they can't disagree.
@@ -119,7 +131,8 @@ interface change.
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the
   usual one and the chooser names each row. Look a description up only through `PayeeLookup`, one per batch or re-guess run.
 - The chooser learns only from names a person set or approved (and older rows that still have the usual payee), never from its own.
-  A row a person named keeps its payee, and on a split description only that one payee's category history is used.
+  A row a person named, here or in imported history, keeps its payee, and on a split description only that one payee's
+  category history is used.
 - A description splits when a person changes back a row that a rename moved, or one that arrived under the learned name. It is
   part of that `setPayee`, so one Undo takes it back. A bulk change never splits.
 - The test's histories are the spec's table. Change the chooser's arithmetic only with that table in hand.

@@ -2,7 +2,7 @@
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
-import { payeeSetByUser } from "./undo.ts";
+import { payeeChosenByUser } from "./undo.ts";
 
 /** One past row as the chooser sees it. `old`: from before the split, so its name may never have been looked at. */
 export interface Sample {
@@ -154,7 +154,7 @@ export class PayeeLookup {
     // One extra, so leaving out the row being named still leaves a full set.
     for (const t of this.splitRows().get(key) ?? []) {
       if (out.length > EVIDENCE_MAX) break;
-      const confirmed = payeeSetByUser(this.ledger, t.id) || (t.created_at > splitAt && !!t.approved);
+      const confirmed = payeeChosenByUser(this.ledger, t.id) || (t.created_at > splitAt && !!t.approved);
       if (!confirmed && !(t.created_at <= splitAt && t.payee_id === usual)) continue;
       out.push({ id: t.id, payee: t.payee_id, day: dayOf(t.date), cents: t.amount, words: wordsOf(t.bank_description), old: !confirmed });
     }

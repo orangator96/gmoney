@@ -5,7 +5,7 @@ import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
-import { payeeSetByUser, standingEvents } from "./undo.ts";
+import { payeeChosenByUser, payeeSetByUser, standingEvents } from "./undo.ts";
 
 /** A change back: the row a person renamed first (the odd one), and the actions of that rename. */
 export interface ChangeBack {
@@ -63,7 +63,7 @@ function movedBy(ledger: Ledger, actions: string[]): Map<string, Row[]> {
  * one is a name other rows with the description have. A row a person named is never a change back.
  */
 export function findChangeBack(ledger: Ledger, t: Row, key: string, aliasPayeeId: string, payeeId: string): ChangeBack | null {
-  if (t.payee_id === payeeId || payeeSetByUser(ledger, t.id)) return null;
+  if (t.payee_id === payeeId || payeeChosenByUser(ledger, t.id)) return null;
   const db = ledger.db;
   const last = payeeChanges(ledger, t.id).at(-1);
   if (!last) return null;
@@ -112,7 +112,7 @@ export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, cha
     if (!earlierPayee || !t || t.deleted || t.approved) continue;
     const patch: Row = {};
     if (id !== renamedId) {
-      if (payeeSetByUser(ledger, id) || t.payee_id !== source?.payee_id) continue;
+      if (payeeChosenByUser(ledger, id) || t.payee_id !== source?.payee_id) continue;
       patch.payee_id = earlierPayee;
     }
     const guess = before(events, "category_id");

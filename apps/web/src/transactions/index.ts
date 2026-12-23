@@ -2,4 +2,5 @@
 export { TransactionsView } from "./TransactionsView.tsx";
 export { NewRowsContext } from "./newRows.ts";
 export type { Batch, Run } from "./types.ts";
-export { sentence } from "./TransactionDetail.tsx";
+export { sentence, TransactionDetail } from "./TransactionDetail.tsx";
+export { Guesses } from "./Guesses.tsx";

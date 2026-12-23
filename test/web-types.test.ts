@@ -21,6 +21,7 @@ describe("web types match the core's", () => {
     // The server turns core's ids into `who` (and `startedBy` into `imported`).
     fits<ApiLess<web.HistoryEntry>, core.HistoryEntry>();
     fits<web.DetailRecord, core.DetailRecord>();
+    fits<web.WayResult, core.WayResult>();
     fits<web.FacetColumn, core.FacetColumn>();
     fits<web.FacetOption, core.FacetOption>();
     fits<web.SelectionRow, core.SelectionRow>();

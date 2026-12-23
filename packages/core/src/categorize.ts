@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible, readyToAssignId } from "./categories.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
-import { payeeSetByUser } from "./undo.ts";
+import { payeeChosenByUser } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
@@ -197,7 +197,8 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
   const payees = new PayeeLookup(ledger);
   for (const t of rows) {
     const key = descriptionKey(t.bank_description);
-    const named = payeeSetByUser(ledger, t.id);
+    // The payee another app had for the row is the user's own choice too.
+    const named = payeeChosenByUser(ledger, t.id);
     const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
     // The row's own payee counts too: one the user picked or merged into keeps its history. On a split description a
     // row a person named keeps it, and only one payee's history is used.

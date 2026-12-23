@@ -13,6 +13,7 @@ import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
+import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
 
 interface Ctx {
@@ -254,9 +255,11 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
     if (ctx.matchedTx.has(tx.id)) continue;
     const records = q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND gone = 0", tx.id);
     const fromThisSource = records.filter((r) => r.source === ctx.source);
+    // A row typed by hand stays one until a bank's record arrives: history only says what it was.
+    const fromBanks = records.filter((r) => !isHistorySource(r.source));
     let kind: Candidate["kind"];
     let window: number;
-    if (records.length === 0 && tx.manual) {
+    if (fromBanks.length === 0 && tx.manual) {
       kind = "manual";
       window = MATCH.windowManual;
     } else if (tx.pending && !row.pending && fromThisSource.length > 0 && fromThisSource.every((r) => r.pending && !ctx.seenRecords.has(r.id) && !ctx.incoming.has(r.external_id))) {
@@ -530,7 +533,8 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   if (("pending" in patch || clearOnMatch) && !row.pending && tx.cleared === "uncleared") patch.cleared = "cleared";
   if ("bank_description" in patch) {
     patch.transfer_like = readsLikeTransfer(row.description, row.amount, accountType(ctx, tx.account_id)) ? 1 : 0;
-    if (!tx.user_touched) {
+    // Rows with history from another app keep the payee and category the user had there.
+    if (!tx.user_touched && !hasHistoryRecord(ctx.ledger.db, tx.id)) {
       // The pending description was often truncated; re-derive payee and category from the full one.
       const key = descriptionKey(row.description);
       const alias = batchPayeeLookup(ctx).find({ id: tx.id, description: row.description, date: row.date, amount: row.amount });

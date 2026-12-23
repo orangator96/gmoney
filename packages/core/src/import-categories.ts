@@ -13,7 +13,7 @@ import { descriptionKey } from "./payee.ts";
 import type { Ledger } from "./ledger.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
 import { PayeeLookup } from "./payee-split.ts";
-import { payeeSetByUser } from "./undo.ts";
+import { payeeChosenByUser } from "./undo.ts";
 
 export const IMPORT_LABEL_MAX = 60;
 
@@ -143,7 +143,7 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   // A tracking row gets no guess, and keeps the one stored from before.
   if (isTracking(db, t.account_id)) return false;
   const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
-  const payee = alias?.split && payeeSetByUser(ledger, t.id) ? t.payee_id : (alias?.id ?? null);
+  const payee = alias?.split && payeeChosenByUser(ledger, t.id) ? t.payee_id : (alias?.id ?? null);
   const guess = categorize(
     ledger,
     { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split },
