@@ -16,14 +16,6 @@ import { BankMark } from "./ClearedMark.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 
 const NEW = "\u0000new";
-
-/** A new row's typed amount: plain (or with a -) is money out, a leading + is money in. `cents` is null when unreadable. */
-function typedAmount(text: string): { cents: number | null; moneyIn: boolean; signed: boolean } {
-  const s = text.replace(/[$,\s]/g, "");
-  const sign = /^[+\-−]/.exec(s)?.[0] ?? "";
-  const rest = s.slice(sign.length);
-  return { cents: /^[+\-−]/.test(rest) ? null : parseMoney(rest), moneyIn: sign === "+", signed: sign !== "" };
-}
 const LAST_ACCOUNT_KEY = "gmoney.add.account";
 
 /** Which account a new row goes to: the page's account, else the last one used here, else the first on-budget one. */
@@ -63,8 +55,8 @@ export function useAddFields(p: AddFieldsInput) {
   const [newCat, setNewCat] = useState<NewCategory | null>(null);
   const [memo, setMemo] = useState("");
   const [accountId, setAccountId] = useState(() => defaultAccount(p.accounts, p.account));
+  const [dir, setDir] = useState<"out" | "in">("out");
   const [amountText, setAmountText] = useState("");
-  const typed = typedAmount(amountText);
   const [cleared, setCleared] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,7 +69,7 @@ export function useAddFields(p: AddFieldsInput) {
   }, [payee, p.payees]);
   // Like on import: money into an on-budget checking, savings or cash account is Ready to Assign; otherwise the payee's default.
   const acct = p.accounts.find((a) => a.id === accountId);
-  const income = typed.moneyIn && !!acct && acct.on_budget !== 0 && ["checking", "savings", "cash"].includes(acct.type);
+  const income = dir === "in" && !!acct && acct.on_budget !== 0 && ["checking", "savings", "cash"].includes(acct.type);
   // A tracking account takes no category: no field, and none sent.
   const tracking = acct?.on_budget === 0;
   const readyToAssign = p.categories.find((c) => c.role === "ready_to_assign")?.id ?? null;
@@ -108,8 +100,9 @@ export function useAddFields(p: AddFieldsInput) {
     const date = parseDay(dateText);
     if (!date) return setError(BAD_DATE);
     setDateText(showDate(date));
-    const { cents, moneyIn } = typed;
-    if (!cents) return setError("Enter an amount like 24.00, or +24.00 for money in.");
+    const cents = parseMoney(amountText);
+    if (cents == null) return setError("Enter an amount like 24.00.");
+    if (cents <= 0) return setError("Enter the amount as a positive number, and pick Out or In.");
     if (!accountId) return setError("Pick an account.");
     setBusy(true);
     setError(null);
@@ -118,7 +111,7 @@ export function useAddFields(p: AddFieldsInput) {
         type: "addTransaction",
         accountId,
         date,
-        amount: moneyIn ? cents : -cents,
+        amount: dir === "out" ? -cents : cents,
         payee: name,
         categoryId,
         ...(memo.trim() ? { memo: memo.trim() } : {}),
@@ -151,6 +144,7 @@ export function useAddFields(p: AddFieldsInput) {
       setNewCat(null);
       setCatTouched(false);
       setMemo("");
+      setDir("out");
       setAmountText("");
       setCleared(false);
       window.setTimeout(() => payeeRef.current?.focus(), 0);
@@ -167,8 +161,15 @@ export function useAddFields(p: AddFieldsInput) {
     payee, setPayee,
     memo, setMemo,
     accountId, setAccountId,
-    moneyIn: typed.moneyIn, signed: typed.signed,
-    amountText, setAmountText: (v: string) => { setAmountText(v); setError(null); },
+    dir, setDir,
+    amountText,
+    // Typing + or - in the amount is a shortcut for the In or Out button; the sign itself stays out of the box.
+    setAmountText: (v: string) => {
+      const sign = /[+\-−]/.exec(v)?.[0];
+      if (sign) setDir(sign === "+" ? "in" : "out");
+      setAmountText(v.replace(/[+\-−]/g, ""));
+      setError(null);
+    },
     cleared, setCleared,
     tracking, category, newCat, fromPayee, categoryName, pickCategory,
     error, busy, save,
@@ -328,24 +329,18 @@ function MemoBox({ f }: { f: Fields }) {
   return <input ref={f.memoRef} aria-label="Memo" placeholder="Memo" maxLength={500} value={f.memo} onChange={(e) => f.setMemo(e.target.value)} />;
 }
 
-/**
- * The amount, with which way the money goes shown as it's typed. The sign before the number is also a button that flips
- * it, since a phone's number pad has no + key.
- */
 function AmountBox({ f }: { f: Fields }) {
-  const way = f.moneyIn ? "in" : "out";
-  const flip = () => {
-    const bare = f.amountText.replace(/[+\-−]/g, "");
-    f.setAmountText(f.moneyIn ? bare : `+${bare}`);
-  };
-  const label = f.moneyIn ? "Money in: switch to money out" : "Money out: switch to money in";
   return (
     <div className="add-amount">
-      {/* A sign that was typed is already there to read; the button stays, out of sight, so nothing shifts. */}
-      <button type="button" tabIndex={-1} className={cn("sign", way, f.signed && "typed")} aria-label={label} title={`${label} (or type +)`} onMouseDown={(e) => e.preventDefault()} onClick={flip}>
-        {f.moneyIn ? "+" : "−"}
-      </button>
-      <input className={way} aria-label="Amount" title="Money out. Start with + for money in" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
+      <div className="dir" role="radiogroup" aria-label="Direction">
+        <button type="button" role="radio" aria-checked={f.dir === "out"} className={f.dir === "out" ? "on out" : ""} onClick={() => f.setDir("out")}>
+          Out
+        </button>
+        <button type="button" role="radio" aria-checked={f.dir === "in"} className={f.dir === "in" ? "on in" : ""} onClick={() => f.setDir("in")}>
+          In
+        </button>
+      </div>
+      <input aria-label="Amount" title="Type + for money in" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
     </div>
   );
 }

@@ -417,43 +417,27 @@ it("tabs through the add row as it reads, with Memo after the category, and save
   expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
 });
 
-it("reads a new amount's sign: plain is money out, a leading + is money in, with no Out or In buttons", async () => {
+it("adds money out unless In is picked, and typing + or - in the amount flips it", async () => {
   // Wide enough for the add row, as above.
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
   await open();
   press("n");
-  expect(screen.queryByRole("radio", { name: /^(Out|In)$/ })).toBeNull();
   const amount = () => screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+  const way = () => screen.getByRole("radio", { checked: true }).textContent;
+  const type = (value: string) => fireEvent.change(amount(), { target: { value } });
+  expect(way()).toBe("Out");
+  type("+");
+  expect([way(), amount().value]).toEqual(["In", ""]);
+  type("24-");
+  expect([way(), amount().value]).toEqual(["Out", "24"]);
+  type("+24");
+  expect([way(), amount().value]).toEqual(["In", "24"]);
   // What a save answers with: the list keeps that row in view.
   commandResult = tx("new", "Night Market", -100);
-  const add = async (typed: string, cents: number) => {
-    commands = [];
-    fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
-    fireEvent.change(amount(), { target: { value: typed } });
-    fireEvent.click(screen.getByRole("button", { name: /^Save, add another/ }));
-    await sent({ type: "addTransaction", amount: cents });
-    await vi.waitFor(() => expect(amount().value).toBe(""));
-  };
-  // The box says which way it will go before anything is saved.
-  fireEvent.change(amount(), { target: { value: "24" } });
-  expect(screen.getByRole("button", { name: /^Money out/ }).textContent).toBe("−");
-  expect(amount().className).toContain("out");
-  fireEvent.change(amount(), { target: { value: "+24" } });
-  expect(amount().className).toContain("in");
-  await add("24", -2400);
-  await add("+12.50", 1250);
-  await add("-3", -300);
-  await add("$+4", 400);
-});
-
-it("flips the sign from the box itself, for a keypad with no plus key", async () => {
-  await open();
-  press("n");
-  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "8.00" } });
-  fireEvent.click(screen.getByRole("button", { name: /^Money out/ }));
-  expect((screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement).value).toBe("+8.00");
-  fireEvent.click(screen.getByRole("button", { name: /^Money in/ }));
-  expect((screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement).value).toBe("8.00");
+  fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Save, add another/ }));
+  await sent({ type: "addTransaction", amount: 2400 });
+  await vi.waitFor(() => expect([way(), amount().value]).toEqual(["Out", ""]));
 });
 
 it("puts Add with the tabs above the list, and marks every row's bank state", async () => {

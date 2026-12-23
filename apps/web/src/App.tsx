@@ -8,6 +8,7 @@ import { showDate, showMoment } from "./dates.ts";
 import { Categories } from "./Categories.tsx";
 import { AiSettings } from "./AISettings.tsx";
 import { ImportDialog, ImportSettings, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
+import { OrdersView } from "./orders/OrdersView.tsx";
 import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
 import { ImportCategoriesSettings } from "./ImportCategories.tsx";
@@ -60,6 +61,7 @@ function pageTitle(view: Route, state: State | null) {
   const page =
     view.kind === "today" ? "Today"
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
+    : view.kind === "orders" ? "Store orders"
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -615,7 +617,16 @@ export function App({ joined }: { /** The household just joined by invite, said 
     );
   if (!state) return <div className="splash"><img src="/loading.svg" alt="gmoney" /></div>;
 
-  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.accountId ? { account: view.accountId } : "transactions";
+  const openTransaction = (tx: Tx) => {
+    // The row opens in the Transactions screen's details panel, pinned at the top of its account's page.
+    navigate({ kind: "transactions", accountId: tx.account_id, tab: "all" });
+    setSearch("");
+    // In the same render as the move: the account page drops this filter, which would start its list over afterwards.
+    setFilters((f) => (f.accountIds.length ? { ...f, accountIds: [] } : f));
+    setOpenTx((o) => ({ tx, n: (o?.n ?? 0) + 1 }));
+  };
+
+  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "transactions" : view.accountId ? { account: view.accountId } : "transactions";
   const openSignIn = () => {
     setMenuOpen(false);
     navigate({ kind: "settings", section: "access" });
@@ -647,7 +658,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
@@ -687,6 +698,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       {phone ? (
         <PhoneBar
           title={barName}
+          back={view.kind === "orders" ? () => navigate({ kind: "transactions", tab: "review" }) : undefined}
           open={menuOpen}
           setOpen={setMenuOpen}
           undo={() => undo()}
@@ -703,14 +715,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         <AskGlen
           onClose={() => setAskOpen(false)}
           settings={() => navigate({ kind: "settings", section: "ai" })}
-          openTransaction={(tx) => {
-            // The row opens in the Transactions screen's details panel, pinned at the top of its account's page.
-            navigate({ kind: "transactions", accountId: tx.account_id, tab: "all" });
-            setSearch("");
-            // In the same render as the move: the account page drops this filter, which would start its list over afterwards.
-            setFilters((f) => (f.accountIds.length ? { ...f, accountIds: [] } : f));
-            setOpenTx((o) => ({ tx, n: (o?.n ?? 0) + 1 }));
-          }}
+          openTransaction={openTransaction}
         />
       )}
       <NewRowsContext.Provider value={newRows}>
@@ -755,6 +760,15 @@ export function App({ joined }: { /** The household just joined by invite, said 
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
+          />
+        )}
+        {view.kind === "orders" && (
+          <OrdersView
+            tab={view.tab}
+            onTab={(tab) => navigate({ kind: "orders", tab })}
+            seq={state.seq}
+            pickFile={pickFile}
+            openCharge={(id) => api.transactionDetail(id).then((d) => openTransaction(d.transaction), (e) => notify((e as Error).message, "trouble"))}
           />
         )}
         {view.kind === "today" && state.accounts.length > 0 && (
@@ -816,6 +830,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
           preview={orders}
           onClose={() => {
             setOrders(null);
+            nextFile();
+          }}
+          onList={() => {
+            setOrders(null);
+            navigate({ kind: "orders", tab: "all" });
             nextFile();
           }}
           onImport={async () => {

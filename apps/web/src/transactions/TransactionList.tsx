@@ -1,5 +1,6 @@
+import { TH } from "../table/cells.ts";
+import type { useRowWindow } from "../table/useRowWindow.ts";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { type Account, type Category, type Tx, type TxList, type TxQuery } from "../api.ts";
 import { useCanEdit } from "../access.ts";
 import { cn } from "../ui/cn.ts";
@@ -21,27 +22,6 @@ const WIDTHS: Record<TableLayout, { date: number; category: number | string; acc
   mid: { date: 96, category: share(608), account: 144, amount: 160, bank: 56 },
   narrow: { date: 96, category: share(408), account: 0, amount: 104, bank: 56 },
 };
-
-/** The part of the list that is drawn: only the rows near the viewport, with padding standing in for the rest. */
-export function useRowWindow<E extends HTMLElement = HTMLTableSectionElement>(rows: Tx[], rowHeight: number) {
-  const topRef = useRef<E>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
-  useLayoutEffect(() => {
-    const top = topRef.current ? topRef.current.getBoundingClientRect().top + window.scrollY : 0;
-    setScrollMargin((m) => (Math.abs(m - top) > 1 ? top : m));
-  });
-  const virt = useWindowVirtualizer({
-    count: rows.length,
-    estimateSize: () => rowHeight,
-    overscan: 10,
-    scrollMargin,
-    getItemKey: (i) => rows[i]?.id ?? i,
-  });
-  const items = virt.getVirtualItems();
-  const padTop = items.length ? items[0].start - scrollMargin : 0;
-  const padBottom = items.length ? virt.getTotalSize() - (items[items.length - 1].end - scrollMargin) : 0;
-  return { virt, items, topRef, padTop, padBottom };
-}
 
 /** The table: column headings with their filters, rows pinned on top, then the window onto the list. */
 export function TransactionList(p: {
@@ -84,7 +64,6 @@ export function TransactionList(p: {
   const filter = (column: FilterColumn) => p.open === column && <ColumnFilter {...p} column={column} onClose={() => p.setOpen(null)} />;
 
   const width = WIDTHS[p.layout];
-  const th = "tw:relative tw:h-9 tw:border-b-0 tw:px-2 tw:py-0 tw:text-left tw:align-middle tw:text-xs tw:font-semibold tw:whitespace-nowrap tw:text-muted-foreground";
 
   return (
     // The wrapper is what `cqw` above measures.
@@ -97,7 +76,7 @@ export function TransactionList(p: {
       >
       <thead>
         <tr>
-          <th className={cn(th, "pick-col tw:pl-4 tw:pr-0")} style={{ width: 40 }}>
+          <th className={cn(TH, "pick-col tw:pl-4 tw:pr-0")} style={{ width: 40 }}>
             {canEdit && <input
               type="checkbox"
               className="tw:m-0 tw:block tw:size-4 tw:accent-primary"
@@ -107,43 +86,43 @@ export function TransactionList(p: {
             />}
           </th>
           {/* The status filter is this column's whole heading; on To review there is no status to filter by. */}
-          <th className={cn(th, "status tw:px-0 tw:text-center")} style={{ width: 40 }}>
+          <th className={cn(TH, "status tw:px-0 tw:text-center")} style={{ width: 40 }}>
             {p.tab === "review" ? <span className="sr-only">Status</span> : funnel("status", "status", !!p.filters.status)}
             {filter("status")}
           </th>
-          <th className={cn(th, "d")} style={{ width: `var(--date-width, ${width.date}px)` }}>
+          <th className={cn(TH, "d")} style={{ width: `var(--date-width, ${width.date}px)` }}>
             Date
             {funnel("date", "date", !!p.filters.date)}
             {filter("date")}
           </th>
-          <th className={cn(th, "payee-h")}>
+          <th className={cn(TH, "payee-h")}>
             Payee
             {funnel("payee", "payee", p.filters.payees.length > 0)}
             {filter("payee")}
           </th>
           {/* Indented by a category control's border and padding, to sit over the names. */}
-          <th className={cn(th, "cat-h tw:pl-[17px]")} style={{ width: width.category }}>
+          <th className={cn(TH, "cat-h tw:pl-[17px]")} style={{ width: width.category }}>
             Category
             {funnel("category", "category", p.filters.categoryIds.length > 0)}
             {filter("category")}
           </th>
           {p.accountColumn && (
-            <th className={cn(th, "acct-h")} style={{ width: width.account }}>
+            <th className={cn(TH, "acct-h")} style={{ width: width.account }}>
               Account
               {funnel("account", "account", p.filters.accountIds.length > 0)}
               {filter("account")}
             </th>
           )}
-          <th className={cn(th, "r tw:text-right")} style={{ width: width.amount }}>
+          <th className={cn(TH, "r tw:text-right")} style={{ width: width.amount }}>
             Amount
             {funnel("amount", "amount", !!p.filters.amount)}
             {filter("amount")}
           </th>
-          <th className={cn(th, "clr-h tw:px-1 tw:text-center")} style={{ width: width.bank }}>
+          <th className={cn(TH, "clr-h tw:px-1 tw:text-center")} style={{ width: width.bank }}>
             Bank
           </th>
           {p.layout !== "docked" && (
-            <th className={cn(th, "info-col tw:pl-0")} style={{ width: 40 }}>
+            <th className={cn(TH, "info-col tw:pl-0")} style={{ width: 40 }}>
               <span className="sr-only">Details</span>
             </th>
           )}

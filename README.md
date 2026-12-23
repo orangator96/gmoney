@@ -265,8 +265,8 @@ details, or tap the check or the category to approve or categorize it in place. 
 
 Not every account needs a bank link. **Add** in the sidebar's Accounts heading creates one with a type, on budget or
 tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add** on the Transactions screen (or the N key)
-opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount (a plain number is money out;
-start with + for money in, or click the − beside it) and a cleared marker. The Add button is just above the table. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
+opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount with Out and In (Out unless you pick In
+or type + in the amount; - goes back to Out) and a cleared marker. The Add button is just above the table. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
@@ -316,6 +316,7 @@ Amazon charges your card per shipment, often for amounts that match nothing you 
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+The imported orders have their own list, reached from the import preview or from an order in a transaction's details.
 gmoney never signs in to Amazon.
 
 ## Import files from your bank

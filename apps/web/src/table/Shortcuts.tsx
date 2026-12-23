@@ -10,22 +10,10 @@ export interface ShortcutsHandle {
 }
 
 /** [keys, what they do, whether only someone who can edit has it]. */
-const SHORTCUTS: [string[], string, boolean][] = [
-  [["J", "K"], "Move", false],
-  [["N"], "Add a transaction", true],
-  [["C"], "Category", true],
-  [["A"], "Approve", true],
-  [["Enter"], "Pick and approve", true],
-  [["S"], "Split", true],
-  [["X"], "Select", true],
-  [["D"], "Details", false],
-  [["E"], "Edit", true],
-  [["/"], "Search", false],
-  [["?"], "Shortcuts", false],
-];
+export type ShortcutList = [string[], string, boolean][];
 
 /** The keyboard icon at the end of the tabs row, and the list of keys it opens. */
-export function Shortcuts({ ref }: { ref?: Ref<ShortcutsHandle> }) {
+export function Shortcuts({ ref, list }: { ref?: Ref<ShortcutsHandle>; list: ShortcutList }) {
   const canEdit = useCanEdit();
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -58,7 +46,7 @@ export function Shortcuts({ ref }: { ref?: Ref<ShortcutsHandle> }) {
         className="tw:fixed tw:bottom-auto tw:left-auto tw:m-0 tw:rounded-2xl tw:border tw:border-border tw:bg-card tw:p-3 tw:text-foreground tw:shadow-lg"
       >
         <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_1fr] tw:items-center tw:gap-x-4 tw:gap-y-2 tw:text-sm">
-          {SHORTCUTS.filter(([, , edits]) => canEdit || !edits).map(([keys, what]) => (
+          {list.filter(([, , edits]) => canEdit || !edits).map(([keys, what]) => (
             <div key={what} className="tw:contents">
               <dt className="tw:flex tw:gap-1">
                 {keys.map((k) => (

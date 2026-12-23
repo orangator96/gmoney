@@ -11,7 +11,7 @@ import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
 import { Approval, type RowHandlers } from "./Row.tsx";
 import { blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
-import type { useRowWindow } from "./TransactionList.tsx";
+import type { useRowWindow } from "../table/useRowWindow.ts";
 import type { Batch, Run } from "./types.ts";
 
 /**

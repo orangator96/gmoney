@@ -6,8 +6,8 @@
   | File | Holds |
   | --- | --- |
   | `TransactionsView.tsx` | the screen: cursor, selection, keyboard, adding, which rows show |
-  | `Header.tsx`, `Shortcuts.tsx` | title, count, search; tabs, review actions, the CSV download, row height, Add; the shortcuts popover |
-  | `TransactionList.tsx` | the table, its column widths and filters, and `useRowWindow` (only visible rows are drawn) |
+  | `Header.tsx` | title, count, search; tabs, review actions, the CSV download, row height and shortcuts (both from `../table`), Add |
+  | `TransactionList.tsx` | the table, its column widths and filters; only visible rows are drawn (`../table/useRowWindow.ts`) |
   | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `StoreOrder.tsx`, `OrderSection.tsx` | what a row, its split guess and the details panel say about a store order |
@@ -30,9 +30,8 @@
 - The details panel fetches again when a row's `store_order` changes: taking an order off may leave the row's version alone.
 - Guesses are shown with where they came from: ↺ last time, § a rule, ↧ imported, gold ✦ Glen (a model or similar rows). There is no separate suggestions
   screen; they wait in To review.
-- A new row's amount has no Out/In control: plain or `-` is money out, a leading `+` is money in (`typedAmount` in `AddRow.tsx`). The sign
-  beside the box is a button that flips it, for phone number pads with no `+`. Editing a saved row's amount in place is still signed:
-  plain is money in there.
+- A new row starts as money out. Typing `+` in the amount picks In and `-` picks Out; the sign isn't kept in the box. Editing a saved row's
+  amount in place is signed instead: plain is money in there.
 - Under 1280px the add row becomes a small form: narrower than that, its fields are too small to read. Opening it closes the
   details panel, and details opened while adding float over the table, which keeps its width.
 - The add row is two `<tr>`s, Memo on the second. Tab is handled so it still reaches Memo straight after the category (`tabThrough` in

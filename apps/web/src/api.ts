@@ -385,6 +385,25 @@ export interface OrderItem {
   amount: number;
 }
 
+/** A charge that paid for part of an order, signed like a transaction (the server's `RetailOrderCharge`). */
+export interface OrderCharge {
+  transactionId: string;
+  date: string;
+  amount: number;
+}
+
+/** One imported order in the list (the server's `RetailOrderListing`). */
+export interface OrderListing {
+  id: string;
+  orderRef: string;
+  url: string;
+  date: string;
+  total: number | null;
+  status: "open" | "matched" | "ignored" | "cancelled";
+  items: OrderItem[];
+  charges: OrderCharge[];
+}
+
 /** The order (or orders) behind one transaction's charge (the server's `TransactionOrder`). */
 export interface TransactionOrder {
   chargeId: string;
@@ -969,6 +988,7 @@ export const api = {
       throw e;
     }
   },
+  orders: () => call<OrderListing[]>("/retail/orders"),
   commitOrders: (token: string) => call<RetailImported>(`/retail/import/${token}/commit`, { method: "POST" }),
   uploadFile: async (file: File) => {
     const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });

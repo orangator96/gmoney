@@ -30,6 +30,7 @@ let rows = BANK_ROWS;
 /** Open suggestions, and the order behind the first row. */
 let proposals: unknown[];
 let order: unknown;
+let listed: unknown[] = [];
 let orderHistory: unknown[] = [];
 const full: State = {
   seq: 1,
@@ -79,6 +80,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
+  if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
   if (path === "/import/profiles") return [];
@@ -1036,11 +1038,123 @@ describe("store orders", () => {
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     fireEvent.change(picker, { target: { files: [new File(["x"], "orders.csv"), new File(["y"], "items.csv")] } });
     const dialog = within(await screen.findByRole("dialog", { name: "Import Amazon orders" }));
+    expect(dialog.getByRole("button", { name: "Imported orders" })).toBeTruthy();
     expect(dialog.getByText("Lamp, Ruler and 1 more")).toBeTruthy();
     expect(asked.filter((u) => u.startsWith("/api/retail/import?")).map((u) => u.includes("add=up"))).toEqual([false, true]);
     fireEvent.click(dialog.getByRole("button", { name: "Import 3 orders" }));
     expect(await screen.findByText("Imported 3 orders · 1 charge to review")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await vi.waitFor(() => expect(asked).toContain("/api/batches/b9/undo"));
+  });
+});
+
+describe("the list of imported orders", () => {
+  const charge = (transactionId: string, date: string, amount: number) => ({ transactionId, date, amount });
+  const listing = (id: string, orderRef: string, name: string, total: number, charges: unknown[], status = charges.length ? "matched" : "open") => ({
+    id, orderRef, url: `https://example.test/${orderRef}`, date: "2026-03-07", total, status, items: [{ name, quantity: 1, amount: total }], charges,
+  });
+  const openOrders = async () => {
+    listed = [
+      listing("o1", "112-1", "Dish soap", 4512, [charge("t1", "2026-03-08", -3336), charge("t9", "2026-03-10", -1176)]),
+      listing("o2", "112-2", "Board game", 3851, []),
+      listing("o3", "112-3", "Night light", 1069, [], "cancelled"),
+    ];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    await screen.findByText("Board game");
+  };
+
+  it("lists orders with their charges, narrows to the unmatched, and searches by order number", async () => {
+    windowWidth(1440);
+    await openOrders();
+    expect(screen.queryByText("Night light")).toBeNull();
+    expect(screen.getByRole("link", { name: "112-1" }).getAttribute("href")).toBe("https://example.test/112-1");
+    fireEvent.click(screen.getByRole("tab", { name: "No match 1" }));
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    expect(location.pathname).toBe("/orders/unmatched");
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search orders" }), { target: { value: "112-2" } });
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    expect(screen.getByText("Board game")).toBeTruthy();
+  });
+
+  it("filters by column, and opens a charge's transaction", async () => {
+    windowWidth(1440);
+    await openOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Filter by card charge" }));
+    fireEvent.click(screen.getByRole("button", { name: "Matched" }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.queryByText("Board game")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove the card charge filter" }));
+    expect(screen.getByText("Board game")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /03\/08\/2026/ }));
+    await vi.waitFor(() => expect(location.pathname).toBe("/accounts/chk"));
+  });
+
+  it("keeps the older charge behind +1 in compact rows, and filters by item and date", async () => {
+    windowWidth(1440);
+    await openOrders();
+    expect(screen.getByRole("heading", { name: "Store orders" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    expect(screen.getByRole("columnheader", { name: /^Order/ })).toBeTruthy();
+    expect(screen.getByText("+1").getAttribute("title")).toBe("03/08/2026 −$33.36");
+    fireEvent.click(screen.getByRole("button", { name: "Filter by items" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Board game/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Filter by date" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "From" }), { target: { value: "03/01/2026" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.getByText("Date: Since 03/01/2026")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    localStorage.clear();
+  });
+
+  it("finds an amount as the register does", async () => {
+    windowWidth(1440);
+    await openOrders();
+    const box = screen.getByRole("textbox", { name: "Search orders" });
+    fireEvent.change(box, { target: { value: "-11.76" } });
+    expect(screen.getByText("Dish soap")).toBeTruthy();
+    expect(screen.queryByText("Board game")).toBeNull();
+    fireEvent.change(box, { target: { value: "$38" } });
+    expect(screen.getByText("Board game")).toBeTruthy();
+    expect(screen.queryByText("Dish soap")).toBeNull();
+  });
+
+  it("on a phone has a way back, search, filter and import, and the order number in each row", async () => {
+    windowWidth(390);
+    await openOrders();
+    for (const name of ["Back", "Search", "Filter", "Import"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "112-2" })).toBeTruthy();
+    const charges = screen.getAllByRole("button", { name: /03\/(08|10)\/2026/ }).map((b) => b.textContent);
+    expect(charges[0]).toContain("03/10/2026");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await vi.waitFor(() => expect(location.pathname).toBe("/transactions"));
+  });
+
+  it("is reached from a transaction's order", async () => {
+    order = { chargeId: "c1", version: 1, state: "suggested", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [], otherCharges: [] }] };
+    orderHistory = [];
+    listed = [];
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    fireEvent.click(await screen.findByRole("link", { name: "All orders" }));
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(location.pathname).toBe("/orders");
+  });
+});
+
+describe("the way from the import preview to the orders", () => {
+  it("leaves the upload and opens the list", async () => {
+    listed = [];
+    await open();
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [new File(["x"], "orders.csv")] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Imported orders" }));
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(location.pathname).toBe("/orders");
   });
 });
