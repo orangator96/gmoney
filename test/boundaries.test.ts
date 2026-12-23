@@ -71,6 +71,7 @@ const NOT_ABOUT_A_TRANSACTION = `
 /** These are on a row, record or proposal that history does read, and are left out for the reason given. */
 const LEFT_OUT: Record<string, string> = {
   "proposal.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
+  "bank_balance.deleted_with_account": "bookkeeping of a deleted account, read only by Undo",
   "record.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
   "proposal.category_moved": "the category's own history already says it",
   "proposal.payee_released": "housekeeping on a proposal that was already closed",

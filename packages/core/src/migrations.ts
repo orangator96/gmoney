@@ -676,4 +676,22 @@ CREATE TABLE retail_entries (
 );
 CREATE INDEX idx_retail_entries_order ON retail_entries(retailer, order_ref);`,
   },
+  {
+    version: 25,
+    // Every balance the bank has reported, for finding when an account went off (docs/specs/2026-12-23-reconcile). Only
+    // the latest was kept until now, so that is all there is to start from.
+    sql: `CREATE TABLE bank_balances (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  date TEXT NOT NULL,
+  balance INTEGER NOT NULL,
+  observed_at TEXT NOT NULL,
+  seen_at TEXT NOT NULL,
+  batch_id TEXT REFERENCES import_batches(id),
+  UNIQUE (account_id, date, balance)
+);
+INSERT INTO bank_balances (id, account_id, date, balance, observed_at, seen_at)
+  SELECT lower(hex(randomblob(16))), id, bank_balance_date, bank_balance, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM accounts WHERE bank_balance IS NOT NULL AND bank_balance_date IS NOT NULL;`,
+  },
 ];

@@ -42,6 +42,11 @@ interface change.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
+**The bank's balances** (`bank-balances.ts`)
+- `bank_balances` keeps every balance a bank or file reported, by the balance's own date; `accounts.bank_balance` is only
+  the latest. It is the bank's record, so it is written directly: undo leaves it alone, and `bankBalances` (which readers
+  use) skips rows of an undone batch. Deleting an account deletes its rows through `deleteRow`.
+
 **Rows**
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
   `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.
