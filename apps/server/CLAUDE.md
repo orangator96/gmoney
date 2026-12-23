@@ -85,5 +85,7 @@ yet needs the same two fields as this run's yes (409 `consent_required`, `consen
 also gives the rows a history test would have and the without-a-model figures; a run's `GET` lists its misses in words.
 `POST /api/transactions/:id/ask-guess` (member) asks about one row, changes nothing and records only the call.
 
-**`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
+**`/mcp`** is off (404) until switched on. `mcpEnabled(users)` (`auth/assistants.ts`) is the only place that decides, on every request:
+`GMONEY_MCP=0` wins, then the stored switch (`GET`/`PUT /api/auth/assistants`; `PUT` is the server owner's), and before anyone has
+used it `GMONEY_MCP=1`. Off revokes no token. `GET` works out what an assistant reads from its tools' data classes. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.
