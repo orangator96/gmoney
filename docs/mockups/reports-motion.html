@@ -17,6 +17,7 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}button:focus-visible,i
 #player.off #play,#player.off .seg{display:none!important}.seg [aria-pressed=true],.seg [aria-selected=true]{background:var(--acc);color:var(--inv);font-weight:600}
 .card{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px}
 #player{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:8px 12px}
+.ctl{display:flex;gap:8px;align-items:center}#spd{width:48px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600;font-size:14px}#player.off #spd{display:none}
 #play{width:44px;height:44px;border:0;border-radius:50%;background:var(--acc);color:var(--inv);display:grid;place-items:center;flex:none}
 .sl{flex:1 1 200px}.sl input{width:100%;height:24px;margin:0;accent-color:var(--acc);display:block}.sl div{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:var(--mut)}.sl b{color:var(--ink)}
 #pick,#cust{display:flex;gap:8px;flex-wrap:wrap}#pick label{flex:1 1 130px;font-size:12px;font-weight:600;color:var(--mut);line-height:18px}#cust{flex:1 1 100%}select,input[type=date]{display:block;width:100%;height:44px;font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 8px;margin:0}@media(min-width:800px){#pick label{flex:0 1 170px}#cust{flex:0 0 348px;flex-wrap:nowrap}}
@@ -39,7 +40,7 @@ svg{display:block;width:100%;overflow:visible;font-family:inherit}svg text{fill:
 <header><h1>Reports</h1><span>Made-up numbers</span></header>
 <div class="seg" role="tablist" id="tabs"><button role="tab" data-v="io">In and out</button><button role="tab" data-v="fl">Money flow</button><button role="tab" data-v="ch">What changed</button><button role="tab" data-v="yrw">Year in review</button></div>
 <div id="pick"><label>Dates<select id="dates"><option value="tm">This month</option><option value="lm">Last month</option><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="ty">This year</option><option value="c">From and to</option></select></label><label>By<select id="by"><option value="auto">Automatic</option><option value="1">Day</option><option value="7">Week</option><option value="14">2 weeks</option><option value="m">Month</option><option value="q">Quarter</option></select></label><span id="cust" hidden><label>From<input type="date" id="from" min="2026-01-01" max="2026-12-23" value="2026-10-12"></label><label>To<input type="date" id="to" min="2026-01-01" max="2026-12-23" value="2026-11-20"></label></span></div>
-<div id="player" class="card"><button id="play" aria-label="Play"></button><div class="sl"><input id="m" type="range" min="0" max="1" step="any" value="1" aria-label="Position in the dates"><div id="ml"></div></div><div class="seg" id="mode"><button data-m="add">Adding up</button><button data-m="one">One at a time</button></div></div>
+<div id="player" class="card"><button id="play" aria-label="Play"></button><div class="sl"><input id="m" type="range" min="0" max="1" step="any" value="1" aria-label="Position in the dates"><div id="ml"></div></div><div class="ctl"><div class="seg" id="mode"><button data-m="add">Adding up</button><button data-m="one">One at a time</button></div><button id="spd" title="Speed"></button></div></div>
 <button id="crumb" hidden></button>
 <section id="io"><div class="card"><div class="figs" id="f1"></div><svg id="bars" height="230" role="img" aria-label="Money by month" style="margin-top:12px"></svg></div>
 <div class="card"><svg id="ring" viewBox="0 0 300 300" role="img" aria-label="Money out by category" style="max-width:300px;margin:auto"></svg><div id="list" style="margin-top:8px"></div></div></section>
@@ -151,13 +152,15 @@ for(const n of['ring','list']){$(n).onclick=e=>{const i=e.target.closest('[data-
 $('bars').onclick=e=>{const g=e.target.closest('[data-k]');if(g){stop();S.p=+g.dataset.k+.001;S.mode='one';sync();move()}};
 // ---- player: one clock, one position. The slider and every chart read the same number on each frame.
 const I={play:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',stop:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'};
-const M=$('m');
+const M=$('m'),SP=[1,2,4,.5];let speed=1;try{const v=+localStorage.getItem('speed');if(SP.includes(v))speed=v}catch{}
+const spd=()=>{const t=speed==.5?'½×':speed+'×';$('spd').textContent=t;$('spd').setAttribute('aria-label','Speed, '+t)};spd();
+$('spd').onclick=()=>{speed=SP[(SP.indexOf(speed)+1)%4];try{localStorage.setItem('speed',speed)}catch{}spd()};
 function sync(){M.max=R.n;M.value=S.p;$('play').innerHTML=S.play?I.stop:I.play;$('play').setAttribute('aria-label',S.play?'Pause':'Play');document.body.classList.toggle('playing',S.play);$('player').classList.toggle('off',R.n<2);
  for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m==S.mode)}
 function stop(){cancelAnimationFrame(raf);if(S.play){S.play=false;sync()}}
 const secs=()=>Math.max(6,Math.min(16,R.n*(S.mode=='one'?1.1:.9)));
 function run(){let last=performance.now(),hold=0;const f=n=>{if(!S.play)return;const dt=Math.min(.1,(n-last)/1000);last=n;
-  if(still){hold+=dt;if(hold>1){hold=0;S.p=Math.min(R.n,Math.floor(S.p+1e-6)+1)}}else S.p=Math.min(R.n,S.p+dt*R.n/secs());
+  if(still){hold+=dt*speed;if(hold>1){hold=0;S.p=Math.min(R.n,Math.floor(S.p+1e-6)+1)}}else S.p=Math.min(R.n,S.p+dt*speed*R.n/secs());
   M.value=S.p;cur=goal();draw();if(S.p>=R.n)stop();else raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)}
 // At rest the numbers are always whole intervals, never a point in between
 function settle(){const one=S.mode=='one';S.p=one?Math.min(R.n-1,Math.floor(S.p)+(S.p%1>.675?1:0))+.001:Math.max(1,Math.round(S.p));sync();move(300)}
@@ -180,7 +183,7 @@ const Y=[['Your 2026, in five pictures',null,'I kept the receipts.','<img alt="G
 ['You kept',TI-TO,`${Math.round((TI-TO)/TI*100)}% of the ${usd(TI)} that came in.`,mini(IN.map((v,k)=>v-MT[k]))],
 [`${FULL[hiM]} was the big one`,MT[hiM],`Shopping and travel were ${usd(C[2][1][hiM]+C[3][1][hiM])} of it.`,mini(MT,hiM,'#e7b45a')],
 ['You spent on travel',TR,'Your biggest trip was in July.',mini(C[3][1],6,'#e7b45a')],
-['Food came to',FD,`About ${usd(FD/12)} a month, and it barely moved.`,mini(C[1][1],null,'#e7b45a')]];
+['Food came to',FD,`About ${usd(FD/12)} a month.`,mini(C[1][1],null,'#e7b45a')]];
 let yi=0;function year(){const y=Y[yi];$('yr').innerHTML=`<div class="pg">${Y.map((_,i)=>`<i class="${i<=yi?'d':''}"></i>`).join('')}</div><h2>${y[0]}</h2>${y[1]!=null?'<div class="n" id="yn"></div>':''}<p>${y[2]}</p><div class="g">${y[3]}</div><div class="nav"><button data-y="-1" ${yi?'':'style="visibility:hidden"'}>Back</button><button data-y="1">${yi<Y.length-1?'Next':'Start again'}</button></div>`;
  const rs=[...$('yr').querySelectorAll('.g rect')].map(r=>[r,+r.getAttribute('height')]);anim(900,t=>{if(y[1]!=null)$('yn').textContent=usd(y[1]*t);rs.forEach(([r,h],i)=>{const p=Math.max(0,Math.min(1,t*1.6-i*.05));r.setAttribute('height',h*p);r.setAttribute('y',100-h*p)})})}
 $('yr').onclick=e=>{const b=e.target.closest('[data-y]');yi=(yi+(b?+b.dataset.y:1)+Y.length)%Y.length;year()};

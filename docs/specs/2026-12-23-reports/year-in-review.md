@@ -11,7 +11,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026 from the worki
   2. *You kept* in minus out, and its share of what came in. Below zero: *You spent more than came in*, without a share when nothing came in.
   3. *(Month) was the big one:* the month with the most money out, and its two categories furthest above their own monthly average.
   4. *You spent on (category):* among top categories with at least 3% of money out, the one with the largest part of its year in a single month, if that is 25% or more; it names the month.
-  5. *(Category) came to:* among those with at least 5%, the one whose months differ least (highest minus lowest, over the average), not the one on card 4, with its average a month.
+  5. *(Category) came to:* the second-largest top category of the year (the third when card 4 has that one), with its average a month. The largest is usually the home, which surprises nobody.
 - Averages count the months with any counted row, the current one by its days as in [ring.md](ring.md). Uncategorized and tracking accounts are never the subject of a card. On a tie, the larger amount wins, then the person's order.
 - A number opens its transactions, as elsewhere. Nothing is shared or exported. It can't be pinned.
 - Glen's lines are short and never judge spending (`docs/brand/README.md`).

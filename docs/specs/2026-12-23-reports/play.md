@@ -13,17 +13,19 @@ look differs, the boards are right.
 
 ## Play
 
-On In and out (inside a category and on the large ring too) and Money flow: a play button, a bar to drag, and *Adding up* or *One at a time*. Not on tiles or What changed.
+On In and out (inside a category and on the large ring too) and Money flow: a play button, a bar to drag, *Adding up* or *One at a time*, and the speed. Not on tiles or What changed.
 
-- **It plays the report's own dates**, whatever they are, up to today, step by step through the interval drawn. A range with fewer than 4 intervals plays by day; a single day has no player. For playing by day the page asks for the report once more with `by=day`, and
+- **It plays the report's own dates**, whatever they are, up to today, step by step through the interval drawn (on Money flow, which has no "By", Automatic's). A range with fewer than 4 intervals up to today plays by day; a single day has no player. For playing by day the page asks for the report once more with `by=day`, and
   the bars are days while it plays. At more than 62 days it plays by week.
-- **Smooth:** one position moves at a constant speed from start to end, and the bar and every chart read it on each frame. The length is 0.9 seconds a step (1.1 one at a time), at least 6 and at most 16 seconds.
+- **Smooth:** one position moves at a constant speed from start to end, and the bar and every chart read it on each frame. The length is 0.9 seconds a step (1.1 one at a time), at least 6 and at most 16 seconds, at normal speed.
   - *Adding up:* the finished intervals and the matching part of the next one. Its bars fill from pale to solid.
   - *One at a time:* each interval holds for a third of its time, then glides into the next. The others' bars are pale.
+- **Speed:** one small button that reads "1×" and steps through 1×, 2×, 4× and ½× on each click. It works while playing, without a jump, and is remembered on this device. Its name is "Speed, 1×". With reduced motion it changes how long each interval stays.
 - **Dragging** follows the finger with a short glide. On letting go, on pause and when switching between the two, it settles on the nearest whole interval.
 - The label under the bar names the days shown: "to Aug 31", or "Aug 1–31". At the end the report is back as it was, and pressing play starts over.
 - **Steady:** while playing, the scale is that of the largest moment, and the order, colors and what is in "Other" are those of the whole range. The ring is a gray circle when nothing was spent.
-- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal.
+- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal. A payer below zero stays on the right as "…, returned", as in
+  [money-flow.md](money-flow.md).
 - In Money flow small light dots run along the streams while it plays, and stop with it.
 - Clicking a bar still shows that interval's list; the player doesn't change that. The position isn't in the address. Changing the dates ends playing.
 - It plays from the report it already has: `periods` on every line and payee ([ring.md](ring.md)). No requests while it moves.
@@ -35,4 +37,5 @@ On In and out (inside a category and on the large ring too) and Money flow: a pl
 
 1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.
 2. Settling, for both ways of playing. Which step is used: 1, 2, 10, 62 and 63 days, 3 and 4 months, a range that ends after today.
-3. The two sides of Money flow are equal at 50 positions of generated data with refunds.
+3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment.
+4. Changing the speed keeps the position.
