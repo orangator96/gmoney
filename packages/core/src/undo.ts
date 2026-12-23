@@ -1,7 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
-import { hasHistoryRecord } from "./history-records.ts";
+import { hasHistoryRecord, notUndone } from "./history-records.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -162,6 +162,13 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
         }
       }
     }
+  }
+  // Bringing back a row (undoing a merge, say) whose import was undone since would leave it with no source.
+  for (const id of deletedHere) {
+    const t = q.get(db, "SELECT manual, deleted FROM transactions WHERE id = ?", id);
+    if (!t || t.deleted || t.manual) continue;
+    const records = (where: string) => q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND ${where}`, id);
+    if (records("1") && !records(notUndone("imported_records"))) changed.add(id);
   }
   if (changed.size) throw new UndoConflictError([...changed]);
   if (reversible === 0) throw new CommandError("Nothing to undo");

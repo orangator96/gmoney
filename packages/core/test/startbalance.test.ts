@@ -228,7 +228,8 @@ describe("starting balance", () => {
     L.execute({ type: "unmatch", recordId: record });
     expect(posted()).toBe(BANK);
     L.execute({ type: "undoBatch", batchId: second });
-    expect(rest()).toHaveLength(3);
+    // The third row had no import behind it once the batch was gone, and importing again would have doubled it.
+    expect(rest()).toHaveLength(2);
     expect(posted()).toBe(BANK);
   });
 
@@ -255,7 +256,7 @@ describe("starting balance", () => {
       const f = file();
       sync();
       expect(posted()).toBe(BANK);
-      expect(undo(f.batchId).kept).toBe(1);
+      expect(undo(f.batchId).kept).toBe(0); // counts only rows the user edited
       expect(rest().map((t) => t.amount).sort()).toEqual([-4200, -700].sort());
       expect(posted()).toBe(BANK);
       sync();

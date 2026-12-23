@@ -1,3 +1,4 @@
+import { undoImport } from "./import-undo.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
@@ -5,7 +6,7 @@ import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreRe
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
-import { linkTransfer, TRANSFER_SIDE_ADDED } from "./transfers.ts";
+import { linkTransfer, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
 import { undoAction } from "./undo.ts";
@@ -674,9 +675,8 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
 }
 
 /**
- * Revert everything a batch did, newest first, except what the user has since made their own. A bank import keeps the
- * rows they edited and the rows another import also reported; a history import keeps them whole (history-import.ts,
- * keptByUndo).
+ * Revert everything a batch did, newest first, except what the user has since made their own. A history import keeps
+ * those rows whole (history-import.ts, keptByUndo); a bank or file import has its own undo (import-undo.ts).
  */
 function undoBatch(ledger: Ledger, batchId: string) {
   const db = ledger.db;
@@ -687,6 +687,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
   const fromStore = String(batch.source).startsWith("retail:");
   const history = isHistorySource(batch.source);
+  if (!history && !fromStore) return undoImport(ledger, batchId, events);
   const isKept = history ? keptByUndo(db, batch, events) : null;
   // Read before the records go, so accounts where the batch only matched rows are put right too.
   const accounts = q
@@ -695,23 +696,6 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const openedHere = history
     ? q.all(db, "SELECT id, account_id FROM transactions WHERE created_batch_id = ? AND is_starting_balance = 1 AND deleted = 0", batchId)
     : [];
-  // Rows this bank import created that another one has reported since: taking them away would lose them, because that
-  // source takes them for imported already.
-  const reportedElsewhere = new Set(
-    history
-      ? []
-      : q
-          .all(
-            db,
-            `SELECT t.id FROM transactions t JOIN imported_records r ON r.transaction_id = t.id
-               LEFT JOIN import_batches b ON b.id = r.batch_id
-              WHERE t.created_batch_id = ? AND t.deleted = 0 AND r.batch_id IS NOT ? AND r.gone = 0
-                AND r.source NOT LIKE 'history:%' AND COALESCE(b.undone, 0) = 0`,
-            batchId,
-            batchId,
-          )
-          .map((t) => t.id as string),
-  );
   let reverted = 0;
   const keptTx = new Set<string>();
   const removedTx: string[] = [];
@@ -737,7 +721,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
       }
     } else if (u.table === "transactions") {
       const cur = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
-      if (cur?.user_touched || reportedElsewhere.has(u.id)) {
+      if (cur?.user_touched) {
         keptTx.add(u.id);
         continue;
       }
@@ -893,27 +877,4 @@ function declineTransfer(ledger: Ledger, t: Row, clicked: boolean) {
   }
   // Only the row the user answered on counts as touched; the others keep following the bank's descriptions.
   ledger.updateRow("transactions", t.id, { transfer_state: "declined", ...(clicked ? { user_touched: 1 } : {}) }, "transfer.declined");
-}
-
-/**
- * A transaction is gone (undone or merged away): its transfer's other side goes back to waiting for a match,
- * and open suggestions that involve it close.
- */
-function retireLinks(ledger: Ledger, id: string) {
-  const db = ledger.db;
-  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-  if (!t) return;
-  // Find the other side from both ends: an undo may already have cleared this row's own link
-  // (when the link was made in the same batch) while a kept, user-edited row still points here.
-  for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
-    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
-  }
-  if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
-  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
-    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
-    const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
-    if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
-      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
-    }
-  }
 }

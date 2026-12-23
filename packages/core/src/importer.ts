@@ -1,6 +1,6 @@
 import { hasOrderSuggestion, releaseTransaction } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
-import { q, type Row } from "./db.ts";
+import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
 import { categorize } from "./categorize.ts";
@@ -10,7 +10,7 @@ import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
-import { adjustStartingBalance, ensureStartingBalance, hasUndoneRows, recomputeStartingBalance } from "./starting-balance.ts";
+import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
@@ -31,6 +31,8 @@ interface Ctx {
   /** transactions whose bank facts changed in this batch: re-check them for transfers */
   changed: Set<string>;
   /** per-merchant memory of whether pending amounts change when they post */
+  /** Accounts where an undone row or record is in use again, so the starting balance is worked out afresh. */
+  broughtBack: Set<string>;
   behavior: Map<string, { same: number; changed: number }>;
   /** the similar-rows guesser, built the first time a row needs it and kept for the batch */
   similar?: SimilarModel;
@@ -77,7 +79,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     () => {
       q.run(ledger.db, "INSERT INTO import_batches (id, source, started_at) VALUES (?, ?, ?)", batchId, opts.source, ledger.now());
       ledger.appendEvent("batch.started", "import_batches", batchId, { source: opts.source, ...(opts.label ? { file_name: opts.label } : {}), ...(opts.startedBy ? { started_by: opts.startedBy } : {}) });
-      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map() };
+      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map(), broughtBack: new Set() };
 
       for (const acct of opts.accounts) {
         if (!ledger.getAccount(acct.accountId)) throw new Error(`unknown account ${acct.accountId}`);
@@ -106,8 +108,8 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
           if (rows.length || (!hasHistory && balanceInWindow)) ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
         }
-        // Rows an undone import took away may be back: they take their old place in the starting balance.
-        if (hasUndoneRows(ledger.db, acct.accountId)) recomputeStartingBalance(ledger, acct.accountId);
+        // Rows an undone import took away are back: they take their old place in the starting balance.
+        if (ctx.broughtBack.has(acct.accountId)) recomputeStartingBalance(ledger, acct.accountId);
       }
 
       pairTransfers(ledger, batchId, [...ctx.newTx, ...ctx.changed], summary);
@@ -139,11 +141,12 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map() };
+      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map(), broughtBack: new Set() };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
-        if (!rec) continue;
+        // A record whose import was undone has nothing to reread: its row is hidden, or belongs to another source now.
+        if (!rec || isUndone(ledger.db, rec)) continue;
         summary.received++;
         const occKey = `${rec.account_id}|${row.date}|${row.amount}|${descriptionKey(row.description)}`;
         const occ = (occurrences.get(occKey) ?? 0) + 1;
@@ -169,7 +172,8 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   // A. Seen before under the same external id: refresh it and pass bank changes through.
   if (row.externalId) {
     const rec = q.get(db, "SELECT * FROM imported_records WHERE source = ? AND external_id = ?", source, row.externalId);
-    if (rec) {
+    // A record whose import was undone doesn't mean "already imported".
+    if (rec && !isUndone(db, rec)) {
       ctx.seenRecords.add(rec.id);
       refreshRecord(ctx, rec, row);
       return;
@@ -208,8 +212,21 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     return;
   }
 
-  // D. A new transaction.
-  const txId = createTransaction(ctx, accountId, row, key);
+  // D. A row an undone import left behind: the same one comes back.
+  const own = ownUndone(ctx, accountId, row.externalId, fingerprint);
+  const ownRow = own?.transaction_id ? q.get(db, "SELECT * FROM transactions WHERE id = ? AND account_id = ?", own.transaction_id, accountId) : undefined;
+  // Still there, kept by another source, and nothing else matched: this is that row, corrected since.
+  if (ownRow && !ownRow.deleted && !ctx.matchedTx.has(ownRow.id)) {
+    ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
+    ctx.matchedTx.add(ownRow.id);
+    applyBankUpdate(ctx, ownRow, row);
+    ctx.summary.autoMatched++;
+    return;
+  }
+  const back = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) ? ownRow.id : hiddenRow(ctx, accountId, row, key);
+
+  // E. A new transaction.
+  const txId = createTransaction(ctx, accountId, row, key, back);
   const recId = insertRecord(ctx, accountId, row, fingerprint, txId, "new", null);
   ctx.seenRecords.add(recId);
   ctx.matchedTx.add(txId);
@@ -431,15 +448,46 @@ function payeeSimilarity(ctx: Ctx, tx: Row, key: string): number {
   return p ? similarity(descriptionKey(p.name), key) : 0;
 }
 
+function isUndone(db: Db, rec: Row): boolean {
+  return !!rec.gone && !!q.get(db, "SELECT 1 FROM import_batches WHERE id = ? AND undone = 1", rec.batch_id);
+}
+
+/** This source's record of the row from an import that was undone: by its id, else by what it looks like. */
+function ownUndone(ctx: Ctx, accountId: string, externalId: string | null, fingerprint: string, txId?: string): Row | undefined {
+  const db = ctx.ledger.db;
+  const recs = externalId
+    ? q.all(db, "SELECT * FROM imported_records WHERE source = ? AND external_id = ?", ctx.source, externalId)
+    : q.all(db, "SELECT * FROM imported_records WHERE source = ? AND account_id = ? AND fingerprint = ? AND external_id IS NULL", ctx.source, accountId, fingerprint);
+  return recs.find((r) => isUndone(db, r) && !ctx.seenRecords.has(r.id) && (externalId || !txId || r.transaction_id === txId));
+}
+
+/** The best hidden row that an undone import reported and this one probably is, matched as across sources. */
+function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): string | undefined {
+  const rows = q.all(
+    ctx.ledger.db,
+    `SELECT * FROM transactions t WHERE account_id = ? AND deleted = 1 AND is_starting_balance = 0 AND amount = ? AND date BETWEEN ? AND ?
+       AND EXISTS (SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id AND b.undone = 1
+                    WHERE r.transaction_id = t.id AND r.gone = 1 AND r.source NOT LIKE 'history:%')`,
+    accountId,
+    row.amount,
+    shift(row.date, -MATCH.windowCrossSource),
+    shift(row.date, MATCH.windowCrossSource),
+  );
+  let best: { id: string; score: number } | undefined;
+  for (const tx of rows) {
+    if (ctx.matchedTx.has(tx.id)) continue;
+    const sim = Math.max(similarity(descriptionKey(tx.bank_description ?? ""), key), payeeSimilarity(ctx, tx, key));
+    const score = 0.8 + 0.2 * sim - 0.03 * Math.abs(dayDiff(tx.date, row.date));
+    if (score >= MATCH.autoScore && (!best || score > best.score)) best = { id: tx.id, score };
+  }
+  return best?.id;
+}
+
 function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: string, txId: string, kind: string, score: number | null): string {
-  const id = ctx.ledger.id();
+  const old = ownUndone(ctx, accountId, row.externalId, fingerprint, txId);
+  const id = (old?.id as string | undefined) ?? ctx.ledger.id();
   const now = ctx.ledger.now();
-  ctx.ledger.insertRow(
-    "imported_records",
-    {
-      id,
-      source: ctx.source,
-      external_id: row.externalId,
+  const facts: Row = {
       account_id: accountId,
       fingerprint,
       date: row.date,
@@ -451,14 +499,17 @@ function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: s
       match_kind: kind,
       match_score: score == null ? null : round(score),
       batch_id: ctx.batchId,
-      first_seen_at: now,
       last_seen_at: now,
       source_category: row.category?.text ?? null,
       category_key: row.category?.key ?? null,
-    },
-    "record.created",
-    { transactionId: txId, matchKind: kind },
-  );
+  };
+  if (old) {
+    // A source id is recorded once, so its undone record is the one to use again.
+    ctx.ledger.updateRow("imported_records", id, { ...facts, gone: 0 }, "record.reimported");
+    ctx.broughtBack.add(accountId);
+  } else {
+    ctx.ledger.insertRow("imported_records", { id, source: ctx.source, external_id: row.externalId, ...facts, first_seen_at: now }, "record.created", { transactionId: txId, matchKind: kind });
+  }
   return id;
 }
 
@@ -584,9 +635,9 @@ function accountType(ctx: Ctx, accountId: string): string | null {
   return (q.get(ctx.ledger.db, "SELECT type FROM accounts WHERE id = ?", accountId)?.type as string) ?? null;
 }
 
-function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: string): string {
+function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: string, back?: string): string {
   const { ledger } = ctx;
-  const id = ledger.id();
+  const id = back ?? ledger.id();
   const transferLike = readsLikeTransfer(row.description, row.amount, accountType(ctx, accountId));
   const alias = batchPayeeLookup(ctx).find({ description: row.description, date: row.date, amount: row.amount });
   const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split }, batchSimilar(ctx));
@@ -595,44 +646,54 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   if (resolved?.created && !guess.payee) ctx.newPayees.set(payeeId, id);
   const category = transferLike && guess.source !== "rule" ? null : guess.categoryId;
   const now = ledger.now();
-  ledger.insertRow(
-    "transactions",
-    {
+  const fields: Row = {
+    account_id: accountId,
+    date: row.date,
+    amount: row.amount,
+    bank_description: row.description,
+    pending: row.pending ? 1 : 0,
+    payee_id: payeeId,
+    category_id: category,
+    category_source: category ? guess.source : null,
+    category_confidence: category ? guess.confidence : null,
+    cleared: row.pending ? "uncleared" : "cleared",
+    transfer_like: transferLike ? 1 : 0,
+    created_batch_id: ctx.batchId,
+  };
+  if (back) {
+    // The row as a new one would be, under its old id: nothing of its earlier links or review stays.
+    ledger.updateRow(
+      "transactions",
       id,
-      account_id: accountId,
-      date: row.date,
-      amount: row.amount,
-      bank_description: row.description,
-      pending: row.pending ? 1 : 0,
-      payee_id: payeeId,
-      category_id: category,
-      category_source: category ? guess.source : null,
-      category_confidence: category ? guess.confidence : null,
-      cleared: row.pending ? "uncleared" : "cleared",
-      transfer_like: transferLike ? 1 : 0,
-      created_batch_id: ctx.batchId,
-      created_at: now,
-      updated_at: now,
-    },
-    "transaction.imported",
-    {
-      accountId,
-      amount: row.amount,
-      date: row.date,
-      description: row.description,
-      pending: row.pending ? 1 : 0,
-      payee_id: payeeId,
-      payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
-      category_id: category,
-      category_source: category ? guess.source : null,
-      category_confidence: category ? guess.confidence : null,
-      rule_id: guess.ruleId && (guess.payee || guess.source === "rule") ? guess.ruleId : null,
-      ...(category && guess.source === "similar" ? { similar_count: guess.similarCount } : {}),
-    },
-  );
+      { ...fields, deleted: 0, approved: 0, manual: 0, transfer_peer_id: null, transfer_state: "none", needs_review: null, bank_conflict: null, changed_by_bank: 0 },
+      "transaction.reimported",
+    );
+    ctx.broughtBack.add(accountId);
+  } else {
+  ledger.insertRow(
+      "transactions",
+      { id, ...fields, created_at: now, updated_at: now },
+      "transaction.imported",
+      {
+        accountId,
+        amount: row.amount,
+        date: row.date,
+        description: row.description,
+        pending: row.pending ? 1 : 0,
+        payee_id: payeeId,
+        payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
+        category_id: category,
+        category_source: category ? guess.source : null,
+        category_confidence: category ? guess.confidence : null,
+        rule_id: guess.ruleId && (guess.payee || guess.source === "rule") ? guess.ruleId : null,
+        ...(category && guess.source === "similar" ? { similar_count: guess.similarCount } : {}),
+      },
+    );
+  }
   ctx.newTx.push(id);
   ctx.summary.created++;
-  if (!row.pending) adjustStartingBalance(ctx.ledger, accountId, row.date, row.amount);
+  // A row brought back is counted when the account is worked out afresh.
+  if (!row.pending && !back) adjustStartingBalance(ctx.ledger, accountId, row.date, row.amount);
   return id;
 }
 

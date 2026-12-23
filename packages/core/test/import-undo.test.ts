@@ -1,0 +1,198 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { Ledger, openDb, type ImportTx } from "../src/index.ts";
+
+const BANK = -50000;
+let L: Ledger;
+let card: string;
+let checking: string;
+
+type R = [id: string, date: string, amount: number, description: string];
+const GROCER: R = ["g", "2026-12-01", -4200, "GROCER"];
+const CAFE: R = ["c", "2026-12-05", -700, "CAFE"];
+const PAYMENT: R = ["p", "2026-12-03", 9000, "PAYMENT THANK YOU"];
+const PINE: R = ["m", "2026-11-20", -1500, "PINE MARKET"];
+
+const rows = (source: string, list: R[]): ImportTx[] => list.map(([id, date, amount, description]) => ({ externalId: source.includes("csv") ? null : `${source}${id}`, date, amount, description, pending: false }));
+/** Import into the card; `test:bank` also says what the balance is. */
+const imp = (source: string, list: R[], accountId = card) =>
+  L.importBatch({
+    source,
+    accounts: [{ accountId, transactions: rows(source, list), ...(source === "test:bank" && accountId === card ? { window: { start: "2026-11-27", end: "2026-12-15" }, balance: BANK, balanceDate: "2026-12-15" } : {}) }],
+  }).batchId;
+const sync = (...list: R[]) => imp("test:bank", list.length ? list : [CAFE]);
+const file = (...list: R[]) => imp("file:ofx:a", list.length ? list : [GROCER]);
+const undo = (batchId: string) => L.execute({ type: "undoBatch", batchId }).result as { kept: number };
+const posted = () => (L.listAccounts() as any[]).find((a) => a.id === card).posted_balance as number;
+const rest = () => L.listTransactions({ accountId: card }).filter((t) => !t.is_starting_balance);
+const grocers = () => rest().filter((t) => t.bank_description === "GROCER");
+
+function setup() {
+  L = new Ledger(openDb(":memory:"));
+  card = (L.execute({ type: "createAccount", name: "Harbor Card", accountType: "credit" }).result as any).id;
+  checking = (L.execute({ type: "createAccount", name: "Everyday", accountType: "checking" }).result as any).id;
+}
+beforeEach(setup);
+
+describe("undoing a bank or file import", () => {
+  it.each([
+    ["a changed amount", ["g", "2026-12-01", -4500, "GROCER"] as R, BANK - 300],
+    ["a changed date", ["g", "2026-12-02", -4200, "GROCER"] as R, BANK],
+  ])("keeps one row when it is imported again and then corrected: %s", (_, corrected, total) => {
+    const f = file();
+    sync();
+    undo(f);
+    file();
+    file(corrected);
+    expect(grocers()).toHaveLength(1);
+    expect(posted()).toBe(total);
+  });
+
+  it.each(["file first", "bank first"])("leaves no row behind when both imports that report it are undone, %s", (order) => {
+    const f = file();
+    const s = sync(GROCER);
+    for (const b of order === "file first" ? [f, s] : [s, f]) undo(b);
+    expect(rest()).toHaveLength(0);
+    expect(posted()).toBe(0);
+    sync(GROCER);
+    expect(grocers()).toHaveLength(1);
+    file();
+    expect(grocers()).toHaveLength(1);
+    expect(posted()).toBe(BANK);
+  });
+
+  it("gives a row split off the undone one its place in the starting balance", () => {
+    const f = file();
+    const s = sync(GROCER, CAFE);
+    const record = L.transactionDetail(grocers()[0].id)!.records.find((r) => r.source === "test:bank")!;
+    L.execute({ type: "unmatch", recordId: record.id });
+    undo(f);
+    expect(grocers()).toHaveLength(1);
+    expect(posted()).toBe(BANK);
+    file();
+    expect(posted()).toBe(BANK);
+    void s;
+  });
+
+  it("keeps an edited row, and importing again doesn't add a second", () => {
+    const f = file();
+    sync();
+    const g = grocers()[0];
+    L.execute({ type: "setMemo", id: g.id, version: g.version, memo: "kept" });
+    expect(undo(f).kept).toBe(1);
+    expect(posted()).toBe(BANK);
+    file();
+    expect(grocers()).toHaveLength(1);
+    expect(posted()).toBe(BANK);
+  });
+
+  it("counts a row that was undone before the bank's first balance as new money when it returns", () => {
+    undo(file());
+    sync();
+    expect(posted()).toBe(BANK);
+    file();
+    expect(posted()).toBe(BANK - 4200);
+  });
+
+  it("takes a corrected amount after another source brought the row back and was undone", () => {
+    const f = file();
+    sync();
+    undo(f);
+    const other = imp("file:csv:b", [GROCER]);
+    expect(posted()).toBe(BANK);
+    undo(other);
+    file(["g", "2026-12-01", -4500, "GROCER"]);
+    expect(grocers()).toHaveLength(1);
+    expect(posted()).toBe(BANK - 300);
+  });
+
+  it("unlocks a hand-typed row whose match was undone", () => {
+    L.execute({ type: "addTransaction", accountId: card, date: "2026-12-01", amount: -4200, payee: "Grocer" });
+    undo(file());
+    const t = rest()[0];
+    expect(t.hand_entered).toBe(true);
+    L.execute({ type: "editManualTransaction", id: t.id, version: t.version, amount: -4300 });
+    L.execute({ type: "deleteManualTransaction", id: t.id, version: rest()[0].version });
+    expect(rest()).toHaveLength(0);
+  });
+
+  it("refuses to undo a merge once the merged row's import is undone", () => {
+    sync(GROCER);
+    const f = imp("file:csv:b", [["x", "2026-11-25", -4200, "GROCER STORE 12"]]);
+    const copy = rest().find((t) => t.date === "2026-11-25")!;
+    const first = grocers()[0];
+    L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, created_at) VALUES ('d1', 'duplicate', ?, ?, 0.8, '2026-12-12')").run(copy.id, first.id);
+    const merge = L.execute({ type: "acceptSuggestion", suggestionId: "d1" });
+    undo(f);
+    expect(() => L.execute({ type: "undoAction", actionId: merge.actionId })).toThrow(/changed/i);
+    expect(rest()).toHaveLength(1);
+  });
+
+  it("holds through random mixes of import, undo, import again and split", () => {
+    let seed = 1;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const all = [GROCER, CAFE, PAYMENT, PINE];
+    const bad: string[] = [];
+    for (let n = 0; n < 250 && !bad.length; n++) {
+      setup();
+      seed = n * 7919 + 13;
+      for (let i = 0; i < 5; i++) rnd();
+      imp("test:chk", [["k", "2026-12-03", -9000, "PAYMENT TO HARBOR CARD"]], checking);
+      const live: { id: string; source: string; list: R[] }[] = [];
+      const log: string[] = [];
+      let split = false;
+      const shape = () => JSON.stringify(rest().map((t) => `${t.date} ${t.amount} ${t.bank_description}`).sort());
+      const has = (sql: string) => !!L.db.prepare(sql).get();
+      const fail = (what: string) => bad.push(`${what} after ${log.join("; ")}`);
+      const check = () => {
+        if (has("SELECT 1 FROM transactions t WHERE deleted = 0 AND manual = 0 AND is_starting_balance = 0 AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND gone = 0)")) fail("row without record");
+        if (has("SELECT 1 FROM imported_records r JOIN transactions t ON t.id = r.transaction_id WHERE r.gone = 0 AND t.deleted = 1")) fail("record on hidden row");
+        if (has("SELECT 1 FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.deleted = 0 AND (p.deleted = 1 OR p.transfer_peer_id IS NOT t.id)")) fail("half link");
+        if (has("SELECT 1 FROM transactions t WHERE deleted = 0 AND transfer_state = 'suggested' AND NOT EXISTS (SELECT 1 FROM match_suggestions s WHERE status = 'open' AND kind = 'transfer' AND t.id IN (transaction_id, other_transaction_id))")) fail("half suggestion");
+        if (split) return;
+        for (const b of all) {
+          const found = rest().filter((t) => t.bank_description === b[3]).length;
+          const want = live.some((l) => l.list.includes(b)) ? 1 : 0;
+          if (found !== want) fail(`${found} of ${b[3]}, not ${want}`);
+        }
+      };
+      const undoOne = () => {
+        const [u] = live.splice(Math.floor(rnd() * live.length), 1);
+        log.push(`undo ${u.source}`);
+        undo(u.id);
+        return u;
+      };
+      for (let i = 0; i < 7; i++) {
+        const r = rnd();
+        if (r < 0.55 || !live.length) {
+          const source = ["test:bank", "file:ofx:a", "file:csv:b"][Math.floor(rnd() * 3)];
+          const list = source === "test:bank" ? all.slice(0, 3) : all.filter(() => rnd() < 0.7);
+          if (live.some((l) => l.source === source)) continue;
+          log.push(`${source} ${list.map((x) => x[0]).join("")}`);
+          live.push({ id: imp(source, list), source, list });
+        } else if (r < 0.65) {
+          const rec = L.db.prepare("SELECT r.id FROM imported_records r WHERE gone = 0 AND (SELECT COUNT(*) FROM imported_records x WHERE x.transaction_id = r.transaction_id AND x.gone = 0) > 1").get() as { id: string } | undefined;
+          if (!rec) continue;
+          split = true;
+          log.push("split");
+          L.execute({ type: "unmatch", recordId: rec.id });
+        } else {
+          const before = [posted(), shape()];
+          const u = undoOne();
+          check();
+          if (rnd() < 0.6) {
+            log.push(`again ${u.source}`);
+            live.push({ ...u, id: imp(u.source, u.list) });
+            if (!split && (posted() !== before[0] || shape() !== before[1])) fail("undo and again differ");
+          }
+        }
+        check();
+      }
+      while (live.length) {
+        undoOne();
+        check();
+      }
+      if (posted() !== 0) fail(`total ${posted()} with everything undone`);
+    }
+    expect(bad).toEqual([]);
+  }, 60_000);
+});
