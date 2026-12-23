@@ -355,12 +355,6 @@ export class Backups {
         }
         try {
           const e = await copy(from, h.file);
-          // No tables where an earlier backup has data: a file back to its first page, its -wal lost. It could never be
-          // restored, so it isn't a copy. (A household nobody has opened has no tables either, and nothing to lose.)
-          if (!hasSchema(e.path) && (await this.files()).some((f) => f.households.some((x) => x.id === h.id && x.size > ONE_PAGE))) {
-            if (!gone()) missing.push(h.id);
-            continue;
-          }
           entries.push(e);
           households.push({ ...h, size: statSync(e.path).size });
         } catch (e) {
@@ -624,21 +618,9 @@ function hasData(path: string) {
   return existsSync(path) && statSync(path).size > 0;
 }
 
-/** The size of a database with no tables yet. */
-const ONE_PAGE = 4096;
-
 /** Whether this is a gmoney database, not just a valid file. */
 function hasTables(db: Db) {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
-}
-
-function hasSchema(path: string) {
-  const db = openDbRaw(path);
-  try {
-    return hasTables(db);
-  } finally {
-    db.close();
-  }
 }
 
 /** SQLite result codes that say the database can't be read as one: ERROR, IOERR (a bad sector), CORRUPT, CANTOPEN, NOTADB. */
