@@ -72,7 +72,7 @@ function answer(path: string): unknown {
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
   if (path === "/retail/import") return upload;
-  if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, toReview: 1 };
+  if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, items: 8, retailer: "costco", skipped: [], toReview: 1 };
   if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
   if (path === "/transactions/facets") return { options: [{ value: "chk", label: "Everyday Checking", n: 2 }] };
   if (path === "/transactions/counts") return { review: 2, uncategorized: 0 };
@@ -1298,5 +1298,26 @@ describe("a pasted Amazon page", () => {
     paste(ordersPage("111-0000001-0000001"));
     expect(await screen.findByRole("button", { name: "Import 3 orders" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Open Orders" })).toBeNull();
+  });
+});
+
+describe("a pasted Costco receipt", () => {
+  const receipt = (total = "10.00") => `E 1000001 OLIVE OIL 10.00 N\nSUBTOTAL 10.00\nTAX 0.00\n**** Total ${total}\nCobrand VISA 10.00\nChange 0.00\n12/20/2026 13:05\nWhse:1 Trm:2 Trn:3`;
+  const paste = (text: string) => fireEvent.paste(document.body, { clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") } });
+
+  it("is imported at once, with a way back", async () => {
+    upload = { ...UPLOAD, added: 1, updated: 0 };
+    await open();
+    paste(receipt());
+    expect(await screen.findByText(/^Added Costco receipt · 8 items/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.waitFor(() => expect(asked).toContain("/api/batches/b9/undo"));
+  });
+
+  it("says why one that doesn't add up was left out, and sends nothing", async () => {
+    await open();
+    paste(receipt("11.00"));
+    expect(await screen.findByText("This receipt doesn't add up, so nothing was added")).toBeTruthy();
+    expect(asked.filter((u) => u.startsWith("/api/retail/import"))).toEqual([]);
   });
 });

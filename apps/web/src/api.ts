@@ -358,6 +358,7 @@ export interface Review {
 /** An order file upload, previewed (the server's `RetailPreview`). */
 export interface RetailPreview {
   token: string;
+  retailer: string;
   fileNames: string[];
   from: string | null;
   to: string | null;
@@ -380,6 +381,9 @@ export interface RetailImported {
   cancelled: number;
   priced: number;
   payments: number;
+  items: number;
+  retailer: string;
+  skipped: { reason: string }[];
   toReview: number;
 }
 

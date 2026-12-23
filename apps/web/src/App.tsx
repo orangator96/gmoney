@@ -32,6 +32,7 @@ import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 import { PASTED_ORDERS_NAME, pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
+import { COSTCO_PROBLEMS, costcoCsv, PASTED_COSTCO_NAME, readCostcoPage, type CostcoCopy, type CostcoProblem } from "./orders/costcoPage.ts";
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
@@ -512,6 +513,28 @@ export function App({ joined }: { /** The household just joined by invite, said 
     [notify, importOrders],
   );
 
+  /** A pasted Costco receipt or order is one purchase that its reader has checked, so it is imported at once, with Undo. */
+  const takeCostco = useCallback(
+    async (copy: CostcoCopy | CostcoProblem) => {
+      if ("problem" in copy) return notify(copy.problem, "trouble");
+      // Always an upload of its own: a preview of Amazon's pages that is open stays as it is.
+      const preview = await api.uploadOrders(new File([costcoCsv(copy)], PASTED_COSTCO_NAME, { type: "text/csv" }));
+      if (!preview) throw new Error(COSTCO_PROBLEMS.unreadable);
+      const r = await api.commitOrders(preview.token);
+      setChoosingOrders(false);
+      const what = copy.order ? "order" : "receipt";
+      const batch = r.batchId;
+      const undo = batch ? () => undoImport(batch) : undefined;
+      const review = r.toReview ? ` · ${r.toReview} ${r.toReview === 1 ? "charge" : "charges"} to review` : "";
+      if (r.added) notify(`Added Costco ${what} · ${r.items} ${r.items === 1 ? "item" : "items"}${review}`, "done", undo);
+      else if (batch) notify(`Updated Costco ${what}${review}`, "done", undo);
+      else if (r.skipped.length) notify(r.skipped[0].reason, "trouble");
+      else notify(`This ${what} is already here`, "info");
+      await reload();
+    },
+    [notify, reload, undoImport],
+  );
+
   // A history import's Undo takes back its whole batch.
   const notifyImport = useCallback(
     (r: ImportResult) => {
@@ -621,10 +644,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
       // A page can also be pasted into the two dialogs that wait for one; no other dialog takes a paste.
       const covered = !!document.querySelector(".modal-backdrop");
       if (covered && !ordersRef.current && !choosingRef.current) return;
-      const page = readAmazonPage(data.getData("text/html"), data.getData("text/plain"));
-      if (page) {
+      const costco = readCostcoPage(data.getData("text/html"), data.getData("text/plain"));
+      const page = costco ? null : readAmazonPage(data.getData("text/html"), data.getData("text/plain"));
+      if (costco || page) {
         e.preventDefault();
-        pasting.current = pasting.current.then(() => takePage(page)).catch((err) => notify((err as Error).message, "trouble"));
+        pasting.current = pasting.current.then(() => (costco ? takeCostco(costco) : takePage(page!))).catch((err) => notify((err as Error).message, "trouble"));
         return;
       }
       if (covered) return;
@@ -638,7 +662,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     };
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
-  }, [addFiles, importing, notify, takePage]);
+  }, [addFiles, importing, notify, takePage, takeCostco]);
 
   canEditRef.current = canEdit;
   const pickFile = () => picker.current?.click();
