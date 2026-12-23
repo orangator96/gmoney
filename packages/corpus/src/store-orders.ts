@@ -59,7 +59,7 @@ export function storeOrders(): Scenario {
   shop("2026-10-22", -17_17);
 
   // Sam's Club: a tip and Sam's Cash, an order dated after the day its card was charged, a negative line nobody knows, and a
-  // fuel charge that one item's price equals.
+  // fuel charge that equals one item's share of the card amount.
   const sams = (date: string, amount: number, orderItems?: string[], descriptor = "SAMSCLUB #0001") => {
     const t = s.add({ accountId: CARD.id, kind: "purchase", purchaseDate: date, postDelay: 1, amount, payee: "Sam's Club", category: "Shopping", descriptor });
     t.orderItems = orderItems;
