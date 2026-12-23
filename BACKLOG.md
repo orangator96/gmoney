@@ -61,6 +61,10 @@ Worked top to bottom by `/run-backlog`. Each item is one feature; an item here c
 - [ ] Reports: In and out (spec: docs/specs/2026-12-23-reports; mockups: docs/mockups/Reports.dc.html and the five beside it): what came in, what went out and on what, over chosen dates and accounts; tiles pinned to Today; the tile in Ask Glen's answers. Steps 1 to 5 of its tasks.md
 - [ ] Reports: the ring of spending by category, and going inside a category (docs/specs/2026-12-23-reports/ring.md; step 6)
 - [ ] Reports: Money flow (docs/specs/2026-12-23-reports/money-flow.md; step 7)
+- [ ] Reports: What changed, two stretches of time compared, with the reasons (what-changed.md in the same folder; steps 8 and 9)
+- [ ] Reports: charts that move, and Play for any dates (play.md; step 10)
+- [ ] Reports: Year in review (year-in-review.md; step 11)
+- [ ] Reports: a calendar of spending by day, after the ones above; not designed
 - [ ] Arrange Today (after the tiles; docs/mockups/ReportsArrange.dc.html): move, remove and add cards, the built-in ones too
 - [ ] Pin a report by asking Glen in words (after reports in Ask Glen)
 - [ ] Category guesses from a model (spec: docs/specs/2026-12-23-model-category-guesses; mockup: docs/mockups/GuessModel.dc.html, approved): the rows no built-in way could guess, on Ask Glen's model or another one, with a test that compares models on your own approved transactions

@@ -486,7 +486,7 @@
       "y": 0
     },
     "ReportsFlow.dc.html": {
-      "h": 960,
+      "h": 1020,
       "title": "Money flow, the second report",
       "w": 1440,
       "x": 89470,
@@ -504,6 +504,20 @@
       "title": "Money flow on a phone, and its tile",
       "w": 1900,
       "x": 92550,
+      "y": 0
+    },
+    "ReportsChange.dc.html": {
+      "h": 1170,
+      "title": "What changed, the third report",
+      "w": 1440,
+      "x": 94550,
+      "y": 0
+    },
+    "ReportsChangePhone.dc.html": {
+      "h": 944,
+      "title": "What changed on a phone, its tile, Against",
+      "w": 1880,
+      "x": 96090,
       "y": 0
     },
     "GuessModel.dc.html": {
@@ -637,7 +651,9 @@
     "ReportsRingPhone.dc.html",
     "ReportsFlow.dc.html",
     "ReportsFlowShort.dc.html",
-    "ReportsFlowPhone.dc.html"
+    "ReportsFlowPhone.dc.html",
+    "ReportsChange.dc.html",
+    "ReportsChangePhone.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
