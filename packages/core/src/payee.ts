@@ -71,13 +71,26 @@ export function descriptionKey(description: string): string {
 const BILLING_PHRASES = ["ONLINE PAYMENT", "ONLINE PMT", "BILL PAYMENT", "BILL PAY", "AUTO PAY", "AUTOPAY", "BILLPAY", "EPAY", "PAYMENT", "PMT", "PYMT", "RECURRING"].map((p) => p.split(" "));
 
 /**
- * A readable payee name from a description: "SQ *BLUE BOTTLE COFFEE #12" -> "Blue Bottle Coffee". Only the name
- * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
+ * Some banks spell out an ACH entry after the name ("... TYPE: ... CO: ... NAME: ... ACH Trace Number: ..."). The
+ * labels, the person named there and the numbers aren't who was paid. Two labels or more, so a stray one stays.
  */
+function beforeAchLabels(description: string): string {
+  const labels = [...(description || "").matchAll(/\s+(TYPE|CO|NAME|ENTRY CLASS CODE|ACH TRACE NUMBER):/gi)];
+  const head = labels.length >= 2 ? description.slice(0, labels[0].index).trim() : "";
+  if (!head) return description;
+  // "Withdrawal" or "Deposit" in front of the company only says which way the money went.
+  return head.replace(/^(WITHDRAWAL|DEPOSIT)\s+/i, "");
+}
+
 /** First words of two-word city names ("SAN FRANCISCO", "LOS ANGELES", "ST LOUIS"), left behind when the key drops "City ST". */
 export const CITY_STARTS = new Set(["SAN", "SANTA", "LOS", "LAS", "NEW", "ST", "SAINT", "FORT", "FT", "EL", "MT", "BATON", "CORPUS"]);
 
-export function payeeNameFromDescription(description: string): string {
+/**
+ * A readable payee name from a description: "SQ *BLUE BOTTLE COFFEE #12" -> "Blue Bottle Coffee". Only the name
+ * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
+ */
+export function payeeNameFromDescription(full: string): string {
+  const description = beforeAchLabels(full);
   const words = descriptionKey(description).split(" ");
   // The key drops a trailing state and one city word; "SAN FRANCISCO CA" leaves "SAN" behind ("STUBHUB SAN").
   const original = (description || "").toUpperCase().trim().split(/\s+/);
@@ -111,18 +124,48 @@ const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH
 /** Words that make a row about an ATM something else than cash taken out. */
 export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
 
+/** Words that say how money moved, never who it went to. */
+const GENERIC_PAYEE = new Set(
+  "PURCHASE DEBIT CREDIT CARD CHECKCARD POS ACH ATM PAYMENT PMT WITHDRAWAL DEPOSIT CASHOUT TRANSFER XFER CHECK ONLINE MOBILE ELECTRONIC TRANSACTION MISCELLANEOUS MISC POINT OF SALE VISA MASTERCARD FEE UNKNOWN OTHER INST AUTH PENDING RECURRING BILL PAY DIRECT BANK BANKING INTERNET PHONE EXTERNAL WEB THANK YOU CHECKING SAVINGS ACCOUNT ACCT THE TO FROM".split(" "),
+);
+/** Payment processors and wallets: not who was paid when the description names someone else. */
+const SERVICE = "PAYPAL|PP|SQUARE|SQ|VENMO|ZELLE|CASH APP|APPLE PAY|GOOGLE PAY|STRIPE|TOAST|TST|KLARNA|AFFIRM|AFTERPAY";
+const SERVICE_ONLY = new RegExp(`^(${SERVICE})( (INC|PAYMENT|TRANSFER|PURCHASE))*$`);
+const SERVICE_ANY = new RegExp(`\\b(${SERVICE})\\b`, "g");
+
+const plainWords = (s: string) => s.toUpperCase().replace(/['’]/g, "").split(/[^A-Z0-9&]+/).filter((w) => w && !/^\d+$/.test(w));
+
+/** The source's payee when it says more than the description does; null when it's missing, generic or worse. */
+function usablePayee(payee: string, full: string): string | null {
+  const description = beforeAchLabels(full);
+  const stated = payee.replace(/\s+/g, " ").trim();
+  if (!stated || stated.toUpperCase() === description.replace(/\s+/g, " ").trim().toUpperCase()) return null;
+  if (/\d{5,}|X{3,}\d|\*{2,}/i.test(stated)) return null; // a code, not a name
+  const words = plainWords(stated);
+  if (words.every((w) => GENERIC_PAYEE.has(w))) return null;
+  const described = plainWords(description);
+  // Cut off in the middle of a word ("Lantern Noodle Ho"); a missing plural "s" isn't that.
+  const last = words[words.length - 1];
+  if (!described.includes(last) && !described.includes(`${last}S`) && described.some((w) => w.startsWith(last))) return null;
+  // Who the description names, once ids and the place are gone, apart from the service itself. A name can hold digits.
+  const others = () => plainWords(payeeNameFromDescription(description).toUpperCase().replace(SERVICE_ANY, " ")).filter((w) => !GENERIC_PAYEE.has(w));
+  if (SERVICE_ONLY.test(words.join(" ")) && others().length) return null;
+  // Capitals only, or a processor's "*" in front: tidy it the way a description is.
+  return stated === stated.toUpperCase() || stated.includes("*") ? payeeNameFromDescription(stated) : stated;
+}
+
 /**
- * A payee the row states outright, ahead of the name read from its description; null to use the description.
- * `raw` is what the source sent. Only cash from an ATM for now: said in words by the description or the source's
- * payee, name or memo, or by an OFX file's TRNTYPE (`type`).
+ * The payee the bank states for a row, ahead of the name read from its description; null to use the description.
+ * `raw` is what the source sent. Cash from an ATM is one payee, said in words by the description or the source's
+ * payee, name or memo, or by an OFX file's TRNTYPE (`type`). Otherwise the source's own `payee` (SimpleFIN), when
+ * `usablePayee` takes it.
  */
 export function bankPayeeName(row: { description: string; amount: number; raw?: unknown }): string | null {
-  if (row.amount >= 0) return null;
   const r = (row.raw && typeof row.raw === "object" ? row.raw : {}) as Record<string, unknown>;
   const fields = [row.description, r.payee, r.name, r.memo].filter((v): v is string => typeof v === "string");
-  if (fields.some((v) => ATM_NOT_CASH.test(v))) return null;
-  const atm = String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => ATM_WITHDRAWAL.test(v));
-  return atm ? ATM_PAYEE : null;
+  const atm = row.amount < 0 && !fields.some((v) => ATM_NOT_CASH.test(v)) && (String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => ATM_WITHDRAWAL.test(v)));
+  if (atm) return ATM_PAYEE;
+  return typeof r.payee === "string" ? usablePayee(r.payee, row.description) : null;
 }
 
 const TRANSFER_PATTERNS = [
