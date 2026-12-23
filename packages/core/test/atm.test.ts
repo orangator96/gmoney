@@ -71,11 +71,14 @@ describe("ATM withdrawals on import", () => {
     expect(L.listProposals({ status: "all" }).filter((p) => p.kind === "payee_merge")).toEqual([]);
   });
 
-  it("leaves a hand-entered row's payee alone, also once the bank's row matches it", () => {
-    const added = (run({ type: "addTransaction", accountId: acct, date: "2026-11-05", amount: -6000, payee: "Pocket Money" } as Command).result as any).id;
-    sync(tx(TOWN, said));
-    sync(tx("CORNER MARKET", undefined, -900));
-    expect(q.get(L.db, "SELECT name FROM payees WHERE id = ?", L.getTransaction(added)!.payee_id)!.name).toBe("Pocket Money");
+  it("leaves a hand-entered row's payee alone, also once the bank's row matches it and unapproves it", () => {
+    const added = (run({ type: "addTransaction", accountId: acct, date: "2026-11-05", amount: -6000, payee: "Springfield" } as Command).result as any).id;
+    run({ type: "split", id: added, version: L.getTransaction(added)!.version, splits: [{ categoryId: cat("Dining Out"), amount: -4000 }, { categoryId: cat("Dining Out"), amount: -2000 }] } as Command);
+    sync(tx(TOWN, said, -6000, "h1"));
+    sync(tx(TOWN, said, -6300, "h1"));
+    const after = L.getTransaction(added)!;
+    expect(after.approved).toBeFalsy();
+    expect(q.get(L.db, "SELECT name FROM payees WHERE id = ?", after.payee_id)!.name).toBe("Springfield");
   });
 
   it("keeps a user's rename of the description, and a rule's payee", () => {
