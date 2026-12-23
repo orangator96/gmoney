@@ -1,3 +1,4 @@
+import { PHONE } from "../layout.ts";
 import type { SelectionRow, Tx } from "../api.ts";
 import { checkPayee } from "../checks.ts";
 
@@ -11,6 +12,14 @@ export const payeeName = (t: Tx) =>
     ? `Transfer ${t.amount < 0 ? "to" : "from"} ${t.transfer_account}`
     : (checkPayee(t.payee, t.bank_description) ?? t.payee ?? t.bank_description);
 /** How many rows waiting for review a new rule or rename also updated. */
+/** The toast after renaming a payee. `followed` is how many other rows waiting for review took the name. */
+export const renamedNote = (bankDescription: string | null | undefined, res?: { followed?: number; split?: boolean }) =>
+  !bankDescription || res?.split
+    ? "Renamed"
+    : res?.followed
+      ? `Renamed this and ${res.followed} waiting${window.matchMedia(PHONE).matches ? "" : " for review"}`
+      : "Renamed. New ones will follow";
+
 export const alsoNote = (n?: number) => (n ? `; also updated ${n} waiting for review` : "");
 export const canCategorize = (t: SelectionRow) => !t.tracking && !t.is_starting_balance && !t.transfer_peer_id;
 /** A loaded row as the rules see it (the server gives whole searches the same shape). */

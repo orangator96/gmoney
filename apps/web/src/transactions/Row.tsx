@@ -10,7 +10,7 @@ import { cn } from "../ui/cn.ts";
 import { CategoryCell } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
-import { alsoNote, blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
+import { blocked, needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
 import type { Batch, Run } from "./types.ts";
 
@@ -113,7 +113,7 @@ export const Row = memo(function Row(p: {
   const savePayee = () => {
     setEditingPayee(false);
     if (payee.trim() && payee !== t.payee)
-      run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => `Renamed to ${payee}. Future "${t.bank_description}" rows will use it${alsoNote(res?.alsoUpdated)}.`);
+      run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => renamedNote(t.bank_description, res));
   };
   // Checkbox, approve, date, payee, category, amount and bank, plus the columns that come and go.
   const cols = 7 + (p.showAccount ? 1 : 0) + (p.showDetails ? 1 : 0);

@@ -13,7 +13,7 @@ import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { Guesses } from "./Guesses.tsx";
 import { SourceMark } from "./SourceMark.tsx";
-import { needsApprove, payeeName, ruleRow } from "./rowState.ts";
+import { needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { transferAccounts, transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
@@ -228,7 +228,7 @@ export function TransactionDetail(p: {
               {(quieter || deletable) && (
                 <div className="tw:flex tw:flex-col tw:gap-2">
                   {quieter && (
-                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
+                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, (res) => renamedNote(t.bank_description, res))}>
                       Use the bank's description as payee
                     </Button>
                   )}
@@ -355,7 +355,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
       return;
     }
     if (text.trim() && text !== t.payee)
-      run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => `Renamed to ${text}. Future "${t.bank_description}" rows will use it${res?.alsoUpdated ? `; also updated ${res.alsoUpdated} waiting for review` : ""}.`);
+      run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => renamedNote(t.bank_description, res));
   };
   return (
     <Field label="Payee">

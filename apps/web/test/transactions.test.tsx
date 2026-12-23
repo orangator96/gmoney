@@ -27,6 +27,8 @@ let rows: Tx[];
 let review: Review;
 let commands: Record<string, any>[];
 let detailHistory: object[];
+/** What the server adds to a command's result. */
+let commandResult: object;
 
 const state: State = {
   seq: 1,
@@ -50,7 +52,7 @@ function answer(path: string, body: any): unknown {
   if (path === "/ai") return { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
   if (path === "/commands") {
     commands.push(body);
-    return { result: { id: "new", version: body.version + 1 }, actionId: "a", undoable: false };
+    return { result: { id: "new", version: body.version + 1, ...commandResult }, actionId: "a", undoable: false };
   }
   if (path === "/commands/batch") {
     commands.push(...body.commands);
@@ -64,6 +66,7 @@ beforeEach(() => {
   review = { suggestions: [], unapproved: 2, proposals: [] };
   commands = [];
   detailHistory = [];
+  commandResult = {};
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
@@ -165,6 +168,21 @@ it("renames a payee in place and changes the cleared mark", async () => {
   await sent({ type: "setPayee", id: "t1", payee: "Corner Market" });
   fireEvent.click(row("Riverside Coffee").getByRole("button", { name: "Cleared: click to mark uncleared" }));
   await sent({ type: "setPayee" }, { type: "setCleared", id: "t2", cleared: "uncleared" });
+});
+
+it.each([
+  [{ followed: 2, split: false }, "Renamed this and 2 waiting for review"],
+  [{ followed: 0, split: false }, "Renamed. New ones will follow"],
+  [{ followed: 1, split: true }, "Renamed"],
+])("says what followed a rename: %o", async (result, text) => {
+  commandResult = result;
+  rows = rows.map((t) => ({ ...t, bank_description: "CORNER GROCER" }));
+  await open();
+  fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
+  const box = screen.getByRole("textbox", { name: "Payee" });
+  fireEvent.change(box, { target: { value: "Corner Market" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(await screen.findByText(text, { selector: ".toast span" })).toBeTruthy();
 });
 
 it("answers a possible duplicate, a look-alike payee and a rule idea", async () => {
