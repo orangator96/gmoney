@@ -562,6 +562,7 @@ export function TransactionsView(p: {
         {...rowProps(t)}
         showAccount={accountColumn}
         showDetails={!docked}
+        orderWords={layout === "full"}
         compact={compact}
         cursor={cursor === t.id}
         checked={isChecked(t.id)}

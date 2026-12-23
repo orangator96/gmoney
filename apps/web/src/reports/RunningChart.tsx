@@ -25,7 +25,8 @@ export function RunningChart(p: { periods: ReportPeriod[]; interval: IntervalId;
     ? "Money out so far: nothing yet"
     : `Money out so far ${money(last.running)}${then ? `, against ${money(then.running)} through the same ${INTERVAL_LABELS[p.interval].toLowerCase()} of the period before` : ""}`;
   return (
-    <div>
+    // A picture on a tile that is one link: clicks go through to it.
+    <div className="tw:pointer-events-none">
       <div role="img" aria-label={said} className="tw:relative" style={{ height: p.height }}>
         <svg aria-hidden="true" width="100%" height={p.height} viewBox={`0 0 ${WIDTH} ${p.height}`} preserveAspectRatio="none" className="tw:block tw:overflow-visible">
           <line x1="0" x2={WIDTH} y1={y(low)} y2={y(low)} className="tw:stroke-border" vectorEffect="non-scaling-stroke" />

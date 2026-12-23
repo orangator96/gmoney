@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { dollars, money, type Account, type AnswerReport, type Category, type ClosedAccount, type MoneyReport, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
 import { Popover } from "../Filters.tsx";
 import { localToday } from "../dates.ts";
@@ -9,11 +9,16 @@ import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Modal } from "../ui/modal.tsx";
+import { tileFlow, tileInside, type Flow } from "./flow.ts";
+import { FlowChart } from "./FlowChart.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
 import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
 import { RunningChart } from "./RunningChart.tsx";
+import { sliceColor } from "./Ring.tsx";
+import { levelItems, slices, stackPieces, type Side } from "./ring.ts";
+import { StackedChart } from "./StackedChart.tsx";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 /** What any tile needs, on Today or under Glen's answer. */
@@ -79,6 +84,47 @@ function Bars({ totals, outOnly }: { totals: { in: number; out: number }; outOnl
   );
 }
 
+const HEIGHT_OF_FLOW = 160;
+
+/** Money flow drawn small: where it went, and in a full tile who it came from. */
+function FlowDrawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; side: Side }) {
+  const phone = useMedia(PHONE);
+  const [measure, setMeasure] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!measure) return;
+    const read = () => setWidth(measure.offsetWidth);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(measure);
+    return () => watch.disconnect();
+  }, [measure]);
+  const category = tile.settings.categoryId;
+  let flow: Flow | null;
+  if (category) {
+    const inside = tileInside(report, side);
+    // The category itself stands on the left of its three largest and Other.
+    flow = inside.flow;
+    if (!flow)
+      return (
+        <ul className="tw:m-0 tw:list-none tw:p-0 tw:text-sm">
+          {inside.lines.slice(0, 3).map((l) => (
+            <li key={l.key} className="tw:flex tw:justify-between tw:gap-3">
+              <span className="tw:truncate">{l.label}</span>
+              <span className="tw:tabular-nums">{dollars(l.cents)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+  } else flow = tileFlow(report);
+  return (
+    <div ref={setMeasure}>
+      {report.counted && flow.right.length ? <FlowChart flow={flow} width={width || 480} height={HEIGHT_OF_FLOW} left={!category && !phone && tile.width === "full"} still /> : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>}
+    </div>
+  );
+}
+
 /** A quarter has room for the two bars alone. */
 const widthOf = (tile: ReportTile): TileWidth => (tile.width === "quarter" && tile.visual !== "bars" ? "half" : tile.width);
 
@@ -103,10 +149,32 @@ function Legend({ totals }: { totals: { in: number; out: number } }) {
 
 const CHART_HEIGHT = 64;
 
-function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
+/** Money out by interval, stacked by category, with the names below. */
+function Spending({ report, side }: { report: MoneyReport; side: Side }) {
+  if (!report.counted) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>;
+  const items = levelItems(report, side);
+  const pieces = stackPieces(items, slices(items));
+  return (
+    <>
+      <StackedChart periods={report.periods} interval={report.interval} side={side} pieces={pieces} height={CHART_HEIGHT + 32} still />
+      <ul className="tw:m-0 tw:flex tw:list-none tw:flex-wrap tw:gap-x-4 tw:gap-y-1 tw:p-0 tw:text-xs">
+        {pieces.map((s) => (
+          <li key={s.key} className="tw:flex tw:items-center tw:gap-1.5">
+            <span aria-hidden="true" className={cn("tw:size-2.5 tw:rounded-[3px]", s.color === "uncategorized" && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: s.color === "uncategorized" ? undefined : sliceColor(s.color) }} />
+            {s.label}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Drawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; side: Side }) {
   // One category's tile is about its spending: money out alone, its total in the corner.
   const outOnly = !!tile.settings.categoryId;
   if (tile.visual === "bars") return <Bars totals={report.totals} outOnly={outOnly} />;
+  if (tile.visual === "flow") return <FlowDrawn tile={tile} report={report} side={side} />;
+  if (tile.visual === "stacked") return <Spending report={report} side={side} />;
   return (
     <>
       {!outOnly && <Legend totals={report.totals} />}
@@ -172,24 +240,31 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
   const kind = REPORTS[tile.report];
   // Only bars over time need the chart's room measured: too narrow for them, a longer interval is drawn.
   const [measure, room] = useRoom(0);
-  const { report, failed } = useFittingReport(tile.settings, p.seq, tile.visual === "over-time" ? room : null, tile.visual === "running-total");
+  const overTime = tile.visual === "over-time" || tile.visual === "stacked";
+  const { report, failed } = useFittingReport(tile.settings, p.seq, overTime ? room : null, tile.visual === "running-total", tile.visual === "stacked" || tile.visual === "flow");
   const width = widthOf(tile);
   const accounts = tile.settings.accounts ?? "on-budget";
   const category = tile.settings.categoryId;
-  const name = category ? (p.categories.find((c) => c.id === category)?.name ?? "Unknown category") : kind.name;
+  // Spending is about money out alone, so its corner holds that total.
+  const spending = tile.visual === "stacked";
+  const name = category ? (p.categories.find((c) => c.id === category)?.name ?? "Unknown category") : spending ? "Spending" : kind.name;
   // A quarter has no room to say what is usual.
   const about = [
     datesText(tile.settings.dates),
     ...(width === "quarter" && accounts === "on-budget" ? [] : [accountsText(accounts, p.accounts, p.closedAccounts)]),
-    ...(tile.visual !== "bars" && report ? [`by ${INTERVAL_LABELS[report.interval].toLowerCase()}`] : []),
+    ...(tile.visual !== "bars" && tile.visual !== "flow" && report ? [`by ${INTERVAL_LABELS[report.interval].toLowerCase()}`] : []),
   ].join(" · ");
-  const route = kind.route(tile.settings);
+  // The visual says how the report it opens draws its bars.
+  const route = kind.route(spending ? { ...tile.settings, chart: "spending" } : tile.settings);
   // In the corner: the difference, or what one category came to.
-  const net = category ? report?.totals.out : report?.totals.net;
+  const out = !!category || spending;
+  // Ready to Assign holds money in, so a Spending tile of it shows that, as the report does.
+  const side: Side = p.categories.find((c) => c.id === category)?.role === "ready_to_assign" ? "in" : "out";
+  const net = out ? report?.totals[spending ? side : "out"] : report?.totals.net;
   const difference = (className: string) =>
     net !== undefined && (
-      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !category && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
-        {(!category && net > 0 ? "+" : "") + dollars(net)}
+      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !out && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
+        {(!out && net > 0 ? "+" : "") + dollars(net)}
       </span>
     );
   return (
@@ -213,7 +288,7 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <Drawn tile={tile} report={report} />
+          <Drawn tile={tile} report={report} side={side} />
           {difference("tw:hidden tw:@max-[220px]:block")}
         </>
       )}
@@ -233,6 +308,7 @@ const VISUALS: [TileVisual, string, IconName][] = [
   ["bars", "Bars", "bars"],
   ["over-time", "Over time", "reports"],
   ["running-total", "Running total", "line"],
+  ["stacked", "Spending", "stacked"],
 ];
 
 /** A tile's own dates, accounts, visual and width: a panel under its corner, or on a phone the whole screen. */
@@ -250,8 +326,9 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
   };
   const dates = draft.settings.dates ?? "this-month";
   const accounts = draft.settings.accounts ?? "on-budget";
+  const flow = draft.visual === "flow";
   // Which intervals these dates allow, which is the server's to say. Bars have none.
-  const { report } = useReport(draft.visual === "bars" ? null : draft.settings, p.seq, draft.visual === "running-total");
+  const { report } = useReport(draft.visual === "bars" || flow ? null : draft.settings, p.seq, draft.visual === "running-total");
   const heading = "tw:text-xs tw:font-semibold tw:text-muted-foreground";
   const body = (
     <>
@@ -263,7 +340,8 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
         <span className={heading}>Accounts</span>
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => set({ accounts: v })} />
       </div>
-      <div className="tw:flex tw:flex-col tw:gap-1">
+      {/* Money flow is drawn one way, with no time axis. */}
+      {!flow && <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Show</span>
         <div className="tw:flex tw:flex-wrap tw:gap-2" role="group" aria-label="Show">
           {VISUALS.map(([id, label, icon]) => (
@@ -273,8 +351,8 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
             </Button>
           ))}
         </div>
-      </div>
-      {draft.visual !== "bars" && report && (
+      </div>}
+      {draft.visual !== "bars" && !flow && report && (
         <div className="tw:flex tw:flex-col tw:items-start tw:gap-1">
           <span className={heading}>By</span>
           <ByMenu by={draft.settings.by ?? "auto"} report={report} onChange={(by) => set({ by })} />
@@ -282,8 +360,8 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
       )}
       <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Width</span>
-        <div className="tw:grid tw:grid-cols-3 tw:gap-2" role="group" aria-label="Width">
-          {WIDTHS.map(([id, label]) => (
+        <div className={cn("tw:grid tw:gap-2", flow ? "tw:grid-cols-2" : "tw:grid-cols-3")} role="group" aria-label="Width">
+          {WIDTHS.filter(([id]) => !flow || id !== "quarter").map(([id, label]) => (
             <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} disabled={id === "quarter" && draft.visual !== "bars"} title={id === "quarter" && draft.visual !== "bars" ? "Quarter is for bars only" : undefined} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
               {label}
             </Button>

@@ -15,6 +15,7 @@ export interface ReportKind {
 
 export const REPORTS: Record<ReportTile["report"], ReportKind> = {
   "in-and-out": { name: "In and out", route: (settings) => ({ kind: "report", settings }), pinned: { visual: "bars", width: "half" } },
+  "money-flow": { name: "Money flow", route: (settings) => ({ kind: "report", report: "money-flow", settings }), pinned: { visual: "flow", width: "half" } },
 };
 
 /** What Today holds for someone who has never pinned or removed a tile. */

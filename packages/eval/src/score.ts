@@ -145,13 +145,13 @@ export function score(ledger: Ledger, scenario: Scenario, asOf: string, { pasted
   }
   // A match, suggested or accepted, pays exactly what the charge really paid, or it is wrong.
   const paid = ledger.db
-    .prepare("SELECT c.transaction_id AS tx, i.name FROM retail_charges c LEFT JOIN retail_charge_items x ON x.charge_id = c.id LEFT JOIN retail_items i ON i.id = x.item_id WHERE c.transaction_id IS NOT NULL AND c.state != 'dismissed'")
+    .prepare("SELECT c.transaction_id AS tx, i.name FROM retail_charges c LEFT JOIN retail_charge_items x ON x.charge_id = c.id LEFT JOIN retail_items i ON i.id = x.item_id WHERE c.transaction_id IS NOT NULL AND c.state IN ('suggested', 'accepted')")
     .all() as { tx: string; name: string | null }[];
   const itemsByTx = new Map<string, string[]>();
   for (const p of paid) itemsByTx.set(p.tx, [...(itemsByTx.get(p.tx) ?? []), p.name ?? ""]);
   const names = (list: string[]) => [...list].sort().join("|");
   // A charge for part of an order may name no items: then its order must be the one that holds what was paid for.
-  const ofOrder = ledger.db.prepare("SELECT i.name FROM retail_charges c JOIN retail_items i ON i.order_id = c.order_id WHERE c.transaction_id = ? AND c.state != 'dismissed'");
+  const ofOrder = ledger.db.prepare("SELECT i.name FROM retail_charges c JOIN retail_items i ON i.order_id = c.order_id WHERE c.transaction_id = ? AND c.state IN ('suggested', 'accepted')");
   for (const [txId, items] of itemsByTx) {
     const t = truthById.get(txToTruth.get(txId) ?? "");
     const partial = pasted && items.every((i) => !i);

@@ -258,17 +258,27 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 
 ## Reports
 
-**Reports** in the sidebar shows **In and out**: money in and out as a chart, and by category and month. Pick the dates
+**Reports** in the sidebar holds two reports, chosen by the tabs under its title.
+
+**In and out** is money in and out as a chart, and by category and month. Pick the dates
 (this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
+
+Above the bars, **Spending** draws money out alone, one bar for each interval, split by category. Pinned from there, the
+tile draws the same.
 
 A ring beside the bars shows money out by category. Press a slice to go inside a category, down to its payees;
 **All categories** comes back out. The arrow in the ring's corner opens it large, where **Payees** adds each category's
 payees around it.
 
+**Money flow** draws where money came from and where it went: who paid, then the top-level categories, with **Not spent**
+(or **More out than in**) so both sides add up. Click a category to go inside it, and anything else to open its
+transactions. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
+
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
-the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. Tiles and the report's last
+the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. A Money flow tile is half or full width
+(full adds who paid). Tiles and the report's last
 settings are saved for you in each household, so every device shows the same.
 
 ## On a phone
@@ -352,6 +362,8 @@ Amazon charges your card per shipment, often for amounts that match nothing you 
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+A charge you had already approved is never linked on its own: the order offers it as a **Closest match**, and its
+transaction is marked "Order?", until you press **Attach** (which changes nothing on the transaction) or **Not this one**.
 The imported orders have their own list, **Store orders**, in the sidebar (in the menu on a phone).
 
 The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the

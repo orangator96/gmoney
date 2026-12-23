@@ -13,7 +13,7 @@ import { ClearedMark } from "./ClearedMark.tsx";
 import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
 import { blocked, needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
-import { hasOrderNames, OrderNames } from "./StoreOrder.tsx";
+import { hasOrderNames, OrderNames, PossibleOrderMark } from "./StoreOrder.tsx";
 import type { Batch, Run } from "./types.ts";
 
 /** The things a row can do, stable across renders so rows that didn't change don't re-render. */
@@ -38,6 +38,8 @@ export const Row = memo(function Row(p: {
   /** The details button; left out where the panel is docked beside the table. */
   showDetails: boolean;
   compact: boolean;
+  /** The Category column has room to say "Order?"; narrower, the mark is the box alone. */
+  orderWords: boolean;
   categories: Category[];
   /** Open accounts, offered as transfers in the category picker. */
   accounts: Account[];
@@ -186,7 +188,12 @@ export const Row = memo(function Row(p: {
             ))}
         </td>
         <td className={cn(cell, "cat-cell tw:relative")}>
-          <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+          <div className="tw:flex tw:items-center tw:gap-2">
+            <div className="tw:min-w-0 tw:flex-1">
+              <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+            </div>
+            {t.possible_order && <PossibleOrderMark onOpen={() => h.details(t.id)} look={p.orderWords ? "words" : "box"} className="tw:h-5" />}
+          </div>
         </td>
         {p.showAccount && <td className={cn(cell, "acct tw:truncate", !t.pending && "tw:text-muted-foreground")}>{t.account}</td>}
         <td className={cn(cell, "amt tw:text-right tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>

@@ -1,4 +1,4 @@
-import { useState, type FocusEvent, type PointerEvent } from "react";
+import { type FocusEvent, type PointerEvent } from "react";
 import { dollars, money, type MoneyReport } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { cn } from "../ui/cn.ts";
@@ -22,7 +22,7 @@ export function sector(outer: number, inner: number, from: number, to: number): 
 }
 
 /** What lights one thing up: a mouse over it, or the keyboard's focus. A touch only chooses. */
-const pointing = (key: string, over: (key: string | null) => void) => ({
+export const pointing = (key: string, over: (key: string | null) => void) => ({
   onPointerEnter: (e: PointerEvent) => e.pointerType !== "touch" && over(key),
   onPointerLeave: () => over(null),
   onFocus: (e: FocusEvent) => focusShows(e.currentTarget) && over(key),
@@ -54,6 +54,9 @@ interface Look {
   onOver: (key: string | null) => void;
   onInside: (categoryId: string) => void;
   openList: (filter: Filter) => void;
+  /** What's open in the list: "Other", a category's payees, "2 more". */
+  opened: ReadonlySet<string>;
+  onToggle: (key: string) => void;
   /** Out of the chosen category, by the ring's middle. */
   up?: { label: string; run: () => void };
 }
@@ -63,8 +66,7 @@ interface Look {
  * "Other" and "2 more" open their members in the list.
  */
 export function RingView(p: Look) {
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (key: string) => setOpened((s) => new Set(s.has(key) ? [...s].filter((k) => k !== key) : [...s, key]));
+  const { opened, onToggle: toggle } = p;
   const pieces = new Map<string, Piece[]>();
   if (p.payees)
     for (const s of p.slices) {
@@ -86,7 +88,7 @@ export function RingView(p: Look) {
   const lit = everything.find((x) => x.key === p.over);
 
   return (
-    <div className={cn("tw:flex tw:items-center tw:gap-5", p.large && "tw:flex-col tw:gap-6 tw:@min-[760px]:flex-row tw:@min-[760px]:items-center tw:@min-[760px]:justify-center tw:@min-[760px]:gap-16")}>
+    <div className={cn("tw:flex tw:items-center tw:gap-5 tw:max-lg:gap-3", p.large && "tw:flex-col tw:gap-6 tw:@min-[760px]:flex-row tw:@min-[760px]:items-center tw:@min-[760px]:justify-center tw:@min-[760px]:gap-16")}>
       <Donut {...p} pieces={pieces} lit={lit} choose={choose} />
       <ul className={cn("tw:m-0 tw:flex tw:min-w-0 tw:list-none tw:flex-col tw:p-0", p.large ? "tw:w-full tw:max-w-[36rem]" : "tw:flex-1")}>
         {p.slices.map((s) => {

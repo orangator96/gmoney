@@ -32,6 +32,9 @@ let proposals: unknown[];
 let order: unknown;
 let listed: unknown[] = [];
 let orderHistory: unknown[] = [];
+let possibleOrder: unknown;
+/** What a command does to the canned answers. */
+let onCommand: (() => void) | undefined;
 /** What the server says an upload of orders would add. */
 let upload: Record<string, unknown>;
 const UPLOAD = { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, priced: 0, payments: 0, wholeFoods: 0, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
@@ -88,7 +91,7 @@ function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/accounts/chk/reconcile") return reconcile;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
-  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
+  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order, possibleOrder };
   if (path === "/retail/import") return upload;
   if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, items: 8, retailer: "costco", skipped: [], toReview: 1 };
   if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
@@ -132,6 +135,8 @@ beforeEach(() => {
   rows = BANK_ROWS;
   proposals = [];
   order = null;
+  possibleOrder = null;
+  onCommand = undefined;
   role = "owner";
   unanswered = [];
   complaints = [];
@@ -144,6 +149,7 @@ beforeEach(() => {
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
+      onCommand?.();
     }
     const body = path === "/commands" ? { result: rows[0] } : answer(path);
     if (body === undefined) unanswered.push(url);
@@ -1214,6 +1220,47 @@ describe("store orders", () => {
     expect(screen.queryByRole("img", { name: /From your order/ })).toBeNull();
   });
 
+  const offered = () => {
+    orderHistory = [];
+    rows = [{ ...BANK_ROWS[0], approved: true, possible_order: true }, BANK_ROWS[1]];
+    possibleOrder = { chargeId: "c7", version: 3, state: "candidate", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [{ name: "Dish soap", quantity: 1, amount: 900 }], partial: true, otherCharges: [] }] };
+  };
+
+  for (const width of [390, 1440]) {
+    it(`marks a row an order may belong to at ${width}px, and attaches it from the details`, async () => {
+      windowWidth(width);
+      offered();
+      await open();
+      if (width === 390) fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Order?" }));
+      const box = within(await screen.findByRole("region", { name: "Possible order" }));
+      expect(box.getByRole("heading", { name: "Possible order · 03/07/2026" })).toBeTruthy();
+      expect(box.getByText("Paid for some of these")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Order" })).toBeNull();
+      onCommand = () => {
+        rows = [{ ...rows[0], possible_order: false, store_order: { suggested: false, items: ["Dish soap"] } }, BANK_ROWS[1]];
+        order = { ...(possibleOrder as object), state: "accepted" };
+        possibleOrder = null;
+      };
+      fireEvent.click(box.getByRole("button", { name: "Attach" }));
+      expect(await screen.findByRole("region", { name: "Order" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Possible order" })).toBeNull();
+      expect(commands).toEqual([{ type: "attachOrder", chargeId: "c7", version: 3 }]);
+    });
+  }
+
+  it("tells an attached order in the history, and offers no answer to someone who can only look", async () => {
+    offered();
+    role = "view-only";
+    orderHistory = [{ seq: 1, by: "you", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_accepted", retailer: "amazon", orders: ["112-9"], receipts: [], attached: true }];
+    await list();
+    fireEvent.click(await screen.findByRole("button", { name: "Order?" }));
+    expect(await screen.findByRole("region", { name: "Possible order" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Attach" })).toBeNull();
+    expect(screen.getByText("You attached order 112-9")).toBeTruthy();
+  });
+
   it("previews order files, then imports them with a way back", async () => {
     await open();
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -1230,9 +1277,9 @@ describe("store orders", () => {
 });
 
 describe("the list of imported orders", () => {
-  const charge = (transactionId: string, date: string, amount: number) => ({ transactionId, date, amount });
+  const charge = (transactionId: string, date: string, amount: number) => ({ transactionId, date, amount, account: "Everyday Checking", accountLast4: null as string | null });
   const listing = (id: string, orderRef: string, name: string, total: number, charges: unknown[], status = charges.length ? "matched" : "open") => ({
-    id, orderRef, url: `https://example.test/${orderRef}`, date: "2026-03-07", total, status, items: [{ name, quantity: 1, amount: total }], charges,
+    id, orderRef, url: `https://example.test/${orderRef}`, date: "2026-03-07", total, status, items: [{ name, quantity: 1, amount: total }], charges, closest: [] as unknown[],
   });
   const openOrders = async () => {
     listed = [
@@ -1244,6 +1291,73 @@ describe("the list of imported orders", () => {
     render(<App />);
     await screen.findByText("Board game");
   };
+
+  const closest = { chargeId: "c7", version: 3, transactionId: "t1", date: "2026-03-09", amount: -3851, approved: true, account: "Rewards Card", accountLast4: "1234" };
+  const openClosest = async (extra: object = {}) => {
+    listed = [{ ...listing("o2", "112-2", "Board game", 3851, []), closest: [closest], ...extra }];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    return within(await screen.findByRole("group", { name: "Closest match" }));
+  };
+
+  it("says which account paid, with its digits unless the name ends with them", async () => {
+    windowWidth(1440);
+    listed = [
+      listing("o1", "112-1", "Dish soap", 4512, [
+        { ...charge("t1", "2026-03-08", -3336), account: "Rewards Card", accountLast4: "1234" },
+        { ...charge("t9", "2026-03-10", -1176), account: "Joint Checking ...5678", accountLast4: "5678" },
+      ]),
+    ];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    expect((await screen.findByTitle("Rewards Card")).textContent).toBe("Rewards Card••1234");
+    expect(screen.getByTitle("Joint Checking ...5678").textContent).toBe("Joint Checking ...5678");
+  });
+
+  for (const width of [390, 1440]) {
+    it(`offers the closest match at ${width}px, and attaches it or turns it down`, async () => {
+      windowWidth(width);
+      const box = await openClosest();
+      expect(box.getByText("Closest match · already approved")).toBeTruthy();
+      expect(box.getByText("••1234")).toBeTruthy();
+      expect(screen.queryByText("No match", { selector: "span" })).toBeNull();
+      // Still no match until it's attached.
+      expect(width === 390 || screen.getByRole("tab", { name: "No match 1" })).toBeTruthy();
+      const attach = box.getByRole("button", { name: "Attach" });
+      fireEvent.click(attach);
+      fireEvent.click(attach);
+      await vi.waitFor(() => expect(commands).toEqual([{ type: "attachOrder", chargeId: "c7", version: 3 }]));
+      expect(await screen.findByText("Order attached")).toBeTruthy();
+      expect((box.getByRole("button", { name: "Not this one" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  }
+
+  it("turns a closest match down, and asks again when that's refused", async () => {
+    windowWidth(1440);
+    const box = await openClosest();
+    const plain = globalThis.fetch;
+    let asks = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/retail/orders") asks++;
+      if (!url.startsWith("/api/commands")) return plain(url, init);
+      commands.push(JSON.parse(String(init!.body)));
+      return new Response(JSON.stringify({ error: "That order is no longer offered for this transaction" }), { status: 404 });
+    });
+    fireEvent.click(box.getByRole("button", { name: "Not this one" }));
+    await vi.waitFor(() => expect(asks).toBe(1));
+    expect(commands).toEqual([{ type: "dismissOrderMatch", chargeId: "c7", version: 3 }]);
+    expect((box.getByRole("button", { name: "Attach" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the closest match below an order's charges, with no buttons for someone who can only look", async () => {
+    windowWidth(1440);
+    role = "view-only";
+    const box = await openClosest({ charges: [charge("t9", "2026-03-10", -1176)] });
+    await vi.waitFor(() => expect(box.queryByRole("button", { name: "Attach" })).toBeNull());
+    expect(box.queryByRole("button", { name: "Not this one" })).toBeNull();
+    expect(screen.getByRole("button", { name: /03\/10\/2026/ })).toBeTruthy();
+    expect(box.getByRole("button", { name: /03\/09\/2026/ })).toBeTruthy();
+  });
 
   it("lists orders with their charges, narrows to the unmatched, and searches by order number", async () => {
     windowWidth(1440);
@@ -1400,7 +1514,7 @@ describe("the way from the import preview to the orders", () => {
 describe("the Needs prices tab", () => {
   const row = (id: string, orderRef: string, extra: object) => ({
     id, orderRef, url: `https://www.amazon.com/gp/css/summary/print.html?orderID=${orderRef}`, date: "2026-03-07", total: 3000, status: "matched",
-    items: [{ name: orderRef, quantity: 1, amount: null }], charges: [{ transactionId: "t1", date: "2026-03-08", amount: -3000 }], needsPrices: false, hasEntries: false, ...extra,
+    items: [{ name: orderRef, quantity: 1, amount: null }], charges: [{ transactionId: "t1", date: "2026-03-08", amount: -3000, account: "Everyday Checking", accountLast4: null }], closest: [], needsPrices: false, hasEntries: false, ...extra,
   });
 
   it("is offered only while an order needs prices, and lists just those", async () => {
@@ -1757,6 +1871,242 @@ describe("report tiles on Today", () => {
     screen.getByRole("button", { name: /^Green Valley, / });
   });
 
+  it("switches to stacked spending bars, keeps it in the address, and pins that drawing", async () => {
+    insideFood();
+    await at("");
+    fireEvent.click(screen.getByRole("button", { name: "Spending" }));
+    expect(location.search).toBe("?chart=spending");
+    await screen.findByRole("group", { name: "Spending over time" });
+    await waitFor(() => expect(puts.filter((p) => p.last).at(-1)?.last).toEqual({ chart: "spending" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.filter((p) => p.tiles).at(-1)?.tiles?.at(-1)).toMatchObject({ visual: "stacked", width: "half", settings: {} }));
+    cleanup();
+    await at("?chart=spending");
+    screen.getByRole("group", { name: "Spending over time" });
+  });
+
+  it("draws a Spending tile, a quarter as a half, which opens the report with that drawing", async () => {
+    insideFood();
+    savedReports = pinned("stacked", "quarter");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Spending, / }));
+    expect(await card.findByRole("img", { name: /: out \$51.62/ })).toBeTruthy();
+    card.getByText("Food");
+    // A quarter is drawn as a half.
+    expect(screen.getByRole("group", { name: /^Spending, / }).className).toContain("tw:@min-[640px]:col-span-2");
+    // The bars are a picture: a click on one goes to the link that covers the tile.
+    expect(card.getByRole("img", { name: /: out \$51.62/ }).className).toContain("tw:pointer-events-none");
+    expect(card.getByRole("link", { name: "Spending" }).getAttribute("href")).toBe("/reports/in-and-out?chart=spending");
+    expect(reportAsked()[0]).toContain("detail=1");
+  });
+
+  it("opens the drawing a tile shows after its visual was changed, both ways", async () => {
+    insideFood();
+    savedReports = pinned("bars", "half");
+    await open();
+    const href = () => within(screen.getByRole("group", { name: /^(Spending|In and out), / })).getAllByRole("link")[0]!.getAttribute("href");
+    const choose = async (visual: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: "Tile settings" }));
+      const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+      fireEvent.click(panel.getByRole("button", { name: visual }));
+      fireEvent.click(panel.getByRole("button", { name: "Apply" }));
+    };
+    await tile();
+    expect(href()).toBe("/reports/in-and-out");
+    await choose("Spending");
+    await waitFor(() => expect(href()).toBe("/reports/in-and-out?chart=spending"));
+    await choose("Bars");
+    await waitFor(() => expect(href()).toBe("/reports/in-and-out"));
+  });
+
+  it("draws a longer interval in a Spending tile too narrow for the chosen one", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(30);
+    insideFood();
+    savedReports = pinned("stacked", "half", { by: "week" });
+    const periods = ["01", "08", "15", "22"].map((d) => ({ from: `2026-03-${d}`, to: `2026-03-${d}`, in: 0, out: 100, running: 100 }));
+    report = { ...report, intervals: [{ id: "week", allowed: true }, { id: "month", allowed: true }], periods };
+    await open();
+    await waitFor(() => expect(reportAsked().some((u) => u.includes("by=month"))).toBe(true));
+    expect(puts).toEqual([]);
+  });
+
+  it("says why an interval has too many bars for the stacked drawing", async () => {
+    insideFood({ intervals: [{ id: "day", allowed: false, reason: "More than 62 bars" }, { id: "week", allowed: true }] });
+    await at("?chart=spending");
+    fireEvent.click(screen.getByRole("button", { name: /^By / }));
+    const by = within(screen.getByRole("dialog", { name: "By" }));
+    expect((by.getByRole("button", { name: /^Day/ }) as HTMLButtonElement).disabled).toBe(true);
+    by.getByTitle("More than 62 bars");
+  });
+
+  it("picks an interval by tapping a stacked bar on a phone, with the names inside listed under the bars", async () => {
+    windowWidth(390);
+    const names = ["Food", "Rent", "Fuel", "Gifts", "Fun", "Pets", "Small", "Tiny"];
+    const lines = names.map((n, i) => ({ ...line(n.toLowerCase(), n, i < 6 ? 1000 : 10), periods: [i < 6 ? 1000 : 10] }));
+    state = { ...full, categories: names.map((n) => category(n.toLowerCase(), n)) };
+    report = { ...REPORT, out: side(6020, lines), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 0, out: 6020, running: 6020 }] };
+    await at("?chart=spending");
+    const bar = screen.getByRole("button", { name: /^03\/01\/2026.*: out / });
+    fireEvent.click(bar);
+    expect(bar.getAttribute("aria-pressed")).toBe("true");
+    screen.getByRole("heading", { name: "03/01/2026 – 03/31/2026" });
+    // The name under the bars, which is a button with the amount.
+    const other = (await screen.findAllByRole("button", { name: /^Other \(2\)/ })).find((x) => x.tagName === "BUTTON" && x.hasAttribute("aria-expanded"))!;
+    const inside = within(other.closest("li")!);
+    expect(inside.queryByRole("button", { name: /^Tiny/ })).toBeNull();
+    fireEvent.click(other);
+    inside.getByRole("button", { name: /^Tiny/ });
+  });
+
+  it("shows money in on a Spending tile of Ready to Assign", async () => {
+    state = { ...full, categories: [{ ...category("rta", "Ready to Assign"), role: "ready_to_assign" }] };
+    const paid = { ...line("rta", "Ready to Assign", 250000), periods: [250000] };
+    report = { ...REPORT, categoryId: "rta", totals: { in: 250000, out: 0, net: 250000 }, in: side(250000, [paid]), out: side(0, []), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 250000, out: 0, running: 0 }] };
+    savedReports = pinned("stacked", "half", { categoryId: "rta" });
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Ready to Assign, / }));
+    expect(await card.findByRole("img", { name: /: in \$2,500.00$/ })).toBeTruthy();
+    expect(card.getAllByTitle("$2,500.00").length).toBeGreaterThan(0);
+  });
+
+  it.each(["over-time", "running-total"])("lets a click on the %s chart through to the tile's link", async (visual) => {
+    savedReports = pinned(visual, "half");
+    await open();
+    const chart = await within(await tile()).findByRole("img");
+    expect(chart.closest(".tw\\:pointer-events-none")).toBeTruthy();
+  });
+
+  /** Money flow's page over Food, with Milk under it. */
+  const flowAt = async (query = "") => {
+    history.replaceState(null, "", `/reports/money-flow${query}`);
+    render(<App />);
+    await screen.findByRole("group", { name: "Where the money came from and went" });
+  };
+
+  it("goes inside a category on Money flow, two levels down and back out, and keeps it for In and out", async () => {
+    insideFood({ out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) });
+    await flowAt("?dates=last-month");
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeTruthy();
+    expect(reportAsked()[0]).toContain("detail=1");
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(screen.getByRole("button", { name: "Food, $51.62" }));
+    expect(location.pathname + location.search).toBe("/reports/money-flow?dates=last-month&category=food");
+    report = { ...report, categoryId: "milk" };
+    fireEvent.click(await screen.findByRole("button", { name: "Milk, $51.62" }));
+    expect(location.search).toBe("?dates=last-month&category=milk");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(location.search).toBe("?dates=last-month&category=food"));
+    report = { ...report, categoryId: null };
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
+    await waitFor(() => expect(location.search).toBe("?dates=last-month"));
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(await screen.findByRole("button", { name: "Food, $51.62" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Report" })).getByRole("link", { name: "In and out" }));
+    expect(location.pathname + location.search).toBe("/reports/in-and-out?dates=last-month&category=food");
+  });
+
+  it("lists a category's lines when one of them is below zero", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }, { ...category("eggs", "Eggs"), parent_id: "food" }] };
+    report = { ...REPORT, categoryId: "food", out: side(4000, [line("food", "Food", 4000), { ...line("milk", "Milk", 5000), parentId: "food" }, { ...line("eggs", "Eggs", -1000), parentId: "food" }]) };
+    history.replaceState(null, "", "/reports/money-flow?category=food");
+    render(<App />);
+    const lines = within(await screen.findByRole("list", { name: "Inside Food" }));
+    expect(lines.getByRole("button", { name: /^Eggs/ })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
+  });
+
+  it("offers Money flow's Payees switch from 1000px, off to begin with", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(999);
+    insideFood();
+    await flowAt();
+    expect(screen.queryByRole("switch", { name: "Payees" })).toBeNull();
+    cleanup();
+    wide.mockReturnValue(1000);
+    await flowAt();
+    expect(screen.queryByRole("button", { name: "Green Valley, $51.62" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
+    expect(location.search).toBe("?payees=1");
+    expect(await screen.findByRole("button", { name: "Green Valley, $51.62" })).toBeTruthy();
+  });
+
+  it("says in words on a phone what only the left side would show", async () => {
+    windowWidth(390);
+    insideFood();
+    report = { ...report, totals: { in: 1000, out: 5162, net: -4162 }, in: side(1000, [line("rta", "Ready to Assign", 1000)]) };
+    report.in.payees = [line("acme", "Acme Corp", 1000)];
+    await flowAt();
+    expect(within(screen.getByRole("list", { name: "Also" })).getByText("More out than in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Acme Corp/ })).toBeNull();
+  });
+
+  it("lists on a phone a refund that is inside the left side's Other", async () => {
+    windowWidth(390);
+    insideFood();
+    const refunds = [{ ...line("trip", "Travel", -10) }, { ...line("shop", "Shopping", -20) }];
+    report = { ...report, totals: { in: 100000, out: 5132, net: 94868 }, in: side(100000, [line("rta", "Ready to Assign", 100000)]), out: side(5132, [line("food", "Food", 5162), ...refunds]) };
+    report.in.payees = [line("acme", "Acme Corp", 100000)];
+    await flowAt();
+    const list = within(screen.getByRole("list", { name: "Also" }));
+    expect(list.getByRole("button", { name: /^Travel, refunded/ })).toBeTruthy();
+    expect(list.getByRole("button", { name: /^Shopping, refunded/ })).toBeTruthy();
+  });
+
+  /** A Money flow tile over income from Acme Corp and five categories, one of them with four inside. */
+  const flowTile = async (width: "half" | "full", settings: object = {}) => {
+    state = { ...full, categories: [category("food", "Food")] };
+    const kids = ["Milk", "Eggs", "Bread", "Jam", "Tea"].map((n, i) => ({ ...line(n.toLowerCase(), n, 4000 - i * 500), parentId: "food" }));
+    const tops = ["Rent", "Fuel", "Fun", "Pets"].map((n, i) => line(n.toLowerCase(), n, 9000 - i * 500));
+    report = {
+      ...REPORT,
+      categoryId: (settings as { categoryId?: string }).categoryId ?? null,
+      totals: { in: 100000, out: 43000, net: 57000 },
+      in: side(100000, [line("rta", "Ready to Assign", 100000)]),
+      out: side(43000, [line("food", "Food", 13000), ...tops, ...kids]),
+    };
+    report.in.payees = [line("acme", "Acme Corp", 100000)];
+    savedReports = { for: "home/u1", last: null, tiles: [{ id: "f", report: "money-flow", visual: "flow", width, settings }] };
+    await open();
+  };
+
+  it("draws who paid in a full Money flow tile only", async () => {
+    await flowTile("full");
+    expect(await screen.findByRole("img", { name: /Acme Corp \$1,000.00/ })).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
+    cleanup();
+    windowWidth(390);
+    await flowTile("full");
+    expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
+  });
+
+  it("names a tile pinned inside a category for it, with the three largest inside and Other", async () => {
+    await flowTile("half", { categoryId: "food" });
+    const card = within(await screen.findByRole("group", { name: /^Food, / }));
+    const drawn = (await card.findByRole("img", { name: /Milk/ })).getAttribute("aria-label")!;
+    expect(drawn).toBe("Milk $40.00; Eggs $35.00; Bread $30.00; Other (2) $45.00");
+    card.getAllByTitle("$430.00");
+  });
+
+  it("pins Money flow, draws its tile, and opens the report from it", async () => {
+    insideFood();
+    await flowAt("?dates=last-month");
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.filter((p) => p.tiles).at(-1)?.tiles?.at(-1)).toMatchObject({ report: "money-flow", visual: "flow", width: "half", settings: { dates: "last-month" } }));
+    cleanup();
+    savedReports = { for: "home/u1", last: null, tiles: [{ id: "f", report: "money-flow", visual: "flow", width: "half", settings: {} }] };
+    history.replaceState(null, "", "/");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Money flow, / }));
+    expect(await card.findByRole("img", { name: /Food \$51.62/ })).toBeTruthy();
+    expect(card.getByRole("link", { name: "Money flow" }).getAttribute("href")).toBe("/reports/money-flow");
+    fireEvent.click(card.getByRole("button", { name: "Tile settings" }));
+    const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+    expect(panel.queryByRole("group", { name: "Show" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Quarter" })).toBeNull();
+    expect(panel.getByRole("button", { name: "Full" })).toBeTruthy();
+  });
+
   it("refuses a thirteenth tile", async () => {
     savedReports = { for: "home/u1", last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
     history.replaceState(null, "", "/reports/in-and-out");
@@ -1877,7 +2227,7 @@ describe("report tiles on Today", () => {
     await open();
     await waitFor(() => expect(sidebar().getByRole("link", { name: "Reports" }).getAttribute("href")).toBe("/reports/in-and-out?dates=last-year"));
     fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
-    await screen.findByRole("heading", { name: "In and out" });
+    await screen.findByRole("heading", { name: "Reports" });
     expect(puts).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /^Last year/ }));
     const dates = within(screen.getByRole("dialog", { name: "Dates" }));

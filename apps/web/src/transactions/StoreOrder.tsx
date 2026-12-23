@@ -1,4 +1,5 @@
-// What a row and the split guess say when a store order stands behind a charge (boards AmazonReview, AmazonDetails).
+// What a row and the split guess say when a store order stands behind a charge (boards AmazonReview, AmazonDetails),
+// and the mark for an order only offered to it.
 import { money, type ReviewProposal, type Tx } from "../api.ts";
 import { cn } from "../ui/cn.ts";
 
@@ -36,4 +37,22 @@ export function splitGuess(t: Tx, sp: ReviewProposal | undefined) {
     ? `Split from your order: ${detail}. Approve or S to fill it in.`
     : `Split ${order ? "from your order" : "guessed by Glen"}: ${detail}. Approve to keep it, S to adjust.`;
   return { order, unfilled, label: shown.map((x) => x.name).join(" · "), why };
+}
+
+/** A store order is offered for this row, which was already decided: opens the details, where it's attached. */
+export function PossibleOrderMark({ onOpen, look = "both", className }: { onOpen: () => void; /** The phone shows both; the table's Category column has room for the words on a wide window, else for the box alone */ look?: "both" | "words" | "box"; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={cn("tw:m-0 tw:flex tw:flex-none tw:cursor-pointer tw:items-center tw:gap-1 tw:whitespace-nowrap tw:rounded-full tw:border tw:border-dashed tw:border-warning tw:bg-warning-soft tw:py-0 tw:text-xs tw:font-semibold tw:text-warning", look === "both" ? "tw:px-2" : "tw:px-1.5", className)}
+      title="An order may belong here"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      {look !== "words" && <Box size={12} />}
+      <span className={look === "box" ? "sr-only" : undefined}>Order?</span>
+    </button>
+  );
 }

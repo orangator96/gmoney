@@ -1,16 +1,20 @@
-// The list of imported store orders (boards AmazonOrders, AmazonOrdersCompact, AmazonOrdersMore). Read only. It looks
+// The list of imported store orders (boards AmazonOrders, AmazonOrdersCompact, AmazonOrdersMore). It looks
 // and filters like the Transactions register, from the same parts in ../table and ../Filters.tsx. The server sends
 // every order at once, so searching, filtering and counting happen here.
+// Its one change is answering a closest match (ClosestMatch.tsx).
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useCanEdit } from "../access.ts";
-import { api, money, num, type OrderCharge, type OrderListing } from "../api.ts";
+import { api, money, num, type OrderListing } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, dateText, type Chip, type ColumnFilters } from "../Filters.tsx";
 import { Icon } from "../Icons.tsx";
 import { MID, PHONE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
+import { Charge } from "./Charge.tsx";
+import { ClosestMatch } from "./ClosestMatch.tsx";
 import { orderLabel, storeName } from "./stores.ts";
+import type { Run } from "../transactions/index.ts";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { TH } from "../table/cells.ts";
 import { FilterDialog } from "../table/FilterDialog.tsx";
@@ -87,11 +91,11 @@ export function OrdersView(p: {
   seq: number;
   pickFile: () => void;
   openCharge: (transactionId: string) => void;
+  run: Run;
 }) {
   const canEdit = useCanEdit();
   const phone = useMedia(PHONE);
   const narrow = !useMedia(MID);
-  const widths = narrow ? NARROW : WIDTHS;
   const bar = useContext(PhoneBarContext);
   const [orders, setOrders] = useState<OrderListing[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -100,8 +104,14 @@ export function OrdersView(p: {
   const [filters, setFilters] = useState(NONE);
   const [open, setOpen] = useState<Column | null>(null);
   const [compact, setCompact] = useRowHeight();
+  const widths = { ...(narrow ? NARROW : WIDTHS), ...(compact && { charge: narrow ? 230 : 360 }) };
+  // Compact rows under 1280px have no room for the account's name.
+  const digitsOnly = compact && narrow && !phone;
   /** Orders whose every item is shown, on a phone */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  /** Bumped when a command failed, to ask for the orders again (a success moves `seq`). */
+  const [again, setAgain] = useState(0);
+  const refetch = () => setAgain((n) => n + 1);
   const searchBox = useRef<HTMLInputElement>(null);
   const shortcuts = useRef<ShortcutsHandle>(null);
 
@@ -114,7 +124,7 @@ export function OrdersView(p: {
     return () => {
       live = false;
     };
-  }, [p.seq]);
+  }, [p.seq, again]);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -290,11 +300,13 @@ export function OrdersView(p: {
                   </span>
                   {!o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                 </div>
-                {o.charges.length ? (
-                  [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className="tw:min-h-11 tw:justify-between" />)
-                ) : (
-                  <span className="tw:text-muted-foreground">No match</span>
-                )}
+                {[...o.charges].reverse().map((c) => (
+                  <Charge key={c.transactionId} charge={c} open={p.openCharge} stacked className="tw:min-h-11" />
+                ))}
+                {o.closest.map((m) => (
+                  <ClosestMatch key={m.chargeId} match={m} open={p.openCharge} run={p.run} onFailed={refetch} canEdit={canEdit} boxed />
+                ))}
+                {!o.charges.length && !o.closest.length && <span className="tw:text-muted-foreground">No match</span>}
               </div>
             );
           })}
@@ -327,19 +339,19 @@ export function OrdersView(p: {
                     </td>
                   )}
                   <td className={td}>
-                    <div className="tw:flex tw:gap-2" title={itemNames(o).join("\n")}>
+                    <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={itemNames(o).join("\n")}>
                       <span className="tw:min-w-0 tw:truncate">{itemNames(o)[0]}</span>
                       {o.items.length > 1 && <span className="tw:whitespace-nowrap tw:text-muted-foreground">{moreItems(o.items.length - 1)}</span>}
                     </div>
                     {!compact && !o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                   </td>
                   <td className={cn(td, "tw:text-right tw:tabular-nums")}>{o.total !== null && money(o.total)}</td>
-                  <td className={cn(td, !narrow && "tw:pl-6")}>
+                  <td className={cn(td, !narrow && "tw:pl-6", o.closest.length > 0 && "tw:py-1.5")}>
                     {!o.charges.length ? (
-                      <span className="tw:text-muted-foreground">No match</span>
+                      !o.closest.length && <span className="tw:text-muted-foreground">No match</span>
                     ) : compact ? (
                       <span className="tw:flex tw:items-center tw:gap-2">
-                        <Charge charge={o.charges[o.charges.length - 1]} open={p.openCharge} className={narrow ? "tw:gap-3" : undefined} />
+                        <Charge charge={o.charges[o.charges.length - 1]} open={p.openCharge} digitsOnly={digitsOnly} />
                         {o.charges.length > 1 && (
                           <span className="tw:text-xs tw:text-muted-foreground" title={o.charges.slice(0, -1).map((c) => `${showDate(c.date)} ${money(c.amount)}`).join("\n")}>
                             +{o.charges.length - 1}
@@ -347,8 +359,11 @@ export function OrdersView(p: {
                         )}
                       </span>
                     ) : (
-                      [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} className={narrow ? "tw:gap-3" : undefined} />)
+                      [...o.charges].reverse().map((c) => <Charge key={c.transactionId} charge={c} open={p.openCharge} digitsOnly={digitsOnly} />)
                     )}
+                    {o.closest.map((m) => (
+                      <ClosestMatch key={m.chargeId} match={m} open={p.openCharge} digitsOnly={digitsOnly} run={p.run} onFailed={refetch} canEdit={canEdit} />
+                    ))}
                   </td>
                 </tr>
               );
@@ -366,19 +381,9 @@ export function OrdersView(p: {
 /** The day `n` days before today, as YYYY-MM-DD. */
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-const WIDTHS: Record<Column, number | undefined> = { date: 128, store: 92, order: 224, items: undefined, total: 110, charge: 296 };
+const WIDTHS: Record<Column, number | undefined> = { date: 128, store: 92, order: 224, items: undefined, total: 110, charge: 400 };
 /** Under 1280px wide, so that the items keep some room. */
-const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 200 };
-
-/** A card charge: its date and amount, and the way to its transaction. */
-function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: string) => void; className?: string }) {
-  return (
-    <button type="button" className={cn("tw:m-0 tw:flex tw:cursor-pointer tw:items-center tw:gap-6 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:font-semibold tw:text-primary tw:tabular-nums", className)} onClick={() => open(charge.transactionId)} title="Open the transaction">
-      <span>{showDate(charge.date)}</span>
-      <span>{money(charge.amount)}</span>
-    </button>
-  );
-}
+const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 290 };
 
 function chipText(f: OrderFilters, c: Column): string {
   if (c === "store" || c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");

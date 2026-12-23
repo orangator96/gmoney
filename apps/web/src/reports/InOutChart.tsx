@@ -63,7 +63,7 @@ export function InOutChart(p: {
     <div
       role={p.still ? "img" : "group"}
       aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: ${p.outOnly ? "" : `in ${money(x.in)}, `}out ${money(x.out)}`).join("; ") : "Money in and out over time"}
-      className="tw:flex tw:min-w-0 tw:gap-2"
+      className={cn("tw:flex tw:min-w-0 tw:gap-2", p.still && "tw:pointer-events-none")}
     >
       {p.axis && (
         <div aria-hidden="true" className="tw:relative tw:w-14 tw:flex-none tw:text-xs tw:text-muted-foreground tw:tabular-nums" style={{ height: p.height }}>

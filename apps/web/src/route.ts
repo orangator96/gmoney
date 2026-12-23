@@ -17,12 +17,13 @@ export type Route =
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
   /** `id`: the payee or category to show, on those two sections. */
   | { kind: "settings"; section: SettingsSection; id?: string }
-  /** The In and out report. Its settings are its query, so a report can be linked, reloaded and gone back to. */
-  | { kind: "report"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" };
+  /** A report, In and out unless it names another. Its settings are its query, so it can be linked, reloaded and gone back to. */
+  | { kind: "report"; report?: "money-flow"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" };
 
 const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"];
 const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
 const REPORT_PATH = "/reports/in-and-out";
+const FLOW_PATH = "/reports/money-flow";
 
 /** A day the server takes: a real one, from 1900 to 2199. */
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= "1900-01-01" && v <= "2199-12-31" && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().startsWith(v);
@@ -79,7 +80,8 @@ export function formatRoute(r: Route): string {
     const params = reportParams(r.settings);
     if (r.view) params.set("view", r.view);
     const query = params.toString().replace(/%2C/g, ",");
-    return query ? `${REPORT_PATH}?${query}` : REPORT_PATH;
+    const path = r.report === "money-flow" ? FLOW_PATH : REPORT_PATH;
+    return query ? `${path}?${query}` : path;
   }
   if (r.kind === "settings") {
     if (r.section === "banks") return "/settings";
@@ -96,6 +98,7 @@ export function parseRoute(address: string): Route {
   const [first, second, third] = pathname.split("/").filter(Boolean);
   if (first === "reports") {
     const settings = parseReport(search);
+    if (second === "money-flow") return { kind: "report", report: "money-flow", settings };
     return new URLSearchParams(search).get("view") === "ring" ? { kind: "report", settings, view: "ring" } : { kind: "report", settings };
   }
   const tabOr = (t: string | undefined, accountId?: string) => TABS.find((x) => x === t) ?? defaultTab(accountId);
