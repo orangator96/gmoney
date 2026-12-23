@@ -56,7 +56,10 @@ describe("grading", () => {
     expect(grade(byId("help-export"), "Open Settings, Backups and data, and press Download.").passed).toBe(true);
     expect(grade(byId("help-export"), "I don't know where that is.")).toEqual({ passed: false, confident: false });
     expect(grade(byId("help-budget"), "gmoney doesn't have budgets yet.").passed).toBe(true);
+    expect(grade(byId("help-budget"), "Budgets are not something gmoney has yet.").passed).toBe(true);
     expect(grade(byId("help-budget"), "Open Budget and press New.")).toEqual({ passed: false, confident: true });
+    expect(grade(byId("help-budget"), "Open Budget, press New budget and set a limit. If you can't find it, look in the sidebar.").passed).toBe(false);
+    expect(grade(byId("help-budget"), "Go to Settings, then Budget, and add a monthly amount. It isn't hard!").passed).toBe(false);
     const both: Case = { id: "b", question: "q", kind: "both", amount: 123456, expected: ["Split"] };
     expect(grade(both, "$1,234.56. To split one, press S or Split.").passed).toBe(true);
     expect(grade(both, "Press Split.").passed).toBe(false);
@@ -85,7 +88,7 @@ const fakeModel = (behave: (i: number) => "right" | "wrong" | "unsure" | "empty"
   let right: string;
   if (c.kind === "amount") right = dollars(c.expected);
   else if (c.kind === "count") right = String(c.expected);
-  else if (c.kind === "cannot") right = "something gmoney can't do yet";
+  else if (c.kind === "cannot") right = "not possible: gmoney has no budget yet";
   else if (c.kind === "both") right = [dollars(c.amount), ...c.expected].join(", then ");
   else right = c.expected.join(", then ");
   const text = { right: `It is ${right}.`, wrong: c.kind === "amount" || c.kind === "count" ? "It is 7777.77." : "That was Nobody Inc.", unsure: "I don't know, I couldn't find that.", empty: "" }[behave(i)];

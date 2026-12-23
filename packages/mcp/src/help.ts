@@ -29,7 +29,7 @@ export const HELP_TOPICS = {
       "**Add** next to **Accounts** in the sidebar makes an account kept by hand: name, type, on budget or tracking only, and starting balance.",
       "For bank, name, type, terms and notes, open the account and press **Account details**, or press **Edit** next to **Accounts** and then the ⋯ button.",
       "**Tracking only** accounts (investments, loans) count toward their balance but take no categories.",
-      "In the details, **Close account** hides it and keeps its history (reopen it under **Closed accounts** in **Settings** → **Banks and files**). **Delete account** removes it and its transactions, after you type its name, and can be undone.",
+      "In the details, **Close account** hides it and keeps its history (reopen it under **Closed accounts** in **Settings** → **Banks and files**). **Delete account** removes it and its transactions, after you type its name, and can be undone. One a bank connection still shares comes back at the next sync.",
     ],
   },
   "add-transactions": {
@@ -43,7 +43,7 @@ export const HELP_TOPICS = {
     title: "Review and approve",
     text: [
       "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Select a row and press A or Enter to approve it, or use **Approve** in its details.",
-      "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears.",
+      "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
     ],
   },
@@ -83,7 +83,10 @@ export const HELP_TOPICS = {
   },
   "undo": {
     title: "Undo and redo",
-    text: ["Every change can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list."],
+    text: [
+      "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, redo is in the menu.",
+      "A file import is undone in **Settings** → **Banks and files**, under **Recent imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
+    ],
   },
   shortcuts: {
     title: "Keyboard shortcuts",
@@ -94,14 +97,14 @@ export const HELP_TOPICS = {
   "export-and-backups": {
     title: "Download (export) your data, back up and restore",
     text: [
-      "To export: **Settings** → **Backups and data**, then **Download** next to **gmoney file** (everything except bank links; owners only), **CSV** (transactions, all accounts or one) or **JSON**. On **Transactions**, the download button above the list saves just the rows shown as CSV.",
+      "To export: **Settings** → **Backups and data**, then **Download** next to **gmoney file** (everything except bank links; owners only), **CSV** (transactions, all accounts or one) or **JSON**. On **Transactions**, the download button above the list (not on a phone) saves just the rows shown as CSV.",
       "Backups are made every day and kept on the server. In the same section, whoever runs the server can change how often and press **Back up now**, and a household owner can **Restore** that household from one.",
     ],
   },
   households: {
     title: "Households, inviting people and sharing",
     text: [
-      "A household is a separate set of accounts and data. **Settings** → **Households** can **Start a new household**, clone one, **Open a file** (a downloaded gmoney file), and set who is in each one. An owner can **Add someone** who already signs in.",
+      "A household is a separate set of accounts and data. **Settings** → **Households**: anyone can **Start a new household**. Owners of the open household can also clone it or **Open a file** (a downloaded gmoney file), and set who is in it. An owner can **Add someone** who already signs in.",
       "Whoever runs the server invites new people in **Settings** → **People** with **Invite someone**, and can **Reset sign-in** there.",
       "Roles: an owner can do everything; a member works with the money but can't connect banks or manage the household; view only just looks. Once you are in two households, a switcher appears in the top bar.",
     ],
@@ -109,7 +112,7 @@ export const HELP_TOPICS = {
   "sign-in": {
     title: "Passwords, passkeys, recovery codes and assistant tokens",
     text: [
-      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there lets a script or an AI assistant such as Claude Code read your data. Passkeys need gmoney to be reached over HTTPS.",
+      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. An assistant also needs GMONEY_MCP=1 set on the server. Passkeys need gmoney to be reached over HTTPS.",
       "Locked out: on the sign-in screen use a recovery or reset code.",
     ],
   },
@@ -131,8 +134,8 @@ export const HELP_TOPICS = {
   "ai-setup": {
     title: "Set up AI and Ask Glen",
     text: [
-      "AI is optional. In **Settings** → **AI**, press **Add a model**, then choose which model **Ask Glen** uses and switch it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
-      "Open Glen with **Ask Glen** in the top bar or the G key. Glen only suggests: you apply any change yourself.",
+      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
+      "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself.",
     ],
   },
   "problems": {

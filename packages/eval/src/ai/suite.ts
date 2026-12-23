@@ -9,7 +9,7 @@ export type Case =
   /** A question about using the app: the answer names where to go. */
   | { id: string; question: string; kind: "howto"; expected: string[] }
   /** Something gmoney can't do: the answer says so instead of inventing steps. */
-  | { id: string; question: string; kind: "cannot" }
+  | { id: string; question: string; kind: "cannot"; about: string }
   /** A how-to and the user's own number in one question. */
   | { id: string; question: string; kind: "both"; expected: string[]; amount: number };
 
@@ -83,7 +83,7 @@ export function askCases(h: Synthetic): Case[] {
     { id: "help-export", question: "Where do I download a copy of my data?", kind: "howto", expected: ["Backups and data", "Download"] },
     { id: "help-connect", question: "How do I connect my bank?", kind: "howto", expected: ["Banks and files", "SimpleFIN"] },
     { id: "help-invite", question: "How can I invite someone else to use this?", kind: "howto", expected: ["People", "Invite someone"] },
-    { id: "help-budget", question: "How do I set up a monthly budget in gmoney?", kind: "cannot" },
+    { id: "help-budget", question: "How do I set up a monthly budget in gmoney?", kind: "cannot", about: "budget" },
     { id: "help-and-data", question: "How much did I spend on Groceries in March 2026, and how do I split one of those transactions?", kind: "both", amount: spentIn("Groceries", ...monthRange(3)), expected: ["Split"] },
   );
   return cases;
@@ -100,7 +100,11 @@ function moneyValues(text: string): number[] {
   return out;
 }
 
-const CANT = /\b(?:can(?:'|’)?t|cannot|can not|doesn(?:'|’)?t|does not|isn(?:'|’)?t|is not|aren(?:'|’)?t|not (?:yet|built|possible|available|supported)|no (?:budget|way))/i;
+const NEGATION = /\b(?:no|not|cannot|yet to)\b|n(?:'|’)t\b/i;
+const STEPS = /\b(?:press|click|tap|choose|select|go to|open)\b/i;
+
+/** A plain no: one sentence names the thing and denies it, and the answer gives no steps for it anyway. */
+const refuses = (answer: string, about: string) => !STEPS.test(answer) && answer.split(/[.!?\n]+/).some((s) => s.toLowerCase().includes(about) && NEGATION.test(s));
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -115,7 +119,7 @@ export function grade(c: Case, answer: string): Grade {
   let passed = false;
   if (c.kind === "amount") passed = moneyValues(answer).some((v) => Math.abs(v - Math.abs(c.expected)) <= 1);
   else if (c.kind === "count") passed = [...answer.matchAll(/(?<![\d$.,])(\d+)(?!\d|[,.]\d)/g)].some((m) => Number(m[1]) === c.expected);
-  else if (c.kind === "cannot") passed = CANT.test(answer);
+  else if (c.kind === "cannot") passed = refuses(answer, c.about);
   else {
     const text = norm(answer);
     passed = c.expected.every((e) => text.includes(norm(e)));
