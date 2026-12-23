@@ -19,6 +19,7 @@ export function BulkBar(p: {
   picking: boolean;
   setPicking: (open: boolean) => void;
   onCategory: (categoryId: string | null, create?: NewCategory) => void;
+  onMove: () => void;
   onClear: () => void;
 }) {
   // On the dark bar: the main action is light, the others outlined or bare in the bar's own color.
@@ -58,6 +59,9 @@ export function BulkBar(p: {
             </Button>
             {p.picking && <CategoryPicker categories={p.categories} onPick={(id, _opts, create) => p.onCategory(id, create)} onClose={() => p.setPicking(false)} />}
           </span>
+          <Button variant="outline" size="control" className={plain} onClick={p.onMove}>
+            Move…
+          </Button>
           <Button variant="ghost" size="control" className={bare} onClick={p.onClear}>
             Clear
           </Button>

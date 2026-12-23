@@ -34,7 +34,7 @@ import { Tiles } from "./reports/Tiles.tsx";
 import { useSavedReports } from "./reports/useSavedReports.ts";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
-import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
+import { clearRedo, clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 import { PASTED_ORDERS_NAME, pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
 import { COSTCO_PROBLEMS, costcoCsv, PASTED_COSTCO_NAME, readCostcoPage, type CostcoCopy, type CostcoProblem } from "./orders/costcoPage.ts";
@@ -295,7 +295,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         await reload();
         const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
         // A rename's toast says what followed, which reads wrong after "Undid:".
-        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)) });
+        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)), ...(cmd.type === "moveTransactions" && { noRedo: true }) });
         if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
         return r.result;
       } catch (e) {
@@ -376,7 +376,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
     async (entry: UndoEntry) => {
       try {
         const r = await api.undoAction(entry.actionId);
-        putRedo({ actionId: r.actionId, label: entry.label });
+        if (entry.noRedo) clearRedo();
+        else putRedo({ actionId: r.actionId, label: entry.label });
         notify(`Undid: ${entry.label}`);
       } catch (e) {
         notify(undoProblem(e), "error");

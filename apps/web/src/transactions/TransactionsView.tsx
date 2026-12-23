@@ -12,6 +12,7 @@ import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { AddForm, AddRow } from "./AddRow.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
+import { MoveDialog } from "./MoveDialog.tsx";
 import { Header, TabsRow } from "./Header.tsx";
 import { PhoneFilters } from "./PhoneHead.tsx";
 import { PhoneSearch } from "../table/Search.tsx";
@@ -362,7 +363,7 @@ export function TransactionsView(p: {
 
   // ---- bulk actions: approve or categorize hand-picked rows, a whole search, or everything waiting
   const query: TxQuery = buildQuery(p.tab, p.account?.id, p.search, p.filters);
-  const { progress, bulk, mergeChecked, checkedDuplicates } = useBulkActions({
+  const { progress, bulk, resolve, mergeChecked, checkedDuplicates } = useBulkActions({
     rows,
     sel,
     setSel,
@@ -380,6 +381,16 @@ export function TransactionsView(p: {
     reload: p.reload,
     hold: p.hold,
   });
+  /** The rows the Move dialog is open for. */
+  const [moving, setMoving] = useState<{ ids: string[]; fromSelection: boolean } | null>(null);
+  const moveChecked = async () => {
+    try {
+      const resolved = await resolve(sel);
+      if (resolved?.length) setMoving({ ids: resolved.map((r) => r.id), fromSelection: true });
+    } catch (e) {
+      p.notify((e as Error).message, "error");
+    }
+  };
   /** Loaded rows asking "Same as …?": check them all, then uncheck any that aren't. */
   const loadedDuplicateRows = rows.filter((t) => suggestionFor.get(t.id)?.kind === "duplicate");
   const selectDuplicates = () => setSel({ kind: "ids", ids: new Set(loadedDuplicateRows.map((t) => t.id)) });
@@ -569,6 +580,7 @@ export function TransactionsView(p: {
       run={p.run}
       batch={p.batch}
       onClose={() => setDetailOpen(false)}
+      onMove={() => setMoving({ ids: [cursorRow.id], fromSelection: false })}
       onApprove={() => approveOne(cursorRow)}
       onSplit={
         canCategorize(ruleOf(cursorRow))
@@ -714,6 +726,19 @@ export function TransactionsView(p: {
         <AddForm full={phone} accounts={p.accounts} account={p.account} categories={p.categories} payees={payees} showAccount={!p.account} onSaved={onSaved} onClose={closeAdd} />
       )}
 
+      {moving && (
+        <MoveDialog
+          ids={moving.ids}
+          rows={[...rows, ...(cursorRow ? [cursorRow] : [])]}
+          accounts={p.accounts}
+          closedAccounts={p.closedAccounts ?? []}
+          full={phone}
+          run={p.run}
+          onClose={() => setMoving(null)}
+          onMoved={() => moving.fromSelection && setSel(NO_SELECTION)}
+        />
+      )}
+
       {canEdit && !phone && checkedCount > 0 && (
         <BulkBar
           checkedCount={checkedCount}
@@ -728,6 +753,7 @@ export function TransactionsView(p: {
           picking={bulkPicking}
           setPicking={setBulkPicking}
           onCategory={(categoryId, create) => bulk(sel, { categoryId, create })}
+          onMove={moveChecked}
           onClear={() => setSel(NO_SELECTION)}
         />
       )}
