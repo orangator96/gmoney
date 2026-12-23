@@ -1041,7 +1041,7 @@ describe("store orders", () => {
     expect(await screen.findByRole("img", { name: /From your order/ })).toBeTruthy();
     const origin = { name: "Amazon order" };
     orderHistory = [
-      { seq: 1, by: "gmoney", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_matched", orders: ["112-1"] },
+      { seq: 1, by: "gmoney", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_matched", retailer: "amazon", orders: ["112-1"], receipts: [] },
       { seq: 2, by: "gmoney", via: null, at: "2026-03-09T12:00:01Z", who: null, kind: "proposed", proposal: "category", origin },
     ];
     fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);

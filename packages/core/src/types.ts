@@ -152,6 +152,11 @@ export type Command =
   | { type: "dismissProposals"; ids: string[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }
+  /**
+   * File a suggested store match item by item (retail-split.ts): every item of the charge once, each with a category.
+   * It accepts the match and stores one split per category, or the one category on the whole row.
+   */
+  | { type: "splitByItem"; id: string; version: number; chargeId: string; chargeVersion: number; items: { itemId: string; categoryId: string }[] }
   | { type: "undoBatch"; batchId: string }
   /** Reverse one user action (see undo.ts). Redo is undoing the undo: send the id the first undo returned. */
   | { type: "undoAction"; actionId: string };
@@ -326,13 +331,14 @@ export type HistoryBody =
   | { kind: "starting_balance"; amount: number }
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
-  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string } }
-  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge"; origin: { name: string; model?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
-  | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string } }
-  | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string } }
-  | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
+  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string; retailer?: string } }
+  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
+  | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
+  | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
+  | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   /** A store order paired with this charge, and what the user said about it */
-  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; orders: string[] }
+  /** `orders`: the numbers of the orders; `receipts`: the dates of the ones that are receipts, shown by date instead */
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; /** how many items the user filed one by one */ byItem?: number }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }

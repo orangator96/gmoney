@@ -124,7 +124,13 @@ interface change.
 - An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
 - Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.
 
-**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders` and `2026-12-23-paste-store-orders`)
+**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`, `2026-12-23-paste-store-orders` and `2026-12-23-costco-receipts`)
+- A store is an entry in `RETAILERS` (`retail-stores.ts`: its label, the words in the bank's description, whether it
+  charges in parts, its order link, which of its orders are receipts), a reader in the browser and a name on screen. No
+  new column: if a store needs one, the shared design is wrong.
+- `spread` on an order, with `spread` on its items, is how a store without per-item totals gets them: the core shares the
+  signed amount over the marked items with `shares`, and refuses an order whose totals then don't add up. Neither is stored.
+- `card_total` is total less gift card, except when a source states both (a receipt part paid in cash): then it's stated.
 - Kept beside the ledger: importing changes no transaction. `previewRetailOrders` is `importRetailOrders` rolled back, so
   they can't disagree.
 - A file knows only part of an order (the extension splits totals and items across two files), so a value a file lacks
@@ -134,10 +140,16 @@ interface change.
   from them. Read it through `cardPartOf`.
 - `retail_entries` (the store's list of payments) is evidence, not a link: no state, no transaction, no order id, since
   the order may arrive later. `retail_charges` alone says which order a transaction paid for.
-- Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
+- Order imports that touched the same orders are undone newest first: an earlier one alone would leave half of what a
+  later one added. Imports of other orders don't block each other.
 - `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
 **Matching orders to charges** (`retail-match.ts`; what follows a match is `retail-settle.ts`)
+- A store that doesn't charge in parts matches an order only by its whole card amount or a listed card payment: the
+  shipment, some-items and combined-orders tiers are skipped, and no items are picked for part of an order.
+- When every item of a charge has a known total, the ones with no category share one part of the suggestion, and the row
+  can be filed item by item (`byItem` on `transactionOrder`, the `splitByItem` command in `retail-split.ts`). That teaches
+  from the items themselves, so `settleRetail`'s guessing by equal part amounts never runs for it.
 - A durable subscriber, `retail-match`, after each bank or order import. `matchRetail` is exported and returns the ambiguous
   candidates, which are not stored: when two things fit one charge, or one fits two, nothing is linked or suggested.
 - An order with listed card payments is matched only by them, one bank row each, 0 to 5 days after the payment. Its

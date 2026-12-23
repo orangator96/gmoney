@@ -35,10 +35,10 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
             </div>
           ))}
           {/* Only the invoice can be read, so no link for orders that don't have one. Copying it is a computer job. */}
-          {canEdit && !phone && o.url.includes("print.html") && o.items.some((i) => i.amount === null) && (
+          {canEdit && !phone && o.url?.includes("print.html") && o.items.some((i) => i.amount === null) && (
             <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:border-border tw:pt-2 tw:text-sm tw:text-muted-foreground">
               <span className="tw:flex-1">To add prices, copy the order's page and paste it here.</span>
-              <OpenLink url={o.url} label="Open this order's page" />
+              <OpenLink url={o.url!} label="Open this order's page" />
             </div>
           )}
         </div>

@@ -179,6 +179,17 @@ it("leaves nothing from an order in a debug bundle", () => {
   writeFileSync(path2, gunzipSync(makeDebugBundle(other, { seed: "test" }).bytes));
   const events = JSON.stringify(q.all(openDbRaw(path2), "SELECT data FROM events"));
   for (const secret of ["Corner Shop", "1234.5678"]) expect(events).not.toContain(secret);
+  // A store gmoney knows is kept, and nothing else about its order.
+  const costco = new Ledger(openDb(":memory:"));
+  const item = { productRef: "7000001", name: "Widget Oil", quantity: 1, amount: 1599, total: 1599 };
+  importRetailOrders(costco, { retailer: "costco", refunds: [], orders: [{ orderRef: "Wdeadbeef99", date: "2026-03-02", total: 1599, tax: 0, shipping: null, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [item], raw: [] }] });
+  costco.appendEvent("proposal.created", "proposals", "p", { retailer: "costco" });
+  const path3 = join(mkdtempSync(join(tmpdir(), "bundle-")), "bundle.db");
+  writeFileSync(path3, gunzipSync(makeDebugBundle(costco, { seed: "test" }).bytes));
+  const kept = openDbRaw(path3);
+  expect(q.all(kept, "SELECT data FROM events WHERE type = 'proposal.created'").map((e) => e.data)).toEqual(['{"retailer":"costco"}']);
+  const whole = ["retail_orders", "retail_items", "events"].map((t) => JSON.stringify(q.all(kept, `SELECT * FROM ${t}`))).join();
+  for (const secret of ["Wdeadbeef99", "7000001", "Widget"]) expect(whole).not.toContain(secret);
   for (const secret of ["0000006", "0000001", "B000000006", "B000000001", "Notebook", "Eraser", "4321", "38.11"]) expect(dump).not.toContain(secret);
 });
 
@@ -246,5 +257,97 @@ describe("the rows of pasted pages", () => {
     const file = new TextDecoder().decode(fixture("extension-orders.csv"));
     for (let i = 0; i < 5; i++) imports.add(new TextEncoder().encode(`${file}\n${"\n".repeat(i)}`), `${i}.csv`, { ...opts, addTo: first.token });
     expect(imports.add(paste(order("1", "111-1", { cardtotal: "2.00" })), "Pasted", { ...opts, addTo: first.token })!.fileNames).toHaveLength(6);
+  });
+});
+
+describe("the rows of a pasted Costco copy", () => {
+  const columns = "gmoneypaste,store,page,order,date,whse,trm,trn,subtotal,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,taxed,shipment,amount,paidwith,reason".split(",");
+  const paste = (...rows: Record<string, string>[]) => new TextEncoder().encode([columns.join(","), ...rows.map((r) => columns.map((c) => r[c] ?? "").join(","))].join("\n"));
+  const receipt = (over: Record<string, string> = {}) => ({ gmoneypaste: "order", store: "costco", page: "1", date: "2026-03-02", whse: "9901", trm: "7", trn: "4242", subtotal: "36.99", cardtotal: "20.00", total: "37.99", giftcard: "17.99", tax: "1.00", ...over });
+  const line = (product: string, price: string, over: Record<string, string> = {}) => ({ gmoneypaste: "item", store: "costco", page: "1", product, name: `ITEM ${product}`, quantity: "1", price, ...over });
+  const read = (...rows: Record<string, string>[]) => parseRetailFile(paste(...rows), { timeZone: "UTC" })!;
+
+  it("makes a receipt of a hashed number, with the tax to be shared by the taxed items", () => {
+    const file = read(receipt(), line("1000001", "15.99"), line("1000002", "21.00", { taxed: "1" }));
+    expect(file.retailer).toBe("costco");
+    const [o] = file.orders;
+    expect(o.orderRef).toMatch(/^W[0-9a-f]{16}$/);
+    expect(o).toMatchObject({ date: "2026-03-02", total: 3799, cardTotal: 2000, giftCard: 1799, tax: 100, spread: 100 });
+    expect(o.items.map((i) => [i.productRef, i.amount, i.spread])).toEqual([["1000001", 1599, false], ["1000002", 2100, true]]);
+    expect(JSON.stringify(o.raw)).not.toMatch(/9901|4242|whse|trn/);
+    const again = (over: Record<string, string> = {}) => read(receipt(over), line("1000001", "15.99"), line("1000002", "21.00", { taxed: "1" })).orders[0].orderRef;
+    expect(again()).toBe(o.orderRef);
+    expect(again({ trn: "4243" })).not.toBe(o.orderRef);
+  });
+
+  it("gives each card of several its own payment", () => {
+    const card = (amount: string) => ({ gmoneypaste: "entry", store: "costco", page: "1", amount });
+    const file = read(receipt({ cardtotal: "30.00", giftcard: "7.99" }), line("1000001", "36.99", { taxed: "1" }), card("-20.00"), card("-10.00"));
+    expect(file.entries.map((e) => [e.orderRef === file.orders[0].orderRef, e.date, e.amount, e.paidWith])).toEqual([[true, "2026-03-02", -2000, "card"], [true, "2026-03-02", -1000, "card"]]);
+  });
+
+  it("shares all an online order adds to its items", () => {
+    const file = read(receipt({ order: "1100000001", whse: "", trm: "", trn: "", subtotal: "90.00", cardtotal: "", total: "97.00", giftcard: "", tax: "5.00", shipping: "2.00" }), line("2000001", "60.00"), line("2000002", "30.00"));
+    expect(file.orders[0]).toMatchObject({ orderRef: "1100000001", cardTotal: 9700, giftCard: 0, shipping: 200, spread: 700 });
+    expect(file.orders[0].items.every((i) => i.spread)).toBe(true);
+  });
+
+  it("leaves out an order with a line it can't read, and refuses two stores in one copy", () => {
+    const file = read(receipt(), line("1000001", "oops"), line("1000002", "21.00"));
+    expect(file.orders).toEqual([]);
+    expect(file.skipped).toHaveLength(1);
+    expect(() => read(receipt(), line("1000001", "1.00", { store: "" }))).toThrow(/one store/);
+    expect(read(receipt({ trn: "" }), line("1000001", "1.00")).orders).toEqual([]);
+  });
+
+  it("imports through an upload, which holds one store", () => {
+    const ledger = new Ledger(openDb(":memory:"));
+    const uploads = new RetailImports(ledger);
+    const copy = paste(receipt({ subtotal: "15.99", total: "16.99", cardtotal: "16.99", giftcard: "" }), line("1000001", "15.99", { taxed: "1" }));
+    const preview = uploads.add(copy, "Pasted from Costco.csv", { timeZone: "UTC" })!;
+    expect(preview).toMatchObject({ retailer: "costco", added: 1, skipped: [] });
+    const amazon = new TextEncoder().encode("gmoneypaste,page,order,date,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,shipment,amount,paidwith,reason\norder,1,111-1,2026-03-02,1.00,,,,,,,,,,,,,");
+    expect(() => uploads.add(amazon, "a.csv", { timeZone: "UTC", addTo: preview.token })).toThrow(/one store/);
+    expect(uploads.commit(preview.token)).toMatchObject({ retailer: "costco", added: 1, items: 1, skipped: [] });
+
+  });
+
+  const card = (amount: string, page = "1") => ({ gmoneypaste: "entry", store: "costco", page, amount });
+  const good = { subtotal: "30.00", total: "30.00", cardtotal: "30.00", giftcard: "", tax: "0.00" };
+
+  it("stores nothing, payments included, of a copy that doesn't add up", () => {
+    const wrong: Record<string, string>[][] = [
+      [receipt({ ...good, total: "99.00", cardtotal: "99.00" }), line("1", "30.00"), card("-50.00"), card("-49.00")],
+      [receipt(good), line("1", "20.00")],
+      [receipt({ ...good, total: "31.00", tax: "1.00", cardtotal: "31.00" }), line("1", "30.00")],
+      [receipt(good), line("1", "30.00"), card("-20.00"), card("-5.00")],
+      [receipt({ ...good, subtotal: "0.00", total: "0.00", cardtotal: "0.00" }), line("1", "0.00")],
+      [receipt({ ...good, order: "1100000001" }), line("1", "20.00")],
+      [receipt(good), line("1", "40.00"), line("2", "-10.00"), card("-20.00"), card("-10.00")],
+      [receipt({ ...good, subtotal: "31.00", tax: "-1.00" }), line("1", "31.00"), card("-20.00"), card("-10.00")],
+      [receipt(good), line("1", "30.00"), card("-40.00"), card("10.00")],
+      [receipt(good), line("1", "30.00", { quantity: "0" }), card("-30.00")],
+      [receipt(good), line("1", "30.00", { quantity: "9".repeat(400) }), card("-30.00")],
+      [receipt({ ...good, order: "1100000001", subtotal: "2000000000.00", total: "1.00" }), line("1", "1000000000.00"), line("2", "1000000000.00"), card("-1.00")],
+    ];
+    for (const rows of wrong) {
+      const ledger = new Ledger(openDb(":memory:"));
+      const uploads = new RetailImports(ledger);
+      const preview = uploads.add(paste(...rows), "p.csv", { timeZone: "UTC" })!;
+      expect([preview.added, preview.payments, preview.skipped.length]).toEqual([0, 0, 1]);
+      expect(uploads.commit(preview.token).batchId).toBeNull();
+      expect(q.all(ledger.db, "SELECT * FROM retail_entries")).toEqual([]);
+    }
+  });
+
+  it("counts one receipt once, and says what it left out", () => {
+    const twice = read(receipt(good), line("1", "30.00"), card("-20.00"), card("-10.00"), receipt({ ...good, page: "2" }), line("1", "30.00", { page: "2" }), card("-20.00", "2"));
+    expect([twice.orders.length, twice.entries.length]).toEqual([1, 2]);
+    expect(twice.skipped.length).toBeGreaterThan(0);
+    expect(read(receipt(good)).skipped).toHaveLength(1);
+    const samePage = read(receipt(good), line("1", "30.00"), receipt({ ...good, trn: "9" }));
+    expect([samePage.orders.length, samePage.skipped.length]).toEqual([0, 1]);
+    expect(read(card("-1.00", "3")).skipped).toHaveLength(1);
+    expect(read(receipt({ ...good, order: "12ab" })).skipped).toHaveLength(1);
   });
 });

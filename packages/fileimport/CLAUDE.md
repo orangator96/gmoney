@@ -25,6 +25,12 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 
 **`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports, and the
 rows of pasted pages (`source: "paste"`, one CSV the browser writes; `PASTE_COLUMNS` in `retail.ts` is the contract).
+  A `store` column says whose (blank is Amazon); Costco's copies add `store`, `whse`, `trm`, `trn`, `subtotal` and `taxed`. One CSV, and one upload, holds one
+  store. A third store is an entry in the core's `RETAILERS`, a `store` value and a reader here.
+- A Costco receipt's order number is `W` and a hash of its date, warehouse, register and transaction number. Those are
+  never kept, in `raw` or anywhere: together they may be what the receipt's barcode holds. A copy that doesn't add up is
+  left out whole, payments and all: the core keeps payments for orders it doesn't have. The parser only says which items
+  share the tax (`spread`); the core does the sharing and refuses a receipt that doesn't add up.
 - **In:** one file's bytes and the user's time zone. **Out:** orders with their items, refunds and skipped rows, in cents
   and local days; null when it isn't an order file, so it can be read as a bank file. **Errors:** a plain `Error` for a zip
   that can't be read, has no order files, holds two of one kind or lost a column amounts depend on, and for a file past

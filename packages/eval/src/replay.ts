@@ -43,9 +43,11 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
     await syncSimplefin(ledger, secrets, dsId, { today: day, fetch: fetchImpl, startDate: i === 0 ? scenario.startDate : undefined });
     syncs++;
     while (orderFiles.length && orderFiles[0].availableFrom <= day) {
-      const { orders, refunds } = orderFiles.shift()!;
-      known.push(...orders);
-      importRetailOrders(ledger, { retailer: "amazon", orders: opts.paste ? asPasted(orders) : orders, refunds: opts.paste ? [] : refunds });
+      const { retailer = "amazon", orders, refunds } = orderFiles.shift()!;
+      // Only Amazon's pages are pasted two ways; a Costco copy is complete by itself.
+      const asPages = opts.paste && retailer === "amazon";
+      if (retailer === "amazon") known.push(...orders);
+      importRetailOrders(ledger, { retailer, orders: asPages ? asPasted(orders) : orders, refunds: asPages ? [] : refunds });
     }
     // The list of payments is copied again each day, so it overlaps what was already pasted.
     if (opts.paste === "listed") importRetailOrders(ledger, { retailer: "amazon", orders: [], refunds: [], entries: listedEntries(scenario, known, day) });

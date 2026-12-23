@@ -83,7 +83,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const found =
       cmd.type === "applyChanges"
         ? [...((result as { categorizedPayees?: string[] } | undefined)?.categorizedPayees ?? []), ...cmd.changes.filter((c) => c.approve).map((c) => payeeOf(ledger.getTransaction(c.id)))]
-        : (cmd.type === "categorize" && cmd.categoryId) || cmd.type === "approve" || cmd.type === "acceptProposal"
+        : (cmd.type === "categorize" && cmd.categoryId) || cmd.type === "splitByItem" || cmd.type === "approve" || cmd.type === "acceptProposal"
           ? [payeeOf(result)]
           : [];
     const ids = found.filter((x): x is string => !!x);

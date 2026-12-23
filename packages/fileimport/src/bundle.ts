@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { createRequire } from "node:module";
-import { fingerprintFor, type Ledger, type Row } from "@gmoney/core";
+import { fingerprintFor, isRetailer, type Ledger, type Row } from "@gmoney/core";
 import { Scrubber } from "./scrub.ts";
 import type { DateFormat } from "./values.ts";
 
@@ -315,6 +315,8 @@ function scrubJson(s: Scrubber, uid: (v: string) => string, v: unknown, key: str
   // A provider's sealed API key must never travel, wherever it shows up.
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "api_key_enc").map(([k, x]) => [k, scrubJson(s, uid, x, k)]));
   if (SAFE_KEYS.has(key)) return v;
+  // Which store it was, and nothing else that might be written under that name.
+  if (key === "retailer" && isRetailer(v)) return v;
   // A store's rows as received: amounts under headers of its own, so none of it travels.
   if (key === "source_rows") return null;
   if (typeof v === "number") {

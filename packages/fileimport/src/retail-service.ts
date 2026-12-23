@@ -1,12 +1,13 @@
 // Store order files as the app takes them in (docs/specs/2026-12-16-retail-orders): stage an upload, preview what it
 // would add, then commit. The staging works like a bank file's, but keeps only what was read, never the file.
 import { createHash } from "node:crypto";
-import { importRetailOrders, previewRetailOrders, retailChargesToReview, type Ledger, type RetailEntry, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
+import { importRetailOrders, previewRetailOrders, retailChargesToReview, RETAILERS, type Ledger, type RetailEntry, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
 import { parseRetailFile, type RetailFile } from "./retail.ts";
 import { ImportError } from "./service.ts";
 
 export interface RetailPreview {
   token: string;
+  retailer: string;
   fileNames: string[];
   /** Order dates the files cover */
   from: string | null;
@@ -36,6 +37,12 @@ export interface RetailImported {
   cancelled: number;
   priced: number;
   payments: number;
+  /** Items now on the added and updated orders */
+  items: number;
+  /** Which store the import was of */
+  retailer: string;
+  /** Orders that couldn't be stored or read, with why */
+  skipped: { reason: string }[];
   /** Charges now waiting for the user's yes */
   toReview: number;
 }
@@ -74,7 +81,7 @@ function most<T>(lists: T[][], key: (x: T) => string): T[] {
 /** One input from several files. A refund two files both list counts once; one a file lists twice counts twice. */
 function combine(files: RetailFile[]): RetailInput {
   return {
-    retailer: "amazon",
+    retailer: files[0].retailer,
     orders: files.flatMap((f) => f.orders),
     refunds: most(files.map((f) => f.refunds), refundKey),
     entries: most(files.map((f) => f.entries), entryKey),
@@ -102,6 +109,10 @@ function newest(orders: RetailOrder[]) {
     .map((o) => ({ date: o.date, items: o.items, total: o.total ?? o.card ?? o.sum }));
 }
 
+/** What the core left out, naming the order by its number; a receipt's is a hash that means nothing to anyone. */
+const skippedOrders = (input: RetailInput, skipped: { orderRef: string; reason: string }[]) =>
+  skipped.map((s) => ({ reason: s.orderRef && !RETAILERS[input.retailer].receipt(s.orderRef) ? `${s.reason} (order ${s.orderRef})` : s.reason }));
+
 export class RetailImports {
   private uploads = new Map<string, Upload>();
 
@@ -121,7 +132,7 @@ export class RetailImports {
     if (bytes.length > MAX_RETAIL_BYTES) throw new ImportError("This file is over 100 MB, which is more than any order history should be.");
     if (!bytes.length) throw new ImportError("This file is empty.");
     for (const [k, v] of this.uploads) if (Date.now() - v.at > TTL_MS) this.uploads.delete(k);
-    const upload = opts.addTo ? this.get(opts.addTo) : { files: new Map(), at: 0 };
+    const upload: Upload = opts.addTo ? this.get(opts.addTo) : { files: new Map(), at: 0 };
     let parsed: RetailFile | null;
     try {
       parsed = parseRetailFile(bytes, { timeZone: opts.timeZone });
@@ -129,6 +140,8 @@ export class RetailImports {
       throw new ImportError((e as Error).message);
     }
     if (!parsed) return null;
+    const store = [...upload.files.values()][0]?.parsed.retailer;
+    if (store && store !== parsed.retailer) throw new ImportError(`An import holds one store. Finish the ${RETAILERS[store].label} one first.`);
     const hash = createHash("sha256").update(bytes).digest("hex");
     // Each paste holds every page of its preview, so it replaces the one before.
     const replaced = parsed.source === "paste" ? [...upload.files].filter(([, f]) => f.parsed.source === "paste").map(([k]) => k) : [];
@@ -148,6 +161,7 @@ export class RetailImports {
     const r = previewRetailOrders(this.ledger, input);
     return {
       token,
+      retailer: input.retailer,
       fileNames: files.map((f) => f.name),
       from: r.from,
       to: r.to,
@@ -156,14 +170,16 @@ export class RetailImports {
       payments: r.entries.added,
       wholeFoods: files.reduce((s, f) => s + f.parsed.wholeFoods, 0),
       newest: newest(input.orders),
-      skipped: [...files.flatMap((f) => f.parsed.skipped), ...r.skipped.map((s) => ({ reason: s.orderRef ? `${s.reason} (order ${s.orderRef})` : s.reason }))],
+      skipped: [...files.flatMap((f) => f.parsed.skipped), ...skippedOrders(input, r.skipped)],
     };
   }
 
   commit(token: string, opts: { actor?: string } = {}): RetailImported {
     const files = [...this.get(token).files.values()];
-    const r = importRetailOrders(this.ledger, combine(files.map((f) => f.parsed)), { actor: opts.actor, label: files.map((f) => f.name).join(", ").slice(0, 200) });
+    const input = combine(files.map((f) => f.parsed));
+    const r = importRetailOrders(this.ledger, input, { actor: opts.actor, label: files.map((f) => f.name).join(", ").slice(0, 200) });
     this.uploads.delete(token);
-    return { batchId: r.batchId, ...r.orders, priced: r.priced, payments: r.entries.added, toReview: retailChargesToReview(this.ledger.db) };
+    const skipped = [...files.flatMap((f) => f.parsed.skipped), ...skippedOrders(input, r.skipped)].map((s) => ({ reason: s.reason }));
+    return { batchId: r.batchId, ...r.orders, priced: r.priced, payments: r.entries.added, items: r.items, retailer: input.retailer, skipped, toReview: retailChargesToReview(this.ledger.db) };
   }
 }

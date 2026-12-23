@@ -1,6 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { nameAcceptedCharges } from "./retail-match.ts";
+import { nameAcceptedCharges, shares } from "./retail-match.ts";
+import { isRetailer, type Retailer } from "./retail-stores.ts";
 import { chargesOfOrder, releaseCharge, releaseOrders } from "./retail-settle.ts";
 import { CommandError } from "./types.ts";
 
@@ -22,6 +23,8 @@ export interface RetailItem {
   shipDate?: string;
   /** Items with the same one were shipped, and charged, together */
   shipmentRef?: string;
+  /** Takes a share of the order's `spread` (a taxed item, say); not stored */
+  spread?: boolean;
 }
 
 export interface RetailOrder {
@@ -43,6 +46,11 @@ export interface RetailOrder {
   cancelled: boolean;
   /** The card's last four digits, when the file names exactly one */
   last4?: string;
+  /**
+   * An amount, signed, to share over the items marked `spread`, by their amounts and to the cent: a receipt's tax, or
+   * an online order's tax, shipping and discounts. Each item's `total` is then its amount plus its share. Not stored.
+   */
+  spread?: number;
   items: RetailItem[];
   /** The rows this came from, keeping only the columns read (no names or addresses) */
   raw: Record<string, string>[];
@@ -64,7 +72,7 @@ export interface RetailEntry {
 }
 
 export interface RetailInput {
-  retailer: "amazon";
+  retailer: Retailer;
   /** May name an order twice, when two files were read together */
   orders: RetailOrder[];
   refunds: RetailRefund[];
@@ -105,6 +113,18 @@ function problemWith(o: RetailOrder): string | null {
   if (![o.total, o.cardTotal ?? null, o.tax, o.shipping, o.giftCard].every(isCentsOrNull) || !isCents(o.refunded)) return "An amount isn't a whole number of cents";
   const bad = o.items.some((i) => !i.name || !Number.isInteger(i.quantity) || i.quantity < 1 || !isCentsOrNull(i.amount) || !isCentsOrNull(i.total));
   return bad ? "An item can't be read" : null;
+}
+
+/** The order with each item's total worked out from `spread`, or why it can't be. */
+function spreadOut(o: RetailOrder): RetailOrder | string {
+  if (o.spread === undefined) return o;
+  if (!Number.isInteger(o.spread) || Math.abs(o.spread) > MAX_CENTS || o.items.some((i) => i.amount == null)) return "An amount isn't a whole number of cents";
+  const marked = o.items.filter((i) => i.spread);
+  if (o.spread && !marked.length) return "The order has tax or fees but no item they apply to";
+  const each = shares(marked.map((i) => i.amount as number), o.spread);
+  const items = o.items.map((i) => ({ ...i, total: (i.amount as number) + (i.spread ? each[marked.indexOf(i)] : 0) }));
+  if (items.some((i) => i.total < 0) || (o.total != null && items.reduce((s, i) => s + i.total, 0) !== o.total)) return "The items don't add up to the order's total";
+  return { ...o, items };
 }
 
 /** Items that carry their own totals come from the fuller source (Amazon's zip). */
@@ -150,8 +170,10 @@ function merged(cur: Row | undefined, curItems: Row[], o: RetailOrder): Row {
   const stored: string[] = JSON.parse(cur?.source_rows ?? "[]").map((r: unknown) => JSON.stringify(r));
   const total = (cancelled ? null : pick(cur?.total, o.total)) as number | null;
   const gift = (cancelled ? 0 : giftCard) as number | null;
-  // A source that knows the total and the gift card part sets the card's part from them, over one only pasted.
-  let cardTotal = cancelled ? null : total != null && gift != null ? Math.max(0, total - gift) : (o.cardTotal ?? cur?.card_total ?? null);
+  // A source that knows the total and the gift card part sets the card's part from them, over one only pasted. A source
+  // that states the card's part beside the total (a receipt part paid in cash) is taken at its word.
+  const stated = o.total != null && o.cardTotal != null;
+  let cardTotal = cancelled ? null : stated ? o.cardTotal! : total != null && gift != null ? Math.max(0, total - gift) : (o.cardTotal ?? cur?.card_total ?? null);
   // Not stored when it says nothing new, so importing a file again changes nothing.
   if (cur && cur.card_total == null && cur.total != null && cur.gift_card != null && cardTotal === cur.total - cur.gift_card) cardTotal = null;
   return {
@@ -177,7 +199,7 @@ const isAccepted = (db: Db, orderId: string) => chargesOfOrder(db, orderId).some
 const MATCHED_ON = ["date", "total", "card_total", "gift_card", "cancelled", "last4"];
 
 function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryRun: boolean): RetailImportResult {
-  if (input?.retailer !== "amazon" || !Array.isArray(input.orders) || !Array.isArray(input.refunds)) throw new CommandError("That isn't an order import");
+  if (!isRetailer(input?.retailer) || !Array.isArray(input.orders) || !Array.isArray(input.refunds)) throw new CommandError("That isn't an order import");
   const db = ledger.db;
   const { retailer } = input;
   const batchId = ledger.id();
@@ -198,12 +220,14 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
       const touched = new Map<string, "added" | "updated" | "unchanged">();
       /** Orders whose items or payments are new, so a charge that named no items may name some now. */
       const fresh = new Set<string>();
-      for (const o of input.orders) {
-        const problem = problemWith(o);
-        if (problem) {
-          result.skipped.push({ orderRef: String(o.orderRef ?? ""), reason: problem });
+      for (const given of input.orders) {
+        const problem = problemWith(given);
+        const out = problem ?? spreadOut(given);
+        if (typeof out === "string") {
+          result.skipped.push({ orderRef: String(given.orderRef ?? ""), reason: out });
           continue;
         }
+        const o = out;
         if (!result.from || o.date < result.from) result.from = o.date;
         if (!result.to || o.date > result.to) result.to = o.date;
         const cur = orderByRef(db, retailer, o.orderRef);
@@ -336,24 +360,14 @@ export const previewRetailOrders = (ledger: Ledger, input: RetailInput) => run(l
 export const importRetailOrders = (ledger: Ledger, input: RetailInput, opts: RetailImportOptions = {}) => run(ledger, input, opts, false);
 
 /**
- * Before an order import is undone. A later order import can add to the orders an earlier one made, and undoing the
- * earlier one alone would leave that half behind, so they are undone newest first. A match the user accepted keeps
- * the import only when it rests on it: it was accepted afterwards, or the import added its order or changed the
- * charge itself. Filling in prices, totals, refunds and payments leaves an earlier match standing. Undecided matches
- * of the import's orders are released, and made again from what's left.
+ * The orders an import wrote to, by store and number (a payment can name one that isn't here yet), and the ids of the
+ * ones it added, changed or wrote at all.
  */
-export function prepareRetailUndo(ledger: Ledger, batchId: string) {
-  const db = ledger.db;
-  if (!q.get(db, "SELECT 1 FROM import_batches WHERE id = ? AND source LIKE 'retail:%'", batchId)) return;
-  const later = q.get(
-    db,
-    "SELECT 1 FROM import_batches WHERE source LIKE 'retail:%' AND undone = 0 AND rowid > (SELECT rowid FROM import_batches WHERE id = ?)",
-    batchId,
-  );
-  if (later) throw new CommandError("A newer order import builds on this one. Undo that one first.");
+function touchedBy(db: Db, batchId: string) {
   const added = new Set<string>();
   const touched = new Set<string>();
   const written = new Set<string>();
+  const keys = new Set<string>();
   let first = Number.MAX_SAFE_INTEGER;
   for (const e of q.all(db, "SELECT seq, type, entity_id, data FROM events WHERE batch_id = ?", batchId)) {
     const data = e.data ? JSON.parse(e.data as string) : null;
@@ -364,10 +378,42 @@ export function prepareRetailUndo(ledger: Ledger, batchId: string) {
     if (e.type === "retail_order.added" || e.type === "retail_order.updated") touched.add(id);
     let orderId = data?.undo?.row?.order_id as string | undefined;
     if (e.type === "retail_item.added" || e.type === "retail_item.updated") orderId ??= q.get(db, "SELECT order_id FROM retail_items WHERE id = ?", id)?.order_id as string;
-    if (e.type === "retail_entry.added") orderId ??= q.get(db, "SELECT o.id FROM retail_orders o JOIN retail_entries e ON e.retailer = o.retailer AND e.order_ref = o.order_ref WHERE e.id = ?", id)?.id as string;
+    if (e.type === "retail_charge.added") orderId ??= q.get(db, "SELECT order_id FROM retail_charges WHERE id = ?", id)?.order_id as string;
+    if (e.type === "retail_entry.added") {
+      const entry = data?.undo?.row ?? q.get(db, "SELECT retailer, order_ref FROM retail_entries WHERE id = ?", id);
+      if (entry) {
+        keys.add(`${entry.retailer}|${entry.order_ref}`);
+        orderId ??= q.get(db, "SELECT id FROM retail_orders WHERE retailer = ? AND order_ref = ?", entry.retailer, entry.order_ref)?.id as string;
+      }
+    }
     if (e.type === "retail_charge_item.added") orderId ??= q.get(db, "SELECT i.order_id FROM retail_charge_items c JOIN retail_items i ON i.id = c.item_id WHERE c.id = ?", id)?.order_id as string;
     if (orderId) touched.add(orderId);
   }
+  for (const orderId of touched) {
+    const o = q.get(db, "SELECT retailer, order_ref FROM retail_orders WHERE id = ?", orderId);
+    if (o) keys.add(`${o.retailer}|${o.order_ref}`);
+  }
+  return { added, touched, written, keys, first };
+}
+
+/**
+ * Before an order import is undone. A later order import can add to the orders an earlier one made, and undoing the
+ * earlier one alone would leave that half behind, so orders a later import touched are undone newest first. A match the user accepted keeps
+ * the import only when it rests on it: it was accepted afterwards, or the import added its order or changed the
+ * charge itself. Filling in prices, totals, refunds and payments leaves an earlier match standing. Undecided matches
+ * of the import's orders are released, and made again from what's left.
+ */
+export function prepareRetailUndo(ledger: Ledger, batchId: string) {
+  const db = ledger.db;
+  if (!q.get(db, "SELECT 1 FROM import_batches WHERE id = ? AND source LIKE 'retail:%'", batchId)) return;
+  const mine = touchedBy(db, batchId);
+  const later = q.all(
+    db,
+    "SELECT id FROM import_batches WHERE source LIKE 'retail:%' AND undone = 0 AND rowid > (SELECT rowid FROM import_batches WHERE id = ?)",
+    batchId,
+  );
+  if (later.some((b) => [...touchedBy(db, b.id as string).keys].some((k) => mine.keys.has(k)))) throw new CommandError("A newer order import builds on this one. Undo that one first.");
+  const { added, touched, written, first } = mine;
   const refused = () => new CommandError("You've accepted a match with one of these orders. Undo that first.");
   for (const orderId of touched) {
     for (const c of chargesOfOrder(db, orderId)) {
