@@ -185,7 +185,7 @@ Each comes with a test that fails first.
 - `recomputeStartingBalance` and `adjustStartingBalance` hand over to the rule above for an opening balance from YNAB.
 - `reguessWaiting` may guess a category for a row with a `history:` record, but never changes its payee.
 - `unmatch` refuses a `history:` record, and its check that a row keeps another record counts bank records only. Otherwise YNAB's copy would become a second row.
-- `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one.
+- `ensureStartingBalance` ignores a deleted starting balance, so a bank connected after an undo can set one. Rows that only have a `history:` record never set `starting_balance_from`: it says what the bank has covered.
 
 ### Undo
 
