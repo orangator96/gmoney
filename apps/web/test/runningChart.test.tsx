@@ -11,14 +11,21 @@ const points = (el: HTMLElement, line: string) => el.querySelector(`[data-line="
 
 describe("the running total", () => {
   it("stops the line at today and runs the period before all the way", () => {
-    const { container } = render(<RunningChart periods={months(2026, [100, 200, 200, 200])} before={months(2025, [50, 80, 120, 150])} range={{ from: "2026-01-01", to: "2026-04-30" }} today="2026-02-15" height={64} />);
-    expect(points(container, "now")).toBe(2);
-    expect(points(container, "before")).toBe(4);
+    const { container } = render(<RunningChart interval="month" periods={months(2026, [100, 200, 200, 200])} before={months(2025, [50, 80, 120, 150])} range={{ from: "2026-01-01", to: "2026-04-30" }} today="2026-02-15" height={64} />);
+    // Each line starts from nothing, then has a point an interval.
+    expect(points(container, "now")).toBe(3);
+    expect(points(container, "before")).toBe(5);
   });
 
   it("draws one line where there is no period before, and none for days not yet come", () => {
-    const { container } = render(<RunningChart periods={months(2026, [0, 0])} before={null} range={{ from: "2026-01-01", to: "2026-02-28" }} today="2025-12-31" height={64} />);
+    const { container } = render(<RunningChart interval="month" periods={months(2026, [0, 0])} before={null} range={{ from: "2026-01-01", to: "2026-02-28" }} today="2025-12-31" height={64} />);
     expect(points(container, "now")).toBe(0);
     expect(points(container, "before")).toBe(0);
+  });
+
+  it("draws a line for a range of one interval", () => {
+    const { container } = render(<RunningChart interval="month" periods={months(2026, [100])} before={months(2025, [50])} range={{ from: "2026-01-01", to: "2026-01-31" }} today="2026-01-05" height={64} />);
+    expect(points(container, "now")).toBe(2);
+    expect(points(container, "before")).toBe(2);
   });
 });

@@ -108,7 +108,7 @@ function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
       ) : tile.visual === "over-time" ? (
         <InOutChart periods={report.periods} interval={report.interval} height={CHART_HEIGHT} still />
       ) : (
-        <RunningChart periods={report.periods} before={report.before?.periods ?? null} range={report} today={localToday()} height={CHART_HEIGHT} />
+        <RunningChart periods={report.periods} interval={report.interval} before={report.before?.periods ?? null} range={report} today={localToday()} height={CHART_HEIGHT} />
       )}
     </>
   );

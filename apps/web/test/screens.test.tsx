@@ -1610,8 +1610,19 @@ describe("report tiles on Today", () => {
     report = { ...REPORT, before: { from: "2026-02-01", to: "2026-02-28", periods: [{ from: "2026-02-01", to: "2026-02-28", in: 0, out: 4000, running: 4000 }] } };
     await open();
     const card = within(await tile());
-    expect(await card.findByRole("img", { name: "Money out so far $51.62, against $40.00 by the same point in the period before" })).toBeTruthy();
+    expect(await card.findByRole("img", { name: "Money out so far $51.62, against $40.00 through the same week of the period before" })).toBeTruthy();
     expect(reportAsked()[0]).toContain("before=1");
+  });
+
+  it("draws a longer interval in a tile too narrow for the chosen one, and keeps the choice", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(30);
+    savedReports = pinned("over-time", "half", { by: "week" });
+    const periods = ["01", "08", "15", "22"].map((d) => ({ from: `2026-03-${d}`, to: `2026-03-${d}`, in: 100, out: 100, running: 100 }));
+    report = { ...REPORT, intervals: [{ id: "week", allowed: true }, { id: "month", allowed: true }], periods };
+    await open();
+    await tile();
+    await waitFor(() => expect(reportAsked().some((u) => u.includes("by=month"))).toBe(true));
+    expect(puts).toEqual([]);
   });
 
   it("says so where a chart has nothing to show", async () => {
