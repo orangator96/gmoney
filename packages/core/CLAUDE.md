@@ -133,6 +133,11 @@ interface change.
   an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
+- A file may date a charge when it was bought and a bank when it posted. A posted row joins another source's row of the
+  same amount by its purchase day (`purchaseDayMatch`): the pending copy's date (from the event log if the id was kept)
+  or a stated day. With none known it only asks (`askAcrossSources`, also for a row that just posted).
+- An automatic match ends dated the day it posted, whichever source came first. Stage B must not stop at another
+  source's row the batch already matched, or a real purchase is lost.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)

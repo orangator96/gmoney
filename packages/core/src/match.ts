@@ -6,6 +6,10 @@ export const MATCH = {
   windowManual: 4,
   windowPending: 10,
   windowCrossSource: 3,
+  /** a day of purchase against another date: one day covers time zones */
+  windowPurchase: 1,
+  /** same amount and a like description with no purchase day: ask. Six, so a weekly charge is never questioned */
+  windowAsk: 6,
   tipMax: 0.35,
   transferWindow: 7,
   transferSuggest: 0.65,
@@ -19,6 +23,33 @@ export function shift(date: string, days: number) {
 
 export function dayDiff(a: string, b: string) {
   return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86_400_000);
+}
+
+/**
+ * The day of purchase a source states beside the date it posted: SimpleFIN's `transacted_at`, OFX's DTUSER (`user`).
+ * Only a day on or shortly before the row's own date counts. `raw` is what the source sent, or its stored JSON.
+ */
+export function statedPurchaseDay(raw: unknown, date: string): string | null {
+  let r: any = raw;
+  if (typeof raw === "string") {
+    try {
+      r = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  let day: string | null = null;
+  if (typeof r?.transacted_at === "number" && r.transacted_at > 0 && r.transacted_at < 1e11) {
+    day = new Date(r.transacted_at * 1000).toISOString().slice(0, 10);
+  } else if (typeof r?.user === "string") {
+    const m = /^(\d{4})(\d{2})(\d{2})/.exec(r.user);
+    const iso = m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+    // A month or day out of range doesn't survive the round trip.
+    if (m && !Number.isNaN(Date.parse(iso)) && shift(iso, 0) === iso) day = iso;
+  }
+  if (!day) return null;
+  const before = dayDiff(day, date);
+  return before >= 0 && before <= MATCH.windowPending ? day : null;
 }
 
 export function round(n: number) {

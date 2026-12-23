@@ -170,6 +170,10 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 1. Each row gets a fingerprint (account, day, amount, cleaned description, pending, occurrence) so the same row is
    recognized when a source has no stable ids.
 2. Pending rows are matched to their posted versions even when the amount or description changes (tips, holds).
+   **Bought and posted:** a file can date a charge when it was bought and the bank when it posted, further apart than
+   two sources are matched by date. A posted row is matched by its day of purchase when a pending copy or the source says
+   it, and the transaction ends dated when it posted. With no purchase day known, the same amount a few days apart may be
+   one purchase or two, so it is asked about and never merged.
 3. Transfers are paired across accounts by amount and timing, helped by learned patterns; uncertain pairs and possible
    duplicates go to review rather than being merged.
    **Finding the other side** (`FindMatch.dc.html`, Dec 2026): a row still waiting has "Find it", which lists likely
@@ -564,6 +568,7 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 | One permission for Ask Glen and category guesses | They send different data at different times, one of them by itself. |
 | A confidence limit for a model's category guess | Models state confidence badly; "none" does the job with no setting. |
 | A model checking or replacing built-in guesses | Those come from the person's own choices, are free and stay at home. |
+| A wider date window between sources | It would merge two real purchases of one amount. The day of purchase says which it is, and without it the person is asked. |
 | Extend or fork Actual Budget | Its bank-sync matching needs exact amounts and ignores descriptions, and its local-first CRDT sync is built around offline use. Import and matching are the hard part, so gmoney owns that engine. Actual's MIT code stays a reference. |
 | Build on an existing open-source ledger such as GnuCash | None of them solve automated import, deduplication and transfer matching, which is where the work is. |
 | Pull data through a consumer finance app as a middleman | No supported API; scraping a consumer app is brittle and against its terms. Aggregators built for apps (SimpleFIN, later Plaid) are the route. |

@@ -9,12 +9,12 @@ import { reguessTransaction } from "./import-categories.ts";
 import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
-import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { dayDiff, MATCH, round, shift, statedPurchaseDay } from "./match.ts";
 import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
-import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
+import { hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
 
 interface Ctx {
@@ -31,6 +31,8 @@ interface Ctx {
   incoming: Set<string>;
   /** transactions whose bank facts changed in this batch: re-check them for transfers */
   changed: Set<string>;
+  /** transactions this batch took from pending to posted */
+  posted: Set<string>;
   /** per-merchant memory of whether pending amounts change when they post */
   /** Accounts where an undone row or record is in use again, so the starting balance is worked out afresh. */
   broughtBack: Set<string>;
@@ -80,7 +82,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     () => {
       q.run(ledger.db, "INSERT INTO import_batches (id, source, started_at) VALUES (?, ?, ?)", batchId, opts.source, ledger.now());
       ledger.appendEvent("batch.started", "import_batches", batchId, { source: opts.source, ...(opts.label ? { file_name: opts.label } : {}), ...(opts.startedBy ? { started_by: opts.startedBy } : {}) });
-      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map(), broughtBack: new Set() };
+      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), broughtBack: new Set() };
 
       for (const acct of opts.accounts) {
         if (!ledger.getAccount(acct.accountId)) throw new Error(`unknown account ${acct.accountId}`);
@@ -100,6 +102,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           importRow(ctx, acct.accountId, row, key, fingerprint);
         }
         restatedRows(ctx, acct.accountId, rows, ctx.newTx.slice(newBefore));
+        askAcrossSources(ctx, acct.accountId, ctx.newTx.slice(newBefore));
         if (acct.window) cleanupPending(ctx, acct.accountId, acct.window);
         if (acct.balance != null) {
           q.run(ledger.db, "UPDATE accounts SET bank_balance = ?, bank_balance_date = ? WHERE id = ?", acct.balance, acct.balanceDate ?? null, acct.accountId);
@@ -146,7 +149,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), behavior: new Map(), broughtBack: new Set() };
+      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), broughtBack: new Set() };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
@@ -187,21 +190,26 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   }
 
   // B. Same fingerprint already recorded for this account (same row from a source without ids,
-  //    or the same row arriving through a second source).
-  const fpRec = q.get(db, "SELECT * FROM imported_records WHERE account_id = ? AND fingerprint = ? AND gone = 0", accountId, fingerprint);
+  //    or the same row arriving through a second source). This source's own comes first, so a file finds its rows again.
+  const fpRec = q.get(db, "SELECT * FROM imported_records WHERE account_id = ? AND fingerprint = ? AND gone = 0 ORDER BY source = ? AND external_id IS NULL DESC", accountId, fingerprint, source);
   if (fpRec && !ctx.seenRecords.has(fpRec.id) && (fpRec.source !== source || !fpRec.external_id)) {
-    ctx.seenRecords.add(fpRec.id);
     if (fpRec.source === source) {
+      ctx.seenRecords.add(fpRec.id);
       claim(ctx, fpRec);
       refreshRecord(ctx, fpRec, row);
-    } else if (fpRec.transaction_id && !ctx.matchedTx.has(fpRec.transaction_id)) {
+      return;
+    }
+    // Another source's row that this batch already matched is not this one too: keep looking, so it isn't lost.
+    if (!fpRec.transaction_id || !ctx.matchedTx.has(fpRec.transaction_id)) {
+      ctx.seenRecords.add(fpRec.id);
+      if (!fpRec.transaction_id) return;
       const recId = insertRecord(ctx, accountId, row, fingerprint, fpRec.transaction_id, "fingerprint", 1);
       ctx.seenRecords.add(recId);
       ctx.matchedTx.add(fpRec.transaction_id);
       ctx.summary.autoMatched++;
       if (row.category) reguessIfWaiting(ctx, fpRec.transaction_id);
+      return;
     }
-    return;
   }
 
   // C. Something already in the ledger that this row probably is.
@@ -235,29 +243,173 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   }
   const back = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) ? ownRow.id : hiddenRow(ctx, accountId, row, key);
 
+  // Before adding a posted row: is it a purchase already here under its other date?
+  const bought = back || row.pending ? undefined : purchaseDayMatch(ctx, accountId, row, key);
+  if (bought && !bought.tied) {
+    const recId = insertRecord(ctx, accountId, row, fingerprint, bought.tx.id, "auto:purchase-day", bought.score);
+    ctx.seenRecords.add(recId);
+    ctx.matchedTx.add(bought.tx.id);
+    // The row ends dated the day it posted, so an earlier date never moves it back.
+    if (row.date > bought.tx.date) applyBankUpdate(ctx, bought.tx, row);
+    ctx.summary.autoMatched++;
+    if (row.category) reguessIfWaiting(ctx, bought.tx.id);
+    return;
+  }
+
   // E. A new transaction.
   const txId = createTransaction(ctx, accountId, row, key, back);
   const recId = insertRecord(ctx, accountId, row, fingerprint, txId, "new", null);
   ctx.seenRecords.add(recId);
   ctx.matchedTx.add(txId);
-  if (best && best.score >= MATCH.suggestScore) {
-    ledger.insertRow(
-      "match_suggestions",
-      {
-        id: ledger.id(),
-        kind: "duplicate",
-        transaction_id: txId,
-        other_transaction_id: best.tx.id,
-        score: round(best.score),
-        reasons: JSON.stringify(best.reasons),
-        status: "open",
-        batch_id: ctx.batchId,
-        created_at: ledger.now(),
-      },
-      "suggestion.created",
-    );
-    ctx.summary.duplicateSuggestions++;
+  // Two different rows fit the purchase day equally well: ask about the better one.
+  if (bought) suggestDuplicate(ctx, txId, bought.tx.id, bought.score, bought.reasons);
+  else if (best && best.score >= MATCH.suggestScore) suggestDuplicate(ctx, txId, best.tx.id, best.score, best.reasons);
+}
+
+function suggestDuplicate(ctx: Ctx, txId: string, otherId: string, score: number, reasons: string[]) {
+  ctx.ledger.insertRow(
+    "match_suggestions",
+    {
+      id: ctx.ledger.id(),
+      kind: "duplicate",
+      transaction_id: txId,
+      other_transaction_id: otherId,
+      score: round(score),
+      reasons: JSON.stringify(reasons),
+      status: "open",
+      batch_id: ctx.batchId,
+      created_at: ctx.ledger.now(),
+    },
+    "suggestion.created",
+  );
+  ctx.summary.duplicateSuggestions++;
+}
+
+/** A transaction a new row might be: the pairs are taken in the order given, each transaction once. */
+interface Pair {
+  txId: string;
+  otherId: string;
+  score: number;
+  reasons: string[];
+}
+
+function suggestPairs(ctx: Ctx, pairs: Pair[]) {
+  const used = new Set<string>();
+  for (const p of pairs) {
+    if (used.has(p.txId) || used.has(p.otherId)) continue;
+    used.add(p.txId).add(p.otherId);
+    suggestDuplicate(ctx, p.txId, p.otherId, p.score, p.reasons);
   }
+}
+
+function hasOpenDuplicate(ctx: Ctx, txId: string): boolean {
+  return !!q.get(ctx.ledger.db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'duplicate' AND (transaction_id = ? OR other_transaction_id = ?)", txId, txId);
+}
+
+/**
+ * Posted transactions of the same amount and a like description, up to `span` days from `date`, that a bank reported and
+ * this source didn't: the same purchase as another source dates it. Ones this batch already used are left out.
+ */
+function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: string, key: string, span: number) {
+  const db = ctx.ledger.db;
+  const out: { tx: Row; sim: number; records: Row[] }[] = [];
+  const rows = q.all(
+    db,
+    "SELECT * FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0 AND pending = 0 AND amount = ? AND date BETWEEN ? AND ?",
+    accountId,
+    amount,
+    shift(date, -span),
+    shift(date, span),
+  );
+  for (const tx of rows) {
+    if (ctx.matchedTx.has(tx.id)) continue;
+    const sim = Math.max(similarity(descriptionKey(tx.bank_description ?? ""), key), payeeSimilarity(ctx, tx, key));
+    if (sim < 0.5) continue;
+    const records = q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records"), tx.id);
+    const standing = records.filter((r) => !r.gone);
+    if (!standing.some((r) => !isHistorySource(r.source)) || standing.some((r) => r.source === ctx.source)) continue;
+    out.push({ tx, sim, records });
+  }
+  return out;
+}
+
+/**
+ * The days a transaction is known to have been bought on: the date of a pending copy (kept on its record, or in the
+ * event log when the posted version kept the id and overwrote it), or the day a source states.
+ */
+function purchaseDays(db: Db, records: Row[]): string[] {
+  const days: string[] = [];
+  for (const r of records) {
+    if (isHistorySource(r.source)) continue;
+    if (r.pending) days.push(r.date);
+    for (const e of q.all(db, "SELECT data FROM events WHERE entity_id = ? AND type = 'record.updated'", r.id)) {
+      const before = JSON.parse(e.data).undo?.before;
+      if (before?.pending === 1 && before.date) days.push(before.date);
+    }
+    const stated = statedPurchaseDay(r.raw, r.date);
+    if (stated) days.push(stated);
+  }
+  return days;
+}
+
+/**
+ * A transaction that is this posted row by the day of purchase, known on at least one side. `tied` when rows that
+ * differ fit equally well, so it has to be asked.
+ */
+function purchaseDayMatch(ctx: Ctx, accountId: string, row: ImportTx, key: string) {
+  const stated = statedPurchaseDay(row.raw, row.date);
+  const found: { tx: Row; sim: number; gap: number }[] = [];
+  for (const c of otherSourceRows(ctx, accountId, row.amount, row.date, key, MATCH.windowPending)) {
+    const days = purchaseDays(ctx.ledger.db, c.records);
+    // Every pair but posted date against posted date, which is the direct matching above.
+    const gaps = days.map((d) => Math.abs(dayDiff(d, row.date)));
+    if (stated) gaps.push(...[c.tx.date, ...days].map((d) => Math.abs(dayDiff(d, stated))));
+    const gap = Math.min(...gaps);
+    if (gap <= MATCH.windowPurchase) found.push({ tx: c.tx, sim: c.sim, gap });
+  }
+  if (!found.length) return undefined;
+  found.sort((a, b) => a.gap - b.gap || b.sim - a.sim || a.tx.date.localeCompare(b.tx.date));
+  const tied = found.filter((f) => f.gap === found[0].gap);
+  const same = (t: Row) => descriptionKey(t.bank_description ?? "");
+  const interchangeable = tied.every((f) => same(f.tx) === same(found[0].tx));
+  const best = interchangeable ? tied.reduce((a, b) => (b.tx.date < a.tx.date ? b : a)) : found[0];
+  const days = Math.abs(dayDiff(best.tx.date, row.date));
+  const reasons = ["same amount", "similar description", ...(days ? [`${days} day${days > 1 ? "s" : ""} apart`] : [])];
+  return { tx: best.tx, tied: !interchangeable, reasons, score: Math.min(1, 0.8 + 0.2 * best.sim - 0.03 * best.gap) };
+}
+
+/**
+ * With no purchase day, the same amount a few days apart may be one purchase dated two ways, or two purchases. Each
+ * posted row this batch made, or took from pending to posted, is asked about, never merged. Run after the whole
+ * account, so rows the batch matched are out.
+ */
+function askAcrossSources(ctx: Ctx, accountId: string, created: string[]) {
+  const db = ctx.ledger.db;
+  const createdNow = new Set(ctx.newTx);
+  const pairs: (Pair & { days: number })[] = [];
+  for (const id of [...created, ...ctx.posted]) {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND account_id = ? AND deleted = 0 AND pending = 0", id, accountId);
+    if (!t || hasOpenDuplicate(ctx, id)) continue;
+    const isNew = createdNow.has(id);
+    const key = descriptionKey(t.bank_description ?? "");
+    for (const { tx, sim } of otherSourceRows(ctx, accountId, t.amount, t.date, key, MATCH.windowAsk)) {
+      const days = Math.abs(dayDiff(tx.date, t.date));
+      // A new row of the same day had its chance to match directly.
+      if ((isNew && !days) || createdNow.has(tx.id) || askedBefore(ctx, id, tx.id)) continue;
+      // Merge keeps `otherId` and gives it the facts of `txId`. A new row is folded into the one already here. A row
+      // that just posted gives its posted date to the other source's row, unless the person worked on it.
+      const keepT = !isNew && (!!t.user_touched || !!t.approved);
+      const [txId, otherId] = keepT ? [tx.id, id] : [id, tx.id];
+      const reasons = ["same amount", "similar description", ...(days ? [`${days} day${days > 1 ? "s" : ""} apart`] : [])];
+      pairs.push({ txId, otherId, days, score: 0.8 + 0.2 * sim - 0.03 * days, reasons });
+    }
+  }
+  suggestPairs(ctx, pairs.sort((a, b) => a.days - b.days || b.score - a.score));
+}
+
+/** Whether these two were ever asked about as duplicates, whatever the answer. */
+function askedBefore(ctx: Ctx, a: string, b: string): boolean {
+  return !!q.get(ctx.ledger.db, "SELECT 1 FROM match_suggestions WHERE kind = 'duplicate' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", a, b, b, a);
 }
 
 interface Candidate {
@@ -291,8 +443,9 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
     if (fromBanks.length === 0 && tx.manual) {
       kind = "manual";
       window = MATCH.windowManual;
-    } else if (tx.pending && !row.pending && fromThisSource.length > 0 && fromThisSource.every((r) => r.pending && !ctx.seenRecords.has(r.id) && !ctx.incoming.has(r.external_id))) {
-      // A pending row from this source that was not returned again: the new posted row may be it.
+    } else if (!row.pending && (tx.pending || (tx.amount === row.amount && fromBanks.some((r) => r.source !== ctx.source && !r.pending))) && fromThisSource.length > 0 && fromThisSource.every((r) => r.pending && !ctx.seenRecords.has(r.id) && !ctx.incoming.has(r.external_id))) {
+      // A pending row from this source that was not returned again: the new posted row may be it. So too when another
+      // source posted it first, then only for the same amount.
       kind = "pending";
       window = MATCH.windowPending;
     } else if (records.length > 0 && fromThisSource.length === 0) {
@@ -363,7 +516,7 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
       return tx ? tx : null;
     })
     .filter((t): t is Row => !!t)
-    .filter((t) => !q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'duplicate' AND (transaction_id = ? OR other_transaction_id = ?)", t.id, t.id));
+    .filter((t) => !hasOpenDuplicate(ctx, t.id));
   if (!fresh.length) return;
   const missing = q
     .all(
@@ -379,7 +532,7 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
     .filter((m) => m.tx && !created_.has(m.tx.id) && !ctx.matchedTx.has(m.tx.id)) as { rec: Row; tx: Row }[];
   if (!missing.length) return;
 
-  const pairs: { fresh: Row; old: Row; score: number; reasons: string[] }[] = [];
+  const pairs: Pair[] = [];
   for (const t of fresh) {
     const key = descriptionKey(t.bank_description ?? "");
     for (const { tx } of missing) {
@@ -397,32 +550,10 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
       if (days > 0) reasons.push(`${days} day${days > 1 ? "s" : ""} apart`);
       reasons.push("changed since an earlier file");
       const score = Math.min(1, (same ? 1 : 0.75) * 0.8 + 0.2 * sim - 0.03 * days);
-      if (score >= MATCH.suggestScore) pairs.push({ fresh: t, old: tx, score, reasons });
+      if (score >= MATCH.suggestScore) pairs.push({ txId: t.id, otherId: tx.id, score, reasons });
     }
   }
-  const usedNew = new Set<string>();
-  const usedOld = new Set<string>();
-  for (const p of pairs.sort((a, b) => b.score - a.score)) {
-    if (usedNew.has(p.fresh.id) || usedOld.has(p.old.id)) continue;
-    usedNew.add(p.fresh.id);
-    usedOld.add(p.old.id);
-    ctx.ledger.insertRow(
-      "match_suggestions",
-      {
-        id: ctx.ledger.id(),
-        kind: "duplicate",
-        transaction_id: p.fresh.id,
-        other_transaction_id: p.old.id,
-        score: round(p.score),
-        reasons: JSON.stringify(p.reasons),
-        status: "open",
-        batch_id: ctx.batchId,
-        created_at: ctx.ledger.now(),
-      },
-      "suggestion.created",
-    );
-    ctx.summary.duplicateSuggestions++;
-  }
+  suggestPairs(ctx, pairs.sort((a, b) => b.score - a.score));
 }
 
 /** How this merchant's pending rows have behaved when they posted, in this account. */
@@ -649,6 +780,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
     const delta = (isPosted ? row.amount : 0) - (wasPosted ? tx.amount : 0);
     adjustStartingBalance(ctx.ledger, tx.account_id, row.date, delta);
   }
+  if (tx.pending && !row.pending) ctx.posted.add(tx.id);
   ctx.changed.add(tx.id);
   ctx.summary.updatedByBank++;
 }
