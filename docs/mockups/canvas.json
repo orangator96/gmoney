@@ -486,7 +486,7 @@
       "y": 0
     },
     "ReportsFlow.dc.html": {
-      "h": 1020,
+      "h": 960,
       "title": "Money flow, the second report",
       "w": 1440,
       "x": 89470,
@@ -533,6 +533,48 @@
       "w": 1480,
       "x": 32846,
       "y": 3500
+    },
+    "ReportsRingPayees.dc.html": {
+      "h": 900,
+      "title": "The large ring with payees",
+      "w": 1440,
+      "x": 98070,
+      "y": 0
+    },
+    "ReportsRingPayeesPhone.dc.html": {
+      "h": 944,
+      "title": "The ring with payees on a phone",
+      "w": 908,
+      "x": 99610,
+      "y": 0
+    },
+    "ReportsStacked.dc.html": {
+      "h": 1080,
+      "title": "Spending over time, stacked by category",
+      "w": 1440,
+      "x": 100618,
+      "y": 0
+    },
+    "ReportsStackedPhone.dc.html": {
+      "h": 944,
+      "title": "Stacked spending on a phone, and its tile",
+      "w": 1460,
+      "x": 102158,
+      "y": 0
+    },
+    "ReportsFlowPayees.dc.html": {
+      "h": 1020,
+      "title": "Money flow with payees",
+      "w": 1440,
+      "x": 103718,
+      "y": 0
+    },
+    "ReportsFlowFood.dc.html": {
+      "h": 960,
+      "title": "Money flow, inside a category",
+      "w": 1440,
+      "x": 105258,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -661,7 +703,13 @@
     "ReportsFlowShort.dc.html",
     "ReportsFlowPhone.dc.html",
     "ReportsChange.dc.html",
-    "ReportsChangePhone.dc.html"
+    "ReportsChangePhone.dc.html",
+    "ReportsRingPayees.dc.html",
+    "ReportsRingPayeesPhone.dc.html",
+    "ReportsStacked.dc.html",
+    "ReportsStackedPhone.dc.html",
+    "ReportsFlowPayees.dc.html",
+    "ReportsFlowFood.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

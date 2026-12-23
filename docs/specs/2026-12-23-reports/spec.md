@@ -28,7 +28,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 
 ## Settings of a report
 
-`{ dates, accounts, by, categoryId?, against? }` (`against` only for What changed, step 8), the same shape for the page, a tile and Glen.
+`{ dates, accounts, by, categoryId?, against?, payees?, chart? }` (`against` only for What changed, step 8; `payees` from step 6, [ring.md](ring.md); `chart` from step 6b, [stacked-bars.md](stacked-bars.md)), the same shape for the page, a tile and Glen.
 
 - **Dates:** This month (the default), Last month, Last 3, 6 and 12 months (this month and the ones before it), Year to date, This year, Last year, All, or
   From and To. Year to date (`year-to-date`) ends today, and its period before is 01/01 to the same day last year (02/28 for 02/29); This year runs to 12/31, so its columns don't move. A preset is stored as a preset, so it moves with the calendar. All (`all-time`) starts at
@@ -43,7 +43,8 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
   - **Too many:** at most 62 intervals (a pair of bars each), or 400 on a running total. An interval over that is disabled, with the reason in its `title`. If a stored
     choice goes over later (All by month, years on), or a narrow chart leaves a pair of bars under 8px, the next longer interval is
     drawn. The stored choice stays, and the label names the interval drawn.
-- **Category** (for Glen, step 5; `category=<id>` in the address): the report for one category and those under it, shown as a chip that can be taken off.
+- **Category** (for Glen, step 5; `category=<id>` in the address): the report for one category and those under it, shown as a chip that can be taken off, until step 6 puts
+  the "All categories" button in its place.
 - **One owner:** the core turns presets, intervals and limits into days. The answer holds the resolved days, the interval drawn, and which intervals are allowed and why not.
   The web app only has labels and sends presets by name; the register's own `DatePreset` stays a separate list, which gains Year to date and All. `test/web-types.test.ts` keeps the names in step.
 - **The address holds them**, so a report can be linked, reloaded and gone back to:
@@ -57,14 +58,14 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 - **Pin to Today** on the report adds a tile with what's on screen (Bars, half width); the toast has Undo. It can be pressed again for another.
 - **Tile settings**, the button in the tile's corner: dates, accounts, visual, by, width, and Remove (with Undo). Full screen on a phone.
 - **Visuals:** *Bars* (the default), in and out on one scale; *Over time*, a pair of bars per interval; *Running total*, money out adding up through the
-  range, with the period before it in gray (the same number of months, or of days for custom dates; none for All). "By" is hidden for Bars.
+  range, with the period before it in gray (the same number of months, or of days for custom dates; none for All); *Spending* (step 6b), stacked bars by category. "By" is hidden for Bars.
 - **Widths:** full, half, quarter. Quarter is for Bars only; choosing another visual makes it half. Today's tiles sit on four columns. Measure the
   space, not the window (Ask Glen can be docked beside it): under 1000px a quarter becomes a half, under 640px a half becomes full.
   On a phone two quarters share a row, with each amount above its bar; every other width fills the row.
 - No bar for zero. Money out below zero (refunds) has no bar and a minus amount.
 - To start with, In and out is pinned at full width, This month, On budget. A person who removes every tile keeps none. At most 12.
 - **Stored** per person and household in `users.db`, so every device shows the same. Table `report_settings` (`user_id`, `household_id`, `last` and
-  `tiles` as JSON, `updated_at`), like `visits`: a migration, removed with the person or household. `last` is what the sidebar's Reports opens. The
+  `tiles` as JSON, `updated_at`), like `visits`: a migration, removed with the person or household. `last` is what the sidebar's Reports opens, from step 6 on without a chosen category. The
   server checks the JSON's shape. `PUT` writes only the fields it's sent, so remembering `last` on a phone never touches the tiles. A view-only
   member can save theirs (`PERSONAL_WRITES` in the server); an API token can't. For `tiles` the newest save wins. Delete the rows where `visits` rows are deleted: `removeMember`, `removeUser`, `forgetHousehold`.
 - In the web app a report is an entry in one list: id, name, page, tile, default settings. Today, pinning and Glen know only that list.
