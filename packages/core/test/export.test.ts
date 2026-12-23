@@ -85,6 +85,14 @@ describe("CSV", () => {
     expect(row.Amount).toBe("2.50");
   });
 
+  it("guards the date, status and ID too, which a file from outside could hold", () => {
+    add(account("Checking"), -100, "Shop");
+    ledger.db.exec("PRAGMA foreign_keys = OFF");
+    ledger.db.exec("UPDATE transactions SET date = '=1+1', cleared = '=2+2', id = '=3+3'");
+    const row = csv()[0]!;
+    expect([row.Date, row.Status, row["Transaction ID"]]).toEqual(["'=1+1", "'=2+2", "'=3+3"]);
+  });
+
   it("holds exactly the rows the list counts, with every part of a matching split", () => {
     const { checking, groceries, food } = sample();
     for (const query of [{ accountId: checking }, { categoryIds: [food] }, { categoryIds: [groceries] }, { search: "corner" }, { show: "transfers" as const }]) {
@@ -180,6 +188,9 @@ describe("the gmoney file", () => {
       db.exec("PRAGMA journal_mode = DELETE");
       db.close();
     };
+    /** Changes how a table is written, as only a crafted file would. */
+    const rewritten = (table: string, from: string, to: string) =>
+      crafted(`PRAGMA writable_schema = ON; UPDATE sqlite_master SET sql = replace(sql, '${from}', '${to}') WHERE name = '${table}' AND type = 'table'`);
     const cases: [string, () => void][] = [
       ["trigger", crafted("CREATE TRIGGER t AFTER UPDATE ON accounts BEGIN DELETE FROM transactions; END")],
       ["view", crafted("CREATE VIEW v AS SELECT 1")],
@@ -189,6 +200,16 @@ describe("the gmoney file", () => {
       ["renamed table", crafted("PRAGMA foreign_keys = OFF; ALTER TABLE ai_providers RENAME TO tmp; ALTER TABLE tmp RENAME TO AI_PROVIDERS")],
       ["missing table", crafted("PRAGMA foreign_keys = OFF; DROP TABLE ai_providers")],
       ["missing column", crafted("ALTER TABLE accounts DROP COLUMN notes")],
+      // The catalogue's name differs from the table SQLite makes, so a lookup by name would skip it.
+      ...["ai_providers", "ai_features", "data_sources"].map((t): [string, () => void] => [`${t} listed under another case`, crafted(`PRAGMA writable_schema = ON; UPDATE sqlite_master SET name = '${t.toUpperCase()}' WHERE name = '${t}' AND type = 'table'`)]),
+      ["a constraint that drops the switching off", rewritten("ai_features", "consented_at TEXT", "consented_at TEXT NOT NULL ON CONFLICT IGNORE")],
+      ["a newer version without a column the server reads", () => {
+        rewritten("ai_providers", "limits TEXT,", "")();
+        const db = openDbRaw(staged);
+        db.exec("INSERT INTO schema_migrations (version, applied_at) VALUES (999, ''); PRAGMA journal_mode = DELETE");
+        db.close();
+      }],
+      ["an extra index", crafted("CREATE UNIQUE INDEX AI_X ON AI_FEATURES (enabled)")],
       ["no gmoney tables", () => { const db = openDbRaw(staged); db.exec("CREATE TABLE x (y); PRAGMA journal_mode = DELETE"); db.close(); }],
       ["not a database", () => writeFileSync(staged, "hello, this is a letter")],
       ["damaged", () => {

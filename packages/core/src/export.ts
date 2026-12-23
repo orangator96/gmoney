@@ -160,8 +160,12 @@ function stripConnections(db: Db) {
   const has = (table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
   db.exec("BEGIN");
   try {
-    if (has("ai_features")) db.exec("UPDATE ai_features SET enabled = 0, provider_id = NULL, consent_provider_id = NULL, consent_manifest_version = NULL, consented_at = NULL");
+    if (has("ai_features")) db.exec("UPDATE OR ABORT ai_features SET enabled = 0, provider_id = NULL, consent_provider_id = NULL, consent_manifest_version = NULL, consented_at = NULL");
     for (const table of EMPTIED) if (has(table)) db.exec(`DELETE FROM ${table}`);
+    // Checked, not assumed: nothing may be left that connects or shares.
+    const left = (sql: string) => (db.prepare(sql).get() as Row).n as number;
+    for (const table of EMPTIED) if (has(table) && left(`SELECT COUNT(*) AS n FROM ${table}`)) throw new Error(`${table} couldn't be emptied`);
+    if (has("ai_features") && left("SELECT COUNT(*) AS n FROM ai_features WHERE enabled != 0 OR provider_id IS NOT NULL")) throw new Error("AI features couldn't be turned off");
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -199,23 +203,30 @@ export function isDatabaseFile(path: string): boolean {
 }
 
 /**
- * Refuses a database that lacks a table or column its own recorded migrations make, spelled as gmoney spells them.
- * SQLite would find `AI_PROVIDERS` when asked for `ai_providers`, and the server reads some tables from every household
- * at once (ProviderStore.moveFromHouseholds), where one missing would stop it for all of them.
+ * Refuses a database whose tables and indexes aren't written exactly as its own recorded migrations write them. Anything
+ * else can turn the stripping into nothing (a constraint that silently drops the update, a row of sqlite_master under
+ * another name), or break what the server reads from every household at once (ProviderStore.moveFromHouseholds). A file
+ * from a newer version can't be checked whole, so only what is stripped must match then.
  */
-function requireGmoneyTables(db: Db) {
+function requireGmoneySchema(db: Db) {
   const applied = new Set((db.prepare("SELECT version FROM schema_migrations").all() as Row[]).map((r) => r.version as number));
+  const newer = Math.max(0, ...applied) > MIGRATIONS[MIGRATIONS.length - 1]!.version;
+  const schema = (d: Db) =>
+    new Map((d.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master").all() as Row[]).map((r) => [`${r.type} ${r.name} on ${r.tbl_name}`, { table: String(r.tbl_name), sql: r.sql as string | null }]));
   const reference = openDbRaw(":memory:");
   try {
     migrate(reference, MIGRATIONS.filter((m) => applied.has(m.version)), { env: {} });
-    const tables = (d: Db) => (d.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main'").all() as Row[]).map((r) => r.name as string);
-    const columns = (d: Db, table: string) => (d.prepare("SELECT lower(name) AS name FROM pragma_table_info(?)").all(table) as Row[]).map((r) => r.name as string);
-    const present = new Set(tables(db));
-    const newer = Math.max(0, ...applied) > MIGRATIONS[MIGRATIONS.length - 1]!.version;
-    for (const table of tables(reference)) {
-      const have = present.has(table) ? new Set(columns(db, table)) : undefined;
-      // A newer version may have dropped or rebuilt things; what is emptied below must still be there under its name.
-      if (!have || (!newer && columns(reference, table).some((c) => !have.has(c)))) throw new Error(`its ${table} table isn't gmoney's`);
+    const ours = schema(reference);
+    const theirs = schema(db);
+    const stripped = new Set([...EMPTIED, "ai_features"]);
+    for (const [key, o] of ours) {
+      if (newer && !stripped.has(o.table)) continue;
+      if (theirs.get(key)?.sql !== o.sql) throw new Error(`its ${key} isn't gmoney's`);
+    }
+    for (const [key, t] of theirs) {
+      if (ours.has(key)) continue;
+      // SQLite ignores a name's case, so an extra index or table is judged by it that way too.
+      if (!newer || stripped.has(t.table.toLowerCase())) throw new Error(`it has a ${key} that gmoney doesn't make`);
     }
   } finally {
     reference.close();
@@ -224,7 +235,7 @@ function requireGmoneyTables(db: Db) {
 
 /**
  * A database from outside may be anything: damaged, not gmoney's, or made to do harm. Refuses it (throwing) unless it
- * holds only tables and indexes, passes SQLite's check and has the tables its list of migrations makes; then strips it
+ * holds only tables and indexes, passes SQLite's check and has the schema its list of migrations makes; then strips it
  * like a download. Run before anything else reads the file.
  */
 export function cleanOutsideDatabase(path: string): void {
@@ -242,7 +253,7 @@ export function cleanOutsideDatabase(path: string): void {
     const check = db.prepare("PRAGMA quick_check").all() as Row[];
     if (check.length !== 1 || Object.values(check[0]!)[0] !== "ok") throw new Error("it is damaged");
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw new Error("not a gmoney database");
-    requireGmoneyTables(db);
+    requireGmoneySchema(db);
     stripConnections(db);
   } finally {
     db.close();
