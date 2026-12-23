@@ -3,7 +3,7 @@ import type { Ledger } from "./ledger.ts";
 import { releaseTransaction } from "./retail-settle.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
-import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
+import { accountHints, descriptionKey, isPaymentApp, namesAccount } from "./payee.ts";
 import type { ImportSummary } from "./types.ts";
 import { eventStands, standingEvents } from "./undo.ts";
 
@@ -84,9 +84,10 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
           reasons.push("account number in description");
         }
         // "Harbor Card Payment" in checking, paying the "Harbor Rewards Card". Only when one side already reads like a
-        // transfer: a card named after a store ("Amazon Visa") would otherwise pair a refund with a purchase.
+        // transfer or went through a payment app: a card named after a store ("Amazon Visa") would otherwise pair a refund with a purchase.
+        const worded = t.transfer_like || c.transfer_like || isPaymentApp(t.bank_description ?? "") || isPaymentApp(c.bank_description ?? "");
         const named =
-          t.transfer_like || c.transfer_like ? (namesAccount(t.bank_description ?? "", c.acct_name) ?? namesAccount(c.bank_description ?? "", mine?.name)) : null;
+          worded ? (namesAccount(t.bank_description ?? "", c.acct_name) ?? namesAccount(c.bank_description ?? "", mine?.name)) : null;
         if (named) {
           score += 0.15;
           reasons.push(`names the other account (${named.charAt(0)}${named.slice(1).toLowerCase()})`);
@@ -101,7 +102,8 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
       .sort((a, b) => Number(b.learned) - Number(a.learned) || b.score - a.score || a.days - b.days);
 
     const best = scored[0];
-    if (best?.learned) {
+    // A learned pair links without asking, so never over a category the user gave: then it is asked about, if at all.
+    if (best?.learned && !userCategorized(t) && !userCategorized(best.c)) {
       linkTransfer(ledger, t.id, best.c.id);
       summary.transfersAutoLinked++;
       continue;
@@ -139,6 +141,9 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
     }
   }
 }
+
+/** The user picked this row's category or split, or approved it with one. Linking it would take that away. */
+export const userCategorized = (t: Row) => t.category_source === "user" || (!!t.approved && !!t.category_id);
 
 /** The user said an earlier row of this payee, in this account, wasn't a transfer. */
 function declinedPayee(db: Db, t: Row): boolean {

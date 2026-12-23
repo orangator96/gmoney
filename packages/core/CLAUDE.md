@@ -238,6 +238,8 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
 **Transfers waiting for their other side** (`transfer-wait.ts`, `transfer-search.ts`)
+- A payment app's name is not transfer wording (`isPaymentApp`, not in `TRANSFER_PATTERNS`); it only lets a description
+  that names another account count. Nothing links without asking over a category the user gave (`userCategorized`).
 - `WAITING_STATES` are `awaiting` (gmoney's), `expected` and `before_history` (the user's word, never replaced by anything
   gmoney works out). Test for waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`.
 - `BEFORE_HISTORY` is the rule for "older than history". The automatic case is worked out on each read and never stored

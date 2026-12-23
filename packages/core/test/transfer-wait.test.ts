@@ -75,7 +75,7 @@ describe("before history", () => {
   });
 
   it("leaves money sent to a person waiting, so it stays spending", () => {
-    sync(chk, [tx("v1", "2026-09-01", -5000, "VENMO PAYMENT"), tx("z1", "2026-09-02", -2000, "ZELLE TO SAM")]);
+    sync(chk, [tx("v1", "2026-09-01", -5000, "VENMO TRANSFER"), tx("z1", "2026-09-02", -2000, "ZELLE TRANSFER TO SAM")]);
     sync(card, [tx("c9", "2026-10-15", -900, "BOOKSHOP")]);
     expect(L.listTransactions({ accountId: chk }).map((t) => t.transfer_state)).toEqual(["awaiting", "awaiting"]);
     expect(L.summary({}).totals.outflow).toBe(7900);
@@ -240,7 +240,7 @@ describe("what the user says about a waiting row", () => {
   });
 
   it("'not a transfer' covers rows of the payee in any waiting state", () => {
-    sync(chk, [tx("v1", "2026-11-01", -2000, "VENMO PAYMENT 1001"), tx("v2", "2026-11-08", -3500, "VENMO PAYMENT 1002")]);
+    sync(chk, [tx("v1", "2026-11-01", -2000, "VENMO TRANSFER 1001"), tx("v2", "2026-11-08", -3500, "VENMO TRANSFER 1002")]);
     const [a, b] = L.listTransactions({ accountId: chk });
     L.execute({ type: "setTransferWait", id: b.id, version: b.version, until: "account" });
     L.execute({ type: "notTransfer", id: a.id, version: a.version });
