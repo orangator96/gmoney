@@ -33,7 +33,8 @@ form, an AI model being downloaded or tested) keeps its parts and order and take
 - From is read off the batch's `source`: `file:…` is "File", `simplefin:…` is "SimpleFIN", `retail:amazon` is
   "Amazon orders". Never show an id.
 - An order import's summary is `{orders, items, refunds, skipped}`, with none of the counts above: its count cells are
-  blank and From reads "Amazon orders · 31 orders".
+  blank and From reads "Amazon orders · 31 orders", counting every order in the file (`orders.added`, `updated` and
+  `unchanged` together).
 - Search (`/`), comfortable (45px) and compact (32px) rows, and the shortcuts button, at the right of the heading. The
   row height is the same saved choice as on Transactions. Shortcuts: `/` searches.
 - Two column filters: When takes the date filter, From a checklist of the values in the loaded rows. The count columns
