@@ -65,11 +65,11 @@ export function SettingsPage({ state, notify, reload, pickFile, section, setSect
       <div className={cn("tw:flex tw:max-w-[880px] tw:flex-col tw:gap-6", section === "payees" && "tw:hidden")}>
         {section === "banks" && <BanksSection state={state} notify={notify} reload={reload} pickFile={pickFile} onAccountDetails={onAccountDetails} />}
         {section === "categories" && <Categories seq={state.seq} notify={notify} reload={reload} highlight={id} />}
-        {section === "ai" && <AiSettings notify={notify} showGlen={!state.sources.some((s) => s.last_error) && state.sources.length + state.fileAccounts.length > 0} />}
+        {section === "ai" && <AiSettings notify={notify} manageTokens={() => setSection("access")} showGlen={!state.sources.some((s) => s.last_error) && state.sources.length + state.fileAccounts.length > 0} />}
         {section === "access" && (
           <>
             <SignInSettings notify={notify} />
-            <ApiTokensSettings notify={notify} />
+            <ApiTokensSettings notify={notify} connectAssistant={() => setSection("ai")} />
           </>
         )}
         {section === "households" && <HouseholdsCard notify={notify} />}
