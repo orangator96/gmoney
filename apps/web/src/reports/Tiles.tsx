@@ -15,7 +15,7 @@ import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
 import { RunningChart } from "./RunningChart.tsx";
 import { sliceColor } from "./Ring.tsx";
-import { levelItems, slices, stackPieces } from "./ring.ts";
+import { levelItems, slices, stackPieces, type Side } from "./ring.ts";
 import { StackedChart } from "./StackedChart.tsx";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
@@ -107,13 +107,13 @@ function Legend({ totals }: { totals: { in: number; out: number } }) {
 const CHART_HEIGHT = 64;
 
 /** Money out by interval, stacked by category, with the names below. */
-function Spending({ report }: { report: MoneyReport }) {
+function Spending({ report, side }: { report: MoneyReport; side: Side }) {
   if (!report.counted) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>;
-  const items = levelItems(report, "out");
+  const items = levelItems(report, side);
   const pieces = stackPieces(items, slices(items));
   return (
     <>
-      <StackedChart periods={report.periods} interval={report.interval} side="out" pieces={pieces} height={CHART_HEIGHT + 32} still />
+      <StackedChart periods={report.periods} interval={report.interval} side={side} pieces={pieces} height={CHART_HEIGHT + 32} still />
       <ul className="tw:m-0 tw:flex tw:list-none tw:flex-wrap tw:gap-x-4 tw:gap-y-1 tw:p-0 tw:text-xs">
         {pieces.map((s) => (
           <li key={s.key} className="tw:flex tw:items-center tw:gap-1.5">
@@ -126,11 +126,11 @@ function Spending({ report }: { report: MoneyReport }) {
   );
 }
 
-function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
+function Drawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; side: Side }) {
   // One category's tile is about its spending: money out alone, its total in the corner.
   const outOnly = !!tile.settings.categoryId;
   if (tile.visual === "bars") return <Bars totals={report.totals} outOnly={outOnly} />;
-  if (tile.visual === "stacked") return <Spending report={report} />;
+  if (tile.visual === "stacked") return <Spending report={report} side={side} />;
   return (
     <>
       {!outOnly && <Legend totals={report.totals} />}
@@ -214,7 +214,9 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
   const route = kind.route(spending ? { ...tile.settings, chart: "spending" } : tile.settings);
   // In the corner: the difference, or what one category came to.
   const out = !!category || spending;
-  const net = out ? report?.totals.out : report?.totals.net;
+  // Ready to Assign holds money in, so a Spending tile of it shows that, as the report does.
+  const side: Side = p.categories.find((c) => c.id === category)?.role === "ready_to_assign" ? "in" : "out";
+  const net = out ? report?.totals[spending ? side : "out"] : report?.totals.net;
   const difference = (className: string) =>
     net !== undefined && (
       <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !out && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
@@ -242,7 +244,7 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <Drawn tile={tile} report={report} />
+          <Drawn tile={tile} report={report} side={side} />
           {difference("tw:hidden tw:@max-[220px]:block")}
         </>
       )}

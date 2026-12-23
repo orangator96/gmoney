@@ -1778,8 +1778,70 @@ describe("report tiles on Today", () => {
     const card = within(await screen.findByRole("group", { name: /^Spending, / }));
     expect(await card.findByRole("img", { name: /: out \$51.62/ })).toBeTruthy();
     card.getByText("Food");
+    // A quarter is drawn as a half.
+    expect(screen.getByRole("group", { name: /^Spending, / }).className).toContain("tw:@min-[640px]:col-span-2");
+    // The bars are a picture: a click on one goes to the link that covers the tile.
+    expect(card.getByRole("img", { name: /: out \$51.62/ }).className).toContain("tw:pointer-events-none");
     expect(card.getByRole("link", { name: "Spending" }).getAttribute("href")).toBe("/reports/in-and-out?chart=spending");
     expect(reportAsked()[0]).toContain("detail=1");
+  });
+
+  it("opens the drawing a tile shows after its visual was changed, both ways", async () => {
+    insideFood();
+    savedReports = pinned("bars", "half");
+    await open();
+    const href = () => within(screen.getByRole("group", { name: /^(Spending|In and out), / })).getAllByRole("link")[0]!.getAttribute("href");
+    const choose = async (visual: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: "Tile settings" }));
+      const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+      fireEvent.click(panel.getByRole("button", { name: visual }));
+      fireEvent.click(panel.getByRole("button", { name: "Apply" }));
+    };
+    await tile();
+    expect(href()).toBe("/reports/in-and-out");
+    await choose("Spending");
+    await waitFor(() => expect(href()).toBe("/reports/in-and-out?chart=spending"));
+    await choose("Bars");
+    await waitFor(() => expect(href()).toBe("/reports/in-and-out"));
+  });
+
+  it("draws a longer interval in a Spending tile too narrow for the chosen one", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(30);
+    insideFood();
+    savedReports = pinned("stacked", "half", { by: "week" });
+    const periods = ["01", "08", "15", "22"].map((d) => ({ from: `2026-03-${d}`, to: `2026-03-${d}`, in: 0, out: 100, running: 100 }));
+    report = { ...report, intervals: [{ id: "week", allowed: true }, { id: "month", allowed: true }], periods };
+    await open();
+    await waitFor(() => expect(reportAsked().some((u) => u.includes("by=month"))).toBe(true));
+    expect(puts).toEqual([]);
+  });
+
+  it("says why an interval has too many bars for the stacked drawing", async () => {
+    insideFood({ intervals: [{ id: "day", allowed: false, reason: "More than 62 bars" }, { id: "week", allowed: true }] });
+    await at("?chart=spending");
+    fireEvent.click(screen.getByRole("button", { name: /^By / }));
+    const by = within(screen.getByRole("dialog", { name: "By" }));
+    expect((by.getByRole("button", { name: /^Day/ }) as HTMLButtonElement).disabled).toBe(true);
+    by.getByTitle("More than 62 bars");
+  });
+
+  it("picks an interval by tapping a stacked bar on a phone, with the names inside listed under the bars", async () => {
+    windowWidth(390);
+    const names = ["Food", "Rent", "Fuel", "Gifts", "Fun", "Pets", "Small", "Tiny"];
+    const lines = names.map((n, i) => ({ ...line(n.toLowerCase(), n, i < 6 ? 1000 : 10), periods: [i < 6 ? 1000 : 10] }));
+    state = { ...full, categories: names.map((n) => category(n.toLowerCase(), n)) };
+    report = { ...REPORT, out: side(6020, lines), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 0, out: 6020, running: 6020 }] };
+    await at("?chart=spending");
+    const bar = screen.getByRole("button", { name: /^03\/01\/2026.*: out / });
+    fireEvent.click(bar);
+    expect(bar.getAttribute("aria-pressed")).toBe("true");
+    screen.getByRole("heading", { name: "03/01/2026 – 03/31/2026" });
+    // The name under the bars, which is a button with the amount.
+    const other = (await screen.findAllByRole("button", { name: /^Other \(2\)/ })).find((x) => x.tagName === "BUTTON" && x.hasAttribute("aria-expanded"))!;
+    const inside = within(other.closest("li")!);
+    expect(inside.queryByRole("button", { name: /^Tiny/ })).toBeNull();
+    fireEvent.click(other);
+    inside.getByRole("button", { name: /^Tiny/ });
   });
 
   it("refuses a thirteenth tile", async () => {

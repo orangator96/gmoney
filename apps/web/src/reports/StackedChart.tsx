@@ -106,7 +106,8 @@ export function StackedChart(p: {
   const text = (x: ReportPeriod) => `${periodName(x, p.interval)}: ${p.side} ${money(x[p.side])}`;
 
   return (
-    <div role={p.still ? "img" : "group"} aria-label={p.still ? p.periods.map(text).join("; ") : "Spending over time"} className="tw:flex tw:min-w-0 tw:gap-2">
+    // A still chart is on a tile that is one link: clicks go through to it.
+    <div role={p.still ? "img" : "group"} aria-label={p.still ? p.periods.map(text).join("; ") : "Spending over time"} className={cn("tw:flex tw:min-w-0 tw:gap-2", p.still && "tw:pointer-events-none")}>
       {p.axis && (
         <div aria-hidden="true" className="tw:relative tw:mt-5 tw:w-14 tw:flex-none tw:text-xs tw:text-muted-foreground tw:tabular-nums" style={{ height: p.height }}>
           {ticks.map((t) => (
