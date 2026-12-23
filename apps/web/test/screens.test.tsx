@@ -48,7 +48,7 @@ const full: State = {
 const line = (id: string | null, name: string, total: number) => ({ id, name, parentId: null, amounts: [total], total });
 const side = (total: number, categories: MoneyReport["out"]["categories"]) => ({ total, amounts: [total], uncategorized: null, categories, tracking: [] });
 const REPORT: MoneyReport = {
-  from: "2026-03-01", to: "2026-03-31", accounts: "on-budget", accountIds: ["chk"], by: "auto", interval: "week",
+  from: "2026-03-01", to: "2026-03-31", accounts: "on-budget", accountIds: ["chk"], categoryId: null, by: "auto", interval: "week",
   intervals: [{ id: "day", allowed: true }, { id: "week", allowed: true }],
   totals: { in: 100000, out: 5162, net: 94838 },
   periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }],
@@ -1266,6 +1266,27 @@ describe("the list of imported orders", () => {
     expect(names.className).not.toContain("tw:truncate");
   });
 
+  it("says how many more items an order has, and lists them on a phone", async () => {
+    windowWidth(390);
+    await openOrders();
+    expect(screen.queryByRole("button", { name: /more item/ })).toBeNull();
+    cleanup();
+    listed = [{ ...listing("o4", "112-4", "Lamp", 5000, []), items: ["Lamp", "Bulb", "Shade"].map((name) => ({ name, quantity: 1, amount: 100 })) }];
+    render(<App />);
+    const more = await screen.findByRole("button", { name: "+2 more items" });
+    expect(screen.queryByText("Bulb")).toBeNull();
+    fireEvent.click(more);
+    expect(screen.getByText("Bulb")).toBeTruthy();
+    expect(screen.getByText("Shade")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText("Bulb")).toBeNull();
+    cleanup();
+    windowWidth(1440);
+    render(<App />);
+    expect(await screen.findByText("+2 more items")).toBeTruthy();
+    expect(screen.queryByText("Bulb")).toBeNull();
+  });
+
   it("filters by column, and opens a charge's transaction", async () => {
     windowWidth(1440);
     await openOrders();
@@ -1583,6 +1604,18 @@ describe("report tiles on Today", () => {
     await waitFor(() => expect(puts.at(-1)!.tiles).toEqual([{ id: expect.any(String), report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "half" }]));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
+  });
+
+  it("lists only the chosen category's rows behind each number of its report, and lets the category go", async () => {
+    report = { ...REPORT, categoryId: "milk", out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) };
+    history.replaceState(null, "", "/reports/in-and-out?category=milk");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Food: $51.62" }));
+    await waitFor(() => expect(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)).toContain("category=milk&"));
+    history.replaceState(null, "", "/reports/in-and-out?category=milk");
+    fireEvent.popState(window);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the category filter" }));
+    await waitFor(() => expect(location.search).toBe(""));
   });
 
   it("refuses a thirteenth tile", async () => {

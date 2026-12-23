@@ -36,6 +36,14 @@ describe("/reports/settings", () => {
     expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [] });
   });
 
+  it("keeps a tile's category", async () => {
+    const h = signedInApp();
+    const food = { ...tile, settings: { categoryId: "cat-1", by: "month" } };
+    expect((await save(h.req, { tiles: [food] })).status).toBe(200);
+    expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [food] });
+    expect((await save(h.req, { tiles: [{ ...tile, settings: { categoryId: 3 } }] })).status).toBe(400);
+  });
+
   it("refuses a token, and a shape it doesn't know", async () => {
     const h = signedInApp();
     const { token } = h.users.createToken(h.owner.id, { name: "t", scope: "write", householdId: null, expiresInDays: 30 });

@@ -38,7 +38,7 @@ describe("read-only", () => {
       get_account_balance_history: { accountId: acct, dateFrom: "2026-11-01", dateTo: "2026-12-31" },
       get_bank_balance: {},
       spending_summary: { groupBy: "payee", dateFrom: "2026-11-01" },
-      net_change: { dateFrom: "2026-11-01", dateTo: "2026-12-31" },
+      in_and_out: { dateFrom: "2026-11-01", dateTo: "2026-12-31", by: "month" },
     };
     const [a, b] = InMemoryTransport.createLinkedPair();
     await createMcpServer({ ledger: L, scope: "read", households: { list: () => [{ id: "home", name: "Home" }], current: () => "home" } }).connect(b);

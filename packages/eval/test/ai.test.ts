@@ -34,8 +34,8 @@ describe("synthetic household", () => {
     expect((byId.get("cat-Groceries-3") as any).expected).toBe(out({ categoryIds: [cat("Groceries")], dateFrom: "2026-03-01", dateTo: "2026-03-31" }));
     expect((byId.get("year-Coffee") as any).expected).toBe(out({ categoryIds: [cat("Coffee")], dateFrom: "2026-01-01", dateTo: "2026-12-31" }));
     expect((byId.get("spend-4") as any).expected).toBe(out({ dateFrom: "2026-04-01", dateTo: "2026-04-30" }));
-    const net = (callTool("net_change", { dateFrom: "2026-04-01", dateTo: "2026-06-30" }, ctx) as any).value;
-    expect((byId.get("income-q2") as any).expected).toBe(net.income);
+    const net = (callTool("in_and_out", { dateFrom: "2026-04-01", dateTo: "2026-06-30" }, ctx) as any).value;
+    expect((byId.get("income-q2") as any).expected).toBe(net.totals.in);
   });
 });
 

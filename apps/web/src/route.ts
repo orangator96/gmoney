@@ -33,6 +33,7 @@ export function reportParams(s: ReportSettings): URLSearchParams {
   if (s.dates && s.dates !== "this-month") qs.set("dates", typeof s.dates === "string" ? s.dates : `${s.dates.from}..${s.dates.to}`);
   if (s.accounts && s.accounts !== "on-budget") qs.set("accounts", Array.isArray(s.accounts) ? s.accounts.join(",") : s.accounts);
   if (s.by && s.by !== "auto") qs.set("by", s.by);
+  if (s.categoryId) qs.set("category", s.categoryId);
   return qs;
 }
 
@@ -55,6 +56,8 @@ function parseReport(search: string): ReportSettings {
   }
   const by = BY.find((b) => b === qs.get("by"));
   if (by) out.by = by;
+  const category = qs.get("category");
+  if (category && category.length <= 100) out.categoryId = category;
   return out;
 }
 

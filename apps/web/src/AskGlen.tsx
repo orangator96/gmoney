@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { showDate } from "./dates.ts";
-import { api, money, type AiFeature, type BulkResult, type PreviewRow, type Tx } from "./api.ts";
+import { api, money, type Account, type AiFeature, type BulkResult, type Category, type ClosedAccount, type PreviewRow, type ReportSettings, type TileVisual, type Tx } from "./api.ts";
 import {
   askQuestion,
   cancelQuestion,
@@ -16,7 +16,8 @@ import { parseMarkdown, type Inline } from "./markdown.ts";
 import { checkPayee } from "./checks.ts";
 import { placeFor } from "./askPlaces.ts";
 import { PHONE, useMedia } from "./layout.ts";
-import { go, linkProps } from "./route.ts";
+import { go, linkProps, type Navigate } from "./route.ts";
+import { AnswerTile } from "./reports/Tiles.tsx";
 
 const EXAMPLES = ["How much did I spend on groceries last month?", "What was my biggest charge this year?", "Which payees did I pay most often?"];
 
@@ -29,7 +30,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_account_balance_history: "balance history",
   get_bank_balance: "the bank's balance",
   spending_summary: "spending totals",
-  net_change: "income and spending",
+  in_and_out: "money in and out",
   propose_changes: "the changes to suggest",
   app_help: "gmoney's help",
 };
@@ -249,7 +250,19 @@ function Markdown({ text, onPlace }: { text: string; onPlace: () => void }) {
  * welcome and when something is wrong, not beside every answer. The conversation is kept for this tab in
  * askConversation.ts, so closing and reopening the panel picks it up again; New conversation starts over.
  */
-export function AskGlen(p: { onClose: () => void; openTransaction: (t: Tx) => void; settings: () => void }) {
+export function AskGlen(p: {
+  onClose: () => void;
+  openTransaction: (t: Tx) => void;
+  settings: () => void;
+  /** What the report tiles under an answer are drawn from. */
+  seq: number;
+  accounts: Account[];
+  closedAccounts: ClosedAccount[];
+  categories: Category[];
+  navigate: Navigate;
+  /** Left out until the person's tiles are known. */
+  onPin?: (settings: ReportSettings, visual: TileVisual) => void;
+}) {
   const [feature, setFeature] = useState<AiFeature | null>(null);
   const [provider, setProvider] = useState<{ name: string; location: string } | null>(null);
   const { turns, busy } = useSyncExternalStore(subscribeConversation, getConversation);
@@ -371,6 +384,11 @@ export function AskGlen(p: { onClose: () => void; openTransaction: (t: Tx) => vo
           ) : t.role === "glen" ? (
             <div key={i} className="ask-glen">
               <Markdown text={t.content} onPlace={followed} />
+              {t.answer.reports?.map((r, j) => (
+                <div key={j} className="ask-report">
+                  <AnswerTile answer={r} seq={p.seq} accounts={p.accounts} closedAccounts={p.closedAccounts} categories={p.categories} navigate={p.navigate} onPin={p.onPin} onOpen={followed} />
+                </div>
+              ))}
               {t.answer.changes && t.answer.changes.rows.length > 0 && (
                 <ChangesPreview summary={t.answer.changes.summary} rows={t.answer.changes.rows} outcome={t.outcome} onOutcome={(o) => setPreviewOutcome(t, o)} />
               )}

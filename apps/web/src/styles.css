@@ -510,6 +510,9 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .ask-glen a.ask-place { color: var(--accent); text-decoration: underline; }
 .ask-glen p { margin: 0 0 8px; }
 .ask-glen ul, .ask-glen ol { margin: 0 0 8px; padding-left: 20px; }
+/* A report tile takes the bubble's whole width, so the bubble takes the panel's. */
+.ask-glen:has(.ask-report) { align-self: stretch; max-width: none; }
+.ask-report { margin-bottom: 8px; }
 .ask-table-wrap { overflow-x: auto; margin-bottom: 8px; }
 .ask-table { border-collapse: collapse; font-size: 13px; width: 100%; }
 .ask-table th, .ask-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }

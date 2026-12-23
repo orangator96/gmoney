@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { IntervalId, ReportPeriod } from "../api.ts";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
@@ -26,21 +26,35 @@ export function InOutChart(p: {
   height: number;
   selected?: string | null;
   still?: boolean;
+  /** Money out alone, for one category's tile. */
+  outOnly?: boolean;
   onSelect?: (from: string | null) => void;
 }) {
-  const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => [x.in, x.out])));
+  const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => (p.outOnly ? [x.out] : [x.in, x.out]))));
   const top = ticks[ticks.length - 1] || 1;
   // The interval pointed at or focused, whose dates and amounts show over the chart.
   const [over, setOver] = useState<string | null>(null);
   const at = p.periods.findIndex((x) => x.from === over);
   const told = p.periods[at];
-  const labels = axisLabels(p.periods, p.interval);
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = plot.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const labels = axisLabels(p.periods, p.interval, width);
   const bar = (cents: number, color: string) =>
     cents > 0 && <span className={cn("tw:block tw:min-w-0 tw:flex-1 tw:rounded-t-[4px]", color)} style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} />;
   return (
     <div
       role={p.still ? "img" : "group"}
-      aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`).join("; ") : "Money in and out over time"}
+      aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: ${p.outOnly ? "" : `in ${money(x.in)}, `}out ${money(x.out)}`).join("; ") : "Money in and out over time"}
       className="tw:flex tw:min-w-0 tw:gap-2"
     >
       {p.axis && (
@@ -52,7 +66,7 @@ export function InOutChart(p: {
           ))}
         </div>
       )}
-      <div className="tw:min-w-0 tw:flex-1">
+      <div ref={plot} className="tw:min-w-0 tw:flex-1">
         <div className="tw:relative" style={{ height: p.height }}>
           {(p.axis ? ticks : [0]).map((t) => (
             <span key={t} aria-hidden="true" className="tw:absolute tw:inset-x-0 tw:border-t tw:border-border" style={{ bottom: `${(t / top) * 100}%` }} />
@@ -76,7 +90,7 @@ export function InOutChart(p: {
               if (p.still)
                 return (
                   <span key={x.from} className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-end tw:justify-center tw:gap-0.5 tw:px-px">
-                    {bar(x.in, "tw:bg-success")}
+                    {!p.outOnly && bar(x.in, "tw:bg-success")}
                     {bar(x.out, "tw:bg-spend")}
                   </span>
                 );
