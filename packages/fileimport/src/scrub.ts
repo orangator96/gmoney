@@ -5,8 +5,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { detectCsv, mendOverflow, parseCsvRows } from "./csv.ts";
 import { looksLikeOfx } from "./ofx.ts";
-import { DATE_FORMATS, type DateFormat, type Decimal, decodeText, detectDecimal, parseAmount, parseDateAs, shiftDate } from "./values.ts";
-import { money as ynabMoney, parseYnab, ynabTable } from "./ynab.ts";
+import { DATE_FORMATS, type DateFormat, type Decimal, decodeText, parseAmount, parseDateAs, shiftDate } from "./values.ts";
+import { money as ynabMoney, parseYnab, ynabDecimal, ynabTable } from "./ynab.ts";
 
 const KEEP = new Set(
   `POS PURCHASE PURCH DEBIT CREDIT CARD CHECKCARD ACH PAYMENT PMT PAYMENTS THANK YOU DEPOSIT DEP WITHDRAWAL TRANSFER XFER ONLINE FROM TO CHECK
@@ -198,7 +198,7 @@ export class Scrubber {
   private ynab(text: string, table: NonNullable<ReturnType<typeof ynabTable>>) {
     const format = parseYnab(text)?.dateFormat ?? "MDY";
     const at = (h: string) => table.headers.indexOf(h);
-    const decimal = detectDecimal(table.rows.flatMap((r) => [r[at("Outflow")] ?? "", r[at("Inflow")] ?? ""]));
+    const decimal = ynabDecimal(table.rows.flatMap((r) => [r[at("Outflow")], r[at("Inflow")]]));
     const rows = [table.headers, ...table.rows.map((r) => r.map((cell, i) => this.ynabCell(table.headers[i] ?? "", cell, decimal, format)))];
     return rows.map((r) => r.map((c) => quote(c, table.delimiter)).join(table.delimiter)).join("\r\n") + "\r\n";
   }
@@ -218,7 +218,7 @@ export class Scrubber {
       return renderDateLike(cell, shiftDate(d, this.days), f);
     }
     if (header === "Outflow" || header === "Inflow") {
-      const dec = decimal ?? detectDecimal([cell]);
+      const dec = decimal ?? ynabDecimal([cell]);
       const cents = ynabMoney(cell, dec);
       // An amount that can't be read doesn't travel.
       return cents === null ? "" : formatLike(cell, this.money(cents), dec);

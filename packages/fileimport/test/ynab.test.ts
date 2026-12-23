@@ -164,6 +164,49 @@ describe("importing a YNAB register", () => {
   });
 });
 
+describe("what a review found", () => {
+  // The empty side carries the sign too, as YNAB writes it.
+  const eur = (out: string) => ["Account\tDate\tPayee\tCategory Group/Category\tOutflow\tInflow", `Girokonto\t25.03.2024\tKiosk\t\t${out}\t${out.replace(/[\d., ]*\d/, "0,00")}`].join("\n");
+
+  it.each([["6,40€", -640], ["6,40 €", -640], ["1 234,56kr", -123456], ["1 234,56 zł", -123456], ["6,40 kr.", -640], ["1.000 Ft", -100000]])("reads %s by its decimal comma", (out, cents) => {
+    expect(parseYnab(eur(out))!.accounts[0].rows[0].amount).toBe(cents);
+  });
+
+  it("scrubs such amounts so they still read", () => {
+    const out = scrubFile(new TextEncoder().encode(eur("1 234,56kr")), "Register.tsv", { seed: "s" }).text;
+    const cents = -parseYnab(out)!.accounts[0].rows[0].amount;
+    expect(cents).toBeGreaterThan(50000);
+    expect(cents).toBeLessThan(200000);
+  });
+
+  it("hides only a category it made itself", () => {
+    const L = ledger();
+    const files = new FileImports(L);
+    files.commit(
+      stage(files, register([
+        [CHK, "08/14/2024", "Kiosk", "Hidden Categories", "Trips", "", "$5.00", "$0.00"],
+        [CHK, "08/15/2024", "Kiosk", "Hidden Categories", "Groceries", "", "$6.00", "$0.00"],
+        [CHK, "08/16/2024", "Kiosk", "Trips", "Flights", "", "$7.00", "$0.00"],
+      ])),
+    );
+    expect(L.listCategories().filter((c) => c.name === "Trips" || c.name === "Groceries").map((c) => c.visible)).toEqual([true, true]);
+  });
+
+  it("asks before making an account that only has an opening balance, and leaves a skipped account's categories alone", () => {
+    const L = ledger();
+    const files = new FileImports(L);
+    files.commit(stage(files, file()));
+    const more = `${file()}\r\n${register([[`Cash Tin`, "08/01/2024", "Starting Balance", "Inflow", "Ready to Assign", "", "$0.00", "$20.00"]]).split("\r\n")[1]}`;
+    expect(files.preview(stage(files, more)).ready).toBe(false);
+
+    const fresh = ledger();
+    const other = new FileImports(fresh);
+    const choices = { ynab: { accounts: { [CHK]: { skip: true } } } };
+    other.commit(stage(other, file()), choices);
+    expect(fresh.listCategories().some((c) => c.name === "Food")).toBe(false);
+  });
+});
+
 describe("scrubbing a register", () => {
   it("keeps what the reader goes by, and one name for an account everywhere", () => {
     const out = scrubFile(new TextEncoder().encode(file()), "Register.csv", { seed: "s" }).text;

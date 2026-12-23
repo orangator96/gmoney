@@ -100,7 +100,7 @@ export function parseYnab(text: string, dateFormat?: DateFormat): YnabFile | nul
   const dates = records.map((r) => r.Date).filter((d) => dateFormatsFor([d]).length);
   if (!dates.length) throw new Error("There are no transactions in this YNAB file.");
   const { format, options } = pickDateFormat(dates, dateFormat);
-  const decimal = detectDecimal(records.slice(0, 500).flatMap((r) => [r.Outflow, r.Inflow]));
+  const decimal = ynabDecimal(records.flatMap((r) => [r.Outflow, r.Inflow]));
 
   let unreadable = 0;
   const lines: (Line | null)[] = records.map((cells) => {
@@ -222,12 +222,26 @@ export function parseYnab(text: string, dateFormat?: DateFormat): YnabFile | nul
   };
 }
 
+/** The number without the currency sign or code, on whichever side and however spaced. */
+const bareAmount = (text: string) => text.replace(/[^\d.,\-+()]+/g, " ").trim().replace(/^[.,] /, "").replace(/ [.,]$/, "");
+
+/**
+ * The plan's decimal mark. The sign is taken off first: after the number it would hide the decimals, and a comma
+ * read as a thousands mark makes every amount a hundred times too large.
+ */
+export function ynabDecimal(cells: (string | undefined)[]): Decimal {
+  const bare = cells.map((c) => bareAmount(c ?? "")).filter(Boolean);
+  const found = detectDecimal(bare);
+  // A currency without decimals ("1.000") shows only its thousands mark.
+  return found === "." && !bare.some((v) => /\.\d{1,2}\D*$/.test(v)) && bare.some((v) => /\.\d{3}\D*$/.test(v)) ? "," : found;
+}
+
 /** An amount with whatever currency sign or code the plan uses. An empty cell is zero; unreadable is null. */
 export function money(text: string | undefined, decimal: Decimal): number | null {
   if (!text?.trim()) return 0;
   const direct = parseAmount(text, decimal);
   if (direct !== null) return direct;
-  const bare = text.replace(/[^\d.,\-+()]+/g, " ").trim().replace(/^[.,] /, "").replace(/ [.,]$/, "");
+  const bare = bareAmount(text);
   return /\d/.test(bare) ? parseAmount(bare, decimal) : null;
 }
 

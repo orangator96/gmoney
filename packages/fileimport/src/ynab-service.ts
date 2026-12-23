@@ -53,7 +53,11 @@ const DAY = 86_400_000;
 
 export function previewYnab(ledger: Ledger, file: YnabFile, choices: YnabChoices): { ynab: YnabPreview; ready: boolean } {
   const accounts = chooseAccounts(ledger, file, choices);
-  const categories = chooseCategories(ledger, file, choices);
+  // Only the categories that rows being imported use.
+  const used = new Set(
+    file.accounts.filter((_, i) => !accounts[i].skip).flatMap((a) => a.rows.flatMap((r) => [r.category, ...(r.splits ?? []).map((s) => s.category)])),
+  );
+  const categories = chooseCategories(ledger, file, choices).filter((c) => used.has(c.text));
   const ids = new Map(categories.map((c) => [c.text, c.categoryId]));
   const { input, at } = historyInput(file, accounts, ids, choices.leftovers ?? "leave");
   const plan = input.accounts.length ? ledger.planHistory(input).accounts : [];
@@ -70,7 +74,8 @@ export function previewYnab(ledger: Ledger, file: YnabFile, choices: YnabChoices
   });
   return {
     ynab: { range: file.range, dateOptions: file.dateOptions, dateFormat: file.dateFormat, accounts: shown, leftovers, categories },
-    ready: plan.length > 0 && changes === 0,
+    // An account still to be made is something to ask about, even with only an opening balance to bring.
+    ready: plan.length > 0 && changes === 0 && shown.every((a) => a.skip || a.accountId),
   };
 }
 
@@ -240,15 +245,19 @@ function chooseCategories(ledger: Ledger, file: YnabFile, choices: YnabChoices):
 
 /** Every category text with what it stands for, the new ones made first. */
 function createCategories(ledger: Ledger, items: YnabPreview["categories"], actor?: string): Map<string, string | null> {
-  const nodes = () => ledger.listCategories();
-  const make = (parentId: string | null, name: string): CategoryNode =>
-    nodes().find((n) => (n.parent_id ?? null) === parentId && same(n.name, name)) ?? (ledger.execute({ type: "createCategory", parentId, name }, actor).result as CategoryNode);
+  const make = (parentId: string | null, name: string): { node: CategoryNode; made: boolean } => {
+    const old = ledger.listCategories().find((n) => (n.parent_id ?? null) === parentId && same(n.name, name));
+    return old ? { node: old, made: false } : { node: ledger.execute({ type: "createCategory", parentId, name }, actor).result as CategoryNode, made: true };
+  };
+  // Hidden ones last, so a group a visible category needs is never one that was just hidden.
+  const ordered = [...items].sort((a, b) => Number(!!a.create?.hidden) - Number(!!b.create?.hidden));
   return new Map(
-    items.map((c) => {
+    ordered.map((c) => {
       if (!c.create) return [c.text, c.categoryId];
-      const parent = c.create.parent === null ? null : make(null, c.create.parent).id;
-      const node = make(parent, c.create.name);
-      if (c.create.hidden && !node.hidden) ledger.execute({ type: "setCategoryHidden", id: node.id, version: node.version, hidden: true }, actor);
+      const parent = c.create.parent === null ? null : make(null, c.create.parent).node.id;
+      const { node, made } = make(parent, c.create.name);
+      // Only one made here: hiding one the user already had would be theirs to decide.
+      if (c.create.hidden && made) ledger.execute({ type: "setCategoryHidden", id: node.id, version: node.version, hidden: true }, actor);
       return [c.text, node.id];
     }),
   );
