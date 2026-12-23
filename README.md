@@ -273,6 +273,13 @@ The Bank column at the right of the table says Uncleared or Pending, shows a loc
 cleared row until you point at it or select the row. Click to switch between uncleared and cleared. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row.
 
+## Payee names
+
+Renaming a payee teaches gmoney that the bank's description means that name, and renames the other rows waiting for review
+with it. When one description covers two payees (wages and repaid expenses from one employer, say), change one of the
+renamed rows back. The others go back too, and from then on gmoney picks between the two names for each new row from its
+amount, its schedule and its words, using the usual one when it isn't sure.
+
 ## Your own categories
 
 Settings → Categories is a tree you shape yourself, as deep as you like: add, rename, reorder, move under another

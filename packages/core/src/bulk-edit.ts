@@ -85,6 +85,18 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cm
     namesByKey.get(key)!.add(c.payee.to.trim().toLowerCase());
   }
 
+  // Nor do rows teach it a name that a row outside the list doesn't share: that row would be renamed too.
+  const renaming = new Set(keyOf.keys());
+  const keptKeys = new Set<string>(q.all(db, "SELECT key FROM payee_aliases WHERE split_at IS NOT NULL").map((a) => a.key as string));
+  if (renaming.size) {
+    for (const r of q.all(db, "SELECT t.id, t.bank_description, p.name FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE t.deleted = 0 AND t.bank_description IS NOT NULL")) {
+      if (renaming.has(r.id)) continue;
+      const key = descriptionKey(r.bank_description);
+      const names = namesByKey.get(key);
+      if (names && !names.has(String(r.name).toLowerCase())) keptKeys.add(key);
+    }
+  }
+
   const categorizedPayees = new Set<string>();
   for (const c of todo) {
     const row = () => q.get(db, "SELECT * FROM transactions WHERE id = ?", c.id)!;
@@ -93,9 +105,9 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cm
       const cur = ledger.getTransaction(c.id)!;
       if (!same(cur.payee, c.payee.to)) {
         const key = keyOf.get(c.id);
-        const learn = !key || (namesByKey.get(key)?.size ?? 0) <= 1;
+        const learn = !key || ((namesByKey.get(key)?.size ?? 0) <= 1 && !keptKeys.has(key));
         const r = row();
-        setPayeeOn(ledger, r, c.payee.to, r.version, { learn });
+        setPayeeOn(ledger, r, c.payee.to, r.version, { learn, changeBack: false });
       }
     }
     if (c.categoryId) {

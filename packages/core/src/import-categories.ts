@@ -12,6 +12,8 @@ import { similarModel, type SimilarModel } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
 import type { Ledger } from "./ledger.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
+import { PayeeLookup } from "./payee-split.ts";
+import { payeeChosenByUser } from "./undo.ts";
 
 export const IMPORT_LABEL_MAX = 60;
 
@@ -115,10 +117,11 @@ export function reguessImported(ledger: Ledger, key: string, onlyTexts?: Set<str
   let changed = 0;
   // Re-guessing approves nothing, so the similar-rows model stays the same for the whole run: build it once.
   const similar = similarModel(ledger);
+  const payees = new PayeeLookup(ledger);
   for (const t of rows) {
     const hint = importedHint(db, t.id);
     if (onlyTexts && (!hint || hint.key !== key || !onlyTexts.has(hint.text))) continue;
-    if (reguessTransaction(ledger, t, similar, hint)) changed++;
+    if (reguessTransaction(ledger, t, similar, hint, payees)) changed++;
   }
   return changed;
 }
@@ -135,14 +138,15 @@ function effectiveMap(db: Db, key: string): Map<string, string | null> {
 }
 
 /** One transaction, same rules as `reguessImported`. Callers have checked it is unapproved and guess-only. */
-export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarModel, hint?: ImportHint | null): boolean {
+export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarModel, hint?: ImportHint | null, payees = new PayeeLookup(ledger)): boolean {
   const db = ledger.db;
   // A tracking row gets no guess, and keeps the one stored from before.
   if (isTracking(db, t.account_id)) return false;
-  const alias = ledger.findPayeeByAlias(t.bank_description);
+  const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
+  const payee = alias?.split && payeeChosenByUser(ledger, t.id) ? t.payee_id : (alias?.id ?? null);
   const guess = categorize(
     ledger,
-    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: alias?.id ?? null, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint },
+    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split },
     similar,
   );
   const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
