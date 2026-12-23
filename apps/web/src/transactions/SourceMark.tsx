@@ -11,9 +11,8 @@ const MARKS: Record<string, { glyph: ReactNode; label: string }> = {
   model: { glyph: "✦", label: "Guessed by Glen. Approve to keep it, or pick another category." },
   order: { glyph: <Box size={10} width={2.6} />, label: "From your order. Approve to keep it, or pick another category." },
 };
-/** Which mark a row's guessed category takes: an order's suggestion is stored like a model's, and says so itself. */
-export const markOf = (t: { category_source?: string | null; store_order?: { suggested: boolean } | null }) =>
-  t.category_source === "model" && t.store_order?.suggested ? "order" : t.category_source!;
+/** Which mark a row's guessed category takes. An order's guess is stored like a model's, so the row's open proposal tells. */
+export const markOf = (t: { category_source?: string | null }, fromOrder = false) => (t.category_source === "model" && fromOrder ? "order" : t.category_source!);
 /** The small round mark before a guessed category: where the guess came from. Gold ✦ is Glen, whatever model or client made it. */
 export function SourceMark({ source, label }: { source: string; label?: string }) {
   const m = MARKS[source] ?? MARKS.history;

@@ -22,6 +22,8 @@ export function CategoryCell(p: {
   t: Tx;
   suggestion?: Suggestion;
   splitProposal?: ReviewProposal;
+  /** The row's open category guess came from a store order. */
+  orderGuess?: boolean;
   categories: Category[];
   accounts: Account[];
   picking: boolean;
@@ -80,7 +82,7 @@ export function CategoryCell(p: {
         onClick={() => p.onPicking(!p.picking)}
         title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
       >
-        {guessed && <SourceMark source={markOf(t)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
+        {guessed && <SourceMark source={markOf(t, p.orderGuess)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">
           {cat ? shortCategoryLabel(cat) : "Uncategorized"}
           {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}

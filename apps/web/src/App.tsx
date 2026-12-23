@@ -470,9 +470,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
       if (found) {
         const others: File[] = [];
         for (let next = queue.current.shift(); next; next = queue.current.shift()) {
-          const more: RetailPreview | null = /\.(zip|csv)$/i.test(next.name) ? await api.uploadOrders(next, found!.token) : null;
-          if (more) found = more;
-          else others.push(next);
+          // One that can't be read is named and left out; the rest still go on.
+          try {
+            const more: RetailPreview | null = /\.(zip|csv)$/i.test(next.name) ? await api.uploadOrders(next, found!.token) : null;
+            if (more) found = more;
+            else others.push(next);
+          } catch (e) {
+            notify(`${next.name}: ${(e as Error).message}`, "trouble");
+          }
         }
         queue.current.push(...others);
         setWorking(null);

@@ -30,6 +30,7 @@ let rows = BANK_ROWS;
 /** Open suggestions, and the order behind the first row. */
 let proposals: unknown[];
 let order: unknown;
+let orderHistory: unknown[] = [];
 const full: State = {
   seq: 1,
   accounts: [account("chk", "Everyday Checking"), account("ira", "Retirement Fund", { type: "investment", on_budget: 0, unapproved: 0 })],
@@ -65,7 +66,7 @@ let asked: string[];
 function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
-  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: [], order };
+  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
   if (path === "/retail/import") return { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
   if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, toReview: 1 };
   if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
@@ -937,6 +938,7 @@ describe("addresses", () => {
 describe("store orders", () => {
   const part = (categoryId: string | null, categoryPath: string | null, amount: number, memo: string) => ({ categoryId, categoryPath, amount, memo });
   const suggested = () => {
+    orderHistory = [];
     rows = [{ ...BANK_ROWS[0], category_id: null, category: null, category_source: null, store_order: { suggested: true, items: ["Dish soap", "Lamp"] } }, BANK_ROWS[1]];
     proposals = [{ id: "p1", version: 1, kind: "split", transactionId: "t1", categoryPath: null, parts: [part("food", "Groceries", -1000, "Dish soap"), part(null, null, -3512, "Lamp")], reason: null, payee: null, otherPayee: null, origin: { kind: "order", name: "Amazon", model: null }, stale: null }];
     order = { chargeId: "c1", version: 2, state: "suggested", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [{ name: "Dish soap", quantity: 1, amount: 900 }], otherCharges: [{ transactionId: "t9", date: "2026-03-10", amount: -1176, items: [{ name: "Phone stand", quantity: 2, amount: 1099 }] }] }] };
@@ -978,6 +980,31 @@ describe("store orders", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
     expect(await screen.findByRole("region", { name: "Order" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Not this order" })).toBeNull();
+  });
+
+  it("marks an order's single category with the box, and tells its history as the order's", async () => {
+    suggested();
+    rows = [{ ...rows[0], category_id: "food", category: "Groceries", category_source: "model" }, BANK_ROWS[1]];
+    proposals = [{ ...(proposals[0] as object), kind: "category", parts: null, categoryPath: "Groceries" }];
+    await list();
+    expect(await screen.findByRole("img", { name: /From your order/ })).toBeTruthy();
+    const origin = { name: "Amazon order" };
+    orderHistory = [
+      { seq: 1, by: "gmoney", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_matched", orders: ["112-1"] },
+      { seq: 2, by: "gmoney", via: null, at: "2026-03-09T12:00:01Z", who: null, kind: "proposed", proposal: "category", origin },
+    ];
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    expect(await screen.findByText("Matched to Amazon order 112-1")).toBeTruthy();
+    expect(screen.getByText("Category from your Amazon order")).toBeTruthy();
+  });
+
+  it("leaves Glen's mark on Glen's guess when the order has no category to offer", async () => {
+    suggested();
+    rows = [{ ...rows[0], category_id: "food", category: "Groceries", category_source: "model" }, BANK_ROWS[1]];
+    proposals = [];
+    await list();
+    expect(await screen.findByRole("img", { name: /Guessed by Glen/ })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /From your order/ })).toBeNull();
   });
 
   it("previews order files, then imports them with a way back", async () => {

@@ -230,6 +230,8 @@ export function TransactionsView(p: {
     for (const pr of p.review?.proposals ?? []) if (pr.kind === "split" && pr.transactionId && !pr.stale && pr.parts) m.set(pr.transactionId, pr);
     return m;
   }, [p.review]);
+  // Rows whose open category guess is a store order's, for the mark that says so.
+  const orderGuesses = useMemo(() => new Set((p.review?.proposals ?? []).filter((pr) => pr.kind === "category" && pr.origin.kind === "order").map((pr) => pr.transactionId)), [p.review]);
   const ruleOf = (t: Tx) => ruleRow(t, suggestionFor.has(t.id));
   const pickableTx = (t: Tx) => pickable(ruleOf(t));
 
@@ -532,6 +534,7 @@ export function TransactionsView(p: {
     suggestion: suggestionFor.get(t.id) ?? pointedAt.get(t.id),
     pointedAt: pointedAt.get(t.id),
     splitProposal: splitProposals.get(t.id),
+    orderGuess: orderGuesses.has(t.id),
     lookalike: lookalikes.get(t.id),
     picking: picking === t.id,
     splitting: splitting === t.id,
@@ -559,6 +562,7 @@ export function TransactionsView(p: {
   const details = detailOpen && cursorRow && (
     <TransactionDetail
       splitProposal={splitProposals.get(cursorRow.id)}
+      orderGuess={orderGuesses.has(cursorRow.id)}
       t={cursorRow}
       full={phone}
       categories={p.categories}

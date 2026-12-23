@@ -40,6 +40,8 @@ export function TransactionDetail(p: {
   onSplit: (() => void) | null;
   /** A split suggested for this row and not yet saved. */
   splitProposal?: ReviewProposal;
+  /** The row's open category guess came from a store order. */
+  orderGuess?: boolean;
   /** The row this one was merged into, when that row is in the loaded list. */
   onGoto: (id: string) => void;
   isLoaded: (id: string) => boolean;
@@ -83,7 +85,7 @@ export function TransactionDetail(p: {
     return () => {
       live = false;
     };
-  }, [t.id, t.version, t.store_order?.suggested, t.store_order === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t.id, t.version, t.store_order?.suggested, t.store_order === null, t.store_order?.items.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const starting = !!t.is_starting_balance;
   const records = detail?.records ?? [];
@@ -162,7 +164,7 @@ export function TransactionDetail(p: {
             {(!t.tracking || t.transfer_peer_id || starting) && (
               <Field label="Category">
                 {canEdit ? (
-                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} splitProposal={p.splitProposal} />
+                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} splitProposal={p.splitProposal} orderGuess={p.orderGuess} />
                 ) : (
                   <span className="tw:px-2">
                     {t.is_starting_balance
@@ -404,7 +406,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
 }
 
 /** The category line: the existing picker, but picking here never approves the row. */
-function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProposal }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null; splitProposal?: ReviewProposal }) {
+function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProposal, orderGuess }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null; splitProposal?: ReviewProposal; orderGuess?: boolean }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [t.id]);
   if (t.is_starting_balance) return <span className="tw:px-2 tw:text-muted-foreground">Starting balance</span>;
@@ -442,7 +444,7 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
   return (
     <span className="cat-wrap tw:w-full">
       <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
-        {guessed && <SourceMark source={markOf(t)} />}
+        {guessed && <SourceMark source={markOf(t, orderGuess)} />}
         <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
       </button>
       {picking && (

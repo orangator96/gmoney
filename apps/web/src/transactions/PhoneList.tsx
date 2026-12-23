@@ -60,6 +60,8 @@ export const PhoneRow = memo(function PhoneRow(p: {
   suggestion?: Suggestion;
   pointedAt?: Suggestion;
   splitProposal?: ReviewProposal;
+  /** The row's open category guess came from a store order. */
+  orderGuess?: boolean;
   lookalike?: ReviewProposal;
   picking: boolean;
   splitting: boolean;
@@ -108,7 +110,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
                 )}
                 onClick={(e) => e.stopPropagation()}
               >
-                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
               </div>
             </div>
             <BankWord t={t} />
