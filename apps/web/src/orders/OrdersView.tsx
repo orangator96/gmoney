@@ -316,7 +316,7 @@ export function OrdersView(p: {
 
 const WIDTHS: Record<Column, number | undefined> = { date: 128, order: 224, items: undefined, total: 110, charge: 296 };
 /** Under 1280px wide, so that the items keep some room. */
-const NARROW: typeof WIDTHS = { date: 100, order: 160, items: undefined, total: 80, charge: 200 };
+const NARROW: typeof WIDTHS = { date: 100, order: 184, items: undefined, total: 80, charge: 200 };
 
 /** A card charge: its date and amount, and the way to its transaction. */
 function Charge({ charge, open, className }: { charge: OrderCharge; open: (id: string) => void; className?: string }) {
