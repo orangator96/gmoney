@@ -327,8 +327,8 @@ function wrongSums({ order, receipt, subtotal, payments }: CostcoCopy): string |
   const items = order.items.reduce((s, i) => s + i.amount!, 0);
   if (total <= 0) return "This copy's total isn't above zero";
   // Everything the core would refuse has to be refused here, since it keeps the payments of an order it doesn't have.
-  const amounts = [total, order.cardTotal!, order.giftCard!, order.tax!, order.shipping ?? 0, ...order.items.map((i) => i.amount!)];
-  if (amounts.some((a) => a < 0 || a > MAX_CENTS) || order.items.some((i) => i.quantity < 1) || payments.some((p) => p >= 0)) return "This copy has an amount that can't be right, so nothing was added";
+  const amounts = [total, subtotal, order.cardTotal!, order.giftCard!, order.tax!, order.shipping ?? 0, ...order.items.map((i) => i.amount!)];
+  if (amounts.some((a) => a < 0 || a > MAX_CENTS) || order.items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1) || payments.some((p) => p >= 0)) return "This copy has an amount that can't be right, so nothing was added";
   if (items !== subtotal || (receipt && subtotal + order.tax! !== total) || order.cardTotal! + order.giftCard! > total) return "This copy doesn't add up, so nothing was added";
   if (receipt && order.tax && !order.items.some((i) => i.spread)) return "This receipt has tax but no taxed item";
   if (payments.length && payments.reduce((s, p) => s - p, 0) !== order.cardTotal) return "This receipt's card payments don't add up, so nothing was added";
