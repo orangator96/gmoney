@@ -10,6 +10,9 @@
 - The fragment belongs to one-time codes (`#join=`, `#reset=`): corrections keep it, and it never goes into a title or a log.
 - `/settings/payees/<id>` names the payee whose details are open (choosing another one passes `replace`), and
   `/settings/categories/<id>` the category to show. An id that's gone shows the plain section.
+- A report's settings are its query (`/reports/in-and-out?dates=last-6-months&by=week`), the one page where the query is
+  part of the address. Defaults are left out, a value `route.ts` can't read falls back to its default, and a change passes
+  `replace`, so Back leaves the report.
 - Search, filters, the Transactions details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
   half-typed edits on the page are dropped without asking. A dialog that is open stays open over the new page.
 - Changing household, signing out and reloading after a crash go through `restartAtHome()`: an account's address belongs to one

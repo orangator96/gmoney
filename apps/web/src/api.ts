@@ -1,5 +1,6 @@
 // A small client for the ledger API. Everything that changes data goes through `command`.
 import { continuedWithoutHttps, notifySignedOut } from "./auth.ts";
+import { reportParams } from "./route.ts";
 
 export interface Account {
   id: string;
@@ -299,6 +300,61 @@ export interface TxQuery {
   status?: "review" | "approved";
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
+  /** The rows behind a report's number (core's report.ts): counted, with a part on one side, left out, or not approved. */
+  counted?: "all" | "in" | "out" | "leftOut" | "unapproved";
+  /** With `categoryIds`: leave out the categories below them. */
+  exactCategory?: boolean;
+}
+
+export type DatePresetId = "this-month" | "last-month" | "last-3-months" | "last-6-months" | "last-12-months" | "this-year" | "last-year" | "all-time";
+export interface DayRange {
+  from: string;
+  to: string;
+}
+export type IntervalId = "day" | "week" | "2-weeks" | "month" | "quarter" | "year";
+export type ReportBy = "auto" | IntervalId;
+export type ReportAccounts = "on-budget" | "all" | "tracking" | string[];
+/** What a report shows; a field left out is its default (this month, on budget, automatic). */
+export interface ReportSettings {
+  dates?: DatePresetId | DayRange;
+  accounts?: ReportAccounts;
+  by?: ReportBy;
+}
+export interface ReportLine {
+  id: string | null;
+  name: string;
+  parentId: string | null;
+  amounts: number[];
+  total: number;
+  own?: { amounts: number[]; total: number };
+}
+export interface ReportSide {
+  total: number;
+  amounts: number[];
+  uncategorized: ReportLine | null;
+  categories: ReportLine[];
+  tracking: ReportLine[];
+}
+export interface ReportPeriod extends DayRange {
+  in: number;
+  out: number;
+  running: number;
+}
+export interface MoneyReport extends DayRange {
+  accounts: ReportAccounts;
+  accountIds: string[];
+  by: ReportBy;
+  interval: IntervalId;
+  intervals: { id: IntervalId; allowed: boolean; reason?: string }[];
+  totals: { in: number; out: number; net: number };
+  periods: ReportPeriod[];
+  columns: DayRange[];
+  in: ReportSide;
+  out: ReportSide;
+  counted: number;
+  unapproved: number;
+  leftOut: { count: number; amount: number };
+  before?: (DayRange & { periods: ReportPeriod[] }) | null;
 }
 
 export type FacetColumn = "category" | "account" | "payee";
@@ -323,6 +379,8 @@ export function txQueryParams(query: TxQuery): URLSearchParams {
   if (query.amountMax !== undefined) qs.set("max", String(query.amountMax));
   if (query.status) qs.set("status", query.status);
   for (const id of query.ids ?? []) qs.append("id", id);
+  if (query.counted) qs.set("counted", query.counted);
+  if (query.exactCategory) qs.set("exact", "1");
   return qs;
 }
 
@@ -1007,6 +1065,12 @@ export const api = {
     if (page.through) qs.set("through", page.through);
     if (page.limit) qs.set("limit", String(page.limit));
     return call<TxPage>(`/transactions?${qs}`);
+  },
+  /** Money in and out. `today` is the person's local day, which the date presets count from. */
+  inAndOut: (settings: ReportSettings, today: string) => {
+    const qs = reportParams(settings);
+    qs.set("today", today);
+    return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
   /** The tree with how much each category's own rows use it (for the delete dialog). */
   categoryUsage: () => call<Category[]>("/categories?usage=1"),

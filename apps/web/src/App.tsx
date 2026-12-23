@@ -28,6 +28,7 @@ import { AddAccountDialog } from "./AddAccountDialog.tsx";
 import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
+import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
@@ -47,6 +48,7 @@ function pageTitle(view: Route, state: State | null) {
     view.kind === "today" ? "Today"
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
     : view.kind === "orders" ? "Store orders"
+    : view.kind === "report" ? "In and out"
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -718,7 +720,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
     setOpenTx((o) => ({ tx, n: (o?.n ?? 0) + 1 }));
   };
 
-  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "transactions" : view.accountId ? { account: view.accountId } : "transactions";
+  /** The list behind a report's number: All, filtered to the rows that make it. */
+  const openReportList = (l: ReportList) => {
+    setSearch("");
+    setFilters({ ...NO_FILTERS, date: { from: l.from, to: l.to }, accountIds: l.accountIds, categoryIds: l.categoryIds ?? [], report: { counted: l.counted, exactCategory: l.exactCategory } });
+    navigate({ kind: "transactions", tab: "all" });
+  };
+
+  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "transactions" : view.kind === "report" ? "reports" : view.accountId ? { account: view.accountId } : "transactions";
   const openSignIn = () => {
     setMenuOpen(false);
     navigate({ kind: "settings", section: "access" });
@@ -751,7 +760,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "In and out" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
@@ -877,6 +886,16 @@ export function App({ joined }: { /** The household just joined by invite, said 
             settings={() => navigate({ kind: "settings", section: "banks" })}
             pickFile={pickFile}
             hideGlen={askOpen}
+          />
+        )}
+        {view.kind === "report" && (
+          <InAndOut
+            settings={view.settings}
+            onSettings={(settings) => navigate({ kind: "report", settings }, { replace: true })}
+            seq={state.seq}
+            accounts={state.accounts}
+            closedAccounts={state.closedAccounts ?? []}
+            openList={openReportList}
           />
         )}
         {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} id={view.id} selectPayee={(id) => navigate({ kind: "settings", section: "payees", id }, { replace: true })} payeeTransactions={(payee) => {

@@ -41,6 +41,13 @@ describe("web types match the core's", () => {
     fits<web.Category, core.CategoryNode>();
     fits<web.InvestmentNews, core.InvestmentActivity>();
     fits<web.TxList, core.TransactionList>();
+    fits<web.MoneyReport, core.MoneyReport>();
+    // Both ways, so the pickers offer every preset and interval the core takes.
+    fits<web.DatePresetId, core.DatePresetId>();
+    fits<core.DatePresetId, web.DatePresetId>();
+    fits<web.IntervalId, core.IntervalId>();
+    fits<core.IntervalId, web.IntervalId>();
+    fits<web.ReportSettings, Omit<core.ReportSettings, "categoryId">>();
     fits<web.TxQuery, core.TransactionQuery>();
     fits<web.ReviewProposal, core.ProposalView>();
     fits<web.MigrationIssue, core.MigrationIssue>();

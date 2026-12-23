@@ -5,7 +5,7 @@
  * The server answers any address with the app (apps/server/src/index.ts), so a new page needs nothing there.
  */
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import type { TxList } from "./api.ts";
+import type { DatePresetId, IntervalId, ReportAccounts, ReportSettings, TxList } from "./api.ts";
 
 export const SETTINGS_SECTION_IDS = ["banks", "categories", "payees", "ai", "access", "households", "people", "backups", "help"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTION_IDS)[number];
@@ -16,7 +16,47 @@ export type Route =
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
   /** `id`: the payee or category to show, on those two sections. */
-  | { kind: "settings"; section: SettingsSection; id?: string };
+  | { kind: "settings"; section: SettingsSection; id?: string }
+  /** The In and out report. Its settings are its query, so a report can be linked, reloaded and gone back to. */
+  | { kind: "report"; settings: ReportSettings };
+
+const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "this-year", "last-year", "all-time"];
+const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
+const REPORT_PATH = "/reports/in-and-out";
+
+/** A day the server takes: a real one, from 1900 to 2199. */
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= "1900-01-01" && v <= "2199-12-31" && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().startsWith(v);
+
+/** A report's settings as the address and the server's route hold them. The defaults are left out. */
+export function reportParams(s: ReportSettings): URLSearchParams {
+  const qs = new URLSearchParams();
+  if (s.dates && s.dates !== "this-month") qs.set("dates", typeof s.dates === "string" ? s.dates : `${s.dates.from}..${s.dates.to}`);
+  if (s.accounts && s.accounts !== "on-budget") qs.set("accounts", Array.isArray(s.accounts) ? s.accounts.join(",") : s.accounts);
+  if (s.by && s.by !== "auto") qs.set("by", s.by);
+  return qs;
+}
+
+/** The settings a query names. A value it can't read is left at its default. */
+function parseReport(search: string): ReportSettings {
+  const qs = new URLSearchParams(search);
+  const out: ReportSettings = {};
+  const dates = qs.get("dates");
+  if (dates) {
+    const [from, to, more] = dates.split("..");
+    const preset = PRESETS.find((p) => p === dates);
+    if (preset && preset !== "this-month") out.dates = preset;
+    else if (to !== undefined && more === undefined && isDay(from!) && isDay(to) && from! <= to) out.dates = { from: from!, to };
+  }
+  const accounts = qs.get("accounts");
+  if (accounts && accounts !== "on-budget") {
+    let value: ReportAccounts = accounts.split(",").filter(Boolean).slice(0, 500);
+    if (accounts === "all" || accounts === "tracking") value = accounts;
+    if (value.length) out.accounts = value;
+  }
+  const by = BY.find((b) => b === qs.get("by"));
+  if (by) out.by = by;
+  return out;
+}
 
 export type Navigate = (route: Route, opts?: { replace?: boolean }) => void;
 
@@ -27,6 +67,11 @@ const defaultTab = (accountId?: string): TxList => (accountId ? "all" : "review"
 
 export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
+  if (r.kind === "report") {
+    // Commas and dots stay readable.
+    const query = reportParams(r.settings).toString().replace(/%2C/g, ",");
+    return query ? `${REPORT_PATH}?${query}` : REPORT_PATH;
+  }
   if (r.kind === "settings") {
     if (r.section === "banks") return "/settings";
     return r.id && takesId(r.section) ? `/settings/${r.section}/${encodeURIComponent(r.id)}` : `/settings/${r.section}`;
@@ -37,8 +82,10 @@ export function formatRoute(r: Route): string {
 }
 
 /** The page an address names. Whatever it doesn't recognize falls back to the nearest page that exists. */
-export function parseRoute(pathname: string): Route {
+export function parseRoute(address: string): Route {
+  const [pathname = "", search = ""] = address.split("?");
   const [first, second, third] = pathname.split("/").filter(Boolean);
+  if (first === "reports") return { kind: "report", settings: parseReport(search) };
   const tabOr = (t: string | undefined, accountId?: string) => TABS.find((x) => x === t) ?? defaultTab(accountId);
   if (first === "transactions") return { kind: "transactions", tab: tabOr(second) };
   if (first === "accounts" && second) {
@@ -76,11 +123,15 @@ export function dropFragment() {
   history.replaceState(null, "", location.pathname + location.search);
 }
 
-/** Write the address. The query and fragment stay only on a correction: an invite code (`#join=`) must survive one. */
+/** The address as far as it names a page: only a report's query is part of that. */
+const here = () => location.pathname + (location.pathname.startsWith("/reports") ? location.search : "");
+
+/** Write the address. Another page's query and the fragment stay only on a correction: an invite code (`#join=`) must survive one. */
 function write(route: Route, replace: boolean) {
   const path = formatRoute(route);
-  if (replace) history.replaceState(null, "", path + location.search + location.hash);
-  else if (path !== location.pathname) history.pushState(null, "", path);
+  const query = route.kind === "report" || location.pathname.startsWith("/reports") ? "" : location.search;
+  if (replace) history.replaceState(null, "", path + query + location.hash);
+  else if (path !== here()) history.pushState(null, "", path);
 }
 
 /** A move from somewhere too deep to be handed `navigate`: the same history entry, then the app reads the address. */
@@ -91,15 +142,15 @@ export function go(route: Route) {
 
 /** The page the address names, kept in step with Back and Forward. */
 export function useRoute(): [Route, Navigate] {
-  const [route, setRoute] = useState(() => parseRoute(location.pathname));
+  const [route, setRoute] = useState(() => parseRoute(here()));
   useEffect(() => {
     const read = () => {
-      const next = parseRoute(location.pathname);
-      if (formatRoute(next) !== location.pathname) write(next, true);
+      const next = parseRoute(here());
+      if (formatRoute(next) !== here()) write(next, true);
       setRoute(next);
     };
     // An address that isn't the page's own (unknown, or written another way) is corrected on arrival.
-    if (formatRoute(parseRoute(location.pathname)) !== location.pathname) write(parseRoute(location.pathname), true);
+    if (formatRoute(parseRoute(here())) !== here()) write(parseRoute(here()), true);
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);

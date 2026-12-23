@@ -16,6 +16,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself.
+- `src/reports/` is the reports: `InAndOut.tsx` (the page, which fetches), the chart, the table, the pickers (dates,
+  accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A
+  number opens Transactions through `openList`, whose filter carries the report's `counted`, shown as the "In this report" chip.
+  A chart takes the report's periods and nothing about the page, so tiles can use it.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
@@ -32,7 +36,7 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 
 ## Styles: two systems while screens move over
 
-The sidebar, the phone's bar, Today, the Transactions screen, Store orders and Settings use Tailwind with shadcn/ui components; everything else still uses `styles.css`. Settings' dialogs and forms inside them, the
+The sidebar, the phone's bar, Today, the Transactions screen, Store orders, Reports and Settings use Tailwind with shadcn/ui components; everything else still uses `styles.css`. Settings' dialogs and forms inside them, the
 Transactions add row, add form, filter popovers and picker still take their look from `styles.css` too. Don't convert another screen unless asked.
 
 - `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
