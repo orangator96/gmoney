@@ -163,14 +163,19 @@ interface change.
 - Undoing an order import is refused only when an accepted match rests on it: accepted after it, or the import added the
   order or changed the charge.
 
-**Payees the bank states** (`bankPayeeName` in `payee.ts`)
-- Comes before the name read from the description, after the user's rename of it (`payee_aliases`) and a rule's payee.
-  Today only ATM withdrawals ("ATM Withdrawal"); a wider use of the source's own payee belongs in that function.
-- It reads each source's raw fields (`payee`, `name`, `memo`, OFX `type`) and the description, never a bank's name.
-- Only that payee's history guesses such a row's category (`onePayee`), so towns don't keep their own.
-- `nameAtmWithdrawals` runs after every import, so rows stored before are renamed while they wait, and only if nobody
-  named them or typed them in. It is its own action, outside the batch: undoing an import leaves the names.
-  Anything that renames waiting rows goes through `reguessWaiting`, which asks `bankPayeeOf`.
+**Payees the bank states** (`bankPayeeName` in `payee.ts`, `bankPayee` in `categorize.ts`)
+- Order: the description's rename (`payee_aliases`), a rule's payee, a rename of the bank's payee, ATM withdrawal, the
+  source's `payee`, then the name read from the description. A split description still wins.
+- A source's payee is used only when it says more than the description: not missing, generic words, a code, cut off
+  mid-word, or a payment service when the description names someone else. Judged per row; never list banks.
+- A rename of a row named this way also writes a `bank:<NAME>` alias (no description key has small letters). Changing a
+  follower back to the bank's name teaches only its description. Merging the payee away learns it, unless a rename
+  already did. A bulk change never teaches one (`teachBank`), and `putBack` restores only the changed description.
+- The bank payee's own category history comes first, then the description-named payee's (`merchantHistory`).
+- Rows stored earlier keep their names, apart from ATM withdrawals: a re-guess uses the bank's payee only on a row that
+  arrived under it (`followsBank`). Don't widen that without the count on real data.
+- `nameAtmWithdrawals` runs after every import, in its own action outside the batch, so undoing an import leaves the
+  names. Rows a person named or typed in are never renamed.
 
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the

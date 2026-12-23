@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
-import { categorize, nameAtmWithdrawals, payeeIdByName } from "./categorize.ts";
+import { bankPayee, categorize, nameAtmWithdrawals } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
 import { reguessTransaction } from "./import-categories.ts";
 import { importedHint } from "./import-hints.ts";
@@ -609,13 +609,13 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       // The pending description was often truncated; re-derive payee and category from the full one.
       const key = descriptionKey(row.description);
       const alias = batchPayeeLookup(ctx).find({ id: tx.id, description: row.description, date: row.date, amount: row.amount });
-      const bank = alias || tx.manual ? null : bankPayeeName(row);
-      const payeeId = alias?.id ?? (bank ? payeeIdByName(ctx.ledger.db, bank) : null);
-      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split || !!bank }, batchSimilar(ctx));
-      const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank);
+      const stated = alias || tx.manual ? null : bankPayeeName(row);
+      const bank = stated ? bankPayee(ctx.ledger.db, stated) : null;
+      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
+      const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? null);
       patch.payee_id = alias?.id ?? resolved!.id;
-      extra.payee_by = alias ? alias.by : guess.payee ? "rule" : "name";
-      if (resolved?.created && !guess.payee && !bank) ctx.newPayees.set(resolved.id, tx.id);
+      extra.payee_by = alias ? alias.by : guess.payee ? "rule" : bank ? "bank" : "name";
+      if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(resolved.id, tx.id);
       if (guess.ruleId && (guess.payee || guess.source === "rule")) extra.rule_id = guess.ruleId;
       if (guess.source === "similar" && !patch.transfer_like) extra.similar_count = guess.similarCount;
       // A similar-rows or imported guess never replaces Glen's model guess (its proposal stays open).
@@ -660,12 +660,12 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const id = back ?? ledger.id();
   const transferLike = readsLikeTransfer(row.description, row.amount, accountType(ctx, accountId));
   const alias = batchPayeeLookup(ctx).find({ description: row.description, date: row.date, amount: row.amount });
-  const bank = alias ? null : bankPayeeName(row);
-  const known = alias?.id ?? (bank ? payeeIdByName(ledger.db, bank) : null);
-  const guess = categorize(ledger, { description: row.description, key, payeeId: known, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split || !!bank }, batchSimilar(ctx));
-  const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank);
+  const stated = alias ? null : bankPayeeName(row);
+  const bank = stated ? bankPayee(ledger.db, stated) : null;
+  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
+  const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? null);
   const payeeId = alias?.id ?? resolved!.id;
-  if (resolved?.created && !guess.payee && !bank) ctx.newPayees.set(payeeId, id);
+  if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(payeeId, id);
   const category = transferLike && guess.source !== "rule" ? null : guess.categoryId;
   const now = ledger.now();
   const fields: Row = {
@@ -690,7 +690,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
     description: row.description,
     pending: row.pending ? 1 : 0,
     payee_id: payeeId,
-    payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
+    payee_by: alias ? alias.by : guess.payee ? "rule" : bank ? "bank" : "name",
     category_id: category,
     category_source: category ? guess.source : null,
     category_confidence: category ? guess.confidence : null,
