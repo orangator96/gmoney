@@ -5,6 +5,8 @@ import { applyCsvMapping, categoryColumnFromHeaders, categoryKeyFor, csvRowToTx,
 import { looksLikeOfx, parseOfx } from "./ofx.ts";
 import type { AccountHint, FileFormat, FileStatement, ParsedFile, Review } from "./types.ts";
 import { decodeText, type DateFormat } from "./values.ts";
+import { commitYnab, previewYnab, type YnabChoices, type YnabPreview, type YnabResult } from "./ynab-service.ts";
+import { parseYnab, type YnabFile } from "./ynab.ts";
 
 export interface StatementChoice {
   /** An existing account, or "new" to create one named `newName` */
@@ -25,6 +27,8 @@ export interface Choices {
    * them. `label` names the source ("Empower"); it defaults to the preview's. Only used while there is no setting yet.
    */
   categories?: { mode: "map" | "ignore"; label?: string; map?: { sourceCategory: string; categoryId: string | null }[] };
+  /** The answers for a YNAB register */
+  ynab?: YnabChoices;
 }
 
 /** What a file's own categories will do, and the pairing to confirm. `mode: null` means nobody has decided yet. */
@@ -67,11 +71,14 @@ export interface StatementPreview {
 export interface Preview {
   token: string;
   fileName: string;
-  format: FileFormat;
+  /** "ynab": another app's whole history, described by `ynab` instead of `statements` */
+  format: FileFormat | "ynab";
   notes: string[];
   /** Nothing to ask: every statement has an account and a trusted mapping */
   ready: boolean;
   statements: StatementPreview[];
+  /** A YNAB register: which account and category each of its names goes to, and what would be added */
+  ynab?: YnabPreview;
   /** A CSV with a category column: the source's own categories and what to do with them */
   categories?: CategoriesPreview;
   csv?: {
@@ -139,6 +146,8 @@ export class FileImports {
 
   private build(token: string, s: Staged, choices: Choices): Preview {
     const text = decodeText(s.bytes);
+    const ynab = this.readYnab(text, choices);
+    if (ynab) return this.ynabPreview(token, s, ynab, choices);
     let parsed: ParsedFile;
     let csv: Preview["csv"];
     let detection: CsvDetection | null = null;
@@ -254,10 +263,16 @@ export class FileImports {
   }
 
   /** Import a staged file with the user's answers (or none, when the preview was ready). */
-  commit(token: string, choices: Choices = {}, opts: { /** Who is importing, for history. */ actor?: string } = {}) {
+  commit(token: string, choices: Choices = {}, opts: { /** Who is importing, for history. */ actor?: string } = {}): CommitResult {
     const s = this.get(token);
-    const preview = this.build(token, s, choices);
     const text = decodeText(s.bytes);
+    const ynab = this.readYnab(text, choices);
+    if (ynab) {
+      const history = reported(() => commitYnab(this.ledger, ynab, choices.ynab ?? {}, { label: s.fileName, actor: opts.actor }));
+      this.staged.delete(token);
+      return { fileName: s.fileName, results: [], history };
+    }
+    const preview = this.build(token, s, choices);
     const parsed = preview.csv ? applyCsvMapping(detectCsv(text, s.fileName).rows, preview.csv.mapping, undefined, preview.csv.layout) : parseOfx(text);
     const results: { accountId: string; accountName: string; summary: ImportSummary }[] = [];
     // The source's categories are settled first, so the rows imported below are guessed with them.
@@ -274,12 +289,12 @@ export class FileImports {
       }
       if (!accountId) throw new ImportError(`Pick an account for ${st.account.name ?? st.suggestedName} first.`);
       const file = parsed.statements[st.index];
-      const txs = this.stabilize(preview.format, accountId, st.invert ? file.transactions.map((t) => ({ ...t, amount: -t.amount })) : file.transactions);
+      const txs = this.stabilize((preview.format as FileFormat), accountId, st.invert ? file.transactions.map((t) => ({ ...t, amount: -t.amount })) : file.transactions);
       const acct = this.ledger.getAccount(accountId)!;
       // A file's balance never replaces a newer one from a bank connection.
       const useBalance = file.balance != null && !st.invert && (!acct.bank_balance_date || (file.balanceDate ?? "") >= acct.bank_balance_date);
       const summary = this.ledger.importBatch({
-        source: sourceFor(preview.format, accountId),
+        source: sourceFor((preview.format as FileFormat), accountId),
         label: s.fileName,
         startedBy: opts.actor,
         accounts: [{ accountId, transactions: txs, balance: useBalance ? file.balance : undefined, balanceDate: useBalance ? file.balanceDate : undefined }],
@@ -293,6 +308,17 @@ export class FileImports {
     if (categoryNote && results.length) results[0].summary.notes.push(categoryNote);
     this.staged.delete(token);
     return { fileName: s.fileName, results };
+  }
+
+  // ---------- another app's history ----------
+
+  private readYnab(text: string, choices: Choices): YnabFile | null {
+    return reported(() => parseYnab(text, choices.ynab?.dateFormat));
+  }
+
+  private ynabPreview(token: string, s: Staged, file: YnabFile, choices: Choices): Preview {
+    const { ynab, ready } = reported(() => previewYnab(this.ledger, file, choices.ynab ?? {}));
+    return { token, fileName: s.fileName, format: "ynab", notes: file.notes, ready, statements: [], ynab };
   }
 
   // ---------- a file's own categories ----------
@@ -497,7 +523,7 @@ export class FileImports {
     const layout = preview.csv?.layout ?? "";
     const now = this.ledger.now();
     const through = file.range?.end ?? null;
-    const existing = q.get(db, "SELECT * FROM import_profiles WHERE format = ? AND layout = ? AND account_key = ? AND account_id = ?", preview.format, layout, st.account.key, accountId);
+    const existing = q.get(db, "SELECT * FROM import_profiles WHERE format = ? AND layout = ? AND account_key = ? AND account_id = ?", (preview.format as FileFormat), layout, st.account.key, accountId);
     this.ledger.transaction(() => {
       const fields: Row = {
         mapping: preview.csv ? JSON.stringify(preview.csv.mapping) : null,
@@ -507,8 +533,25 @@ export class FileImports {
         last_through: existing?.last_through && through && existing.last_through > through ? existing.last_through : through,
       };
       if (existing) this.ledger.updateRow("import_profiles", existing.id, fields, "import_profile.used");
-      else this.ledger.insertRow("import_profiles", { id: this.ledger.id(), format: preview.format, layout, account_key: st.account.key, account_id: accountId, created_at: now, updated_at: now, ...fields }, "import_profile.created");
+      else this.ledger.insertRow("import_profiles", { id: this.ledger.id(), format: (preview.format as FileFormat), layout, account_key: st.account.key, account_id: accountId, created_at: now, updated_at: now, ...fields }, "import_profile.created");
     });
+  }
+}
+
+export interface CommitResult {
+  fileName: string;
+  results: { accountId: string; accountName: string; summary: ImportSummary }[];
+  /** Set for another app's history, which `results` doesn't list account by account */
+  history?: YnabResult;
+}
+
+/** What a reader or the core says is wrong with a file, as an import error. */
+function reported<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof ImportError) throw e;
+    throw new ImportError((e as Error).message);
   }
 }
 

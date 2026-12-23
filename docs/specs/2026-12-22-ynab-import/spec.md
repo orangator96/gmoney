@@ -251,10 +251,13 @@ interface YnabPreview {
 - **Categories:** only those that rows use. An earlier answer first (`import_category_maps`, key `ynab`); then the same group and name; then one category with
   that name, ignoring case; else a new one under its group, which is made too if needed. `Inflow: Ready to Assign` and the older `Inflow: To be Budgeted` are
   the category with the role. `Hidden Categories` become hidden, top-level categories. Names over `MAX_NAME` are cut; one that then equals a sibling uses that sibling.
-- **Commit:** `createAccount` (then `updateAccount` for closed), `createCategory`, `setImportCategories` (key and label `ynab` / "YNAB", mode `map`), then
+- **Commit** (not wrapped in one transaction, or the history batch couldn't be undone): `createAccount` (then `updateAccount` for closed), `createCategory`, `setImportCategories` (key and label `ynab` / "YNAB", mode `map`), then
   `importHistory`. It returns `{ fileName, results: [], history: { batchId, added, matched, known, changed, leftOut, unpairedTransfers } }`, from which the web writes its notice. No `import_profiles` row, or the app would remind them to download from YNAB again.
 - **Debug bundle and scrubbing:** `raw`'s new shape and the new event keys need rules. `gmoney scrub` must give an account the same made-up name in the Account column and
   after `Transfer : `, and keep `Split (1/2)`, `Starting Balance` and the Inflow categories readable.
+
+Built a little past this: the core gained `listAccounts({ closed: true })`, `importCategoryMap` and the `MAX_NAME` export, so the
+service reads nothing with SQL of its own. `gmoney import` on a register prints nothing to import and points to the app.
 
 ## Server and web
 

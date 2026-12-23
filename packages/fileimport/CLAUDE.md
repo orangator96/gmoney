@@ -14,6 +14,15 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 
 **`FileImports`** (`service.ts`): preview with a dry run, import, and applying a corrected mapping again. Throws `ImportError`.
 
+**YNAB's register** (`ynab.ts`, `ynab-service.ts`; `docs/specs/2026-12-22-ynab-import`)
+- `parseYnab(text, dateFormat?)`: **out** accounts, rows, categories and notes; null when the header isn't a register, so the file
+  is read as a CSV. **Errors:** the plan file and a zip. **Changes:** nothing.
+- `FileImports` hands a register to `ynab-service.ts`: `Preview.ynab` (with `format: "ynab"` and no statements), answered by
+  `Choices.ynab`; commit returns `history`. It writes through the core's commands, `planHistory` and `importHistory`.
+- Commit has no transaction around it: `importHistory` opens its own, and nested in another its events would get no batch,
+  so it couldn't be undone. The preview it runs first is what rejects bad rows.
+- YNAB doesn't document the export. Report what breaks an assumption (a note), never guess.
+
 **`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports.
 - **In:** one file's bytes and the user's time zone. **Out:** orders with their items, refunds and skipped rows, in cents
   and local days; null when it isn't an order file, so it can be read as a bank file. **Errors:** a plain `Error` for a zip
@@ -34,6 +43,7 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.
 - Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
   there has the steps.
+- `scrub.ts` scrubs a register by column (`Scrubber.ynabCell`), and the debug bundle uses the same on the lines kept in a record's `raw`.
 - File rows use the source `file:<format>:<accountId>`. In `import_profiles` the account key is a hash, never an account number.
 - A CSV's own Category column is found by its header (`CsvMapping.category`) and kept on the record. It is only ever a guess: map or
   ignore is asked once per source (`packages/core/CLAUDE.md`).
