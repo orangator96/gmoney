@@ -144,7 +144,7 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   if (isTracking(db, t.account_id)) return false;
   const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
   const named = payeeChosenByUser(ledger, t.id);
-  const bank = alias || named ? null : bankPayeeOf(db, t.id, t.amount);
+  const bank = alias || named || t.manual ? null : bankPayeeOf(db, t.id, t.amount);
   const payee = alias?.split && named ? t.payee_id : bank ? payeeIdByName(db, bank) : (alias?.id ?? null);
   const guess = categorize(
     ledger,

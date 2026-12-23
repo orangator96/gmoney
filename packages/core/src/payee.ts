@@ -107,9 +107,9 @@ export function payeeNameFromDescription(description: string): string {
 
 export const ATM_PAYEE = "ATM Withdrawal";
 /** How banks word cash taken from an ATM, at the start of whichever field says it. */
-const ATM_WITHDRAWAL = /^\s*(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL (AT )?ATM)\b/i;
+const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL ((AT|FROM) )?(AN )?ATM)\b/i;
 /** Words that make a row about an ATM something else than cash taken out. */
-export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|CHARGE|REVERSAL)\b/i;
+export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
 
 /**
  * A payee the row states outright, ahead of the name read from its description; null to use the description.

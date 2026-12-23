@@ -193,14 +193,14 @@ export function payeeIdByName(db: Db, name: string): string | null {
 
 /**
  * Name the waiting rows that the bank says are ATM withdrawals and that still carry a name gmoney made, whenever they
- * were imported. A row a person named, one whose description they renamed and one a rule names stay as they are.
+ * were imported. A row a person named or typed in, one whose description they renamed and one a rule names stay as they are.
  */
 export function nameAtmWithdrawals(ledger: Ledger): void {
   const db = ledger.db;
   const atm = payeeIdByName(db, ATM_PAYEE);
   const rows = q.all(
     db,
-    `SELECT * FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL
+    `SELECT * FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND t.manual = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL
        AND t.bank_description IS NOT NULL AND t.amount < 0 AND t.payee_id IS NOT ?
        AND t.id IN (SELECT transaction_id FROM imported_records WHERE (raw LIKE '%ATM%' OR description LIKE '%ATM%') AND transaction_id IS NOT NULL)`,
     atm,
@@ -244,7 +244,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     // (it follows bulk changes, which rename only their own rows).
     const keeps = !!alias?.split && (named || !!opts.onlyPayeeId);
     // An ATM withdrawal is named by the bank, and only that payee's history speaks for it.
-    const bank = named || alias ? null : bankPayeeOf(db, t.id, t.amount);
+    const bank = named || alias || t.manual ? null : bankPayeeOf(db, t.id, t.amount);
     const payee = keeps ? t.payee_id : bank ? payeeIdByName(db, bank) : (alias?.id ?? t.payee_id ?? null);
     const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split || !!bank }, similar);
     const patch: Record<string, unknown> = {};

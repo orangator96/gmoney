@@ -141,7 +141,8 @@ interface change.
 - It reads each source's raw fields (`payee`, `name`, `memo`, OFX `type`) and the description, never a bank's name.
 - Only that payee's history guesses such a row's category (`onePayee`), so towns don't keep their own.
 - `nameAtmWithdrawals` runs after every import, so rows stored before are renamed while they wait, and only if nobody
-  named them. Anything that renames waiting rows goes through `reguessWaiting`, which asks `bankPayeeOf`.
+  named them or typed them in. It is its own action, outside the batch: undoing an import leaves the names.
+  Anything that renames waiting rows goes through `reguessWaiting`, which asks `bankPayeeOf`.
 
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the

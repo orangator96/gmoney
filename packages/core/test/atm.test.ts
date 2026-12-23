@@ -56,10 +56,26 @@ describe("ATM withdrawals on import", () => {
     expect(row(OTHER).category_id).toBe(cat("Dining Out"));
   });
 
-  it("asks nothing about merging the new payee, and keeps a fee out of it", () => {
+  it("keeps fees out of the payee once it exists", () => {
     sync(tx(TOWN, said));
-    sync(tx("ATM WITHDRAWAL FEE", undefined, -300));
-    expect(name("ATM WITHDRAWAL FEE")).not.toBe("ATM Withdrawal");
+    sync(tx("ATM WITHDRAWAL FEE", undefined, -300), tx("ATM WITHDRAWAL 0077 MAIN ST", { memo: "SURCHARGE" }, -301), tx("ATM WITHDRAWAL SVC CHG 12", undefined, -302));
+    for (const t of rows().filter((r) => r.amount > -6000)) expect(name(t.bank_description!)).not.toBe("ATM Withdrawal");
+  });
+
+  it("asks nothing about merging the new payee, also when a pending row posts", () => {
+    sync(tx("ATM Withdrawals", undefined, -500));
+    const pending = { ...tx("HOLD 1234", undefined, -6000, "p1"), pending: true };
+    sync(pending);
+    sync({ ...pending, description: TOWN, raw: said, pending: false });
+    expect(name(TOWN)).toBe("ATM Withdrawal");
+    expect(L.listProposals({ status: "all" }).filter((p) => p.kind === "payee_merge")).toEqual([]);
+  });
+
+  it("leaves a hand-entered row's payee alone, also once the bank's row matches it", () => {
+    const added = (run({ type: "addTransaction", accountId: acct, date: "2026-11-05", amount: -6000, payee: "Pocket Money" } as Command).result as any).id;
+    sync(tx(TOWN, said));
+    sync(tx("CORNER MARKET", undefined, -900));
+    expect(q.get(L.db, "SELECT name FROM payees WHERE id = ?", L.getTransaction(added)!.payee_id)!.name).toBe("Pocket Money");
   });
 
   it("keeps a user's rename of the description, and a rule's payee", () => {
@@ -87,6 +103,30 @@ describe("rows imported before", () => {
     sync(tx("CORNER MARKET", undefined, -900));
     expect(name(TOWN)).toBe("ATM Withdrawal");
     expect(name("CORNER MARKET")).toBe("Corner Market");
+  });
+
+  it("keep their new name, category and approval when that sync is undone", () => {
+    sync(tx(OTHER, said));
+    run({ type: "categorize", id: row(OTHER).id, version: row(OTHER).version, categoryId: cat("Dining Out") });
+    run({ type: "approve", id: row(OTHER).id, version: row(OTHER).version });
+    old(TOWN);
+    q.run(L.db, "UPDATE transactions SET payee_id = ? WHERE id = ?", L.ensurePayee("Springfield"), row(TOWN).id);
+    const { batchId } = sync(tx("CORNER MARKET", undefined, -900));
+    expect(name(TOWN)).toBe("ATM Withdrawal");
+    run({ type: "approve", id: row(TOWN).id, version: row(TOWN).version });
+    run({ type: "undoBatch", batchId });
+    expect(name(TOWN)).toBe("ATM Withdrawal");
+    expect(row(TOWN).category_id).toBe(cat("Dining Out"));
+  });
+
+  it("follow a rule's payee, and a rename of their description", () => {
+    old(TOWN, OTHER);
+    q.run(L.db, "UPDATE transactions SET payee_id = ? WHERE bank_description = ?", L.ensurePayee("Springfield"), TOWN);
+    q.run(L.db, "INSERT INTO payee_aliases (key, payee_id) VALUES ('SPRINGFIELD', ?)", L.ensurePayee("Pocket Money"));
+    run({ type: "createRule", pattern: "RIVERTON", payee: "Riverton Cash" } as Command);
+    sync(tx("CORNER MARKET", undefined, -900));
+    expect(name(TOWN)).not.toBe("ATM Withdrawal");
+    expect(name(OTHER)).toBe("Riverton Cash");
   });
 
   it("but not approved or renamed ones", () => {

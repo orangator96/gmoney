@@ -2,7 +2,7 @@ import { hasOrderSuggestion, releaseTransaction } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { ATM_NOT_CASH, ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
+import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
 import { categorize, nameAtmWithdrawals, payeeIdByName } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
 import { reguessTransaction } from "./import-categories.ts";
@@ -109,7 +109,6 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
       }
 
       pairTransfers(ledger, batchId, [...ctx.newTx, ...ctx.changed], summary);
-      nameAtmWithdrawals(ledger);
       proposeLookalikes(ctx);
 
       q.run(ledger.db, "UPDATE import_batches SET finished_at = ?, summary = ? WHERE id = ?", ledger.now(), JSON.stringify(summary), batchId);
@@ -117,6 +116,9 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     },
     { actor: "sync", batchId, dryRun: opts.dryRun },
   );
+  // Outside the batch: it renames rows other imports brought in, and undoing this one must not take that back from a row
+  // approved since.
+  if (!opts.dryRun) ledger.transaction(() => nameAtmWithdrawals(ledger), { actor: "sync", actionId: ledger.id() });
   return summary;
 }
 
@@ -539,13 +541,13 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       // The pending description was often truncated; re-derive payee and category from the full one.
       const key = descriptionKey(row.description);
       const alias = batchPayeeLookup(ctx).find({ id: tx.id, description: row.description, date: row.date, amount: row.amount });
-      const bank = alias ? null : bankPayeeName(row);
+      const bank = alias || tx.manual ? null : bankPayeeName(row);
       const payeeId = alias?.id ?? (bank ? payeeIdByName(ctx.ledger.db, bank) : null);
       const guess = categorize(ctx.ledger, { description: row.description, key, payeeId, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split || !!bank }, batchSimilar(ctx));
       const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank);
       patch.payee_id = alias?.id ?? resolved!.id;
       extra.payee_by = alias ? alias.by : guess.payee ? "rule" : "name";
-      if (resolved?.created && !guess.payee) ctx.newPayees.set(resolved.id, tx.id);
+      if (resolved?.created && !guess.payee && !bank) ctx.newPayees.set(resolved.id, tx.id);
       if (guess.ruleId && (guess.payee || guess.source === "rule")) extra.rule_id = guess.ruleId;
       if (guess.source === "similar" && !patch.transfer_like) extra.similar_count = guess.similarCount;
       // A similar-rows or imported guess never replaces Glen's model guess (its proposal stays open).
@@ -646,15 +648,14 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
  */
 function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: string | null): { id: string; created: boolean } {
   if (givenPayee) return ensured(ctx, givenPayee);
-  // An ATM fee or rebate can start with the words of a withdrawal; it isn't one.
-  const notCash = ATM_NOT_CASH.test(description);
   const words = key.split(" ").filter(Boolean);
   if (words.length >= 2) {
     let best: { id: string; name: string; len: number } | null = null;
     // Read once per batch: scanning the table for every row made a large file take minutes.
     for (const p of batchPayees(ctx)) {
       const name = p.name;
-      if (notCash && name === ATM_PAYEE.toUpperCase()) continue;
+      // Only `bankPayeeName` puts a row there: a fee or a deposit can start with the same words.
+      if (name === ATM_PAYEE.toUpperCase()) continue;
       const nameWords = p.words;
       // key is a truncated prefix of an existing name, or an existing multi-word name prefixes the key
       const truncatedOf = name.startsWith(key) && name.length > key.length;
