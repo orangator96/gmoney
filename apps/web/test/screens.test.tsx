@@ -605,6 +605,19 @@ describe("main screens", () => {
     expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("Groceries");
   });
 
+  it("starts a subcategory by touch, from the button on a category that can hold one", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+    fireEvent.click(screen.getByRole("button", { name: /Add transaction/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Category" }));
+    const box = screen.getByRole("textbox", { name: "Category" }) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "New category inside Groceries" }));
+    expect(box.value).toBe("Groceries › ");
+    fireEvent.change(box, { target: { value: `${box.value}Produce` } });
+    expect(screen.getByRole("option", { name: "+ New category “Produce” under Groceries" })).toBeTruthy();
+  });
+
   it("downloads a debug bundle as soon as it is made", async () => {
     const clicked: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
@@ -1305,15 +1318,23 @@ describe("the list of imported orders", () => {
     expect(screen.queryByText("Dish soap")).toBeNull();
   });
 
-  it("on a phone has a way back, search, filter and import, and the order number in each row", async () => {
+  it("on a phone has the menu, search, filter and import, and the order number in each row", async () => {
     windowWidth(390);
     await openOrders();
-    for (const name of ["Back", "Search", "Filter", "Import"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    for (const name of ["Menu", "Search", "Filter", "Import"]) expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(screen.getByRole("link", { name: "112-2" })).toBeTruthy();
     const charges = screen.getAllByRole("button", { name: /03\/(08|10)\/2026/ }).map((b) => b.textContent);
     expect(charges[0]).toContain("03/10/2026");
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await vi.waitFor(() => expect(location.pathname).toBe("/transactions"));
+  });
+
+  it("is in the sidebar, and in the phone's menu", async () => {
+    listed = [];
+    windowWidth(390);
+    await open();
+    fireEvent.click(within(document.querySelector<HTMLElement>(".phone-bar")!).getByRole("button", { name: "Menu" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", { name: "Store orders" }));
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(location.pathname).toBe("/orders");
   });
 
   it("is reached from a transaction's order", async () => {

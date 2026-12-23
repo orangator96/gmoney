@@ -106,15 +106,10 @@ describe("in the importer", () => {
     expect(g.similarCount).toBeGreaterThanOrEqual(3);
   });
 
-  it("switched off in Settings → AI: waiting rows drop its guesses at once, new rows get none, and undo brings them back", () => {
+  it("guesses even where an older version's switch was left off", () => {
     history();
+    run({ type: "setAiSetting", key: "similar_guess", value: "off" });
     sync([tx("new1", "SQ *HILLTOP COFFEE 0412", -475)]);
-    expect(row("new1").category_source).toBe("similar");
-    const r = L.execute({ type: "setAiSetting", key: "similar_guess", value: "off" }, "user");
-    expect(row("new1").category_id).toBeNull();
-    sync([tx("new2", "HILLTOP COFFEE ROASTERS", -500)]);
-    expect(row("new2").category_source).not.toBe("similar");
-    L.execute({ type: "undoAction", actionId: r.actionId }, "user");
     expect(row("new1").category_source).toBe("similar");
   });
 

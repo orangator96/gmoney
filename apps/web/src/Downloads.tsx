@@ -4,18 +4,20 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useIsOwner } from "./access.ts";
-import { api, saveDownload, type Household } from "./api.ts";
+import { api, saveDownload, type Account, type ClosedAccount, type Household, type ReportAccounts } from "./api.ts";
 import { PHONE, useMedia } from "./layout.ts";
+import { AccountsPicker } from "./reports/Pickers.tsx";
 import { Button } from "./ui/button.tsx";
 import { cn } from "./ui/cn.ts";
 
 type Notify = (t: string, k?: any) => void;
 
-export function DownloadsSettings({ notify, accounts }: { notify: Notify; accounts: { id: string; name: string }[] }) {
+export function DownloadsSettings({ notify, accounts, closedAccounts }: { notify: Notify; accounts: Account[]; closedAccounts: ClosedAccount[] }) {
   const phone = useMedia(PHONE);
   const owner = useIsOwner();
   const [household, setHousehold] = useState<Household>();
-  const [account, setAccount] = useState("");
+  // The picker names the choice ("all", "tracking", a list); the ids are what it ticked, and none means every account.
+  const [choice, setChoice] = useState<{ value: ReportAccounts; ids: string[] }>({ value: "all", ids: [] });
   const [busy, setBusy] = useState<string>();
 
   useEffect(() => {
@@ -33,8 +35,11 @@ export function DownloadsSettings({ notify, accounts }: { notify: Notify; accoun
     }
   };
 
-  // The picked account may be gone since (deleted in another tab).
-  const picked = accounts.some((a) => a.id === account) ? account : "";
+  // A picked account may be gone since (deleted in another tab).
+  const every = [...accounts, ...closedAccounts];
+  const picked = choice.value === "all" ? [] : choice.ids.filter((id) => every.some((a) => a.id === id));
+  const label = !picked.length ? "All accounts" : picked.length === 1 ? every.find((a) => a.id === picked[0])!.name : `${picked.length} accounts`;
+  const query = picked.map((id) => `account=${encodeURIComponent(id)}`).join("&");
   const row = (name: string, about: string, path: string, extra?: ReactNode) => (
     <div key={name} className={cn("tw:flex tw:items-center tw:gap-4 tw:border-0 tw:border-b tw:border-solid tw:border-border tw:pr-2 tw:pl-4 tw:last:border-b-0", phone ? "tw:min-h-16 tw:flex-wrap tw:gap-2 tw:py-2" : "tw:min-h-12")}>
       <span className={cn("tw:font-semibold", phone ? "tw:min-w-0 tw:flex-1" : "tw:w-24 tw:flex-none")}>
@@ -61,20 +66,17 @@ export function DownloadsSettings({ notify, accounts }: { notify: Notify; accoun
         {row(
           "CSV",
           "Transactions with account, payee and category",
-          `/export/csv${picked ? `?account=${encodeURIComponent(picked)}` : ""}`,
-          <select
-            className="tw:h-8 tw:max-w-36 tw:lg:max-w-48 tw:rounded-md tw:border tw:border-input tw:bg-card tw:px-2 tw:text-sm tw:text-foreground tw:pointer-coarse:h-11"
-            aria-label="Accounts in the CSV"
-            value={picked}
-            onChange={(e) => setAccount(e.target.value)}
-          >
-            <option value="">All accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>,
+          `/export/csv${query ? `?${query}` : ""}`,
+          <AccountsPicker
+            value={picked.length ? choice.value : "all"}
+            label={<span className="tw:min-w-0 tw:truncate">{label}</span>}
+            accounts={accounts}
+            closedAccounts={closedAccounts}
+            empty="all"
+            align="right"
+            onChange={(value, ids) => setChoice({ value, ids })}
+            className="tw:max-w-40 tw:lg:max-w-56"
+          />,
         )}
         {row("JSON", "Accounts, categories and transactions", "/export/json")}
       </div>

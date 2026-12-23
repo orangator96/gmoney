@@ -69,6 +69,19 @@ describe("ollama", () => {
     expect(await detectOllama((async () => { throw new Error("x"); }) as any, ["http://a"])).toBeNull();
   });
 
+  it("asks every address at once, and the order still says which wins", async () => {
+    const asked: string[] = [];
+    let first!: (r: Response) => void;
+    const f = (url: string) => {
+      asked.push(url);
+      return url.startsWith("http://a") ? new Promise<Response>((r) => (first = r)) : Promise.resolve(Response.json({ version: "2" }));
+    };
+    const found = detectOllama(f as any, ["http://a", "http://b"]);
+    expect(asked).toHaveLength(2);
+    first(Response.json({ version: "1" }));
+    expect(await found).toEqual({ baseUrl: "http://a", version: "1" });
+  });
+
   it("streams pull progress", async () => {
     const lines = [{ status: "pulling", total: 10, completed: 5 }, { status: "success" }].map((l) => JSON.stringify(l) + "\n").join("");
     const seen: any[] = [];

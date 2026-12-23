@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, LOCAL_AI_KEYS, FOLLOWS_ASK, pruneAiCalls, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, type Command, type Ledger, type Secrets } from "@gmoney/core";
 import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
 import { SHIPPED_BENCHMARKS, rateModel, runSuite } from "@gmoney/eval/ai";
 import { createGuessJob, type GuessJobOptions } from "./guess-job.ts";
@@ -29,6 +29,9 @@ function cleanLimits(v: any) {
   if ((callsPerDay != null && !(callsPerDay >= 0)) || (tokensPerMonth != null && !(tokensPerMonth >= 0))) throw new CommandError("Limits must be numbers");
   return callsPerDay == null && tokensPerMonth == null ? null : { callsPerDay, tokensPerMonth };
 }
+
+/** How long loading Settings → AI waits to hear where the providers are. */
+const LOCATION_WAIT_MS = 300;
 
 export interface AiRouteOptions {
   fetch?: FetchLike;
@@ -116,15 +119,21 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
   };
 
   // Where a provider is can change after it was saved (an Ollama container that wasn't up yet doesn't resolve, so it was
-  // saved as cloud). Look again whenever the page loads, from the address, as on every save and call.
+  // saved as cloud). Look again whenever the page loads, from the address, as on every save and call. A name can take
+  // seconds to resolve, so the page doesn't wait long: a late answer is stored for the next load.
   ai.get("/", async (c) => {
     const userId = me(c);
-    await Promise.all(
+    const looked = Promise.all(
       store.listFor(userId, opts.householdId).map(async (p: any) => {
         const fresh = await classify(p.base_url, opts.lookup);
-        if (fresh !== p.location) store.refreshLocation(p.id, fresh);
+        // It may have been edited or removed while the name was resolving: the answer is for the old address.
+        const now = store.get(p.id);
+        if (now && now.base_url === p.base_url && fresh !== now.location) store.refreshLocation(p.id, fresh);
       }),
-    );
+    ).catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([looked, new Promise<void>((done) => (timer = setTimeout(done, LOCATION_WAIT_MS)))]);
+    clearTimeout(timer);
     return c.json(view(userId));
   });
 
@@ -282,11 +291,6 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
       if (!Number.isInteger(n) || n < 0 || n > 365) throw new CommandError("Keep request and response text for 0 to 365 days (0 means never).");
       run(c, { type: "setAiSetting", key: "log_retention_days", value: String(n) });
       pruneAiCalls(ledger);
-    }
-    for (const key of LOCAL_AI_KEYS) {
-      if (!(key in b)) continue;
-      if (typeof b[key] !== "boolean") throw new CommandError("Send true or false to switch it on or off.");
-      run(c, { type: "setAiSetting", key, value: b[key] ? "on" : "off" });
     }
     return c.json(view(me(c)));
   });

@@ -14,6 +14,9 @@ import {
 import { sendUndoable } from "./undo.ts";
 import { parseMarkdown, type Inline } from "./markdown.ts";
 import { checkPayee } from "./checks.ts";
+import { placeFor } from "./askPlaces.ts";
+import { PHONE, useMedia } from "./layout.ts";
+import { go, linkProps } from "./route.ts";
 
 const EXAMPLES = ["How much did I spend on groceries last month?", "What was my biggest charge this year?", "Which payees did I pay most often?"];
 
@@ -163,22 +166,36 @@ export function ChangesPreview(p: { summary: string; rows: PreviewRow[]; outcome
 
 const where = (loc: string) => (loc === "cloud" ? "in the cloud" : "on your network");
 
-function Inlines({ parts }: { parts: Inline[] }) {
+/** With `onPlace`, a bold screen name is a link there, and `onPlace` hears that it was followed. */
+function Inlines({ parts, onPlace }: { parts: Inline[]; onPlace?: () => void }) {
   return (
     <>
-      {parts.map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <Fragment key={i}>{p.text}</Fragment>))}
+      {parts.map((p, i) => {
+        if (!p.bold) return <Fragment key={i}>{p.text}</Fragment>;
+        const place = onPlace && placeFor(p.text);
+        return place ? (
+          <strong key={i}>
+            <a className="ask-place" {...linkProps(place, () => (go(place), onPlace()))}>
+              {p.text}
+            </a>
+          </strong>
+        ) : (
+          <strong key={i}>{p.text}</strong>
+        );
+      })}
     </>
   );
 }
 
 /** Draws the few things an answer may contain; text is always text, never markup. */
-function Markdown({ text }: { text: string }) {
+// Table cells are left alone: their headings are about money ("Categories"), not screens.
+function Markdown({ text, onPlace }: { text: string; onPlace: () => void }) {
   return (
     <>
       {parseMarkdown(text).map((b, i) =>
         b.kind === "p" ? (
           <p key={i}>
-            <Inlines parts={b.inline} />
+            <Inlines parts={b.inline} onPlace={onPlace} />
           </p>
         ) : b.kind === "table" ? (
           <div className="ask-table-wrap" key={i}>
@@ -209,7 +226,7 @@ function Markdown({ text }: { text: string }) {
           <ul key={i}>
             {b.items.map((it, j) => (
               <li key={j}>
-                <Inlines parts={it} />
+                <Inlines parts={it} onPlace={onPlace} />
               </li>
             ))}
           </ul>
@@ -217,7 +234,7 @@ function Markdown({ text }: { text: string }) {
           <ol key={i}>
             {b.items.map((it, j) => (
               <li key={j}>
-                <Inlines parts={it} />
+                <Inlines parts={it} onPlace={onPlace} />
               </li>
             ))}
           </ol>
@@ -269,6 +286,12 @@ export function AskGlen(p: { onClose: () => void; openTransaction: (t: Tx) => vo
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [p]);
+
+  // On a phone the panel covers the page a link opens, so it gets out of the way. The conversation is kept.
+  const phone = useMedia(PHONE);
+  const followed = () => {
+    if (phone) p.onClose();
+  };
 
   const ready = !!feature?.enabled && !!feature.providerId && !!feature.model;
   const warn = ready && feature?.rating.rating === "not_recommended" ? feature.rating : null;
@@ -347,7 +370,7 @@ export function AskGlen(p: { onClose: () => void; openTransaction: (t: Tx) => vo
             </div>
           ) : t.role === "glen" ? (
             <div key={i} className="ask-glen">
-              <Markdown text={t.content} />
+              <Markdown text={t.content} onPlace={followed} />
               {t.answer.changes && t.answer.changes.rows.length > 0 && (
                 <ChangesPreview summary={t.answer.changes.summary} rows={t.answer.changes.rows} outcome={t.outcome} onOutcome={(o) => setPreviewOutcome(t, o)} />
               )}

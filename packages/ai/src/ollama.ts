@@ -42,17 +42,24 @@ export function hasModel(installed: string[], name: string): boolean {
   return installed.some((m) => norm(m) === norm(name));
 }
 
-/** The first Ollama that answers `GET /api/version`, or null. */
+/**
+ * The first of the candidates that answers `GET /api/version`, or null. All are asked at once, so addresses that don't
+ * answer cost one wait, not one each; the order still says which wins.
+ */
 export async function detectOllama(fetchFn: FetchLike = (u, i) => fetch(u, i), candidates = OLLAMA_CANDIDATES): Promise<{ baseUrl: string; version: string } | null> {
-  for (const base of candidates) {
+  const asked = candidates.map(async (base) => {
     try {
       const res = await fetchFn(`${base}/api/version`, { signal: AbortSignal.timeout(1500), redirect: "error" });
-      if (!res.ok) continue;
+      if (!res.ok) return null;
       const j: any = await res.json();
-      if (j?.version) return { baseUrl: base, version: String(j.version) };
+      return j?.version ? { baseUrl: base, version: String(j.version) } : null;
     } catch {
-      /* next */
+      return null;
     }
+  });
+  for (const answer of asked) {
+    const found = await answer;
+    if (found) return found;
   }
   return null;
 }

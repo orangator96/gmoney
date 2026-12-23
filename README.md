@@ -277,7 +277,8 @@ or 12212026 (without a year, the closest one is used) or pick from the calendar.
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
 filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared. In the category
-picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row.
+picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row. On a
+phone, the + beside a category does the same.
 
 On an account's page, **Reconcile** checks it against the balance the bank last reported. When they agree, one press
 locks the cleared rows (Undo takes it back). When they don't, it shows the day they parted and the likely causes: a row
@@ -334,7 +335,7 @@ Amazon charges your card per shipment, often for amounts that match nothing you 
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
-The imported orders have their own list, reached from the import preview or from an order in a transaction's details.
+The imported orders have their own list, **Store orders**, in the sidebar (in the menu on a phone).
 
 The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the
 Orders page (items and what your card paid), one order's own page (prices), and Transactions (each charge and refund).
@@ -574,7 +575,7 @@ Under **Settings → Backups and data**, everyone in a household can download it
 | Format | Holds | Who |
 |---|---|---|
 | gmoney file (`.gmoney`) | The household's whole database: every bank record as received, rules, history. No bank links, saved AI models or AI call log, and every AI feature off. It is an ordinary SQLite database | Owners, signed in (never an API token) |
-| CSV | Transactions of all accounts, or one. The Transactions screen's download button gives exactly the rows its list shows | Every role; also a read token |
+| CSV | Transactions of all accounts, or the ones you pick. The Transactions screen's download button gives exactly the rows its list shows | Every role; also a read token |
 | JSON | Accounts, the bank's balances by day, categories, payees, rules and transactions | Every role; also a read token |
 
 To open a gmoney file, use **Settings → Households → Open a file** (up to 500 MB). It becomes a new household of yours and

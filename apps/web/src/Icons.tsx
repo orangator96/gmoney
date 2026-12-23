@@ -27,6 +27,12 @@ const PATHS = {
       <path d="M4 10h16M9 3v4M15 3v4" />
     </>
   ),
+  orders: (
+    <>
+      <path d="M5 8h14l-1 12H6z" />
+      <path d="M9 11V7a3 3 0 0 1 6 0v4" />
+    </>
+  ),
   import: (
     <>
       <path d="M12 15V4" />

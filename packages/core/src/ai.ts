@@ -1,8 +1,6 @@
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { CommandError, type Command } from "./types.ts";
-import { reguessWaiting } from "./categorize.ts";
-import { LOCAL_AI } from "./local-ai.ts";
 
 /**
  * AI settings in a household: a switch per feature, a few settings, and the call log. Features and settings are
@@ -69,15 +67,6 @@ export function applyAiCommand(ledger: Ledger, cmd: AiCommand): unknown {
       const cur = q.get(db, "SELECT key FROM ai_settings WHERE key = ?", cmd.key);
       if (!cur) ledger.insertRow("ai_settings", { key: cmd.key, value: String(cmd.value) }, "ai.setting_set", {}, { pk: "key" });
       else ledger.updateRow("ai_settings", cmd.key, { value: String(cmd.value) }, "ai.setting_set", { pk: "key" });
-      // Rows waiting for review pick up (or drop) guesses from similar rows right away, undone along with the switch.
-      if (cmd.key === LOCAL_AI.similar) {
-        reguessWaiting(ledger);
-        if (String(cmd.value) === "off") {
-          for (const t of q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND approved = 0 AND category_source = 'similar'")) {
-            ledger.updateRow("transactions", t.id as string, { category_id: null, category_source: null, category_confidence: null }, "transaction.reguessed");
-          }
-        }
-      }
       return { key: cmd.key };
     }
   }
