@@ -344,7 +344,8 @@ export function OrdersView(p: {
                     </td>
                   )}
                   <td className={td}>
-                    <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={itemNames(o).join("\n")}>
+                    {/* With no Order column, a store with no order page has nowhere else to say the number. */}
+                    <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={[...(compact && !orderColumn && !o.receipt && !o.url ? [`Order ${o.orderRef}`] : []), ...itemNames(o)].join("\n")}>
                       <span className="tw:min-w-0 tw:truncate">{itemNames(o)[0]}</span>
                       {o.items.length > 1 && <span className="tw:whitespace-nowrap tw:text-muted-foreground">{moreItems(o.items.length - 1)}</span>}
                       {compact && !orderColumn && !o.receipt && o.url && <OrderLink url={o.url} orderRef={o.orderRef} iconOnly className="tw:ml-auto tw:flex-none" />}

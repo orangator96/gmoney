@@ -1324,6 +1324,15 @@ describe("the list of imported orders", () => {
     expect(screen.getByRole("link", { name: "Order 112-2" }).getAttribute("href")).toBe("https://example.test/112-2");
   });
 
+  it("still says the number of an order with no page to link to in a narrow compact list", async () => {
+    windowWidth(1100);
+    localStorage.setItem("gmoney.transactions.density", "compact");
+    listed = [{ ...listing("o2", "112-2", "Board game", 3851, []), url: null }];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    expect((await screen.findByText("Board game")).parentElement!.title).toBe("Order 112-2\nBoard game");
+  });
+
   for (const width of [390, 1440]) {
     it(`offers the closest match at ${width}px, and attaches it or turns it down`, async () => {
       windowWidth(width);

@@ -652,3 +652,15 @@ it.each([
   expect(panel.textContent).toContain("Everyday Checking");
   await vi.waitFor(() => expect(within(panel).queryByTitle("Move to another account")).toBeNull());
 });
+
+it("says the parts of a suggested split that read the same once, with how many", async () => {
+  const split = (id: string, ...paths: (string | null)[]) => ({
+    id: `p-${id}`, kind: "split", transactionId: id, stale: false, version: 1, origin: { kind: "order" },
+    parts: paths.map((categoryPath) => ({ categoryPath, categoryId: categoryPath && "food", amount: -100 })),
+  });
+  rows = rows.map((t) => ({ ...t, category_id: null, category: null, category_source: null }));
+  review.proposals = [split("t1", null, null), split("t2", "Home › Kitchen", null)] as unknown as Review["proposals"];
+  await open();
+  expect(row("Corner Grocer").getByText("Split into 2 · Uncategorized")).toBeTruthy();
+  expect(row("Riverside Coffee").getByText("Uncategorized · Kitchen")).toBeTruthy();
+});
