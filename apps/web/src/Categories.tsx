@@ -2,6 +2,11 @@ import { useCanEdit } from "./access.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, categoryLabel, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
 import { isUntouchedSeed } from "./categoryPaths.ts";
+import { Icon } from "./Icons.tsx";
+import { Block } from "./settings/Block.tsx";
+import { Shortcuts, type ShortcutList, type ShortcutsHandle } from "./table/Shortcuts.tsx";
+import { Button } from "./ui/button.tsx";
+import { Modal } from "./ui/modal.tsx";
 import { labelFor, sendUndoable } from "./undo.ts";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: string) => void;
@@ -9,6 +14,19 @@ type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: stri
 /** Rows indent by a fixed step and stop adding indent past this level; a depth number shows instead. */
 const MAX_INDENT = 6;
 const READY_NOTE = "Needed for starting balances";
+
+const SHORTCUTS: ShortcutList = [
+  [["↑", "↓"], "Move", false],
+  [["←", "→"], "Collapse, expand", false],
+  [["Enter"], "Rename", true],
+  [["N"], "New after", true],
+  [["Shift", "N"], "New inside", true],
+  [["H"], "Hide or show", true],
+  [["Delete"], "Delete", true],
+  [["Alt", "↑", "↓"], "Reorder", true],
+  [["Alt", "←", "→"], "Outdent, indent", true],
+  [["?"], "Shortcuts", false],
+];
 
 type Draft = { parentId: string | null; index: number };
 type Menu = string | null;
@@ -32,6 +50,7 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropOn, setDropOn] = useState<{ id: string; where: "before" | "inside" | "after" } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const shortcuts = useRef<ShortcutsHandle>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -136,7 +155,10 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
     const i = c ? shown.findIndex((x) => x.id === c.id) : -1;
     const key = e.key;
     const handled = () => e.preventDefault();
-    if (key === "ArrowDown" && !e.altKey) {
+    if (key === "?") {
+      handled();
+      shortcuts.current?.toggle();
+    } else if (key === "ArrowDown" && !e.altKey) {
       handled();
       select(shown[Math.min(shown.length - 1, i + 1)]?.id ?? null);
     } else if (key === "ArrowUp" && !e.altKey) {
@@ -324,37 +346,40 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
 
   return (
     <>
-      <h2>Categories</h2>
-      <p className="hint">
-        Shape your own categories, as deep as you like. Any category can hold transactions; the ones below it are optional detail. Every change can be undone.
-      </p>
-      <div className="card cat-card">
-        <div className="row cat-head">
-          <b>Categories</b>
-          <span className="grow" />
-          {canEdit && (
-            <>
-              <button onClick={() => setTemplating(true)}>Start from a template</button>
-              <button className="primary" onClick={() => startNew(null, kids(null).length)}>
-                New category
-              </button>
-            </>
+      <Block
+        title="Categories"
+        hint="Shape your own categories, as deep as you like. Any category can hold transactions; the ones below it are optional detail. Every change can be undone."
+        flush
+        actions={
+          <>
+            <Shortcuts ref={shortcuts} list={SHORTCUTS} />
+            {canEdit && (
+              <>
+                <Button variant="outline" size="control" aria-label="Start from a template" title="Start from a template" onClick={() => setTemplating(true)}>
+                  Templates
+                </Button>
+                <Button variant="primary" size="control" onClick={() => startNew(null, kids(null).length)}>
+                  <Icon name="add" size={16} />
+                  New category
+                </Button>
+              </>
+            )}
+          </>
+        }
+      >
+        <div className="cat-card">
+          {canEdit && nudge && (
+            <p className="hint cat-nudge">
+              These are the starting categories. Want a different shape?{" "}
+              <button className="link" onClick={() => setTemplating(true)}>Pick a template</button>
+            </p>
           )}
+          {error && <div role="alert" className="cat-error">{error}</div>}
+          <div ref={box} className="cat-tree" role="tree" aria-label="Categories" tabIndex={0} onKeyDown={onKey} onClick={(e) => e.target === e.currentTarget && select(null)}>
+            {rows}
+          </div>
         </div>
-        {canEdit && nudge && (
-          <p className="hint cat-nudge">
-            These are the starting categories. Want a different shape?{" "}
-            <button className="link" onClick={() => setTemplating(true)}>Pick a template</button>
-          </p>
-        )}
-        {error && <div role="alert" className="cat-error">{error}</div>}
-        <div ref={box} className="cat-tree" role="tree" aria-label="Categories" tabIndex={0} onKeyDown={onKey} onClick={(e) => e.target === e.currentTarget && select(null)}>
-          {rows}
-        </div>
-        {canEdit && <p className="hint cat-keys">
-          <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>←</kbd> <kbd>→</kbd> collapse, expand · <kbd>Enter</kbd> rename · <kbd>N</kbd> new after · <kbd>Shift</kbd>+<kbd>N</kbd> new inside · <kbd>H</kbd> hide or show · <kbd>Delete</kbd> · <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> reorder · <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> outdent, indent
-        </p>}
-      </div>
+      </Block>
       {canEdit && templating && (
         <TemplateDialog
           schemes={schemes}
@@ -388,7 +413,7 @@ export function Categories({ seq, notify, reload }: { seq: number; notify: Notif
   );
 }
 
-const pad = (depth: number) => 8 + (Math.min(depth, MAX_INDENT + 1) - 1) * 20;
+const pad = (depth: number) => 16 + (Math.min(depth, MAX_INDENT + 1) - 1) * 20;
 
 function descendantOf2(list: Category[], id: string, ancestor: string) {
   const by = new Map(list.map((c) => [c.id, c]));
@@ -441,8 +466,8 @@ function DeleteDialog({ target, list, onCancel, onDelete }: { target: Category; 
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const nested = sub.length > 1;
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-      <div className="modal cat-delete" role="dialog" aria-label={`Delete ${target.name}`}>
+    <Modal label={`Delete ${target.name}`} onClose={onCancel}>
+      <div className="modal cat-delete">
         <header>
           <h1>Delete “{target.name}”</h1>
         </header>
@@ -474,7 +499,7 @@ function DeleteDialog({ target, list, onCancel, onDelete }: { target: Category; 
           </button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -506,8 +531,8 @@ function TemplateDialog({ schemes, inUse, onCancel, onApply }: { schemes: Catego
   const [busy, setBusy] = useState(false);
   const mode = inUse ? "add" : "replace";
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-      <div className="modal cat-templates" role="dialog" aria-label="Start from a template">
+    <Modal label="Start from a template" onClose={onCancel}>
+      <div className="modal cat-templates">
         <header>
           <h1>Start from a template</h1>
         </header>
@@ -543,6 +568,6 @@ function TemplateDialog({ schemes, inUse, onCancel, onApply }: { schemes: Catego
           </button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }

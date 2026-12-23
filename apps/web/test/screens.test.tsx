@@ -290,7 +290,7 @@ describe("view only", () => {
     fireEvent.focus(window);
     await screen.findByText("View only");
     expect(screen.queryByLabelText("Category name")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
     fireEvent.click(tree);
     expect(row.getAttribute("aria-selected")).toBe("false");
     fireEvent.keyDown(tree, { key: "ArrowDown" });
@@ -338,7 +338,7 @@ describe("view only", () => {
     history.replaceState(null, "", "/settings/ai");
     try {
       render(<App />);
-      await screen.findByRole("heading", { name: "AI" });
+      await screen.findByRole("heading", { name: "Models" });
       await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByText("Only an owner of this household can do that.")).toBeNull();
     } finally {
@@ -473,7 +473,7 @@ describe("main screens", () => {
   it.each([
     ["Banks and files", "Bank connections"],
     ["Categories", "Categories"],
-    ["AI", "AI"],
+    ["AI", "Models"],
     ["Sign-in and tokens", "Passkeys"],
     ["Households", "Home"],
     ["Troubleshooting", "Debug bundle"],
