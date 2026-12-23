@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ConflictError, Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
+import { PayeeLookup, pickPayee, trustedSamples, type Sample } from "../src/payee-split.ts";
 import { reguessTransaction } from "../src/import-categories.ts";
-import { pickPayee, trustedSamples, type Sample } from "../src/payee-split.ts";
 
 // ---------- the chooser, on made-up histories ----------
 
@@ -124,6 +124,12 @@ describe("changing a followed row back", () => {
     expect(on("2026-10-23").payee).toBe(EXPENSES);
     expect(alias()).toMatchObject({ name: PAY });
     expect(alias()!.split_at).not.toBeNull();
+  });
+
+  it("leaves an approved row as it is", () => {
+    approve("2026-11-13");
+    name("2026-10-30", PAY);
+    expect(on("2026-11-13").payee).toBe(EXPENSES);
   });
 
   it("means the same after a typo was fixed on the first row", () => {
@@ -308,6 +314,23 @@ describe("what a split leaves alone", () => {
     expect(on("2026-11-06").payee).toBe(EXPENSES);
   });
 
+  it("takes no row as evidence about itself", () => {
+    sync(tx("2026-11-05", 7525));
+    name("2026-11-05", EXPENSES);
+    const t = on("2026-11-05");
+    const row = { description: DESC, date: t.date, amount: t.amount };
+    expect(new PayeeLookup(L).find(row)!.name).toBe(EXPENSES);
+    expect(new PayeeLookup(L).find({ ...row, id: t.id })!.name).toBe(PAY);
+  });
+
+  it("takes no name nobody reviewed as evidence", () => {
+    sync(tx("2026-11-13", 241200));
+    // As if the chooser had named it: the other payee, set by no one.
+    q.run(L.db, "UPDATE transactions SET payee_id = (SELECT id FROM payees WHERE name = ?) WHERE id = ?", EXPENSES, on("2026-11-13").id);
+    sync(tx("2026-11-16", 18640));
+    expect(on("2026-11-16").payee).toBe(PAY);
+  });
+
   it("keeps the usual payee's category history off the other payee's rows", () => {
     const fun = (run({ type: "createCategory", parentId: null, name: "Fun money" }).result as any).id;
     acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
@@ -320,6 +343,22 @@ describe("what a split leaves alone", () => {
     reguessTransaction(L, q.get(L.db, "SELECT * FROM transactions WHERE id = ?", on("2026-11-20").id)!);
     expect(on("2026-11-20")).toMatchObject({ category_id: null, payee: EXPENSES });
     expect(other).not.toBe(acct);
+  });
+
+  it("keeps a row's own category history through that refresh", () => {
+    const category = (c: string) => (run({ type: "createCategory", parentId: null, name: c }).result as any).id as string;
+    const [fun, home] = [category("Fun money"), category("Home things")];
+    acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
+    for (const [d, payee, categoryId] of [["2026-09-01", PAY, home], ["2026-09-02", PAY, home], ["2026-09-03", EXPENSES, fun]]) {
+      run({ type: "addTransaction", accountId: acct, date: d!, amount: -18640, payee: payee!, categoryId: categoryId! });
+    }
+    sync(tx("2026-11-20", -18600), tx("2026-11-21", -18610));
+    const swept = on("2026-11-20");
+    run({ type: "applyChanges", changes: [{ id: swept.id, payee: { from: swept.payee, to: EXPENSES } }] } as Command);
+    const kept = () => q.get(L.db, "SELECT category_id FROM transactions WHERE id = ?", on("2026-11-21").id)!.category_id;
+    expect(on("2026-11-21").payee).toBe(PAY);
+    L.reguessPayees([q.get(L.db, "SELECT id FROM payees WHERE name = ?", PAY)!.id as string]);
+    expect(kept()).toBe(home);
   });
 
   it("isn't renamed by the category refresh that follows a pick", () => {

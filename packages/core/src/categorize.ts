@@ -200,16 +200,17 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     // The payee another app had for the row is the user's own choice too.
     const named = payeeChosenByUser(ledger, t.id);
     const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
-    // The row's own payee counts too: one the user picked or merged into keeps its history. On a split description a
-    // row a person named keeps it, and only one payee's history is used.
-    const payee = alias?.split && named ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
+    // The row's own payee counts too: one the user picked or merged into keeps its history. On a split description only
+    // one payee's history is used, so a row that keeps its name is guessed from that name.
+    // Picking a category refreshes the payee's other rows' categories; on a split description it must not rename them
+    // (it follows bulk changes, which rename only their own rows).
+    const keeps = !!alias?.split && (named || !!opts.onlyPayeeId);
+    const payee = keeps ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
     const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split }, similar);
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
-    // Picking a category refreshes the payee's other rows' categories; on a split description it must not rename them
-    // (it follows bulk changes, which rename only their own rows).
-    if (!named && !(opts.onlyPayeeId && alias?.split)) {
+    if (!named && !keeps) {
       const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;

@@ -124,7 +124,8 @@ export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, usu
     const patch: Row = {};
     if (id !== renamedId) {
       if (payeeChosenByUser(ledger, id) || t.payee_id !== source?.payee_id) continue;
-      patch.payee_id = livePayee(ledger, earlierPayee) ?? usualId;
+      const to = livePayee(ledger, earlierPayee) ?? usualId;
+      if (to !== t.payee_id) patch.payee_id = to;
     }
     const guess = before(events, "category_id");
     const guessOnly = t.category_source !== "user" && t.category_source !== "system" && !t.transfer_peer_id && !isTracking(db, t.account_id) && !q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", id) && !hasOrderSuggestion(db, id);
