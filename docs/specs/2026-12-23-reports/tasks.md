@@ -16,11 +16,11 @@ Useful alone: Glen's and MCP's totals stop counting card payments that wait for 
 
 Useful alone: the whole report, linkable. Until step 3 the sidebar always opens the default settings.
 
-- [ ] Route with its query, Reports in the sidebar, the rail and the phone's menu
-- [ ] Dates, accounts, by; chart; table; lists behind the numbers; phone
-- [ ] `--spend` in `styles.css`, `tailwind.css` and `docs/agents/ui.md`
-- [ ] Test 6; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `apps/web/CLAUDE.md`, `routing.md`, `README.md`, `packages/mcp/src/help.ts`
+- [x] Route with its query, Reports in the sidebar, the rail and the phone's menu
+- [x] Dates, accounts, by; chart; table; lists behind the numbers; phone
+- [x] `--spend` in `styles.css`, `tailwind.css` and `docs/agents/ui.md`
+- [x] Test 6; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [x] `apps/web/CLAUDE.md`, `routing.md`, `README.md`, `packages/mcp/src/help.ts`
 
 ## 3. Tiles on Today (`users.db`, server, web; Opus review)
 

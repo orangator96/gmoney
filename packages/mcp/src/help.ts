@@ -93,6 +93,13 @@ export const HELP_TOPICS = {
       "**Settings** → **Payees** lists them all with their bank descriptions. Click one to rename it, see its transactions, **Merge…** it or **Hide** it; tick several to merge or hide them together. **Look-alikes** asks about names that seem to be one place, and **Hidden** holds those you put away. **Manage payees** at the end of a row's payee list goes there.",
     ],
   },
+  "reports": {
+    title: "See what came in and went out (reports)",
+    text: [
+      "**Reports** in the sidebar shows **In and out**: a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates.",
+    ],
+  },
   "undo": {
     title: "Undo and redo",
     text: [
@@ -162,7 +169,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports and charts, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budgets, reports other than In and out, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

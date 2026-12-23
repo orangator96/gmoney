@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, InvestmentNews, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, MoneyReport, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -45,6 +45,19 @@ const full: State = {
   reviewCounts: { toReview: 2 },
 };
 
+const line = (id: string | null, name: string, total: number) => ({ id, name, parentId: null, amounts: [total], total });
+const side = (total: number, categories: MoneyReport["out"]["categories"]) => ({ total, amounts: [total], uncategorized: null, categories, tracking: [] });
+const REPORT: MoneyReport = {
+  from: "2026-03-01", to: "2026-03-31", accounts: "on-budget", accountIds: ["chk"], by: "auto", interval: "week",
+  intervals: [{ id: "day", allowed: true }, { id: "week", allowed: true }],
+  totals: { in: 100000, out: 5162, net: 94838 },
+  periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }],
+  columns: [{ from: "2026-03-01", to: "2026-03-31" }],
+  in: side(100000, []), out: side(5162, [line("food", "Groceries", 5162)]),
+  counted: 3, unapproved: 2, leftOut: { count: 0, amount: 0 },
+};
+
+let report: MoneyReport;
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
 const hardware: AiHardware = {
   memoryBytes: 16e9, cores: 4, cpuModel: null, gpu: null, class: "small", tooSlow: false, advice: "", suggested: null,
@@ -87,6 +100,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
+  if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
@@ -107,6 +121,7 @@ function answer(path: string): unknown {
 
 beforeEach(() => {
   state = full;
+  report = REPORT;
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -1461,4 +1476,154 @@ it("writes a whole long account name on its page on a phone, where the bar cuts 
   history.replaceState(null, "", "/accounts/chk");
   render(<App />);
   expect(await screen.findByText(name, { selector: "header p" })).toBeTruthy();
+});
+
+describe("the In and out report", () => {
+  it("is reached from the sidebar, and a number opens the rows behind it", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    expect(location.pathname).toBe("/reports/in-and-out");
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    expect(table.getByRole("rowheader", { name: "Groceries" })).toBeTruthy();
+    screen.getByRole("button", { name: "2 of 3 not approved" });
+    fireEvent.click(table.getByRole("button", { name: "Groceries: $51.62" }));
+    await screen.findByText("In this report");
+    expect(location.pathname).toBe("/transactions/all");
+    const list = new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-03-01", to: "2026-03-31", account: "chk", category: "food", counted: "out" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove the report filter" }));
+    await waitFor(() => expect(screen.queryByText("In this report")).toBeNull());
+  });
+
+  it("keeps its settings in the address, so it reloads as it was", async () => {
+    history.replaceState(null, "", "/reports/in-and-out?dates=last-month&by=day");
+    render(<App />);
+    await screen.findByRole("table", { name: "By category" });
+    expect(asked.find((u) => u.startsWith("/api/reports/"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}$/);
+    fireEvent.click(screen.getByRole("button", { name: /^Last month/ }));
+    const dates = within(screen.getByRole("dialog", { name: "Dates" }));
+    fireEvent.click(dates.getByRole("button", { name: "All time" }));
+    fireEvent.click(dates.getByRole("button", { name: "Apply" }));
+    expect(location.search).toBe("?dates=all-time&by=day");
+  });
+
+  const listQuery = () => new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+  const openReport = async (query = "") => {
+    history.replaceState(null, "", `/reports/in-and-out${query}`);
+    render(<App />);
+    await screen.findByRole("heading", { name: "In and out" });
+  };
+
+  it.each<[string, Record<string, string>]>([
+    ["In: $1,000.00", { counted: "in" }],
+    ["Out: $51.62", { counted: "out" }],
+    ["Difference: $948.38", { counted: "all" }],
+    ["2 of 3 not approved", { counted: "unapproved" }],
+    ["1 possible transfer left out, $5", { counted: "leftOut" }],
+    ["Food, other: $11.00", { counted: "out", category: "food", exact: "1" }],
+    ["Retirement Fund: $7.00", { counted: "out", account: "ira" }],
+  ])("opens the list behind %s", async (name, query) => {
+    const food = { ...line("food", "Food", 5162), own: { amounts: [1100], total: 1100 } };
+    report = { ...REPORT, leftOut: { count: 1, amount: 500 }, out: { ...side(5162, [food]), tracking: [line("ira", "Retirement Fund", 700)] } };
+    await openReport();
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    fireEvent.click(table.getByRole("button", { name: "Food" }));
+    // Difference is also a row of the table: the figure comes first.
+    fireEvent.click(screen.getAllByRole("button", { name })[0]!);
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("takes accounts and the interval from their pickers, one open at a time", async () => {
+    report = { ...REPORT, intervals: [{ id: "day", allowed: false, reason: "More than 62 pairs of bars" }, { id: "week", allowed: true }] };
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: /^This month/ }));
+    const onBudget = screen.getByRole("button", { name: "On budget" });
+    fireEvent.mouseDown(onBudget);
+    fireEvent.click(onBudget);
+    expect(screen.queryByRole("dialog", { name: "Dates" })).toBeNull();
+    const accounts = within(screen.getByRole("dialog", { name: "Accounts" }));
+    fireEvent.click(accounts.getByRole("checkbox", { name: "Cash" }));
+    fireEvent.click(accounts.getByRole("button", { name: "Apply" }));
+    // Nothing ticked means on budget, which the address leaves out.
+    expect(location.search).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "On budget" }));
+    const again = within(screen.getByRole("dialog", { name: "Accounts" }));
+    fireEvent.click(again.getByRole("checkbox", { name: "Retirement Fund" }));
+    fireEvent.click(again.getByRole("button", { name: "Apply" }));
+    expect(location.search).toBe("?accounts=chk,ira");
+    fireEvent.click(screen.getByRole("button", { name: /^By week/ }));
+    const by = within(screen.getByRole("dialog", { name: "By" }));
+    expect((by.getByRole("button", { name: "Day" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(by.queryByRole("button", { name: "Apply" })).toBeNull();
+    fireEvent.click(by.getByRole("button", { name: "Week" }));
+    expect(location.search).toBe("?accounts=chk,ira&by=week");
+  });
+
+  it("tells an interval's dates and amounts on keyboard focus", async () => {
+    await openReport();
+    fireEvent.focus(await screen.findByRole("button", { name: /: in \$1,000.00, out \$51.62$/ }));
+    expect(screen.getByRole("tooltip").textContent).toBe("03/01/2026 – 03/31/2026In $1,000.00Out $51.62");
+  });
+
+  it("draws a longer interval where the chart is too narrow", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(84);
+    const day = { from: "2026-03-01", to: "2026-03-01", in: 0, out: 0, running: 0 };
+    report = { ...REPORT, interval: "day", periods: [day, { ...day, from: "2026-03-02" }, { ...day, from: "2026-03-03" }] };
+    await openReport("?by=day");
+    await waitFor(() => expect(asked.some((u) => u.startsWith("/api/reports/in-and-out?by=week"))).toBe(true));
+    expect(location.search).toBe("?by=day");
+  });
+
+  it("shows a tapped interval on a phone, and keeps one's error from the next", async () => {
+    windowWidth(390);
+    const week = (from: string, to: string, out: number) => ({ from, to, in: 0, out, running: 0 });
+    report = { ...REPORT, periods: [week("2026-03-01", "2026-03-07", 100), week("2026-03-08", "2026-03-14", 200)] };
+    await openReport();
+    const first = await screen.findByRole("button", { name: /^03\/01\/2026/ });
+    const second = screen.getByRole("button", { name: /^03\/08\/2026/ });
+    const plain = globalThis.fetch;
+    let answerSecond = () => {};
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.includes("dates=2026-03-01")) return new Response(JSON.stringify({ error: "No luck" }), { status: 500 });
+      if (url.includes("dates=2026-03-08")) await new Promise<void>((done) => (answerSecond = done));
+      return plain(url, init);
+    });
+    fireEvent.click(first);
+    expect((await screen.findByRole("alert")).textContent).toBe("No luck");
+    expect(screen.queryByRole("table", { name: "By category" })).toBeNull();
+
+    fireEvent.click(second);
+    screen.getByRole("heading", { name: "03/08/2026 – 03/14/2026" });
+    screen.getByText("Loading…");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("table", { name: "By category" })).toBeNull();
+    report = { ...REPORT, from: "2026-03-08", to: "2026-03-14" };
+    await act(async () => answerSecond());
+    await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: "Out: $2.00" }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject({ from: "2026-03-08", to: "2026-03-14", counted: "out" });
+  });
+
+  it("closes a picker that the focus leaves", async () => {
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    fireEvent.click(screen.getByRole("button", { name: /^This month/ }));
+    screen.getByRole("dialog", { name: "Dates" });
+    act(() => screen.getByRole("button", { name: "On budget" }).focus());
+    expect(screen.queryByRole("dialog", { name: "Dates" })).toBeNull();
+  });
+
+  it("says when there is nothing, or no report", async () => {
+    report = { ...REPORT, counted: 0 };
+    await openReport();
+    await screen.findByText("Nothing in these dates");
+    cleanup();
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/reports/") ? new Response(JSON.stringify({ error: "No report" }), { status: 500 }) : plain(url, init)));
+    await openReport();
+    expect((await screen.findByRole("alert")).textContent).toBe("No report");
+  });
 });
