@@ -505,6 +505,13 @@
       "w": 1900,
       "x": 92550,
       "y": 0
+    },
+    "GuessModel.dc.html": {
+      "h": 2200,
+      "title": "Category guesses from a model",
+      "w": 1480,
+      "x": 32846,
+      "y": 1200
     }
   },
   "createdOnFiles": {
@@ -593,6 +600,7 @@
     "TransactionsNewAddDark.dc.html",
     "TransactionsNewPhone.dc.html",
     "GuessCompare.dc.html",
+    "GuessModel.dc.html",
     "TodayInvestments.dc.html",
     "YnabImport.dc.html",
     "AmazonImport.dc.html",
