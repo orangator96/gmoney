@@ -37,8 +37,7 @@ export const FEATURES: FeatureDef[] = [
     dataClasses: ["categories", "descriptions", "payees", "amounts"],
     manifestVersion: 1,
     trigger: "auto",
-    // Switched on by the screen, which isn't built yet.
-    available: false,
+    available: true,
   },
 ];
 

@@ -9,6 +9,7 @@ const feature = {
   id: "ask", name: "Ask Glen", purpose: "Questions about your money", trigger: "ask", available: true, note: null, manifestVersion: 1, dataClasses: [], enabled: true,
   providerId: "p", model: "m", version: 1, consented: true, rating: { rating: "unrated", source: null, accuracy: null, why: "Not tested.", date: null },
   providerName: "Home", providerSharedBy: null, providerUnavailable: false,
+  follows: false, uses: { providerId: "p", model: "m", consentEpoch: 1, location: "network" },
 };
 const provider = { id: "p", name: "Home", adapter: "openai", base_url: "http://x/v1", location: "network", has_key: false, models: ["m"], prices: null, limits: null, version: 1, mine: true, shared: false, shared_by: null, usable: true, suggested: [] };
 
@@ -24,13 +25,14 @@ it("says nothing about looking for a running test, and says why a test you start
     asked.push(call);
     if (url.startsWith("/api/ai/evals/running") || call === "POST /api/ai/evals") return new Response(JSON.stringify(refused), { status: 403 });
     if (url === "/api/ai") return new Response(JSON.stringify({ providers: [provider], features: [feature], neverSent: [], settings: {}, serverOwner: true }));
-    if (url === "/api/ai/evals") return new Response(JSON.stringify({ runs: [], benchmarks: { version: 1, results: [] } }));
+    if (url.startsWith("/api/ai/evals")) return new Response(JSON.stringify({ runs: [], benchmarks: { version: 1, results: [] } }));
     if (url.startsWith("/api/ai/calls")) return new Response("[]");
     return new Response("{}", { status: 404 });
   });
   const notify = vi.fn();
   render(<AiSettings notify={notify} showGlen={false} />);
-  const run = await screen.findByRole("button", { name: "Run the built-in test" });
+  fireEvent.click(await screen.findByRole("button", { name: "Test results" }));
+  const run = await screen.findByRole("button", { name: "Run test" });
   await waitFor(() => expect(asked).toContain("GET /api/ai/evals/running"));
   await new Promise((r) => setTimeout(r, 50));
   expect(notify).not.toHaveBeenCalled();

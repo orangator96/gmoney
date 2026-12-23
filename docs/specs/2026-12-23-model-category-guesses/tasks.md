@@ -21,6 +21,6 @@ Not reachable from the screen yet: the feature stays `available: false` until st
 
 ## 3. The screen (web; Sonnet review)
 
-- [ ] The feature rows, Test results, consent, Use, and Ask in Compare guesses; `available: true`
-- [ ] Test 11; compare with the board at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `apps/web/CLAUDE.md`, `README.md`, `packages/mcp/src/help.ts`, `docs/mockups/README.md`, `BACKLOG.md`
+- [x] The feature rows, Test results, consent, Use, and Ask in Compare guesses; `available: true`
+- [x] Test 11; compare with the board at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [x] `apps/web/CLAUDE.md`, `README.md`, `packages/mcp/src/help.ts`, `docs/mockups/README.md`, `BACKLOG.md`

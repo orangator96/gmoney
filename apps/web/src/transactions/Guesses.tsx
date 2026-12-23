@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, shortCategoryLabel, categoryLabel, type Category, type GuessWay, type Tx, type WayResult } from "../api.ts";
+import { useCanEdit } from "../access.ts";
 import { Button } from "../ui/button.tsx";
 import { StatusWord } from "../ui/status-word.tsx";
 import { SourceMark } from "./SourceMark.tsx";
@@ -36,6 +37,21 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
   const [open, setOpen] = useState(false);
   const [guesses, setGuesses] = useState<WayResult[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const canEdit = useCanEdit();
+  const [canAsk, setCanAsk] = useState(false);
+  // What the model answered to Ask, or why it couldn't. Not kept: a changed row asks afresh.
+  const [answer, setAnswer] = useState<{ version: number; busy?: boolean; categoryId?: string | null; model?: string; error?: string } | null>(null);
+  const asked = answer?.version === t.version ? answer : null;
+  const ask = async () => {
+    const version = t.version;
+    setAnswer({ version, busy: true });
+    try {
+      const r = await api.askGuess(t.id);
+      setAnswer({ version, categoryId: r.categoryId, model: r.model });
+    } catch (e) {
+      setAnswer({ version, error: (e as Error).message });
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -43,7 +59,11 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
     setFailed(false);
     api
       .transactionGuesses(t.id)
-      .then((r) => live && setGuesses(r.guesses))
+      .then((r) => {
+        if (!live) return;
+        setGuesses(r.guesses);
+        setCanAsk(!!r.ask);
+      })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -84,21 +104,34 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
                   : null;
           // The way that was used would pick something else today: say what the row has.
           const was = g.used && g.categoryId !== t.category_id ? `Was ${label(t.category_id)}` : null;
+          const mine = g.way === "model" ? asked : null;
+          const answered = mine && mine.categoryId !== undefined ? mine : null;
           return (
             <div key={g.way} data-way={g.way} className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
               <SourceMark source={WAYS[g.way].mark} label={WAYS[g.way].name} />
               <span className={`tw:w-[88px] tw:flex-none ${quiet}`}>{WAYS[g.way].name}</span>
               <span className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col" title={was && second ? second : undefined}>
-                {pick ? (
+                {answered ? (
+                  <>
+                    <span className={`tw:truncate ${answered.categoryId ? "" : quiet}`}>{answered.categoryId ? label(answered.categoryId) : "No guess"}</span>
+                    <span className={small}>{answered.model}</span>
+                  </>
+                ) : pick ? (
                   <span className="tw:truncate" title={was && second ? undefined : categoryLabel(pick)}>
                     {shortCategoryLabel(pick)}
                   </span>
                 ) : (
                   <span className={`tw:truncate ${quiet}`}>{g.why ? NO_PICK[g.why] : "Uncategorized"}</span>
                 )}
-                {(was ?? second) && <span className={small}>{was ?? second}</span>}
+                {!answered && (was ?? second) && <span className={small}>{was ?? second}</span>}
+                {mine?.error && <span className="tw:text-xs tw:text-warning" role="status">{mine.error}</span>}
               </span>
               {g.used && <StatusWord>Used</StatusWord>}
+              {g.way === "model" && canAsk && canEdit && !answered && (
+                <Button variant="outline" size="inline" disabled={asked?.busy} onClick={ask}>
+                  {asked?.busy ? "Asking…" : "Ask"}
+                </Button>
+              )}
             </div>
           );
         })}

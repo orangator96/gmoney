@@ -76,12 +76,12 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
   };
 
   const guessView = (r: Record<string, any> | undefined, uses: { providerId: string | null; model: string | null }, provider: Record<string, any> | undefined) => {
-    const { running, line } = guesses.state();
+    const { running, due, line } = guesses.state();
     const version = FEATURES.find((f) => f.id === FOLLOWS_ASK)!.manifestVersion;
     // Following isn't consent: when Ask Glen moves to a cloud service this wasn't allowed to use, guessing pauses.
     const paused = !!r?.enabled && !!provider && provider.location === "cloud" && !consented(r, provider, version);
     const notAsked = uses.providerId && uses.model ? { feature: FOLLOWS_ASK, providerId: uses.providerId, model: uses.model } : undefined;
-    return { running, line: paused ? `Paused: ${provider!.name} isn't allowed yet` : line, paused, waiting: ledger.rowsForModel({ notAsked }).length };
+    return { running, due, line: paused ? `Paused: ${provider!.name} isn't allowed yet` : line, paused, waiting: ledger.rowsForModel({ notAsked }).length };
   };
 
   const view = (userId: string) => {
