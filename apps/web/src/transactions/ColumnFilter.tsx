@@ -1,4 +1,4 @@
-import { categoryLabel as pathOf, type Account, type Category, type TxQuery } from "../api.ts";
+import { api, categoryLabel as pathOf, type Account, type Category, type FacetColumn, type TxQuery } from "../api.ts";
 import { AmountFilter, DateFilter, OptionsFilter, StatusFilter, type ColumnFilters, type OptionItem } from "../Filters.tsx";
 
 /** A column with a filter: in the table's headings, and in the phone's filter dialog. */
@@ -30,6 +30,7 @@ export function ColumnFilter(p: ColumnFilterProps & { column: FilterColumn; onCl
     ...p.categories.filter((c) => c.visible).map((c) => ({ id: c.id, label: pathOf(c) })),
     ...facets.filter((o) => o.id.startsWith("transfer:")).map((o) => ({ id: o.id, label: `Transfer with ${p.accountLabel(o.id.slice(9))}` })),
   ];
+  const facets = (column: FacetColumn) => () => api.facets(column, p.query).then((r) => r.options);
   switch (p.column) {
     case "status":
       return <StatusFilter value={filters.status} onApply={(status) => setFilter({ status })} onClose={onClose} />;
@@ -38,9 +39,8 @@ export function ColumnFilter(p: ColumnFilterProps & { column: FilterColumn; onCl
     case "payee":
       return (
         <OptionsFilter
-          column="payee"
           noun="payee"
-          query={p.query}
+          load={facets("payee")}
           selected={filters.payees.map((x) => ({ id: x.id, label: x.name }))}
           items={(f) => f.map((o) => ({ id: o.id, label: o.name ?? o.id }))}
           onApply={(items) => setFilter({ payees: items.map((i) => ({ id: i.id, name: i.label })) })}
@@ -50,9 +50,8 @@ export function ColumnFilter(p: ColumnFilterProps & { column: FilterColumn; onCl
     case "category":
       return (
         <OptionsFilter
-          column="category"
           noun="category"
-          query={p.query}
+          load={facets("category")}
           selected={filters.categoryIds.map((id) => ({ id, label: categoryFilterLabel(p, id) }))}
           items={categoryItems}
           onApply={(items) => setFilter({ categoryIds: items.map((i) => i.id) })}
@@ -62,10 +61,9 @@ export function ColumnFilter(p: ColumnFilterProps & { column: FilterColumn; onCl
     case "account":
       return (
         <OptionsFilter
-          column="account"
           noun="account"
           align="right"
-          query={p.query}
+          load={facets("account")}
           selected={filters.accountIds.map((id) => ({ id, label: p.accountLabel(id) }))}
           items={() => p.accounts.map((a) => ({ id: a.id, label: a.name }))}
           onApply={(items) => setFilter({ accountIds: items.map((i) => i.id) })}

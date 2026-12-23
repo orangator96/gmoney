@@ -27,7 +27,7 @@ canvas without changing the files here.
 | `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
 | `AmazonDetails.dc.html` | **Built**, with "Not this order" under it. The Order section in the details panel |
 | `AmazonPhone.dc.html` | **Built.** The same three on a phone |
-| `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | **Approved, not built.** The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
+| `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | Built. The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
 | `AmazonPaste.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-paste-store-orders/`). Pasting Amazon's pages: the import dialog, the preview, adding prices to an order, a charge for part of an order |
 | `CostcoReceipts.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-costco-receipts/`). A pasted Costco receipt, choosing categories item by item, and the list of orders with two stores |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |

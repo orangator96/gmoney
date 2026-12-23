@@ -53,9 +53,9 @@ Known gaps:
       its add button reads "+ Add", and an empty category reads "Uncategorized". A split part from an order may have no category
       (`categoryId` null), which the row and editor show that way.
 - [x] Mockups of the list of imported orders.
-- [ ] Move the register's column filters, search, row height switch and shortcuts button out of `transactions` so another
+- [x] Move the register's column filters, search, row height switch and shortcuts button out of `transactions` so another
       table can use them.
-- [ ] Build the list on them, with its links from the import screen and the Order section.
+- [x] Build the list on them, with its links from the import screen and the Order section.
 
 ## Gift card account (last)
 - [ ] Build the approved offer (on the import preview board), then the account and its rows through the normal importer.
