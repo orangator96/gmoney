@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importRetailOrders, Ledger, matchRetail, openDb, learnedCategory, orderMatched, q, type RetailItem, type RetailOrder } from "../src/index.ts";
+import { importRetailOrders, Ledger, listRetailOrders, matchRetail, openDb, learnedCategory, orderMatched, q, type RetailItem, type RetailOrder } from "../src/index.ts";
 
 const item = (name: string, amount: number, over: Partial<RetailItem> = {}): RetailItem => ({ name, quantity: 1, amount, total: null, ...over });
 const order = (orderRef: string, total: number, items: RetailItem[], over: Partial<RetailOrder> = {}): RetailOrder => ({
@@ -535,5 +535,150 @@ describe("suggestions from orders", () => {
     teach(l, "lamp", a);
     l.execute({ type: "deleteCategory", id: a, version: 1 });
     expect(learned(l)).toEqual([]);
+  });
+});
+
+describe("dismissOrderMatch", () => {
+  const dismiss = (l: Ledger, id: string) => {
+    const { order: o } = l.transactionDetail(id)!;
+    return l.execute({ type: "dismissOrderMatch", chargeId: o!.chargeId, version: o!.version });
+  };
+
+  it("takes back a suggestion, restores the guess, and never offers that order again", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    teach(l, "B1", home);
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    expect(tx(l, id).category_id).toBe(home);
+    dismiss(l, id);
+    expect(tx(l, id).category_id).toBeNull();
+    expect(l.transactionDetail(id)!.order).toBeNull();
+    expect(proposal(l, id)).toBeUndefined();
+    matchRetail(l);
+    expect(l.transactionDetail(id)!.order).toBeNull();
+    // Another order can still explain the charge, but now two would: the dismissed one doesn't count.
+    orders([order("112-2", 2000, [item("Kettle", 2000)])]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+  });
+
+  it("works on a suggestion of one item with no category, which has no proposal", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    expect(proposal(l, id)).toBeUndefined();
+    dismiss(l, id);
+    matchRetail(l);
+    expect(paid(l, id)).toEqual([]);
+  });
+
+  it("after approval, forgets what that taught and leaves the user's category", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: home });
+    expect(learnedCategory(l.db, "amazon", "B1")).toBe(home);
+    const { actionId } = dismiss(l, id);
+    expect(learnedCategory(l.db, "amazon", "B1")).toBeNull();
+    expect(matched(l)).toEqual([false]);
+    expect(tx(l, id).category_id).toBe(home);
+    l.execute({ type: "undoAction", actionId });
+    expect(learnedCategory(l.db, "amazon", "B1")).toBe(home);
+    expect(matched(l)).toEqual([true]);
+  });
+});
+
+describe("one charge, one order", () => {
+  const dismiss = (l: Ledger, id: string) => {
+    const { order: o } = l.transactionDetail(id)!;
+    return l.execute({ type: "dismissOrderMatch", chargeId: o!.chargeId, version: o!.version });
+  };
+  const live = (l: Ledger, id: string) => q.all(l.db, "SELECT state FROM retail_charges WHERE transaction_id = ? AND state != 'dismissed'", id).map((c) => c.state);
+
+  it("gives the dismissed order to another charge of the same amount, in the same action", () => {
+    const { l, bank, orders, category } = setup();
+    const first = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    l.execute({ type: "categorize", id: first, version: tx(l, first).version, categoryId: category("Home") });
+    const second = bank(-2000, { date: "2026-03-05" });
+    expect(paid(l, second)).toEqual([]);
+    dismiss(l, first);
+    expect(paid(l, second)).toEqual(["Lamp"]);
+  });
+
+  it("does the same when the suggestion is dismissed as a proposal", () => {
+    const { l, bank, orders, category } = setup();
+    teach(l, "B1", category("Home"));
+    const first = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    // A second look-alike charge would make the match ambiguous at the next run, so it arrives without one.
+    q.run(l.db, "INSERT INTO transactions (id, account_id, date, amount, bank_description, pending, approved, created_at, updated_at) SELECT 'second', account_id, date, amount, bank_description, 0, 0, created_at, updated_at FROM transactions WHERE id = ?", first);
+    l.execute({ type: "dismissProposals", ids: [proposal(l, first)!.id] });
+    expect(paid(l, "second")).toEqual(["Lamp"]);
+  });
+
+  it("suggests neither when Undo brings a dismissed suggestion back beside another", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    orders([order("112-2", 2000, [item("Kettle", 2000)])]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("keeps the later approval when Undo brings back one dismissed before it", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const id = bank(-2000);
+    const approve = (to: string | null) => l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: to });
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    approve(home);
+    const { actionId } = dismiss(l, id);
+    approve(null);
+    orders([order("112-2", 2000, [item("Kettle", 2000, { productRef: "B2" })])]);
+    approve(home);
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual(["accepted"]);
+    expect(paid(l, id)).toEqual(["Kettle"]);
+    expect(learnedCategory(l.db, "amazon", "B1")).toBeNull();
+    expect(learnedCategory(l.db, "amazon", "B2")).toBe(home);
+  });
+
+  it("remembers a dismissed pair through the row being a transfer for a while", () => {
+    const { l, bank, orders } = setup();
+    const { id: other } = l.execute({ type: "createAccount", name: "Checking" }).result as { id: string };
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    dismiss(l, id);
+    l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
+    l.execute({ type: "unlinkTransfer", id });
+    bank(-500);
+    matchRetail(l);
+    expect(paid(l, id)).toEqual([]);
+  });
+
+  it("keeps the split and its memos when an approved order is taken off", () => {
+    const { l, bank, orders, category } = setup();
+    const home = category("Home");
+    const pets = category("Pets");
+    const id = bank(-3000);
+    orders([order("112-1", 3000, [item("Lamp", 2000), item("Treats", 1000)])]);
+    l.execute({ type: "split", id, version: tx(l, id).version, splits: [{ categoryId: home, amount: -2000, memo: "Lamp" }, { categoryId: pets, amount: -1000, memo: "Treats" }] });
+    dismiss(l, id);
+    expect(tx(l, id).splits.map((s) => [s.category_id, s.amount, s.memo])).toEqual([[home, -2000, "Lamp"], [pets, -1000, "Treats"]]);
+  });
+});
+
+describe("the list of orders", () => {
+  it("says a gift card amount is unknown only for an order whose total is known", () => {
+    const { l, orders } = setup();
+    orders([
+      order("112-1", 2000, [item("Lamp", 2000)], { giftCard: null }),
+      order("112-2", 500, [item("Pen", 500)], { total: null, giftCard: null }),
+    ]);
+    expect(listRetailOrders(l.db).map((o) => [o.orderRef, o.reason])).toEqual([["112-2", null], ["112-1", "gift_card_unknown"]]);
   });
 });

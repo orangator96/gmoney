@@ -1,7 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
-import { dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
@@ -525,21 +525,29 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return mergePayees(ledger, cmd);
     case "acceptProposal":
       return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
-    case "dismissProposals":
-      return dismissProposals(ledger, cmd);
+    case "dismissProposals": {
+      const r = dismissProposals(ledger, cmd);
+      matchRetail(ledger); // a dismissed order suggestion frees its charge, as below
+      return r;
+    }
+    case "dismissOrderMatch": {
+      const r = dismissOrderCharge(ledger, cmd.chargeId, cmd.version);
+      // The charge and the order are free again: either may now have one other explanation.
+      matchRetail(ledger);
+      return r;
+    }
 
     case "undoBatch":
       return undoBatch(ledger, cmd.batchId);
 
     case "undoAction": {
       const r = undoAction(ledger, cmd.actionId);
-      // Order matches the undo brought back may now pay something twice; and a category brought back changes what
-      // the undecided ones suggest. Both are part of this action, so a redo takes them back too.
-      dropDoubles(
-        ledger,
-        q.all(db, "SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_charges'", ledger.actionId).map((e) => e.id as string),
-      );
-      if (q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
+      // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
+      // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
+      // it back too.
+      const restored = q.all(db, "SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_charges'", ledger.actionId).map((e) => e.id as string);
+      dropDoubles(ledger, restored);
+      if (crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }
 

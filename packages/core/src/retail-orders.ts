@@ -61,7 +61,8 @@ export interface RetailInput {
 export interface RetailImportResult {
   /** null when there was nothing to write */
   batchId: string | null;
-  orders: { added: number; updated: number; unchanged: number };
+  /** `cancelled`: the file's cancelled orders, which are stored but counted in none of the other three */
+  orders: { added: number; updated: number; unchanged: number; cancelled: number };
   /** Items now on the added and updated orders */
   items: number;
   refunds: { added: number; unchanged: number };
@@ -149,7 +150,7 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
   const { retailer } = input;
   const batchId = ledger.id();
   const source = `retail:${retailer}`;
-  const result: RetailImportResult = { batchId: null, orders: { added: 0, updated: 0, unchanged: 0 }, items: 0, refunds: { added: 0, unchanged: 0 }, skipped: [], from: null, to: null };
+  const result: RetailImportResult = { batchId: null, orders: { added: 0, updated: 0, unchanged: 0, cancelled: 0 }, items: 0, refunds: { added: 0, unchanged: 0 }, skipped: [], from: null, to: null };
 
   /** The batch is made at the first write, so a file with nothing new leaves no empty import behind. */
   const start = () => {
@@ -233,7 +234,7 @@ function run(ledger: Ledger, input: RetailInput, opts: RetailImportOptions, dryR
       }
 
       for (const [ref, how] of touched) {
-        result.orders[how]++;
+        result.orders[orderByRef(db, retailer, ref)!.cancelled ? "cancelled" : how]++;
         if (how !== "unchanged") result.items += itemsOf(db, orderByRef(db, retailer, ref)!.id).length;
       }
       if (!result.batchId) return;
