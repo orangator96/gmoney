@@ -1280,6 +1280,11 @@ describe("the list of imported orders", () => {
     expect(screen.getByText("Shade")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show less" }));
     expect(screen.queryByText("Bulb")).toBeNull();
+    cleanup();
+    windowWidth(1440);
+    render(<App />);
+    expect(await screen.findByText("+2 more items")).toBeTruthy();
+    expect(screen.queryByText("Bulb")).toBeNull();
   });
 
   it("filters by column, and opens a charge's transaction", async () => {

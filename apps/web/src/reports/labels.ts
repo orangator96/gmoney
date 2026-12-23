@@ -82,10 +82,15 @@ export function axisLabels(periods: DayRange[], interval: IntervalId, width = 0)
   // Which labels there are, by interval, and how far apart two of them must be, in intervals.
   const named = labels.flatMap((l, i) => (l ? [i] : []));
   const apart = width > 0 ? (Math.max(0, ...labels.map((l) => l.length)) * CHAR + GAP) / (width / periods.length) : 0;
-  const closest = Math.min(...named.slice(1).map((at, n) => at - named[n]!));
-  const step = Math.max(Math.ceil(named.length / MAX_LABELS), Math.ceil(apart / closest) || 1);
-  if (step <= 1) return labels;
-  const first = Math.max(0, named.indexOf(anchor)) % step;
-  const kept = new Set(named.filter((_, n) => n % step === first));
+  // With no year to keep, the second label stays: where only months are marked, the first may be a stub of one.
+  const from = Math.max(0, named.indexOf(anchor >= 0 ? anchor : named[1]!));
+  // Outward from that one, each label far enough from the last one kept.
+  const fits = [named[from]!];
+  for (const at of named.slice(from + 1)) if (at - fits[fits.length - 1]! >= apart) fits.push(at);
+  for (const at of named.slice(0, from).reverse()) if (fits[0]! - at >= apart) fits.unshift(at);
+  const step = Math.ceil(fits.length / MAX_LABELS);
+  if (step <= 1 && fits.length === named.length) return labels;
+  const first = fits.indexOf(named[from]!) % step;
+  const kept = new Set(fits.filter((_, n) => n % step === first));
   return labels.map((l, i) => (kept.has(i) ? l : ""));
 }
