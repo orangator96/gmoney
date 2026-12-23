@@ -135,7 +135,7 @@ export interface IntervalChoice {
 export function chooseInterval(range: DayRange, by: ReportBy, running = false): { interval: IntervalId; intervals: IntervalChoice[] } {
   const max = running ? MAX_POINTS : MAX_BARS;
   const intervals: IntervalChoice[] = INTERVALS.map(({ id }) =>
-    intervalsIn(range, id, max + 1).length <= max ? { id, allowed: true } : { id, allowed: false, reason: running ? `More than ${max} points` : `More than ${max} pairs of bars` },
+    intervalsIn(range, id, max + 1).length <= max ? { id, allowed: true } : { id, allowed: false, reason: running ? `More than ${max} points` : `More than ${max} bars` },
   );
   let at = intervals.findIndex((i) => i.id === (by === "auto" ? automatic(range) : by));
   while (!intervals[at]!.allowed && at < intervals.length - 1) at++;

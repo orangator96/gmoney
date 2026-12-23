@@ -10,10 +10,12 @@ export interface ReportList extends DayRange {
   categoryIds?: string[];
   counted: NonNullable<TxQuery["counted"]>;
   exactCategory?: boolean;
+  /** One payee's rows, "none" for the rows without one; the name is what the filter's chip says. */
+  payees?: { id: string; name: string }[];
 }
 
 type Side = "in" | "out";
-type Filter = Pick<ReportList, "categoryIds" | "exactCategory" | "counted"> & { accountIds?: string[] };
+type Filter = Pick<ReportList, "categoryIds" | "exactCategory" | "counted" | "payees"> & { accountIds?: string[] };
 
 /** One amount, in whole dollars, that opens its rows. */
 function Amount(p: { cents: number; what: string; open: () => void; strong?: boolean }) {
@@ -35,9 +37,10 @@ const CELL = "tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:py-1 tw:alig
 
 /**
  * Money in, money out by category, and the difference. The columns are months, or years past 12 months. With one column
- * each category has a bar; on a phone (`totals`) only the range's amount shows.
+ * each category has a bar; on a phone (`totals`) only the range's amount shows. Inside a category (the report's own) it
+ * is what's in it, on one `side`, and a category opened there shows its payees.
  */
-export function ReportTable({ report, totals, openList }: { report: MoneyReport; totals?: boolean; openList: (l: ReportList) => void }) {
+export function ReportTable({ report, totals, openList, inside, marked }: { report: MoneyReport; totals?: boolean; openList: (l: ReportList) => void; inside?: { name: string; side: Side }; marked?: ReadonlySet<string> }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   // The server cuts the columns into years once the range touches more than twelve months.
   const months = (Number(report.to.slice(0, 4)) - Number(report.from.slice(0, 4))) * 12 + Number(report.to.slice(5, 7)) - Number(report.from.slice(5, 7)) + 1;
@@ -45,7 +48,16 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
   const single = !totals && report.columns.length === 1;
   const columns = totals || single ? [] : report.columns;
   const names = columns.map((c) => columnLabel(c, report.columns, byYear));
-  const largest = Math.max(1, ...[report.out.uncategorized, ...report.out.categories, ...report.out.tracking].map((l) => l?.total ?? 0));
+  const chosen = inside && report.categoryId;
+  const below = chosen ? report[inside.side].categories.filter((c) => c.parentId === chosen) : [];
+  const largest = Math.max(
+    1,
+    ...(chosen
+      ? below.length
+        ? below.map((l) => l.total)
+        : (report[inside.side].payees ?? []).map((l) => l.total)
+      : [report.out.uncategorized, ...report.out.categories, ...report.out.tracking].map((l) => l?.total ?? 0)),
+  );
 
   const cells = (what: string, line: { amounts: number[]; total: number }, filter: Filter, strong?: boolean): ReactNode => {
     // A report about one category lists only its rows, whichever number was pressed.
@@ -65,7 +77,7 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
   };
 
   const row = (key: string, label: ReactNode, what: string, line: { amounts: number[]; total: number }, filter: Filter, opts: { depth?: number; strong?: boolean; bar?: Side } = {}) => (
-    <tr key={key}>
+    <tr key={key} className={marked?.has(key) ? "tw:bg-accent" : undefined}>
       <th scope="row" className={cn(CELL, "tw:text-left", opts.strong ? "tw:font-semibold" : "tw:font-normal")} style={{ paddingLeft: 16 + (opts.depth ?? 0) * 24 }}>
         {label}
       </th>
@@ -80,10 +92,12 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
 
   const name = (text: ReactNode) => <span className="tw:pl-5">{text}</span>;
 
-  // In a report about one category, the rows above it hold only its money, so their lists are its rows too.
-  const above = new Set<string>();
-  const parentOf = new Map(report.out.categories.map((c) => [c.id!, c.parentId]));
-  for (let id = report.categoryId && parentOf.get(report.categoryId); id && !above.has(id); id = parentOf.get(id) ?? null) above.add(id);
+  const payees = (side: Side, list: ReportLine[], categoryId: string, depth: number): ReactNode =>
+    list.map((l) => {
+      const id = l.id ?? "none";
+      const key = categoryId === chosen ? `payee:${id}` : `${categoryId}:payee:${id}`;
+      return row(key, name(l.name), l.name, l, { categoryIds: [categoryId], payees: [{ id, name: l.name }], counted: side }, { depth, bar: side });
+    });
 
   const categories = (side: Side, parentId: string | null, depth: number): ReactNode =>
     report[side].categories
@@ -91,9 +105,11 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
       .map((c: ReportLine) => {
         const id = c.id!;
         const nested = !!c.own;
-        const shown = nested && open.has(id);
+        // Inside a category, one with nothing under it opens on its payees.
+        const opens = nested || (!!chosen && !!c.payees?.length);
+        const shown = opens && open.has(id);
         const toggle = () => setOpen((s) => new Set(s.has(id) ? [...s].filter((x) => x !== id) : [...s, id]));
-        const label = nested ? (
+        const label = opens ? (
           <button type="button" aria-expanded={shown} className="tw:m-0 tw:flex tw:cursor-pointer tw:items-center tw:gap-1 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11" onClick={toggle}>
             <Icon name={shown ? "chevronDown" : "chevronRight"} size={16} />
             {c.name}
@@ -103,12 +119,17 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
         );
         return (
           <Fragment key={id}>
-            {row(id, label, c.name, c, { categoryIds: [above.has(id) ? report.categoryId! : id], counted: side }, { depth, bar: side })}
-            {shown && categories(side, id, depth + 1)}
-            {shown && c.own!.amounts.some(Boolean) && row(`${id}:own`, name(`${c.name}, other`), `${c.name}, other`, c.own!, { categoryIds: [id], exactCategory: true, counted: side }, { depth: depth + 1, bar: side })}
+            {row(id, label, c.name, c, { categoryIds: [id], counted: side }, { depth, bar: side })}
+            {shown && nested && categories(side, id, depth + 1)}
+            {shown && nested && own(side, c, depth + 1)}
+            {shown && !nested && payees(side, c.payees!, id, depth + 1)}
           </Fragment>
         );
       });
+
+  /** A parent's own rows, as a line of their own under it. */
+  const own = (side: Side, c: ReportLine, depth: number): ReactNode =>
+    c.own?.amounts.some(Boolean) && row(`${c.id}:own`, name(`${c.name}, other`), `${c.name}, other`, c.own, { categoryIds: [c.id!], exactCategory: true, counted: side }, { depth, bar: side });
 
   const tracking = (side: Side) =>
     report[side].tracking.length > 0 && (
@@ -124,11 +145,12 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
 
   const difference = { amounts: report.in.amounts.map((v, i) => v - report.out.amounts[i]!), total: report.totals.net };
   const uncategorized = report.out.uncategorized;
+  const self = chosen ? report[inside.side].categories.find((c) => c.id === chosen) : undefined;
   return (
-    <table className="tw:w-full tw:border-separate tw:border-spacing-0" aria-label="By category">
+    <table className="tw:w-full tw:border-separate tw:border-spacing-0" aria-label={inside ? `In ${inside.name}` : "By category"}>
       <thead className={totals ? "tw:sr-only" : undefined}>
         <tr>
-          <th scope="col" className="tw:h-9 tw:border-0 tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">Category</th>
+          <th scope="col" className="tw:h-9 tw:border-0 tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">{inside?.name ?? "Category"}</th>
           {single && <th className="tw:w-1/2 tw:border-0" />}
           {columns.map((c, i) => (
             <th key={c.from} scope="col" className="tw:border-0 tw:px-2 tw:text-right tw:text-xs tw:font-semibold tw:text-muted-foreground">
@@ -140,24 +162,32 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
           </th>
         </tr>
       </thead>
-      <tbody>
-        {/* A phone shows these two as figures above the chart. */}
-        {(!totals || report.in.tracking.length > 0) && row("in", "Money in", "Money in", report.in, { counted: "in" }, { strong: true })}
-        {tracking("in")}
-        {(!totals || report.out.tracking.length > 0) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
-        {uncategorized &&
-          row(
-            "uncategorized",
-            <span className="tw:ml-5 tw:inline-block tw:rounded-md tw:border tw:border-input tw:px-2">Uncategorized</span>,
-            "Uncategorized",
-            uncategorized,
-            { categoryIds: ["uncategorized"], counted: "out" },
-            { depth: 1, bar: "out" },
-          )}
-        {categories("out", null, 1)}
-        {tracking("out")}
-        {!totals && row("difference", "Difference", "Difference", difference, { counted: "all" }, { strong: true })}
-      </tbody>
+      {chosen ? (
+        <tbody>
+          {row("total", inside.side === "out" ? "Money out" : "Money in", inside.side === "out" ? "Money out" : "Money in", report[inside.side], { counted: inside.side }, { strong: true })}
+          {below.length ? categories(inside.side, chosen, 1) : payees(inside.side, report[inside.side].payees ?? [], chosen, 1)}
+          {below.length > 0 && self && own(inside.side, self, 1)}
+        </tbody>
+      ) : (
+        <tbody>
+          {/* A phone shows these two as figures above the chart. */}
+          {(!totals || report.in.tracking.length > 0) && row("in", "Money in", "Money in", report.in, { counted: "in" }, { strong: true })}
+          {tracking("in")}
+          {(!totals || report.out.tracking.length > 0) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
+          {uncategorized &&
+            row(
+              "uncategorized",
+              <span className="tw:ml-5 tw:inline-block tw:rounded-md tw:border tw:border-input tw:px-2">Uncategorized</span>,
+              "Uncategorized",
+              uncategorized,
+              { categoryIds: ["uncategorized"], counted: "out" },
+              { depth: 1, bar: "out" },
+            )}
+          {categories("out", null, 1)}
+          {tracking("out")}
+          {!totals && row("difference", "Difference", "Difference", difference, { counted: "all" }, { strong: true })}
+        </tbody>
+      )}
     </table>
   );
 }

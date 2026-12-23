@@ -59,6 +59,7 @@ const PATHS = {
       <circle cx="9" cy="17" r="2" />
     </>
   ),
+  openLarge: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
   chevronDown: <path d="M6 9l6 6 6-6" strokeWidth={2.4} />,
   chevronRight: <path d="M9 6l6 6-6 6" strokeWidth={2.4} />,
   collapse: (
