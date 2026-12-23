@@ -164,7 +164,7 @@ describe("imports", () => {
 
   it("does not edit a reconciled transaction; it records a conflict instead", () => {
     sync(chk, [tx({ externalId: "a", date: "2026-10-01", amount: -2000, description: "HARDWARE" })]);
-    L.execute({ type: "reconcile", accountId: chk, throughDate: "2026-10-31" });
+    L.execute({ type: "reconcile", accountId: chk, throughDate: "2026-10-31", balance: -2000 });
     sync(chk, [tx({ externalId: "a", date: "2026-10-01", amount: -2100, description: "HARDWARE" })]);
     const t = live(chk)[0];
     expect(t.amount).toBe(-2000);

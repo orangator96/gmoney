@@ -186,6 +186,23 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
   return amount;
 }
 
+/**
+ * Whether a row typed by hand was there when the bank's starting balance was worked out, and so was taken into it.
+ * Whether the bank's balance then already held that purchase can't be known, so such a row can't be folded into the
+ * bank's row (useBankAmount).
+ */
+export function inStartingBalance(db: Db, row: Row): boolean {
+  const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", row.account_id);
+  // One from another app's history never counts rows typed by hand.
+  if (!sb || isFromHistory(db, sb)) return false;
+  return !!q.get(
+    db,
+    "SELECT 1 FROM events s, events r WHERE s.entity_id = ? AND s.type = 'transaction.starting_balance' AND r.entity_id = ? AND r.seq < s.seq LIMIT 1",
+    sb.id,
+    row.id,
+  );
+}
+
 /** A starting balance a history import made (history-import.ts): its batch is a `history:` one. */
 export function isFromHistory(db: Db, sb: Row): boolean {
   if (!sb.created_batch_id) return false;
