@@ -222,6 +222,17 @@ describe("item by item", () => {
   });
 });
 
+it("shows the same cents it stores for a charge over two orders", () => {
+  const { l, bank, category } = setup();
+  const [a, b] = [category("A"), category("B")];
+  const digital = (ref: string, name: string, giftCard: number) => receipt(ref, [item(name, 1000)], 0, { digital: true, giftCard, cardTotal: 1000 - giftCard });
+  importRetailOrders(l, { retailer: "amazon", orders: [digital("D01-1", "Early", 500), digital("D01-2", "Late", 499)], refunds: [] });
+  const id = bank(-1001, "2026-03-03", "AMAZON MKTPL*AB12CD34");
+  const shown = new Map(detail(l, id).byItem!.map((i) => [i.name, i.amount]));
+  byItem(l, id, (name) => (name === "Early" ? a : b));
+  expect(new Map(splits(l, id).map(([c, x]) => [c === a ? "Early" : "Late", x]))).toEqual(shown);
+});
+
 describe("undoing an import", () => {
   it("takes back the first of two receipts, and refuses one a later import built on", () => {
     const { l, bank, load } = setup();

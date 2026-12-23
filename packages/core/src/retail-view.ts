@@ -1,7 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
 import { payeeDefault } from "./categorize.ts";
-import { itemCategory, priced, shares, suggestParts, totalled } from "./retail-match.ts";
+import { itemAmounts, itemCategory, itemRows, priced, suggestParts, totalled } from "./retail-match.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
@@ -122,15 +122,13 @@ function itemShares(db: Db, charge: Row, txId: string): RetailItemShare[] | unde
   if (charge.state !== "suggested") return;
   const t = q.get(db, "SELECT amount, approved, payee_id, account_id FROM transactions WHERE id = ?", txId);
   if (!t || t.approved || isTracking(db, t.account_id) || q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", txId)) return;
-  const ids = new Set(chargeItemIds(db, charge.id));
-  const rows = ordersOfCharge(db, charge)
-    .flatMap((id) => q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", id))
-    .filter((i) => ids.has(i.id as string));
+  const ids = chargeItemIds(db, charge.id);
+  const rows = ids.length ? itemRows(db, ids) : [];
   if (rows.length < 2 || !totalled(rows)) return;
   const rules = q.all(db, "SELECT * FROM rules WHERE set_category_id IS NOT NULL ORDER BY priority DESC, created_at");
   const d = t.payee_id ? payeeDefault(db, [t.payee_id as string]) : null;
   const usual = d && categoryVisible(db, d.categoryId) ? d.categoryId : null;
-  const each = shares(rows.map((i) => i.total as number), t.amount as number);
+  const each = itemAmounts(rows, t.amount as number);
   return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules, usual) }));
 }
 

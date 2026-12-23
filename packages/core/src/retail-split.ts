@@ -1,7 +1,7 @@
 import { categoryVisible } from "./categories.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { clip, itemLabel, shares, totalled } from "./retail-match.ts";
+import { clip, itemAmounts, itemLabel, itemRows, totalled } from "./retail-match.ts";
 import { acceptCharge, chargeItemIds } from "./retail-settle.ts";
 import { CommandError, ConflictError } from "./types.ts";
 
@@ -25,10 +25,10 @@ export function fileByItem(ledger: Ledger, t: Row, chargeId: string, chargeVersi
   const given = new Map((Array.isArray(choices) ? choices : []).map((c) => [c?.itemId, c?.categoryId]));
   if (!ids.length || given.size !== ids.length || choices.length !== ids.length || !ids.every((id) => given.has(id))) throw new CommandError("Those aren't this charge's items.");
   if (![...given.values()].every((id) => typeof id === "string" && categoryVisible(db, id))) throw new CommandError("Pick a category for every item first.");
-  const rows = q.all(db, `SELECT * FROM retail_items WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`, ...ids);
+  const rows = itemRows(db, ids);
   if (!totalled(rows)) throw new CommandError("Not every item's price is known.");
 
-  const each = shares(rows.map((i) => i.total as number), t.amount);
+  const each = itemAmounts(rows, t.amount);
   const groups = new Map<string, { categoryId: string; amount: number; names: string[]; items: string[] }>();
   rows.forEach((item, n) => {
     const categoryId = given.get(item.id as string)!;

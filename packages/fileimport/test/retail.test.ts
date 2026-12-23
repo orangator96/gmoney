@@ -179,6 +179,17 @@ it("leaves nothing from an order in a debug bundle", () => {
   writeFileSync(path2, gunzipSync(makeDebugBundle(other, { seed: "test" }).bytes));
   const events = JSON.stringify(q.all(openDbRaw(path2), "SELECT data FROM events"));
   for (const secret of ["Corner Shop", "1234.5678"]) expect(events).not.toContain(secret);
+  // A store gmoney knows is kept, and nothing else about its order.
+  const costco = new Ledger(openDb(":memory:"));
+  const item = { productRef: "7000001", name: "Widget Oil", quantity: 1, amount: 1599, total: 1599 };
+  importRetailOrders(costco, { retailer: "costco", refunds: [], orders: [{ orderRef: "Wdeadbeef99", date: "2026-03-02", total: 1599, tax: 0, shipping: null, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [item], raw: [] }] });
+  costco.appendEvent("proposal.created", "proposals", "p", { retailer: "costco" });
+  const path3 = join(mkdtempSync(join(tmpdir(), "bundle-")), "bundle.db");
+  writeFileSync(path3, gunzipSync(makeDebugBundle(costco, { seed: "test" }).bytes));
+  const kept = openDbRaw(path3);
+  expect(q.all(kept, "SELECT data FROM events WHERE type = 'proposal.created'").map((e) => e.data)).toEqual(['{"retailer":"costco"}']);
+  const whole = ["retail_orders", "retail_items", "events"].map((t) => JSON.stringify(q.all(kept, `SELECT * FROM ${t}`))).join();
+  for (const secret of ["Wdeadbeef99", "7000001", "Widget"]) expect(whole).not.toContain(secret);
   for (const secret of ["0000006", "0000001", "B000000006", "B000000001", "Notebook", "Eraser", "4321", "38.11"]) expect(dump).not.toContain(secret);
 });
 

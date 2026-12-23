@@ -112,6 +112,12 @@ export function itemCategory(db: Db, retailer: string, item: Row, rules: Row[], 
 
 export const itemLabel = (item: Row) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : String(item.name));
 
+/**
+ * Each item's share of a charge, by item total. What a screen shows and what `splitByItem` stores both come from here,
+ * over rows from `itemRows`: a leftover cent goes to the earlier row, so their order must be the same.
+ */
+export const itemAmounts = (rows: Row[], amount: number) => shares(rows.map((i) => i.total as number), amount);
+
 /** Whether every item's own total is known, so the charge can be shared out item by item. */
 export const totalled = (items: Row[]) => items.length > 0 && items.every((i) => i.total != null);
 
@@ -549,7 +555,8 @@ function refunded(db: Db, orderId: string, amount: number): string[] {
   return (one.length === 1 ? one : list).map((i) => i.id as string);
 }
 
-const itemRows = (db: Db, ids: string[]) => q.all(db, `SELECT * FROM retail_items WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`, ...ids);
+/** In the order they were listed. */
+export const itemRows = (db: Db, ids: string[]) => q.all(db, `SELECT * FROM retail_items WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`, ...ids);
 
 /** What a suggestion says, to compare: the parts of a split, else its one category, else nothing. */
 const says = (parts: { categoryId: string | null; amount: number }[]) =>
