@@ -21,11 +21,15 @@ const state: State = { seq: 1, accounts: [account], closedAccounts: [], categori
 
 let role: "owner" | "view-only";
 let commands: Record<string, any>[];
+/** Every request made, with its query string. */
+let asked: string[];
+/** Raised by each rename, as the server does. */
+let versions: Record<string, number>;
 let unanswered: string[];
 
 function answer(path: string): unknown {
   if (path === "/state") return state;
-  if (path === "/payees") return PAYEES;
+  if (path === "/payees") return PAYEES.map((x) => ({ ...x, version: versions[x.id] ?? x.version }));
   if (path === "/payees/lookalikes") return [PAIR];
   if (path === "/transactions") return { rows: [tx], total: 1, approvable: 1, next: null };
   if (path === "/review") return { suggestions: [], unapproved: 1, proposals: [] };
@@ -42,12 +46,17 @@ function answer(path: string): unknown {
 beforeEach(() => {
   role = "owner";
   commands = [];
+  asked = [];
+  versions = {};
   unanswered = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
     let body = answer(path);
     if (path === "/commands") {
-      commands.push(JSON.parse(String(init!.body)));
+      const cmd = JSON.parse(String(init!.body));
+      commands.push(cmd);
+      if (cmd.type === "renamePayee") versions[cmd.id] = cmd.version + 1;
       body = { result: {}, actionId: "a", undoable: true, seq: 2 };
     }
     if (path === "/commands/batch") {
@@ -93,7 +102,7 @@ it("lists the payees by name, opens one, renames it and hides it", async () => {
   await sent({ type: "renamePayee", id: "p1", version: 1, name: "Corner Market" });
   expect(await screen.findByText("Renamed to Corner Market")).toBeTruthy();
   fireEvent.click(details().getByRole("button", { name: "Hide" }));
-  await sent({}, { type: "setPayeesHidden", payees: [{ id: "p1", version: 1 }], hidden: true });
+  await sent({}, { type: "setPayeesHidden", payees: [{ id: "p1", version: 2 }], hidden: true });
 });
 
 it("asks to merge on a rename to a name that exists, and Cancel puts the old name back", async () => {
@@ -199,4 +208,44 @@ it("goes from a row's category to that category", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Manage categories" }));
   expect(location.pathname).toBe("/settings/categories/food");
   await waitFor(() => expect(screen.getByRole("treeitem", { name: /Groceries/ }).getAttribute("aria-selected")).toBe("true"));
+});
+
+it("leaves the merge question open when Enter saves a name that exists", async () => {
+  await at("/settings/payees/p3");
+  const name = await screen.findByRole("textbox", { name: "Payee name" });
+  name.focus();
+  fireEvent.change(name, { target: { value: "Corner Grocer" } });
+  // False: the press is used up, so it can't go on to the question's Cancel.
+  expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+  expect(await screen.findByRole("dialog", { name: "Merge into Corner Grocer?" })).toBeTruthy();
+});
+
+it("hides with the new version when the click also saves a new name", async () => {
+  await at("/settings/payees/p3");
+  const name = await screen.findByRole("textbox", { name: "Payee name" });
+  fireEvent.change(name, { target: { value: "Bean Yard" } });
+  fireEvent.blur(name);
+  fireEvent.click(details().getByRole("button", { name: "Hide" }));
+  await sent({ type: "renamePayee", id: "p3", version: 1 }, { type: "setPayeesHidden", payees: [{ id: "p3", version: 2 }] });
+});
+
+it("comes back from Settings to the rows it had loaded", async () => {
+  await at("/transactions");
+  await screen.findByRole("button", { name: "Corner Grocer" });
+  fireEvent.click(screen.getByTitle(/Change the category/));
+  fireEvent.click(screen.getByRole("button", { name: "Manage categories" }));
+  await screen.findByRole("treeitem", { name: /Groceries/ });
+  asked = [];
+  history.back();
+  await waitFor(() => expect(asked.some((u) => /^\/api\/transactions\?.*through=/.test(u))).toBe(true));
+});
+
+it("doesn't suggest a hidden payee", async () => {
+  const box = await editPayee();
+  fireEvent.change(box, { target: { value: "sh" } });
+  await waitFor(() => expect(screen.queryByRole("option", { name: "Old Shop" })).toBeNull());
+  fireEvent.change(box, { target: { value: "corner" } });
+  await screen.findByRole("option", { name: "Corner Grocr" });
+  fireEvent.change(box, { target: { value: "old sh" } });
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Manage payees"]);
 });

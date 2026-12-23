@@ -47,7 +47,11 @@ export function PayeeDetails(p: {
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter") {
+          // Or the same press reaches the button that the "Merge into …?" question puts focus on.
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
         else if (e.key === "Escape") {
           cancelled.current = true;
           setName(payee.name);

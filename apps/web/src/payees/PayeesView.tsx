@@ -213,6 +213,17 @@ export function PayeesView(p: {
     await Promise.all([refresh(), p.reload().catch(() => {})]);
     return true;
   };
+  // Hide, pressed from a half-typed name, comes while the rename is on its way: it waits, and takes the new version.
+  const renaming = useRef<Promise<unknown>>(Promise.resolve());
+  const hideOpen = async (id: string, hidden: boolean) => {
+    await renaming.current;
+    try {
+      const now = (await api.payees()).find((x) => x.id === id);
+      if (now) await hide([now], hidden);
+    } catch (e) {
+      p.notify(problem(e), "error");
+    }
+  };
   const answer = (merged: boolean) => {
     if (!clash) return;
     setClash(null);
@@ -441,10 +452,14 @@ export function PayeesView(p: {
               phone={phone}
               canEdit={canEdit}
               onClose={() => show(undefined)}
-              onRename={(name) => rename(details, name)}
+              onRename={(name) => {
+                const done = rename(details, name);
+                renaming.current = done.catch(() => {});
+                return done;
+              }}
               onTransactions={() => p.onTransactions({ id: details.id, name: details.name })}
               onMerge={() => setMerging([details.id])}
-              onHide={() => hide([details], !details.hidden)}
+              onHide={() => hideOpen(details.id, !details.hidden)}
             />
           );
           return phone ? (

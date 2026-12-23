@@ -8,7 +8,9 @@
   With an `href`, `ui/button.tsx` draws an `<a>`, so hover styles use `not-disabled:`, not `enabled:`.
 - Somewhere too deep to be handed `navigate` calls `go(route)`, which writes the address and has `useRoute` read it.
 - The fragment belongs to one-time codes (`#join=`, `#reset=`): corrections keep it, and it never goes into a title or a log.
-- Search, filters, the details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
+- `/settings/payees/<id>` names the payee whose details are open (choosing another one passes `replace`), and
+  `/settings/categories/<id>` the category to show. An id that's gone shows the plain section.
+- Search, filters, the Transactions details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
   half-typed edits on the page are dropped without asking. A dialog that is open stays open over the new page.
 - Changing household, signing out and reloading after a crash go through `restartAtHome()`: an account's address belongs to one
   household, and a page that crashes must not be the one that reloads.
