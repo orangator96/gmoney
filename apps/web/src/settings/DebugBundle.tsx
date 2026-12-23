@@ -21,7 +21,7 @@ export function DebugBundle({ notify }: { notify: (t: string, k?: "trouble") => 
       hint="Names, descriptions and memos become made-up words, account numbers and bank ids are replaced, amounts are scaled and dates moved by amounts that aren't recorded anywhere, and bank credentials are left out. What links to what, how things matched and what you decided in review all stay, so a problem can be reproduced and fixed."
     >
       <Row>
-        <RowName name="Your data with everything personal scrubbed out" />
+        <RowName className="tw:max-sm:basis-full" name="Your data with everything personal scrubbed out" />
         <label className="tw:flex tw:min-h-8 tw:items-center tw:gap-2 tw:pointer-coarse:min-h-11" title="Only when a problem depends on the cents">
           <input type="checkbox" className="tw:m-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep exact amounts
         </label>

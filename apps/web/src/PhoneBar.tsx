@@ -27,7 +27,7 @@ export function PhoneBar(p: {
   useSyncExternalStore(subscribeStacks, stacksVersion);
   const next = peekStacks();
   return (
-    <div className="phone-bar tw:sticky tw:top-0 tw:z-10 tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-sidebar tw:px-1" role="banner">
+    <div className="phone-bar tw:sticky tw:top-0 tw:z-10 tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-sidebar tw:px-1 tw:max-[374px]:gap-0" role="banner">
       {p.back ? (
         <Button variant="icon" size="icon" className="tw:size-11" aria-label="Back" onClick={p.back}>
           <Icon name="back" size={20} />
@@ -49,7 +49,7 @@ export function PhoneBar(p: {
           <Icon name="undo" size={20} />
         </Button>
       )}
-      <div ref={p.actionsSlot} className="tw:flex tw:items-center tw:gap-1" />
+      <div ref={p.actionsSlot} className="tw:flex tw:items-center tw:gap-1 tw:max-[374px]:gap-0" />
       {p.open && (
         <Modal label="Menu" className="phone-menu" onClose={() => p.setOpen(false)}>
           {p.menu}

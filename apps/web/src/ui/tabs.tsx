@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { num } from "../api.ts";
 import { cn } from "./cn.ts";
 
@@ -10,8 +11,20 @@ export interface TabItem<K extends string> {
 
 /** Two to four views of the same list: a bordered strip, the chosen one filled. */
 export function Tabs<K extends string>(p: { label: string; items: TabItem<K>[]; value: K; onChange: (key: K) => void; className?: string }) {
+  // Where the strip scrolls sideways (a narrow phone), the chosen tab is kept in view. Only the strip moves, never the page.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = strip.current;
+    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !tab) return;
+    const left = tab.offsetLeft - box.offsetLeft - 4;
+    const right = tab.offsetLeft - box.offsetLeft + tab.offsetWidth + 4;
+    if (left < box.scrollLeft) box.scrollLeft = left;
+    else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+  });
   return (
     <div
+      ref={strip}
       data-slot="tabs"
       role="tablist"
       aria-label={p.label}
