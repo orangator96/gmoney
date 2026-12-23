@@ -70,7 +70,7 @@ export function named<T extends { id: string; name: string }>(list: T[], want: s
  * picks its household with a cookie, but only among the households the signed-in user is a member of; every other
  * /api route is the normal ledger API for that household's database.
  */
-export function createHouseholdApp(households: Households, secrets: Secrets, users: Users, opts: { onRaw?: (raw: unknown) => void; claim?: Claim; limits?: Limits; backups?: Backups } = {}) {
+export function createHouseholdApp(households: Households, secrets: Secrets, users: Users, opts: { onRaw?: (raw: unknown) => void; claim?: Claim; limits?: Limits; backups?: Backups; /** The category guess job's timing (tests). */ guesses?: NonNullable<Parameters<typeof createApi>[2]>["guesses"] } = {}) {
   const backups = opts.backups ?? new Backups(households, users, { dir: join(households.dataDir, "backups") });
   const claim = opts.claim ?? new Claim(users);
   const limits = opts.limits ?? createLimits();
@@ -79,7 +79,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   const apiFor = (id: string) => {
     let a = apis.get(id);
     if (!a) {
-      a = createApi(households.ledger(id), secrets, { onRaw: opts.onRaw, refreshWaiting: households.get(id).origin !== "bundle", name: () => households.get(id).name,
+      a = createApi(households.ledger(id), secrets, { onRaw: opts.onRaw, guesses: opts.guesses, refreshWaiting: households.get(id).origin !== "bundle", name: () => households.get(id).name,
         people: (userId, viewer) => {
           // A bare "user" is from before there was a sign-in, or the command line: the server owner's.
           const who = userId ?? users.owner()?.id;

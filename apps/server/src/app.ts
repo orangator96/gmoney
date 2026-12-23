@@ -533,9 +533,9 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     api,
     /** A bank is being synced or connected, or the database is being copied, so its file mustn't be replaced now. */
     busy: () => syncing.size > 0 || connecting > 0 || exporting > 0,
-    /** Closes every live stream, before this API is dropped. */
     /** Ends background work for good, before this household's database is closed or removed. */
     stopJobs: () => guesses.dispose(),
+    /** Closes every live stream, before this API is dropped. */
     async end(restored: boolean) {
       guesses.dispose();
       await Promise.all([...streams].map((close) => close(restored)));

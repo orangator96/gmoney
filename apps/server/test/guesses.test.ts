@@ -3,10 +3,13 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, writeGmoneyFile, type ImportTx } from "@gmoney/core";
+import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, type ImportTx } from "@gmoney/core";
 import { FEATURES } from "@gmoney/ai";
 import { makeDebugBundle } from "@gmoney/fileimport";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createApi } from "../src/app.ts";
+import { signedInApp } from "./helpers/auth.ts";
 
 // Switched on by the screen, which isn't built yet.
 const feature = FEATURES.find((f) => f.id === "categorize")!;
@@ -289,6 +292,23 @@ describe("guessing", () => {
     expect(row("FFF SHOP").category_id).toBe(cat("Dining Out"));
   });
 
+  it("writes nothing when Stop comes while the last check is running", async () => {
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    bring(tx("CORNER CAFE"));
+    await new Promise((r) => setTimeout(r, 40));
+    let release!: () => void;
+    held = new Promise((r) => (release = r));
+    open();
+    await new Promise((r) => setTimeout(r, 40));
+    await send("DELETE", "/ai/features/categorize/job");
+    held = null;
+    release();
+    await settle();
+    expect(row("CORNER CAFE").category_id).toBeNull();
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM ai_asked")!.n).toBe(0);
+  });
+
   it("ends on a failure, shows one line, and the end of a sync or an import tries again", async () => {
     status = 500;
     bring(tx("CORNER CAFE"));
@@ -365,13 +385,84 @@ describe("the files that leave", () => {
     F.close();
 
     const cabin = new Households(mkdtempSync(join(tmpdir(), "households-clone-")));
-    cabin.ledger("home").execute({ type: "setAiFeature", feature: "categorize", follow: true });
-    const copy = cabin.clone("home", "Clone");
-    expect(q.all(cabin.ledger(copy.id).db, "SELECT enabled FROM ai_features").every((f) => !f.enabled)).toBe(true);
-    expect(q.get(cabin.ledger(copy.id).db, "SELECT COUNT(*) AS n FROM ai_asked")!.n).toBe(0);
+    const home = cabin.ledger("home");
+    home.execute({ type: "setAiFeature", feature: "ask", providerId: "p", model: "tiny", enabled: true, providerLocation: "network" });
+    home.execute({ type: "setAiFeature", feature: "categorize", follow: true, followed: "p", enabled: true, providerLocation: "network" });
+    recordAsked(home, ["row"], { feature: "categorize", providerId: "p", model: "tiny", callId: "c" });
+    const copy = cabin.ledger(cabin.clone("home", "Clone").id);
+    expect(q.all(copy.db, "SELECT enabled FROM ai_features").map((f) => f.enabled)).toEqual([0, 0]);
+    expect(q.all(copy.db, "SELECT transaction_id FROM ai_asked")).toEqual([{ transaction_id: "row" }]);
 
     const H = new Households(mkdtempSync(join(tmpdir(), "households-guess-")));
     const opened = H.openFile(file, "Copy");
     expect(q.all(H.ledger(opened.id).db, "SELECT enabled FROM ai_features").every((f) => !f.enabled)).toBe(true);
+  });
+});
+
+describe("a household that goes away while its guesses are being made", () => {
+  /** A model on this machine that never answers, and notes when a request is given up on. */
+  const silentModel = async () => {
+    const seen = { requests: 0, dropped: 0 };
+    const server = createServer((req, res) => {
+      if (!req.url!.endsWith("/chat/completions")) return void res.end(JSON.stringify({ data: [{ id: "tiny" }] }));
+      seen.requests++;
+      res.on("close", () => seen.dropped++);
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+    return { seen, url, close: () => (server.closeAllConnections(), server.close()) };
+  };
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+
+  /** A household app where `household` is guessing and its model is still thinking. */
+  const guessingIn = async (name: "Cabin" | "home") => {
+    feature.available = true;
+    const model = await silentModel();
+    const h = signedInApp({ guesses: { delayMs: 5 } });
+    let id = "home";
+    if (name !== "home") {
+      id = h.households.create(name).id;
+      h.users.addMembership(h.owner.id, id, "owner");
+    }
+    const post = async (path: string, body: unknown) => (await h.req(path, { method: "POST", body: JSON.stringify(body), household: id })).json() as Promise<any>;
+    const saved = await post("/ai/providers", { name: "Local", adapter: "openai", baseUrl: model.url });
+    await post("/ai/features/ask", { providerId: saved.id, model: "tiny", enabled: true });
+    await post("/ai/features/categorize", { follow: true, enabled: true });
+    const made = () => {
+      const L = h.households.ledger(id);
+      const account = (L.execute({ type: "createAccount", name: "Checking" }).result as any).id;
+      L.importBatch({ source: "test:bank", accounts: [{ accountId: account, transactions: [{ externalId: "a", date: "2026-11-05", amount: -500, description: "CORNER CAFE", pending: false }] }] });
+    };
+    return { h, id, model, made };
+  };
+
+  it("gives up the request when the household is removed", async () => {
+    const { h, id, model, made } = await guessingIn("Cabin");
+    made();
+    await until(() => model.seen.requests === 1);
+    expect((await h.req(`/households/${id}`, { method: "DELETE" })).status).toBe(200);
+    await until(() => model.seen.dropped === 1);
+    expect(model.seen).toEqual({ requests: 1, dropped: 1 });
+    model.close();
+  });
+
+  it("gives up the request before a backup is restored over the household", async () => {
+    const { h, model, made } = await guessingIn("home");
+    const backup = (await (await h.req("/backups", { method: "POST", body: "{}" })).json()) as any;
+    made();
+    await until(() => model.seen.requests === 1);
+    const restore = h.backups.restore.bind(h.backups);
+    let droppedFirst = false;
+    h.backups.restore = async (...args: Parameters<typeof restore>) => {
+      await until(() => model.seen.dropped === 1);
+      droppedFirst = model.seen.dropped === 1;
+      return restore(...args);
+    };
+    expect((await h.req(`/backups/${backup.id}/restore`, { method: "POST", body: JSON.stringify({ household: "home" }) })).status).toBe(200);
+    expect(droppedFirst).toBe(true);
+    expect(model.seen.requests).toBe(1);
+    model.close();
   });
 });

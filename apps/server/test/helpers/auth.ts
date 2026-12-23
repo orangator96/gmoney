@@ -12,7 +12,7 @@ export const ORIGIN = "http://localhost";
  * A household app with an owner already signed in: the owner is made directly in Users (no HTTP), with a session
  * whose token is returned as a cookie. `req` sends it, plus the Origin a same-origin browser would.
  */
-export function signedInApp(o: { dir?: string; households?: Households; env?: Record<string, string | undefined> } = {}) {
+export function signedInApp(o: { dir?: string; households?: Households; env?: Record<string, string | undefined>; guesses?: { delayMs: number } } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "gmoney-auth-"));
   const households = o.households ?? new Households(dir);
   const users = Users.open(dir, { env: {}, channel: "dev" });
@@ -21,7 +21,7 @@ export function signedInApp(o: { dir?: string; households?: Households; env?: Re
   const token = "test-session-token-" + owner.id;
   users.createSession(token, owner.id, { remember: true, cookieSecure: false });
   const claim = new Claim(users, o.env ?? {});
-  const made = createHouseholdApp(households, secrets, users, { claim });
+  const made = createHouseholdApp(households, secrets, users, { claim, guesses: o.guesses });
   const cookie = (householdId?: string) => `${SESSION_COOKIE}=${token}${householdId ? `; ${HOUSEHOLD_COOKIE}=${householdId}` : ""}`;
   const req = (path: string, init: RequestInit & { household?: string } = {}) => {
     const { household, headers, ...rest } = init;
