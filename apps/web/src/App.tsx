@@ -520,7 +520,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
    * A pasted Costco or Sam's Club copy is one purchase that its reader has checked, so it is imported at once, with Undo.
    */
   const takeReceipt = useCallback(
-    async (file: File, store: string, unread: string) => {
+    async (file: File, store: string, what: string, unread: string) => {
       // Always an upload of its own: a preview of Amazon's pages that is open stays as it is.
       const preview = await api.uploadOrders(file);
       if (!preview) throw new Error(unread);
@@ -529,10 +529,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
       const batch = r.batchId;
       const undo = batch ? () => undoImport(batch) : undefined;
       const review = r.toReview ? ` · ${r.toReview} ${r.toReview === 1 ? "charge" : "charges"} to review` : "";
-      if (r.added) notify(`Added ${store} receipt · ${r.items} ${r.items === 1 ? "item" : "items"}${review}`, "done", undo);
-      else if (batch) notify(`Updated ${store} receipt${review}`, "done", undo);
+      if (r.added) notify(`Added ${store} ${what} · ${r.items} ${r.items === 1 ? "item" : "items"}${review}`, "done", undo);
+      else if (batch) notify(`Updated ${store} ${what}${review}`, "done", undo);
       else if (r.skipped.length) notify(r.skipped[0].reason, "trouble");
-      else notify("This receipt is already here", "info");
+      else notify(`This ${what} is already here`, "info");
       await reload();
     },
     [notify, reload, undoImport],
@@ -541,7 +541,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const takeCostco = useCallback(
     async (copy: CostcoCopy | CostcoProblem) => {
       if ("problem" in copy) return notify(copy.problem, "trouble");
-      await takeReceipt(new File([costcoCsv(copy)], PASTED_COSTCO_NAME, { type: "text/csv" }), "Costco", COSTCO_PROBLEMS.receipt);
+      await takeReceipt(new File([costcoCsv(copy)], PASTED_COSTCO_NAME, { type: "text/csv" }), "Costco", copy.order ? "order" : "receipt", COSTCO_PROBLEMS.receipt);
     },
     [notify, takeReceipt],
   );
@@ -549,7 +549,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const takeSams = useCallback(
     async (copy: SamsCopy | SamsProblem) => {
       if ("problem" in copy) return notify(copy.problem, "trouble");
-      await takeReceipt(new File([samsCsv(copy)], PASTED_SAMS_NAME, { type: "text/csv" }), "Sam's Club", SAMS_PROBLEMS.sums);
+      await takeReceipt(new File([samsCsv(copy)], PASTED_SAMS_NAME, { type: "text/csv" }), "Sam's Club", "receipt", SAMS_PROBLEMS.sums);
     },
     [notify, takeReceipt],
   );

@@ -1,9 +1,9 @@
-// Reads what the user copied of an in-warehouse Costco receipt
+// Reads what the user copied of an in-warehouse Costco receipt or a Costco.com order's page
 // (docs/specs/2026-12-23-costco-receipts). Read by shape and label, and only the fields matching needs: the member
-// number, the barcode, card digits, approval lines, names and addresses are never read. The copy never leaves the
+// number, the barcode, card digits, approval lines, names and addresses are never sent. The copy never leaves the
 // browser; `costcoCsv` writes what was read as the rows the server takes (packages/fileimport: keep the two in step).
 
-import { flatten, pasteRows } from "./pageText.ts";
+import { flatten, pasteRows, type Link } from "./pageText.ts";
 
 export interface CostcoItem {
   product: string;
@@ -15,6 +15,8 @@ export interface CostcoItem {
 }
 
 export interface CostcoCopy {
+  /** A Costco.com order's number; empty for a warehouse receipt, which the three below tell apart */
+  order: string;
   date: string;
   /** With the two below, what tells this receipt from another */
   whse: string;
@@ -25,6 +27,7 @@ export interface CostcoCopy {
   cardTotal: number;
   giftCard: number;
   tax: number;
+  shipping: number | null;
   items: CostcoItem[];
   /** What each card paid, when a receipt was paid with several; signed like a transaction */
   payments: number[];
@@ -38,8 +41,12 @@ export interface CostcoProblem {
 const NOT_ADDED = "so nothing was added";
 export const COSTCO_PROBLEMS = {
   receipt: `This receipt doesn't add up, ${NOT_ADDED}`,
+  order: `This order doesn't add up, ${NOT_ADDED}`,
   zero: `This receipt's total isn't above zero, ${NOT_ADDED}`,
-  online: `Costco.com orders aren't supported yet, ${NOT_ADDED}`,
+  noTotal: "This copy has no total. Open the order's details on Costco's page and copy it again.",
+  payment: `This kind of order isn't supported yet, ${NOT_ADDED}`,
+  plain: "Copy the page itself, not just its text, and paste it again.",
+  unreadable: "Couldn't read this page. Costco may have changed it.",
 };
 
 const AMOUNT = "\\$?\\s?(\\d[\\d,]*\\.\\d\\d)";
@@ -134,6 +141,7 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
 
   const cards = paid.filter((p) => CARD.test(p.how) && !SHOP_CARD.test(p.how) && !NOT_CARD.test(p.how) && p.amount > 0);
   return {
+    order: "",
     date: `${date[3]}-${date[1]}-${date[2]}`,
     whse,
     trm,
@@ -143,25 +151,161 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
     cardTotal: cards.reduce((s, p) => s + p.amount, 0),
     giftCard: paid.filter((p) => SHOP_CARD.test(p.how)).reduce((s, p) => s + p.amount, 0),
     tax,
+    shipping: null,
     items: list,
     payments: cards.length > 1 ? cards.map((p) => -p.amount) : [],
   };
 }
 
-// ---- what was pasted ----
+// ---- one Costco.com order's page, "Order Details" ----
+// Only the layout the spec records is read: anything else in the parts that matter is refused, never worked out.
 
-/** A Costco.com order's page isn't read yet (spec): it is only told apart, to say so. */
-function isOrderPage(html: string, plain: string): boolean {
-  const flat = html ? flatten(html) : null;
-  const all = `${flat?.text ?? ""}\n${plain}`;
-  if (!/Order Number/i.test(all)) return false;
-  return !!flat?.links.some((l) => /\.product\./i.test(l.href) && /costco\./i.test(l.href)) || (/costco/i.test(all) && /\bItem\b\s*#?\s*\d+/i.test(all) && /\bQuantity\b/i.test(all));
+const isProduct = (l: Link) => /\.product\./i.test(l.href);
+/** By the host alone: costco.com.mx and the like are other countries' sites. */
+const isCostcoCom = (href: string) => /(^|\.)costco\.com$/i.test(new URL(href, "https://www.costco.com").hostname);
+const SIGNED = "([-+−]?\\s?\\$\\s?\\d[\\d,]*\\.\\d\\d)";
+const signed = (text: string) => (/[-−]/.test(text) ? -cents(text) : cents(text));
+const MONEY = new RegExp(`^${SIGNED}$`);
+/** The one card an order may show: its network and last digits, however the lines break. */
+const ONE_CARD = /^(visa|master ?card|american express|amex|discover) ending in \d{4}$/i;
+
+/** An item's own lines, under its name: number, price, quantity and its total, with nothing between. */
+const ORDERED_ITEM = new RegExp(`^\\s*Item\\s*#?\\s*:?\\s*(\\d+)\\s*${SIGNED}\\s*Quantity\\s*:?\\s*(\\d+)\\s*Total\\s*:?\\s*${SIGNED}`, "i");
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December) \\d{1,2}";
+const STEP = "(?:Order Placed|Shipped|Delivered)";
+/** The lines a delivered order shows about its shipment, between its totals and its items. */
+const SHIPPING = new RegExp(
+  `^(?:Want to buy all of your items again\\?|Buy Items Again|Your shipment has been delivered\\. Thank you for shopping Costco\\.com|Delivered on \\d\\d/\\d\\d/\\d{4}|(?:\\d\\.? )?\\d of \\d(?: ${STEP})?(?: ${MONTH})?(?: completed)?|${STEP}|${MONTH}|completed|Tracking(?: #\\s?[A-Z0-9]+)?|#\\s?[A-Z0-9]+)$`,
+  "i",
+);
+
+interface Line {
+  text: string;
+  start: number;
 }
+const linesOf = (text: string): Line[] => [...text.matchAll(/[^\n]+/g)].map((m) => ({ text: m[0].replace(/\s+/g, " ").trim(), start: m.index })).filter((l) => l.text && l.text !== "|");
+
+/** What a label says, on its own line or the next, and the line after that; null when the line isn't the label's. */
+function labelled(lines: Line[], i: number, label: string): { value: string; next: number } | null {
+  const m = new RegExp(`^${label}(?![A-Za-z])\\s*[:#]?\\s*(.*)$`, "i").exec(lines[i]?.text ?? "");
+  if (!m) return null;
+  return m[1] ? { value: m[1], next: i + 1 } : { value: lines[i + 1]?.text ?? "", next: i + 2 };
+}
+
+/**
+ * The value on line `at`, when it has this shape and no other line with the label says anything else, readable or not;
+ * null otherwise. So the value taken is always the one whose place was checked.
+ */
+function only(lines: Line[], at: number, label: string, shape: RegExp): string | null {
+  const value = labelled(lines, at, label)?.value;
+  if (!value || !shape.test(value)) return null;
+  return lines.every((_, i) => (labelled(lines, i, label)?.value ?? value) === value) ? value : null;
+}
+
+/** Subtotal, Shipping, Tax and Total, one after the other with nothing else between. */
+function totalsAt(lines: Line[], from: number): { subtotal: number; shipping: number; tax: number; total: number; next: number } | null {
+  const amounts: number[] = [];
+  let next = from;
+  for (const label of ["Subtotal", "Shipping", "Tax", "Total"]) {
+    const found = labelled(lines, next, label);
+    if (!found || !MONEY.test(found.value)) return null;
+    amounts.push(signed(found.value));
+    next = found.next;
+  }
+  const [subtotal, shipping, tax, total] = amounts;
+  return { subtotal, shipping, tax, total, next };
+}
+
+/** Whether the payment block is one card, with nothing after it but the membership number. */
+function oneCard(lines: Line[], totals: number): boolean {
+  const from = lines.findIndex((l) => /^Payment Method\b/i.test(l.text));
+  if (from < 0 || from > totals) return false;
+  const block = lines.slice(from, totals).map((l) => l.text).join(" ");
+  const m = /^Payment Method\s*:?\s*(.*?)(?: Membership Number\s*:?(?: \d+)?)?$/i.exec(block);
+  return !!m && ONE_CARD.test(m[1].trim());
+}
+
+function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
+  // Everything above the order's number is menus.
+  const all = linesOf(text);
+  const first = all.findIndex((l) => /^Order Number\b/i.test(l.text));
+  if (first < 0) return fail("unreadable");
+  const lines = all.slice(first);
+  // The order's date is the line so labelled, just under its number: the page's other dates say when things moved.
+  const dated = lines.findIndex((_, i) => labelled(lines, i, "Order Date"));
+  const order = only(lines, 0, "Order Number", /^\d{6,20}$/);
+  const written = dated >= 1 && dated <= 3 ? only(lines, dated, "Order Date", /^\d{1,2}\/\d{1,2}\/\d{4}$/) : null;
+  if (!order || !written) return fail("unreadable");
+  const [month, dayOfMonth, year] = written.split("/");
+
+  const at = lines.findIndex((_, i) => labelled(lines, i, "Subtotal"));
+  // Items have a "Total" line each, so a copy without the order's summary has no total at all.
+  if (at < 0) return fail("noTotal");
+  const sum = totalsAt(lines, at);
+  if (!sum || !oneCard(lines, at)) return fail("payment");
+
+  // The items follow the order's totals.
+  const after = lines[sum.next]?.start ?? text.length;
+  const products = links.filter((l) => l.start >= after && isProduct(l));
+  // Another country's site would give another money.
+  if (products.some((l) => !isCostcoCom(l.href))) return fail("payment");
+  const items: CostcoItem[] = [];
+  let added = true;
+  let lastItemEnd = 0;
+  let firstItem: number | null = null;
+  products.forEach((l, i) => {
+    const end = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
+    const m = ORDERED_ITEM.exec(text.slice(l.end, end));
+    // The name and number are repeated below each item, with no price of their own.
+    if (!m) return;
+    firstItem ??= l.start;
+    lastItemEnd = l.end + m[0].length;
+    const quantity = Number(m[3]);
+    const total = signed(m[4]);
+    if (signed(m[2]) * quantity !== total) added = false;
+    items.push({ product: m[1], name: l.text, quantity, price: total, taxed: false });
+  });
+  if (firstItem === null) return fail("unreadable");
+  // Money off, wherever it stands in the order, is a layout nobody has seen.
+  if (/shop ?card|[-−]\s?\$\s?\d/i.test(text.slice(lines[0].start, lastItemEnd))) return fail("payment");
+  // Anything but the shipment's progress above the items may be money nobody has seen, such as a Shop Card.
+  if (linesOf(text.slice(after, firstItem)).some((l) => !SHIPPING.test(l.text))) return fail("payment");
+  // An item whose lines weren't understood would be left out without a word.
+  const read = new Set(items.map((i) => i.product));
+  if ([...text.slice(after).matchAll(/\bItem\b\s*#?\s*:?\s*(\d+)/g)].some((m) => !read.has(m[1]))) return fail("unreadable");
+  const { subtotal, shipping, tax, total } = sum;
+  if (total <= 0) return fail("zero");
+  if (!added || items.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + shipping + tax !== total) return fail("order");
+  return {
+    order,
+    date: `${year}-${month.padStart(2, "0")}-${dayOfMonth.padStart(2, "0")}`,
+    whse: "",
+    trm: "",
+    trn: "",
+    subtotal,
+    total,
+    cardTotal: total,
+    giftCard: 0,
+    tax,
+    shipping,
+    items,
+    payments: [],
+  };
+}
+
+// ---- what was pasted ----
 
 /** What was on the clipboard, if it is one of Costco's; null when it isn't. */
 export function readCostcoPage(html: string, plain: string): CostcoCopy | CostcoProblem | null {
-  if (isOrderPage(html, plain)) return fail("online");
-  const copy = plain || (html ? flatten(html).text : "");
+  const flat = html ? flatten(html) : null;
+  const text = flat?.text ?? "";
+  const all = `${text}\n${plain}`;
+  const online = /Order Number/i.test(all) && (!!flat?.links.some((l) => isProduct(l) && /costco\./i.test(l.href)) || (/costco/i.test(all) && /\bItem\b\s*#?\s*\d+/i.test(all) && /\bQuantity\b/i.test(all)));
+  if (online) {
+    if (!flat?.links.some(isProduct)) return fail("plain");
+    return readOrder(flat.text, flat.links);
+  }
+  const copy = plain || text;
   if (!/^\s*SUBTOTAL\s+\$?\d/im.test(copy) || !/\b(Whse|Trm|Trn)\s*:?\s*\d/i.test(copy)) return null;
   return readReceipt(copy);
 }
@@ -173,8 +317,8 @@ const decimal = (value: number | null) => (value === null ? "" : (value / 100).t
 export function costcoCsv(c: CostcoCopy): string {
   return pasteRows("costco", [
     {
-      gmoneypaste: "order", date: c.date, whse: c.whse, trm: c.trm, trn: c.trn, subtotal: decimal(c.subtotal), cardtotal: decimal(c.cardTotal),
-      total: decimal(c.total), giftcard: decimal(c.giftCard), tax: decimal(c.tax),
+      gmoneypaste: "order", order: c.order, date: c.date, whse: c.whse, trm: c.trm, trn: c.trn, subtotal: decimal(c.subtotal), cardtotal: c.order ? "" : decimal(c.cardTotal),
+      total: decimal(c.total), giftcard: c.order ? "" : decimal(c.giftCard), tax: decimal(c.tax), shipping: decimal(c.shipping),
     },
     ...c.items.map((i) => ({ gmoneypaste: "item", product: i.product, name: i.name, quantity: String(i.quantity), price: decimal(i.price), taxed: i.taxed ? "1" : "" })),
     ...c.payments.map((amount) => ({ gmoneypaste: "entry", amount: decimal(amount) })),
