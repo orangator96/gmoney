@@ -278,7 +278,11 @@ function checkRecords(db: Db, events: { data: any }[]) {
   for (const { data } of events) {
     const u = data?.undo;
     if (u?.table === "transactions") ids.add(u.id);
-    if (u?.table === "imported_records") for (const id of [u.before?.transaction_id, u.row?.transaction_id, data.after?.transaction_id]) if (id) ids.add(id);
+    if (u?.table === "imported_records") {
+      // The row the record is on now too: a move's own change to a record doesn't name it, and it may be on another since.
+      const now = q.get(db, "SELECT transaction_id FROM imported_records WHERE id = ?", u.id)?.transaction_id;
+      for (const id of [now, u.before?.transaction_id, u.row?.transaction_id, data.after?.transaction_id]) if (id) ids.add(id as string);
+    }
   }
   for (const id of ids) {
     const apart = q.get(db, "SELECT 1 FROM imported_records r JOIN transactions t ON t.id = r.transaction_id WHERE t.id = ? AND r.account_id != t.account_id", id);

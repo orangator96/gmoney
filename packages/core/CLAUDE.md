@@ -72,6 +72,8 @@ interface change.
 - **A move is never redone,** and no action is redone on a row that is in another account than when it first ran. A redo
   replays writes without a command's checks. `checkRedo`, `checkUndoMove` and `checkTransfers` (`undo.ts`) refuse before
   or instead of writing; the starting balances of both accounts are recomputed after an undone move (`commands.ts`).
+  Only a different amount is written then (`amountOnly`): a date moved for a row typed since would make the undo of an
+  older action find the balance changed. So the balance can stay dated after that row until the next full recompute.
 - Any undo also refuses to leave a record on a row of another account (`checkRecords`), and closes a transfer question
   it left between two rows of one account.
 - A closed account is refused as the source too, not only as the destination: the move couldn't be undone.

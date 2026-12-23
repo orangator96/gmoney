@@ -559,22 +559,27 @@ describe("undo and redo", () => {
     expect(() => undo(actionId)).toThrow(/has this transaction again/);
   });
 
-  /** A file row the bank also reported, then split off again. */
-  const unmatched = () => {
-    file(from, [["2026-12-03", -900, "CAFE", "f1"]]);
-    sync(from, [["2026-12-03", -900, "CAFE", "s1"]]);
-    const x = only(from).id;
-    const u = run({ type: "unmatch", recordId: records(x).find((r) => r.source === "simplefin:x")!.id as string });
-    return { x, u };
-  };
-
   it("doesn't undo an older unmatch once the row it was split off has moved", () => {
-    const { x, u } = unmatched();
-    // The split-off record names X, so X stays put; the other way of getting there is a move made before the unmatch.
-    q.run(L.db, "UPDATE transactions SET account_id = ? WHERE id = ?", to, x);
-    q.run(L.db, "UPDATE imported_records SET account_id = ? WHERE transaction_id = ?", to, x);
+    file(from, [["2026-12-03", -900, "CAFE", "f1"]]);
+    const x = only(from).id;
+    const { actionId } = move([x]);
+    sync(to, [["2026-12-03", -900, "CAFE", "s1"]]);
+    const u = run({ type: "unmatch", recordId: records(x).find((r) => r.source === "simplefin:x")!.id as string });
+    // The sync's record is its own row now, so the move can be taken back; the unmatch then would reach across it.
+    undo(actionId);
     expect(() => undo(u.actionId)).toThrow(/moved to another account/);
-    expect(rows(from)).toHaveLength(1);
+    expect([balance(from), balance(to)]).toEqual([-900, -900]);
+  });
+
+  it("doesn't undo a move once one of the row's records has been split off in the new account", () => {
+    file(from, [["2026-12-03", -900, "CAFE", "f1"]]);
+    file(from, [["2026-12-03", -900, "CAFE", "c1"]], { format: "csv" });
+    const x = only(from).id;
+    const { actionId } = move([x]);
+    run({ type: "unmatch", recordId: records(x).find((r) => r.source === fileSource("csv", to))!.id as string });
+    const before = [balance(from), balance(to)];
+    expect(() => undo(actionId)).toThrow(/moved to another account/);
+    expect([balance(from), balance(to)]).toEqual(before);
   });
 
   it("closes a transfer question an undone move leaves inside one account", () => {
