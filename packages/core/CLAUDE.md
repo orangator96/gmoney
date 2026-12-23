@@ -134,11 +134,17 @@ interface change.
   an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
-- A file may date a charge when it was bought and a bank when it posted. A posted row joins another source's row of the
-  same amount by its purchase day (`purchaseDayMatch`): the pending copy's date (from the event log if the id was kept)
-  or a stated day. With none known it only asks (`askAcrossSources`, also for a row that just posted).
-- An automatic match ends dated the day it posted, whichever source came first. Stage B must not stop at another
-  source's row the batch already matched, or a real purchase is lost.
+- A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
+  same date, then by purchase day (`purchaseDayMatch`), then on a date only near (`findCandidates`). A purchase day is a
+  pending copy's date (from the event log if the id was kept) or a stated day, and counts only when it is at least two
+  days before the posting. With none known it only asks (`askAcrossSources`, also for a row that just posted).
+- A purchase fit is *blocked* when another row of the batch is dated like that transaction, and *taken* when this source
+  already has a row on it that fits it less well (`takenFit`). Neither is matched: a new row asks about it.
+- A purchase-day match ends dated the day it posted, whichever source came first. A plain date match within 3 days still
+  takes the later import's date. Stage B must not stop at another source's row the batch already matched, or a real
+  purchase is lost.
+- A date that moves across the start of the bank's coverage (`starting_balance_from`) means the starting balance is
+  worked out again (`staleBalance`), not adjusted by a difference.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)

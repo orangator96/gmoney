@@ -55,7 +55,6 @@ describe("engine against the corpus", () => {
   }
 
   describe("with files dated by the day of purchase beside the bank", () => {
-    // The score reads only bank rows, so a row only a file made shows in the count.
     // The score counts only bank records as a purchase's own, so a row only a file made shows in the count.
     const count = (r: Awaited<ReturnType<typeof replay>>) => r.ledger.db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE deleted = 0 AND is_starting_balance = 0").get() as { n: number };
     const clean = (r: Awaited<ReturnType<typeof replay>>) => {
