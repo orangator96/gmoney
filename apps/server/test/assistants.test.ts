@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Households } from "@gmoney/core";
+import { Households, Users } from "@gmoney/core";
 import { toolSpecs } from "@gmoney/mcp";
 import { mcpEnabled } from "../src/auth/assistants.ts";
 import { createLimits } from "../src/auth/ratelimit.ts";
@@ -19,8 +19,9 @@ const newDir = () => {
   return d;
 };
 
-/** A signed-in owner, and /mcp on the same users database, as the server mounts it. `restart` is a fresh process on the same folder. */
-function setup(dir = newDir()) {
+/** A signed-in owner, and /mcp on the same users database, as the server mounts it. */
+function setup() {
+  const dir = newDir();
   const h = signedInApp({ dir });
   const limits = createLimits();
   const root = new Hono();
@@ -38,11 +39,12 @@ function setup(dir = newDir()) {
   return { ...h, token, mcp, get, put, logged };
 }
 
-/** The same data folder after a restart: the owner and their choice are already there. */
+/** The same data folder after a restart: users.db is closed and read from disk again. `h.users` is unusable afterwards. */
 function restart(h: ReturnType<typeof setup>) {
+  h.users.db.close();
   const households = new Households(h.dir);
   const root = new Hono();
-  root.route("/mcp", mcpRoute(households, h.users, createLimits()));
+  root.route("/mcp", mcpRoute(households, Users.open(h.dir, { env: {}, channel: "dev" }), createLimits()));
   return () =>
     root.request("http://localhost/mcp", {
       method: "POST",
