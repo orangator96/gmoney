@@ -351,6 +351,10 @@ export type HistoryBody =
   | { kind: "reconciled" }
   | { kind: "split_off" }
   | { kind: "import_undone" }
+  /** Came from another app's history (history-import.ts). */
+  | { kind: "history_added"; sourceLabel: string; startedBy?: string }
+  /** A row gmoney already had, filled in from another app's history: what it took. */
+  | { kind: "history_matched"; sourceLabel: string; fields: ("payee" | "category" | "split" | "memo" | "approved")[] }
   | { kind: "cleared_set"; cleared: boolean }
   | { kind: "manual_edited"; changes: { field: "date" | "amount"; before: unknown; after: unknown }[] }
   | { kind: "deleted" };
@@ -385,3 +389,73 @@ export const PROPOSAL_LIMITS = {
   patternMax: 100,
   payeeMax: 100,
 } as const;
+
+/** Another app's full history of some accounts (history-import.ts). Amounts are whole cents, dates YYYY-MM-DD. */
+export interface HistoryInput {
+  /** which app, e.g. "ynab": names the record sources, the batch and the category setting */
+  origin: string;
+  label?: string;
+  startedBy?: string;
+  /** rows gmoney's bank history doesn't have: left out, or added to To review */
+  leftovers: "leave" | "review";
+  accounts: HistoryAccount[];
+}
+
+export interface HistoryAccount {
+  /** null: an account not made yet (planHistory only) */
+  accountId: string | null;
+  startingBalance?: { date: string; amount: number };
+  /** in the file's order, which numbers rows that look the same */
+  rows: HistoryRow[];
+}
+
+/** The source's category as written, and the gmoney category it stands for. */
+export interface HistoryCategory {
+  text: string;
+  id: string | null;
+}
+
+export interface HistorySplit {
+  amount: number;
+  memo: string | null;
+  category?: HistoryCategory;
+  /** set for a transfer part, as `HistoryRow.transferTo` */
+  transferTo?: number | null;
+}
+
+export interface HistoryRow {
+  date: string;
+  amount: number;
+  payee: string;
+  memo: string | null;
+  cleared: "uncleared" | "cleared" | "reconciled";
+  category?: HistoryCategory;
+  splits?: HistorySplit[];
+  /** A transfer: the index of the other account in `accounts`, or null when it isn't being imported. Left out otherwise. */
+  transferTo?: number | null;
+  raw: unknown;
+}
+
+export interface HistoryPlanAccount {
+  older: number;
+  matched: number;
+  /** already imported from this source; never touched again */
+  known: number;
+  /** changed in the source since an earlier import, with no bank record: added beside the old one with a question */
+  changed: number;
+  /** what the bank's history doesn't have, whether or not it gets added */
+  leftovers: { date: string; payee: string; amount: number }[];
+}
+
+export interface HistoryPlan {
+  accounts: HistoryPlanAccount[];
+}
+
+export interface HistoryResult extends HistoryPlan {
+  batchId: string;
+  /** transactions added (a split with a transfer part adds more than one) */
+  added: number;
+  /** transfer sides written without their other side; they count as uncategorized until linked */
+  unpairedTransfers: number;
+  summary: ImportSummary;
+}
