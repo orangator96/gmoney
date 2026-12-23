@@ -65,6 +65,8 @@ let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
 let reconcile: unknown;
+/** The action id each command was sent with. */
+let actions: unknown[];
 /** Every request made, with its query string. */
 let asked: string[];
 
@@ -116,10 +118,14 @@ beforeEach(() => {
   complaints = [];
   asked = [];
   commands = [];
+  actions = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
-    if (path === "/commands") commands.push(JSON.parse(String(init!.body)));
+    if (path === "/commands") {
+      commands.push(JSON.parse(String(init!.body)));
+      actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
+    }
     const body = path === "/commands" ? { result: rows[0] } : answer(path);
     if (body === undefined) unanswered.push(url);
     if (body === null) return new Response(null, { status: 204 });
@@ -452,6 +458,15 @@ describe("main screens", () => {
     expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*show=review/));
   });
 
+  it("offers no Reconcile to someone who can only view", async () => {
+    role = "view-only";
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: false, through: null, difference: 1 } })] };
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
+  });
+
   it("opens an account's page from the sidebar", async () => {
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));
@@ -493,6 +508,18 @@ describe("main screens", () => {
     fireEvent.click(panel.getByRole("button", { name: "Compare the two" }));
     expect(panel.getByText("From the bank: FUEL STOP 0042")).toBeTruthy();
     expect(panel.getByText("Typed by hand")).toBeTruthy();
+  });
+
+  it("marks cleared the rows the bank's total already holds, as one action", async () => {
+    const waiting = [{ ...line("h1", -450, "Kiosk"), cleared: "uncleared" }, { ...line("h2", -300, "Stand"), version: 4, cleared: "uncleared" }];
+    const panel = await openReconcile({ agrees: false, through: null, difference: 0 }, { waiting });
+    expect(await panel.findByRole("heading", { name: "Not marked cleared" })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Mark cleared" }));
+    await waitFor(() => expect(commands).toEqual([
+      { type: "setCleared", id: "h1", version: 1, cleared: "cleared" },
+      { type: "setCleared", id: "h2", version: 4, cleared: "cleared" },
+    ]));
+    expect(new Set(actions).size).toBe(1);
   });
 
   it("collapses the sidebar to a rail that still navigates", async () => {

@@ -218,7 +218,7 @@ const READ_TOOLS: readonly ToolDef[] = [
   tool({
     name: "get_bank_balance",
     title: "Bank-reported balance",
-    description: "The balance the bank last reported for each account (or one), when, and, where gmoney doesn't agree with it, how its posted total differs. Only the latest is returned.",
+    description: "The balance the bank last reported for each account (or one), when, whether gmoney agrees with it and, where it doesn't, how far its posted total is from it. A difference of 0 with agrees false means rows the balance already holds aren't marked cleared. Only the latest is returned.",
     shares: `account names, the bank's last reported balance and when, and the difference from gmoney's total; ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates"],
     inputSchema: { accountId: z.string().optional() },

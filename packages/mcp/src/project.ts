@@ -122,6 +122,7 @@ export function projectBank(a: Record<string, any>) {
     asOf: hasBank ? ((a.bank_balance_date as string | null) ?? null) : null,
     ledgerPosted: a.posted_balance as number,
     difference: (a.bank_check as { difference: number } | null)?.difference ?? null,
+    agrees: (a.bank_check as { agrees: boolean } | null)?.agrees ?? null,
     historyStored: false,
   };
 }
