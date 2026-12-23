@@ -24,8 +24,9 @@ export function resting(db: Db, t: Row): Record<string, unknown> {
       return e.type.startsWith("transaction.") ? data.answered : true;
     })
     .at(-1)?.type;
-  // A category or split the user gave while a pair was suggested answers it too.
-  if ((last === "transfer.expected" || last === "transfer.before_history") && t.category_source === "user") return { transfer_state: "declined" };
+  // A category or split the user gave, or a guess they approved, while a pair was suggested answers it too.
+  const theirs = t.category_source === "user" || (!!t.approved && !!t.category_id);
+  if ((last === "transfer.expected" || last === "transfer.before_history") && theirs) return { transfer_state: "declined" };
   if (last === "transfer.expected") return { transfer_state: "expected" };
   if (last === "transfer.before_history") {
     return { transfer_state: "before_history", category_id: null, category_source: null, category_confidence: null };

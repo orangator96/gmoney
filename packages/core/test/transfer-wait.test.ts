@@ -194,6 +194,16 @@ describe("what the user says about a waiting row", () => {
       expect(cardPayment().transfer_state).toBe("declined");
     });
 
+    it("never takes off a category the user approved", () => {
+      said();
+      pairUp();
+      const category = L.listCategories()[0].id;
+      L.execute({ type: "createRule", pattern: "PAYMENT THANK YOU", categoryId: category } as any);
+      L.execute({ type: "approve", id: cardPayment().id, version: cardPayment().version });
+      L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+      expect(cardPayment()).toMatchObject({ transfer_state: "declined", category_id: category, approved: true });
+    });
+
     it("is kept when the import that suggested a pair is undone", () => {
       said();
       L.execute({ type: "undoBatch", batchId: pairUp().batchId });
