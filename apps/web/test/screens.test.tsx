@@ -1314,6 +1314,16 @@ describe("the list of imported orders", () => {
     expect(screen.getByTitle("Joint Checking ...5678").textContent).toBe("Joint Checking ...5678");
   });
 
+  it("gives up the order number column before the items in a narrow compact list, keeping the link", async () => {
+    const resize = windowWidth(1440);
+    localStorage.setItem("gmoney.transactions.density", "compact");
+    await openOrders();
+    expect(screen.getByRole("button", { name: "Filter by order" })).toBeTruthy();
+    await resize(1100);
+    expect(screen.queryByRole("button", { name: "Filter by order" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Order 112-2" }).getAttribute("href")).toBe("https://example.test/112-2");
+  });
+
   for (const width of [390, 1440]) {
     it(`offers the closest match at ${width}px, and attaches it or turns it down`, async () => {
       windowWidth(width);

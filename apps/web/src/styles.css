@@ -145,6 +145,8 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .toast.error { background: var(--neg); }
 .toast.trouble { background: var(--neg); }
 .toast { display: flex; align-items: center; gap: 14px; z-index: 110; }
+/* The bulk bar sits at the bottom of the list, where the toast would cover its buttons. */
+body:has(.bulk-bar) .toast { bottom: 80px; }
 /* Gold on the dark toast; the error toasts are red, so the button goes cream there. */
 .toast .toast-undo { background: none; border: 0; padding: 2px 4px; font: inherit; font-weight: 700; color: #e3b341; cursor: pointer; border-radius: 4px; }
 .toast .toast-undo:hover { text-decoration: underline; }
