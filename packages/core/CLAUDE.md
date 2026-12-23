@@ -231,6 +231,18 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Transfers waiting for their other side** (`transfer-wait.ts`, `transfer-search.ts`)
+- `WAITING_STATES` are `awaiting` (gmoney's), `expected` and `before_history` (the user's word, never replaced by anything
+  gmoney works out). Test for waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`.
+- `BEFORE_HISTORY` is the rule for "older than history". The automatic case is worked out on each read and never stored
+  (the row stays `awaiting`; `TransactionView.transfer_state` says `before_history`). Anything that counts waiting,
+  uncategorized or spending has to use it.
+- Every place that drops a question or a link puts the row back with `resting` (`transfers.ts`), which keeps what
+  the user said. Don't write `awaiting` directly.
+- A row that is `before_history` by the user's word gets no category guess. Money sent to a person (Venmo, Zelle) is
+  never marked automatically.
+- `linkTransfer` takes only equal and opposite amounts. `transferCandidates` also lists near ones; they can't be linked.
+
 **Backups** (`backups.ts`, `docs/specs/2026-12-22-backups-and-downloads`)
 - Each database is copied by `copyDatabase` on its own connection holding a read snapshot, so writes made meanwhile don't
   restart it. Don't copy through a household's live connection, which may be closed under it.

@@ -7,6 +7,8 @@ import { historyAccounts, importHistory, planHistory } from "./history-import.ts
 import { subscribeRetailMatch } from "./retail-match.ts";
 import { rowOrder, transactionOrder, type TransactionOrder } from "./retail-view.ts";
 import { linkTransfer } from "./transfers.ts";
+import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
+import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { applyCommand } from "./commands.ts";
 import { payeeDefaults, reguessWaiting } from "./categorize.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
@@ -589,6 +591,11 @@ export class Ledger {
     return out;
   }
 
+  /** Rows that could be the other side of a transfer (transfer-search.ts). Read only. */
+  transferCandidates(id: string, search: TransferSearch) {
+    return transferCandidates(this.db, id, search);
+  }
+
   /** What each way of guessing would pick for the row now (compare-guesses.ts). Read only. */
   compareGuesses(id: string): WayResult[] | undefined {
     return compareGuesses(this, id);
@@ -622,7 +629,7 @@ export class Ledger {
       suggestions: open(""),
       transfersToConfirm: open("transfer"),
       possibleDuplicates: open("duplicate"),
-      awaitingTransfers: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.transfer_state = 'awaiting'"),
+      awaitingTransfers: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND ${STILL_WAITING}`),
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
@@ -650,7 +657,7 @@ export class Ledger {
       withRows ? q.all(this.db, `${TX_SELECT} WHERE t.deleted = 0 AND ${where} ORDER BY t.date DESC`).map((r) => decorate(this, r)) : [];
     return {
       suggestions,
-      awaitingTransfers: pick("t.transfer_state = 'awaiting'"),
+      awaitingTransfers: pick(STILL_WAITING),
       changedByBank: pick("t.changed_by_bank = 1"),
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
@@ -740,8 +747,11 @@ function parseJson(s: unknown): unknown | null {
   }
 }
 
+/** Waiting for its other side, and not one gmoney counts as older than history (transfer-wait.ts). */
+const STILL_WAITING = `t.transfer_state IN ${WAITING_SQL} AND NOT ${BEFORE_HISTORY}`;
+
 export const TX_SELECT = `SELECT t.*, p.name AS payee, c.name AS category, a.name AS account,
-    (a.on_budget = 0) AS tracking, ${TO_REVIEW} AS to_review
+    (a.on_budget = 0) AS tracking, ${TO_REVIEW} AS to_review, ${BEFORE_HISTORY} AS before_history
   FROM transactions t
   LEFT JOIN payees p ON p.id = t.payee_id
   LEFT JOIN categories c ON c.id = t.category_id
@@ -789,8 +799,10 @@ function decorate(ledger: Ledger, t: Row): TransactionView {
   // A guess from the source's own category says where it came from, for the mark's tooltip.
   const hint = t.category_source === "imported" ? importedHint(ledger.db, t.id) : null;
   const hintLabel = hint ? importLabel(ledger.db, hint.key) : null;
+  const { before_history, ...row } = t;
   return {
-    ...(t as TransactionView),
+    ...(row as TransactionView),
+    transfer_state: before_history ? "before_history" : t.transfer_state,
     pending: !!t.pending,
     approved: !!t.approved,
     transfer_like: !!t.transfer_like,

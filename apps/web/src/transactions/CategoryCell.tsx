@@ -46,10 +46,12 @@ export function CategoryCell(p: {
       </span>
     );
   const cat = p.categories.find((c) => c.id === t.category_id);
+  // A transfer older than history needs no category, though one can still be given.
+  const none = t.transfer_state === "before_history" ? "Transfer" : "Uncategorized";
   if (!canEdit) {
     if (t.tracking) return null;
     if (t.splits.length) return <span className={TEXT}>Split into {t.splits.length} · {splitNames(t, p.categories)}</span>;
-    return <span className={cn(TEXT, !cat && "tw:text-muted-foreground")}>{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>;
+    return <span className={cn(TEXT, !cat && "tw:text-muted-foreground")}>{cat ? shortCategoryLabel(cat) : none}</span>;
   }
   // While a transfer or duplicate question is open under the row, the category can't be edited.
   if (p.suggestion) return t.tracking || !cat ? null : <span className={cn(TEXT, "tw:text-muted-foreground")}>{shortCategoryLabel(cat)}</span>;
@@ -78,13 +80,13 @@ export function CategoryCell(p: {
       <button
         type="button"
         data-picker-toggle
-        className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
+        className={cn(CONTROL, guessed ? GUESS : cat || none === "Transfer" ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
         onClick={() => p.onPicking(!p.picking)}
         title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
       >
         {guessed && <SourceMark source={markOf(t, p.orderGuess)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">
-          {cat ? shortCategoryLabel(cat) : "Uncategorized"}
+          {cat ? shortCategoryLabel(cat) : none}
           {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}
         </span>
       </button>

@@ -21,6 +21,7 @@ import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
 import { blocked, canCategorize, needsApprove, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
+import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
 import { useCanEdit } from "../access.ts";
 import { TransactionDetail } from "./TransactionDetail.tsx";
@@ -108,6 +109,7 @@ export function TransactionsView(p: {
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
   const [picking, setPicking] = useState<string | null>(null);
   const [splitting, setSplitting] = useState<string | null>(null);
+  const [finding, setFinding] = useState<Tx | null>(null);
   // The details panel follows the cursor row; a click on a row only moves the cursor, D or the row's button opens it.
   const [detailOpen, setDetailOpen] = useState(false);
   const [bulkPicking, setBulkPicking] = useState(false);
@@ -391,6 +393,7 @@ export function TransactionsView(p: {
     check: toggleCheck,
     picking: (id, on) => setPicking(on ? id : null),
     split: (id) => setSplitting(splitting === id ? null : id),
+    find: (t) => setFinding(t),
     details: (id) => {
       if (detailOpen && cursor === id) setDetailOpen(false);
       else {
@@ -409,6 +412,7 @@ export function TransactionsView(p: {
       check: (id) => act.current.check(id),
       picking: (id, on) => act.current.picking(id, on),
       split: (id) => act.current.split(id),
+      find: (t) => act.current.find(t),
       details: (id) => act.current.details(id),
       pick: (t, id, o, create) => act.current.pick(t, id, o, create),
       skip: (t, next) => act.current.skip(t, next),
@@ -653,6 +657,7 @@ export function TransactionsView(p: {
       )}
 
       {canEdit && <RuleIdeas ideas={glenRules} run={p.run} />}
+      {finding && <FindTransfer t={finding} accounts={[...p.accounts, ...(p.closedAccounts ?? [])]} run={p.run} onClose={() => setFinding(null)} />}
 
       <div className={`tx-body ${docked ? "with-panel" : ""}`}>
       <div className="tx-main">

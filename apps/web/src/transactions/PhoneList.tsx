@@ -77,7 +77,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
   const { questions, decision } = rowAsks({ ...p, canEdit });
   const open = () => h.details(t.id);
   // A category that is only text or a plain button starts level with the payee; a guess or an empty one has its border there.
-  const boxed = canEdit && !t.transfer_peer_id && !t.is_starting_balance && !p.suggestion && !t.splits.length && (!t.category_id || (!!t.category_source && t.category_source !== "user" && t.category_source !== "system"));
+  const boxed = canEdit && !t.transfer_peer_id && !t.is_starting_balance && !p.suggestion && !t.splits.length && ((!t.category_id && t.transfer_state !== "before_history") || (!!t.category_source && t.category_source !== "user" && t.category_source !== "system"));
   return (
     <div data-row={t.id} className={cn("tw:border-b tw:border-border", decision && "tw:bg-warning-soft", t.pending && "tw:text-muted-foreground")}>
       <div className="tw:flex tw:min-h-16 tw:items-stretch tw:pr-4 tw:pl-1" onClick={open}>

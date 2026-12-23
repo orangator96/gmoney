@@ -1,5 +1,6 @@
 import { q, type Db } from "./db.ts";
 import { CommandError, type TransactionQuery } from "./types.ts";
+import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { TRACKING, transactionWhere } from "./txquery.ts";
 
 export type SummaryGroupBy = "category" | "payee" | "account" | "month";
@@ -29,7 +30,7 @@ export interface Summary {
 export function summarize(db: Db, query: TransactionQuery, opts: { groupBy?: SummaryGroupBy; includeTransfers?: boolean } = {}): Summary {
   const w = transactionWhere(query);
   const named = !!query.accountId || !!query.accountIds?.length;
-  const extra = ["t.is_starting_balance = 0", ...(opts.includeTransfers ? [] : ["t.transfer_peer_id IS NULL"]), ...(named ? [] : [`NOT ${TRACKING}`])];
+  const extra = ["t.is_starting_balance = 0", ...(opts.includeTransfers ? [] : ["t.transfer_peer_id IS NULL", `NOT ${BEFORE_HISTORY}`]), ...(named ? [] : [`NOT ${TRACKING}`])];
   const sql = w.sql ? `${w.sql} AND ${extra.join(" AND ")}` : `WHERE ${extra.join(" AND ")}`;
   const rows = q.all(
     db,

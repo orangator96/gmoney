@@ -1,3 +1,4 @@
+import { isWaiting } from "./transfer-wait.ts";
 import { categoryVisible, readyToAssignId } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -390,7 +391,7 @@ export function settleRetail(ledger: Ledger, txId: string, what: RetailDecision)
     if (!c) continue;
     const t = q.get(db, "SELECT category_id, transfer_peer_id, transfer_state FROM transactions WHERE id = ?", txId)!;
     // A transfer is no purchase; and what another accepted charge already paid can't be paid twice.
-    if (t.transfer_peer_id || t.transfer_state === "awaiting" || t.transfer_state === "suggested" || rivals(db, c).some((r) => r.state === "accepted")) {
+    if (t.transfer_peer_id || isWaiting(t.transfer_state) || t.transfer_state === "suggested" || rivals(db, c).some((r) => r.state === "accepted")) {
       releaseCharge(ledger, c);
       continue;
     }

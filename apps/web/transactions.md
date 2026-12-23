@@ -43,6 +43,8 @@
 - Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and
   Split closes them to show the editor under the row. What goes under a row comes from `rowAsks` (`RowQuestions.tsx`) in both, so a new
   question reaches both.
+- **Find it** (`FindTransfer.tsx`) opens from a waiting row's line through `h.find`; the view holds which row. It shows the
+  server's candidates and links only those with no difference.
 - A row is one `<tbody>`: the row, then a `<tr>` for each kind of line under it. The virtualizer measures the whole `<tbody>`, and a row's
   height estimate in `useRowWindow` is for a row with no line. While a transfer or duplicate question is open, the category is plain text.
 - The `?` and Escape keys ask `Shortcuts` through a ref: an open popover closes itself on Escape, so nothing behind it may act on that key.

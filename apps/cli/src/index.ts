@@ -283,7 +283,7 @@ async function main() {
           payee: (t.payee ?? "").slice(0, 26),
           category: t.transfer_peer_id ? `Transfer: ${t.transfer_account}` : t.splits.length ? "Split" : t.category ?? "",
           amount: money(t.amount),
-          status: [t.pending ? "pending" : "", t.approved ? "" : "new", t.changed_by_bank ? "changed" : "", t.transfer_state === "awaiting" ? "transfer?" : "", t.transfer_state === "suggested" ? "pair?" : ""].filter(Boolean).join(" "),
+          status: [t.pending ? "pending" : "", t.approved ? "" : "new", t.changed_by_bank ? "changed" : "", t.transfer_state === "awaiting" || t.transfer_state === "expected" ? "transfer?" : "", t.transfer_state === "before_history" ? "transfer" : "", t.transfer_state === "suggested" ? "pair?" : ""].filter(Boolean).join(" "),
         })),
       );
       return;

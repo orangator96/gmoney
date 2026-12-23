@@ -168,7 +168,7 @@ export interface Tx {
   changed_by_bank: boolean;
   needs_review: string | null;
   bank_conflict: Record<string, unknown> | null;
-  transfer_state: "none" | "awaiting" | "suggested" | "linked" | "declined";
+  transfer_state: "none" | "awaiting" | "expected" | "before_history" | "suggested" | "linked" | "declined";
   transfer_peer_id: string | null;
   transfer_account: string | null;
   user_touched: boolean;
@@ -237,6 +237,8 @@ export type HistoryBody =
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }
+  | { kind: "transfer_expected" }
+  | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
   | { kind: "split_off" }
   | { kind: "import_undone" }
@@ -944,6 +946,19 @@ export interface ReconcileReport {
   causes: ReconcileCause[];
 }
 
+/** A row that could be the other side of a transfer. Only one with `difference` 0 can be linked. */
+export interface TransferCandidate {
+  id: string;
+  version: number;
+  accountId: string;
+  account: string;
+  date: string;
+  amount: number;
+  description: string;
+  difference: number;
+  reasons: string[];
+}
+
 export const api = {
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
   backups: () => call<Backups>("/backups"),
@@ -989,6 +1004,10 @@ export const api = {
   accountDetail: (id: string) => call<AccountDetail>(`/accounts/${encodeURIComponent(id)}/detail`),
   /** The row, what each source downloaded for it, and its history. 404 when the row doesn't exist. */
   transactionDetail: (id: string) => call<TransactionDetail>(`/transactions/${encodeURIComponent(id)}/detail`),
+  transferCandidates: (id: string, search: { days: number; within: number; accountId?: string }) => {
+    const qs = new URLSearchParams({ days: String(search.days), within: String(search.within), ...(search.accountId ? { account: search.accountId } : {}) });
+    return call<{ candidates: TransferCandidate[] }>(`/transactions/${encodeURIComponent(id)}/transfer-candidates?${qs}`);
+  },
   /** What each way of guessing would pick for one row (the details panel's "Compare guesses"). */
   transactionGuesses: (id: string) => call<{ guesses: WayResult[] }>(`/transactions/${encodeURIComponent(id)}/guesses`),
   /** The options of one column's filter with counts, within everything else in the query. */

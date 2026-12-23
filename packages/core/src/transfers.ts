@@ -2,12 +2,39 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { releaseTransaction } from "./retail-settle.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
 import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
 import type { ImportSummary } from "./types.ts";
-import { eventStands } from "./undo.ts";
+import { eventStands, standingEvents } from "./undo.ts";
 
 /** The event that adds a row as the other side of a transfer the user marked (commands.ts, markTransfer). */
 export const TRANSFER_SIDE_ADDED = "transaction.transfer_side_added";
+
+/**
+ * What a row goes back to when a question or a link about it falls away, as a patch: what the user last said about its
+ * wait, if they haven't since unlinked it, chosen a category or split, or called it no transfer; else gmoney's own
+ * reading. A row the user marked "before history" comes back with no category, as when they marked it: a guess may have
+ * reached it while it was suggested.
+ */
+export function resting(db: Db, t: Row): Record<string, unknown> {
+  const last = standingEvents(db, t.id, ["transfer.expected", "transfer.before_history", "transfer.declined", "transfer.unlinked", "transaction.categorized", "transaction.split"])
+    .filter((e) => {
+      const data = JSON.parse(String(e.data ?? "{}"));
+      if (e.type === "transfer.unlinked") return data.by_user;
+      return e.type.startsWith("transaction.") ? data.answered : true;
+    })
+    .at(-1)?.type;
+  // A category or split the user gave while a pair was suggested answers it too. So does a guess they approved on a
+  // "before history" row: marking took its category off and none can be guessed since, so it arrived with the pair. A row
+  // waiting for another account may have had an approved category all along.
+  const theirs = t.category_source === "user" || (last === "transfer.before_history" && !!t.approved && !!t.category_id);
+  if ((last === "transfer.expected" || last === "transfer.before_history") && theirs) return { transfer_state: "declined" };
+  if (last === "transfer.expected") return { transfer_state: "expected" };
+  if (last === "transfer.before_history") {
+    return { transfer_state: "before_history", category_id: null, category_source: null, category_confidence: null };
+  }
+  return { transfer_state: t.transfer_like ? "awaiting" : "none" };
+}
 
 /** Link two transactions as the two sides of one transfer. Transfers carry no category. */
 export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
@@ -23,17 +50,17 @@ export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
 /** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
 export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable<string>, summary: ImportSummary) {
   const db = ledger.db;
-  const waiting = q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND transfer_state = 'awaiting'").map((r) => r.id as string);
+  const waiting = q.all(db, `SELECT id FROM transactions WHERE deleted = 0 AND transfer_state IN ${WAITING_SQL}`).map((r) => r.id as string);
   const ids = [...new Set([...touched, ...waiting])];
   for (const id of ids) {
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-    if (!t || t.deleted || t.transfer_peer_id || !["none", "awaiting"].includes(t.transfer_state)) continue;
+    if (!t || t.deleted || t.transfer_peer_id || (t.transfer_state !== "none" && !isWaiting(t.transfer_state))) continue;
     if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) continue;
     const cands = q.all(
       db,
       `SELECT t.*, a.last4 AS acct_last4, a.name AS acct_name FROM transactions t JOIN accounts a ON a.id = t.account_id
        WHERE t.deleted = 0 AND t.is_starting_balance = 0 AND t.account_id != ? AND t.amount = ? AND t.transfer_peer_id IS NULL
-         AND t.transfer_state IN ('none', 'awaiting') AND t.date BETWEEN ? AND ?`,
+         AND (t.transfer_state = 'none' OR t.transfer_state IN ${WAITING_SQL}) AND t.date BETWEEN ? AND ?`,
       t.account_id,
       -t.amount,
       shift(t.date, -MATCH.transferWindow),
@@ -130,14 +157,14 @@ export function retireLinks(ledger: Ledger, id: string) {
   // Find the other side from both ends: an undo may already have cleared this row's own link
   // (when the link was made in the same batch) while a kept, user-edited row still points here.
   for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
-    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, ...resting(db, peer) }, "transfer.unlinked");
   }
   if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
   for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
     ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
     const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
     if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
-      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+      ledger.updateRow("transactions", other.id, resting(db, other), "transfer.state_reset");
     }
   }
 }

@@ -170,6 +170,16 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 2. Pending rows are matched to their posted versions even when the amount or description changes (tips, holds).
 3. Transfers are paired across accounts by amount and timing, helped by learned patterns; uncertain pairs and possible
    duplicates go to review rather than being merged.
+   **Finding the other side** (`FindMatch.dc.html`, Dec 2026): a row still waiting has "Find it", which lists likely
+   other sides with reasons and lets the search widen. Only equal and opposite amounts link; a near amount (a wire fee)
+   is shown with its difference and can't be linked, unlike the board, because a transfer is a whole transaction on each
+   side (see "Loans and mortgages"; splitting the fee off is in the backlog). The user can also say the other account
+   isn't in gmoney yet, the other side is older than its history, or it isn't a transfer.
+   **Older than history:** a waiting row dated more than the pairing window before the first row of every account it
+   could pair with (a card's payment: bank accounts; a bank's card payment: cards; otherwise any other; starting
+   balances don't count) is a transfer with no category and isn't waiting. It is worked out on each read, so older
+   history, an undone import or a changed account can't leave it stale, and it still pairs if that history arrives.
+   Money sent to a person (Venmo, Zelle) reads like a transfer but is often spending, so it is never marked on its own.
    When gmoney doesn't see a transfer (a bare company name with no transfer wording), the user marks it: the category picker
    ends with "Transfer to/from <account>" for every other open account (`markTransfer`, Dec 2026). It links the
    unlinked row there with the equal and opposite amount, closest in date within the transfer window; without one it

@@ -7,6 +7,7 @@
  *
  * Imports Ledger as a type only; importer.ts never imports this file.
  */
+import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { reguessWaiting } from "./categorize.ts";
@@ -576,7 +577,7 @@ function fill(w: Writer, s: Sorted, index: number, txId: string, row: HistoryRow
     Object.assign(patch, { category_id: single.id, category_source: "user", category_confidence: null });
   }
   // As choosing a category by hand does: a row waiting for its other side turns out not to be a transfer.
-  if (patch.category_source && row.transferTo === undefined && t.transfer_state === "awaiting") patch.transfer_state = "declined";
+  if (patch.category_source && row.transferTo === undefined && isWaiting(t.transfer_state)) patch.transfer_state = "declined";
   // Only what really changes.
   for (const k of Object.keys(patch)) if ((patch[k] ?? null) === (t[k] ?? null)) delete patch[k];
 
@@ -613,7 +614,7 @@ function knownSides(w: Writer, s: Sorted, index: number, row: HistoryRow, finger
   const rows = q.all(
     db,
     `SELECT DISTINCT t.id, t.date, t.amount FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
-      WHERE r.source = ? AND r.fingerprint = ? AND t.deleted = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state IN ('none', 'awaiting')
+      WHERE r.source = ? AND r.fingerprint = ? AND t.deleted = 0 AND t.transfer_peer_id IS NULL AND (t.transfer_state = 'none' OR t.transfer_state IN ${WAITING_SQL})
         AND t.transfer_like = 1 AND t.user_touched = 0 AND t.category_id IS NULL`,
     s.source,
     fingerprint,
