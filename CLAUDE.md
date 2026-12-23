@@ -72,7 +72,7 @@ fails a change that skips this.
 | How a module behaves, its interface or a trap | the module's `CLAUDE.md` |
 | A design decision, and why; an idea turned down, and why | `docs/DESIGN.md` ("Why it's built this way", "Decided against") |
 | How we work | `docs/agents/`, or this file if every task needs it |
-| What people see or run | `README.md` |
+| What people see or run | `README.md`; where a feature is or how to use it, also `packages/mcp/src/help.ts` |
 
 ## Where to look
 

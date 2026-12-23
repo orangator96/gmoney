@@ -2,6 +2,7 @@ import { CommandError, normalizeTransactionQuery, scopeAtLeast, type ProposalIte
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
+import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
 export interface HouseholdInfo {
   id: string;
@@ -87,6 +88,19 @@ const accountsRaw = (ctx: ToolContext) => ctx.ledger.listAccounts() as Record<st
 const NEVER = "never account numbers, last four digits, bank ids or connection secrets";
 
 const READ_TOOLS: readonly ToolDef[] = [
+  tool({
+    name: "app_help",
+    title: "How to use gmoney",
+    description:
+      "How to do something in gmoney, or where something is: returns one short help topic. Use it for every how-to or where-is question, and for whether gmoney can do something (topic not-available lists what it can't yet). export-and-backups covers exporting and downloading data.",
+    shares: "gmoney's own help text; nothing of yours",
+    dataClasses: [],
+    inputSchema: { topic: z.enum(HELP_TOPIC_IDS as [string, ...string[]]) },
+    handler: (_ctx, { topic }) => {
+      const t = HELP_TOPICS[topic as keyof typeof HELP_TOPICS];
+      return { title: t.title, help: t.text.join("\n") };
+    },
+  }),
   tool({
     name: "list_households",
     title: "List households",
