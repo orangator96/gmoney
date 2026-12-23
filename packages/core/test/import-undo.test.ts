@@ -220,6 +220,17 @@ describe("undoing a bank or file import", () => {
     expect(L.db.prepare("SELECT 1 FROM payee_aliases WHERE split_at IS NOT NULL").get()).toBeTruthy();
   });
 
+  it.each([
+    ["a payee", "00012345 SPRINGFIELD IL", "Corner Market", "00012345 SPRINGFIELD IL"],
+    ["an ATM withdrawal", "WITHDRAWAL 0042 MAIN ST ATM", "ATM Withdrawal", "MAIN ST 0042"],
+  ])("doesn't name a row from a bank record that was undone: %s", (_, description, payee, again) => {
+    const bank = L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [{ externalId: "p", date: "2026-12-01", amount: -1500, description, pending: false, raw: { payee } }] }] }).batchId;
+    undo(bank);
+    imp("file:csv:b", [["p", "2026-12-01", -1500, again]]);
+    L.refreshWaiting();
+    expect(rest().map((t) => t.payee)).not.toContain(payee);
+  });
+
   it("says a row brought back was downloaded, with the payee it has now", () => {
     const f = file();
     undo(f);
