@@ -146,6 +146,11 @@ describe("a Costco.com order", () => {
       "<div>Visa ending 4321</div><div>$38.00</div>",
       "<div>Visa</div><div>ending in 4321</div><div>Exp 01/28</div><div>$38.00</div>",
       "<div>Shop Cards</div><div>-$5.00</div>",
+      "<div>Visa ending in 4321</div><div>Total charged</div><div>$38.00</div>",
+      "<div>Visa ending in 4321</div><div>Total charged: $38.00</div>",
+      "<div>Visa ending in 4321</div><div>Saved card</div><div>$38.00</div>",
+      "<div>Visa</div><div>Freedom ending 4321</div><div>$38.00</div>",
+      "<div>Shop Cards</div><div>Total applied</div><div>-$20.00</div><div>Visa ending in 4321</div>",
       "<div>Shop Cards</div><div>ending in 9999</div><div>-$20.00</div><div>Visa ending in 4321</div>",
     ])
       expect(readCostcoPage(page(LINES, more), ""), more).toEqual({ problem: COSTCO_PROBLEMS.payment });
@@ -161,6 +166,13 @@ describe("a Costco.com order", () => {
     expect(readCostcoPage(above, "")).toHaveProperty("date", "2026-12-18");
     for (const unlabelled of ["December 18, 2026", "Arriving January 3, 2027 - January 5, 2027", "Get it by 1/5/2027"])
       expect(readCostcoPage(page().replace("Order Placed December 18, 2026", unlabelled), ""), unlabelled).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+  });
+
+  it("isn't misled by other days worded like an order's", () => {
+    for (const other of ["Pick up your order on January 5, 2027", "Expect your order on January 5, 2027", "Reorder on January 5, 2027", "Return Order Date 1/5/2027"])
+      expect(readCostcoPage(page().replace("<div>Order Placed", `<div>${other}</div><div>Order Placed`), ""), other).toHaveProperty("date", "2026-12-18");
+    const two = page().replace("<div>Order Placed", "<div>Order Date 1/5/2027</div><div>Order Placed");
+    expect(readCostcoPage(two, "")).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
   });
 
   it("reads a card named above the items or the totals", () => {

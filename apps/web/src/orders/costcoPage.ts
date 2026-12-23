@@ -175,14 +175,19 @@ function isoDate(written: string): string {
  * A page shows other days too (arrival, pickup), and no list of their wordings would be complete, so none is guessed.
  */
 function orderDate(around: string): string | null {
-  const label = "(?:Order(?:ed)? +(?:Placed|Date|on)|Placed +on|Date +Ordered)(?: +on)?";
-  const written = new RegExp(`${label}\\s*:?\\s*(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? +)?(${DATE})`, "i").exec(around)?.[1];
-  return written ? isoDate(written) : null;
+  // Each label starts its line: "Reorder on" or "Pick up your order on" says nothing about when it was placed.
+  const label = "^[^\\S\\n]*(?:(?:Order(?:ed)? +(?:Placed|Date)|Ordered|Placed)(?: +on)?|Date +Ordered)\\b";
+  const written = around.matchAll(new RegExp(`${label}\\s*:?\\s*(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? +)?(${DATE})`, "gim"));
+  const all = new Set([...written].map((m) => isoDate(m[1])));
+  return all.size === 1 ? [...all][0] : null;
 }
 
 /** An amount on one line, and the few short lines that may stand between it and the name of what paid it. */
 const INLINE = "([-+−]?[^\\S\\n]?\\$[^\\S\\n]?\\d[\\d,]*\\.\\d\\d)";
-const BETWEEN = "[^$\\n]{0,40}?(?:\\n(?![^\\n]*(?:total|tax|shipping|deliver|saved|free|item|quantity))[^$\\n]{0,40}?){0,4}?";
+// What ends the search: a line that is nothing but the summary's or an item's own label. A looser word would hide the
+// amount under it ("Total charged", "Saved card").
+const ENDS = "(?:(?:Subtotal|Shipping(?: & Handling)?|Tax|(?:Order )?Total|Item \\d+|Quantity \\d+)[^\\S\\n]*:?[^\\S\\n]*(?:\\n|$)|[^\\n]*\\bfree (?:delivery|shipping)\\b)";
+const BETWEEN = `[^$\\n]{0,40}?(?:\\n(?!${ENDS})[^$\\n]{0,40}?){0,4}?`;
 /** Ways of paying that are refused however they appear, and words that only count with an amount (menus use them). */
 const OTHER_WAY = /\b(shop ?card|gift ?card|costco cash|pay ?pal|store credit|affirm)\b/i;
 const OTHER_PAID = new RegExp(`\\b(?:rewards?|shop ?cards|gift ?cards)\\b${BETWEEN}${INLINE}`, "i");
