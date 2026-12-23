@@ -168,7 +168,14 @@ function ordersPage(page: Flat): PasteResult {
     if (!date) return void skipped.push({ order, reason: "Couldn't read the order's date" });
 
     // The deliveries: each starts at its heading, and what is above the first belongs to none.
-    const heads = [...block.matchAll(STATUS), ...[...block.matchAll(AFTERWARDS)].filter((h) => isHeading(headings, start + h.index))]
+    // Without a heading element, "Refund issued" still starts a delivery when the one above has ended with its tracking
+    // link and more products follow. After a cancelled one there is no telling, so its items stay left out.
+    const tracked = (h: number) => {
+      const above = [...block.matchAll(STATUS)].filter((s) => s.index < h).at(-1);
+      const from = start + (above?.index ?? 0);
+      return mine.some((l) => /[?&]shipmentId=/i.test(l.href) && l.start >= from && l.start < start + h) && mine.some((l) => product(l.href) && l.start > start + h);
+    };
+    const heads = [...block.matchAll(STATUS), ...[...block.matchAll(AFTERWARDS)].filter((h) => isHeading(headings, start + h.index) || tracked(h.index))]
       .filter((h, i, all) => all.findIndex((x) => x.index === h.index) === i && !links.some((l) => product(l.href) && within(l, start + h.index)))
       .sort((a, b) => a.index - b.index);
     const first = start + (heads[0]?.index ?? block.length);
@@ -239,7 +246,7 @@ function orderPage(page: Flat): PasteResult {
   let sum = items.reduce((s, i) => s + (i.price ?? Number.NaN), 0);
   // With one item, a subtotal that is a whole multiple of its price says how many were bought. Not when another price
   // stands among the items: that may be an item this couldn't see.
-  const among = (products[0]?.start ?? 0) < from ? text.slice(0, from) : text.slice(grand.index + grand[0].length);
+  const among = (products[0]?.start ?? 0) < from ? text.slice(0, from).replace(new RegExp(`^Order Total:?\\s*${MONEY}`, "gim"), "") : text.slice(grand.index + grand[0].length);
   const alone = (among.match(new RegExp(MONEY, "g"))?.length ?? 0) === 1;
   if (alone && items.length === 1 && subtotal !== undefined && items[0].price && sum !== subtotal && subtotal % items[0].price === 0) {
     quantities[0] = subtotal / items[0].price;

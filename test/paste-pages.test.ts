@@ -186,6 +186,17 @@ describe("the second look", () => {
     expect(of(refunded.replace(/h4/g, "div"), cancelled)).toEqual([["Cat litter", "Ab1"]]);
   });
 
+  it("starts a refunded delivery without a heading element after a tracked one", () => {
+    const plain = (status: string, items: string, shipment: string) => delivery(status, items, shipment).replace(/h4/g, "div");
+    const html = header("111-0000001-0000001", "December 9, 2026", "$5.00") + plain("Delivered", item("B000000001", "Cat litter"), "Cd2") + plain("Refund issued", item("B000000002", "Gel pen"), "Ab1");
+    expect(read(html).orders[0].items.map((i) => i.shipment)).toEqual(["Cd2", "Ab1"]);
+  });
+
+  it("still works out a quantity when the order's total stands above the item", () => {
+    const page = read(invoice("<div>Order Total: $30.00</div>" + litter, lines));
+    expect(page.orders[0].items.map((i) => [i.quantity, i.price])).toEqual([[3, 3000]]);
+  });
+
   it("stops at a suggestions heading that is a link", () => {
     const html = header("111-0000001-0000001", "December 9, 2026", "$5.00") + delivery("Delivered", item("B000000001", "Cat litter")) + `<h2>${a("/gp/yourstore", "Recommended for you")}</h2>${item("B000000009", "Scoop")}`;
     expect(read(html).orders[0].items.map((i) => i.name)).toEqual(["Cat litter"]);

@@ -23,5 +23,8 @@ screens are merged.
 - [x] The screens on the `AmazonPaste` board, with the Needs prices tab.
 
 ## Later
+- [ ] Returned, refunded and replaced deliveries on the Orders page were written without a real copy of one. Check how
+      Amazon marks their headings: one after a cancelled delivery, without a heading element, is read as part of it, so
+      its items are left out.
 - [ ] Digital orders from their own tab, once someone has checked what a copy of it holds.
 - [ ] Reading an order's page saved as a PDF, if pasting turns out not to be enough.
