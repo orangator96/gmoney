@@ -323,8 +323,8 @@ this section, the differences get settled before the engine is built.
 ### Reconciling
 
 One click when gmoney's balance agrees with the bank's. When it doesn't, a helper finds the cause: rows that changed or
-disappeared, missing days, duplicates. That needs a per-account history of the bank's reported balances, which isn't
-stored yet.
+disappeared, missing days, duplicates. That needs a per-account history of the bank's reported balances (`bank_balances`; what was
+kept starts when it was added, so an older break can't be dated).
 
 ## Security and privacy
 

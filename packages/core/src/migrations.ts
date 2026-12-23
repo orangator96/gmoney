@@ -676,4 +676,22 @@ CREATE TABLE retail_entries (
 );
 CREATE INDEX idx_retail_entries_order ON retail_entries(retailer, order_ref);`,
   },
+  {
+    version: 25,
+    // Every balance the bank has reported, for finding when an account went off (docs/specs/2026-12-23-reconcile). Only
+    // the latest was kept until now, so that is all there is to start from.
+    sql: `CREATE TABLE bank_balances (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  date TEXT, -- NULL when the bank or file didn't date it: it stands as the latest, but says nothing about a day
+  balance INTEGER NOT NULL,
+  reported_at TEXT NOT NULL,
+  batch_id TEXT REFERENCES import_batches(id)
+);
+CREATE INDEX idx_bank_balances_account ON bank_balances(account_id, date, reported_at);
+-- No batch, so nothing undoes it, and older than any report that follows.
+INSERT INTO bank_balances (id, account_id, date, balance, reported_at)
+  SELECT lower(hex(randomblob(16))), id, bank_balance_date, bank_balance, '1970-01-01T00:00:00.000Z'
+    FROM accounts WHERE bank_balance IS NOT NULL;`,
+  },
 ];

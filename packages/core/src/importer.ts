@@ -10,6 +10,7 @@ import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
@@ -102,6 +103,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
         if (acct.window) cleanupPending(ctx, acct.accountId, acct.window);
         if (acct.balance != null) {
           q.run(ledger.db, "UPDATE accounts SET bank_balance = ?, bank_balance_date = ? WHERE id = ?", acct.balance, acct.balanceDate ?? null, acct.accountId);
+          recordBankBalance(ledger, batchId, acct.accountId, acct.balanceDate ?? null, acct.balance);
           // A balance that arrives with no rows for an account that already has history may belong
           // to a different moment than those transactions, so it isn't used to set the starting point.
           const hasHistory = !!q.get(ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? LIMIT 1", acct.accountId);

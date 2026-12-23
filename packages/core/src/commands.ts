@@ -681,6 +681,7 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
   const txs = q.all(db, "SELECT id, deleted FROM transactions WHERE account_id = ?", a.id);
   for (const t of txs) ledger.deleteRow("transactions", t.id, "transaction.deleted_with_account");
   for (const p of q.all(db, "SELECT id FROM import_profiles WHERE account_id = ?", a.id)) ledger.deleteRow("import_profiles", p.id, "import_profile.deleted_with_account");
+  for (const b of q.all(db, "SELECT id FROM bank_balances WHERE account_id = ?", a.id)) ledger.deleteRow("bank_balances", b.id, "bank_balance.deleted_with_account");
   for (const l of links) ledger.deleteRow("source_accounts", l.external_account_id, "source_account.unlinked", { pk: "external_account_id" });
   ledger.deleteRow("accounts", a.id, "account.deleted", { extra: { transactions: txs.filter((t) => !t.deleted).length } });
   return { deleted: true, transactions: txs.filter((t) => !t.deleted).length, wasLinked: links.length > 0 };

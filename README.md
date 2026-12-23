@@ -547,7 +547,7 @@ Under **Settings → Backups and data**, everyone in a household can download it
 |---|---|---|
 | gmoney file (`.gmoney`) | The household's whole database: every bank record as received, rules, history. No bank links, saved AI models or AI call log, and every AI feature off. It is an ordinary SQLite database | Owners, signed in (never an API token) |
 | CSV | Transactions of all accounts, or one. The Transactions screen's download button gives exactly the rows its list shows | Every role; also a read token |
-| JSON | Accounts, categories, payees, rules and transactions | Every role; also a read token |
+| JSON | Accounts, the bank's balances by day, categories, payees, rules and transactions | Every role; also a read token |
 
 To open a gmoney file, use **Settings → Households → Open a file** (up to 500 MB). It becomes a new household of yours and
 never replaces one. It has no bank links, and connecting a bank in it makes new accounts, as in a clone without connections.
