@@ -1,19 +1,24 @@
-// Order history from a store, as files the user exports (docs/specs/2026-12-16-retail-orders). Amazon is the only
-// store so far. The parser reports what one file says; joining files and earlier imports is the importer's job.
-import type { RetailItem, RetailOrder, RetailRefund } from "@gmoney/core";
+// Order history from a store, as files the user exports (docs/specs/2026-12-16-retail-orders), and as the rows the
+// browser reads from pasted pages (docs/specs/2026-12-23-paste-store-orders). Amazon is the only store so far. The
+// parser reports what one file says; joining files and earlier imports is the importer's job.
+import type { RetailEntry, RetailItem, RetailOrder, RetailRefund } from "@gmoney/core";
 import { parseCsvRows } from "./csv.ts";
 import { decodeText, parseAmount, parseDateAs, sha } from "./values.ts";
 import { looksLikeZip, readZip } from "./zip.ts";
 
-export type { RetailItem, RetailOrder, RetailRefund };
+export type { RetailEntry, RetailItem, RetailOrder, RetailRefund };
 
 /** What one file says, in the core's order types (`@gmoney/core`, retail-orders.ts). */
 export interface RetailFile {
   retailer: "amazon";
-  /** Which export it is. `amazon-zip` also covers one CSV taken out of the zip. */
-  source: "extension-orders" | "extension-items" | "amazon-zip";
+  /** Which export it is, or `paste`. `amazon-zip` also covers one CSV taken out of the zip. */
+  source: "extension-orders" | "extension-items" | "amazon-zip" | "paste";
   orders: RetailOrder[];
   refunds: RetailRefund[];
+  /** Payments and refunds a pasted list of payments showed */
+  entries: RetailEntry[];
+  /** Whole Foods orders a pasted page held, which can't be read */
+  wholeFoods: number;
   /** Orders listed as digital (the zip's own list), which may include ones not in `orders` */
   digitalRefs: string[];
   /** What was left out. `row` counts records of that file (the header is 1); an order with an unreadable row is left out whole. */
@@ -25,12 +30,19 @@ export interface RetailOptions {
   timeZone: string;
 }
 
-type Kind = "extension-orders" | "extension-items" | "zip-orders" | "zip-refunds" | "zip-digital";
+type Kind = "extension-orders" | "extension-items" | "zip-orders" | "zip-refunds" | "zip-digital" | "paste";
 
 /** Headers are compared without case, spaces or punctuation. */
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+// The one CSV a preview of pasted pages sends (the browser writes it; keep the two in step). `gmoneypaste` says what a
+// row is: `order` (one page's header for an order), `item` (its `page` says which), `entry` (one line of the list of
+// payments) or `skipped` (something a page held that wasn't read; `reason` "wholefoods" is counted apart). Money is
+// decimal, days are YYYY-MM-DD, and a blank cell means the page didn't say.
+const PASTE_COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
+
 const SIGNATURES: [Kind, string[]][] = [
+  ["paste", PASTE_COLUMNS],
   ["extension-items", ["orderid", "orderdate", "quantity", "description", "unitprice", "totalprice", "asin"]],
   ["extension-orders", ["orderid", "to", "date", "total", "shipping", "gift", "tax", "refund", "payments"]],
   // Every column that money, quantities, gift cards or shipments come from: without one, amounts would be wrong.
@@ -223,6 +235,61 @@ function extensionItems(table: Table, out: RetailFile) {
   out.orders.push(...[...orders.values()].filter((o) => !short.has(o.orderRef)));
 }
 
+const ORDER_COLUMNS = ["order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled"];
+const ITEM_COLUMNS = ["order", "product", "name", "quantity", "price", "shipment"];
+
+function pasted(table: Table, out: RetailFile) {
+  const count = counter(MAX_ORDER_ROWS);
+  const orders = new Map<string, RetailOrder>();
+  const bad = new Set<string>();
+  const wholeFoods = new Set<string>();
+  const day = (text: string, what: string) => required(parseDateAs(text, "YMD"), what);
+  for (const { row, get, kept } of table.rows) {
+    const what = get("gmoneypaste");
+    const ref = get("order");
+    const page = `${get("page")}|${ref}`;
+    try {
+      if (what === "skipped") {
+        if (get("reason") === "wholefoods") wholeFoods.add(ref || String(row));
+        else if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row, reason: `${get("reason").slice(0, 200)}${ref ? ` (order ${ref.slice(0, 40)})` : ""}` });
+        continue;
+      }
+      required(ref || null, "order number");
+      count(ref);
+      if (what === "order") {
+        const order = emptyOrder(ref, day(get("date"), "order date"));
+        order.cardTotal = optional(get("cardtotal"), "card total");
+        order.total = optional(get("total"), "total");
+        order.giftCard = optional(get("giftcard"), "gift card amount");
+        order.tax = optional(get("tax"), "tax");
+        order.shipping = optional(get("shipping"), "shipping");
+        order.cancelled = get("cancelled") === "1";
+        order.digital = /^D\d\d-/i.test(ref);
+        order.raw.push(kept(ORDER_COLUMNS));
+        orders.set(page, order);
+      } else if (what === "item") {
+        const order = required(orders.get(page), "order of an item");
+        const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
+        const name = required(get("name") || null, "item name");
+        const item: RetailItem = { ...(get("product") ? { productRef: get("product") } : {}), name, quantity, amount: optional(get("price"), "price"), total: null, ...(get("shipment") ? { shipmentRef: get("shipment") } : {}) };
+        order.items.push(item);
+        order.raw.push(kept(ITEM_COLUMNS));
+      } else if (what === "entry") {
+        const amount = required(money(get("amount")) || null, "amount");
+        const paidWith = required(get("paidwith") === "card" ? "card" : get("paidwith") === "giftcard" ? "gift_card" : null, "way of paying");
+        out.entries.push({ orderRef: ref, date: day(get("date"), "payment date"), amount, paidWith });
+      } else throw new Unreadable("Couldn't read the row");
+    } catch (e) {
+      if (!(e instanceof Unreadable)) throw e;
+      if (what !== "entry") bad.add(page);
+      if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row, reason: ref ? `${e.message} (order ${ref.slice(0, 40)})` : e.message });
+    }
+  }
+  // An order with an item that can't be read is left out whole: its prices would not add up.
+  out.orders.push(...[...orders].filter(([page]) => !bad.has(page)).map(([, o]) => o));
+  out.wholeFoods = wholeFoods.size;
+}
+
 function dayIn(timeZone: string) {
   const format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   return (text: string): string | null => {
@@ -299,11 +366,12 @@ function zipRefunds(table: Table, out: RetailFile, day: (s: string) => string | 
  */
 export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailFile | null {
   const day = dayIn(opts.timeZone);
-  const out: RetailFile = { retailer: "amazon", source: "amazon-zip", orders: [], refunds: [], digitalRefs: [], skipped: [] };
+  const out: RetailFile = { retailer: "amazon", source: "amazon-zip", orders: [], refunds: [], entries: [], wholeFoods: 0, digitalRefs: [], skipped: [] };
   const read = (kind: Kind, table: Table) => {
-    if (kind === "extension-orders" || kind === "extension-items") out.source = kind;
+    if (kind === "extension-orders" || kind === "extension-items" || kind === "paste") out.source = kind;
     if (kind === "extension-orders") extensionOrders(table, out);
     else if (kind === "extension-items") extensionItems(table, out);
+    else if (kind === "paste") pasted(table, out);
     else if (kind === "zip-orders") zipOrders(table, out, day);
     else if (kind === "zip-refunds") zipRefunds(table, out, day);
     else out.digitalRefs.push(...new Set(table.rows.map((r) => r.get("orderid")).filter(Boolean)));

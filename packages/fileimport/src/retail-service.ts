@@ -1,7 +1,7 @@
 // Store order files as the app takes them in (docs/specs/2026-12-16-retail-orders): stage an upload, preview what it
 // would add, then commit. The staging works like a bank file's, but keeps only what was read, never the file.
 import { createHash } from "node:crypto";
-import { importRetailOrders, previewRetailOrders, retailChargesToReview, type Ledger, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
+import { importRetailOrders, previewRetailOrders, retailChargesToReview, type Ledger, type RetailEntry, type RetailInput, type RetailOrder, type RetailRefund } from "@gmoney/core";
 import { parseRetailFile, type RetailFile } from "./retail.ts";
 import { ImportError } from "./service.ts";
 
@@ -15,6 +15,12 @@ export interface RetailPreview {
   updated: number;
   unchanged: number;
   cancelled: number;
+  /** Items of orders already here that this gives a price */
+  priced: number;
+  /** Lines of the list of payments that are new */
+  payments: number;
+  /** Whole Foods orders on a pasted page, which were left out */
+  wholeFoods: number;
   /** The newest few orders that weren't cancelled. `total` is the whole order, or its items' prices when no file says. */
   newest: { date: string; items: string[]; total: number }[];
   /** Rows of the files that couldn't be read, and orders that couldn't be stored */
@@ -28,6 +34,8 @@ export interface RetailImported {
   updated: number;
   unchanged: number;
   cancelled: number;
+  priced: number;
+  payments: number;
   /** Charges now waiting for the user's yes */
   toReview: number;
 }
@@ -46,29 +54,41 @@ const MAX_FILES = 6;
 const NEWEST = 4;
 
 const refundKey = (r: RetailRefund) => `${r.orderRef}|${r.date}|${r.amount}`;
+const entryKey = (e: RetailEntry) => `${refundKey(e)}|${e.paidWith}`;
+
+/** Each key as many times as the file that lists it most often does. */
+function most<T>(lists: T[][], key: (x: T) => string): T[] {
+  const all = new Map<string, T[]>();
+  for (const list of lists) {
+    const mine = new Map<string, T[]>();
+    for (const x of list) {
+      const same = mine.get(key(x));
+      if (same) same.push(x);
+      else mine.set(key(x), [x]);
+    }
+    for (const [k, same] of mine) if (same.length > (all.get(k)?.length ?? 0)) all.set(k, same);
+  }
+  return [...all.values()].flat();
+}
 
 /** One input from several files. A refund two files both list counts once; one a file lists twice counts twice. */
 function combine(files: RetailFile[]): RetailInput {
-  const refunds = new Map<string, RetailRefund[]>();
-  for (const f of files) {
-    const mine = new Map<string, RetailRefund[]>();
-    for (const r of f.refunds) {
-      const list = mine.get(refundKey(r));
-      if (list) list.push(r);
-      else mine.set(refundKey(r), [r]);
-    }
-    for (const [k, list] of mine) if (list.length > (refunds.get(k)?.length ?? 0)) refunds.set(k, list);
-  }
-  return { retailer: "amazon", orders: files.flatMap((f) => f.orders), refunds: [...refunds.values()].flat() };
+  return {
+    retailer: "amazon",
+    orders: files.flatMap((f) => f.orders),
+    refunds: most(files.map((f) => f.refunds), refundKey),
+    entries: most(files.map((f) => f.entries), entryKey),
+  };
 }
 
 /** The files may each know half of an order: the total in one, the items in the other. */
 function newest(orders: RetailOrder[]) {
-  const byRef = new Map<string, { date: string; total: number | null; items: string[]; sum: number; cancelled: boolean }>();
+  const byRef = new Map<string, { date: string; total: number | null; card: number | null; items: string[]; sum: number; cancelled: boolean }>();
   for (const o of orders) {
-    const cur = byRef.get(o.orderRef) ?? { date: o.date, total: null, items: [], sum: 0, cancelled: false };
+    const cur = byRef.get(o.orderRef) ?? { date: o.date, total: null, card: null, items: [], sum: 0, cancelled: false };
     byRef.set(o.orderRef, cur);
     cur.total ??= o.total;
+    cur.card ??= o.cardTotal ?? null;
     cur.cancelled ||= o.cancelled;
     if (o.items.length > cur.items.length) {
       cur.items = o.items.map((i) => i.name);
@@ -79,7 +99,7 @@ function newest(orders: RetailOrder[]) {
     .filter((o) => !o.cancelled)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, NEWEST)
-    .map((o) => ({ date: o.date, items: o.items, total: o.total ?? o.sum }));
+    .map((o) => ({ date: o.date, items: o.items, total: o.total ?? o.card ?? o.sum }));
 }
 
 export class RetailImports {
@@ -111,6 +131,8 @@ export class RetailImports {
     if (!parsed) return null;
     const hash = createHash("sha256").update(bytes).digest("hex");
     if (!upload.files.has(hash) && upload.files.size >= MAX_FILES) throw new ImportError("That's more order files than one import takes. Import these first.");
+    // Each paste holds every page of its preview, so it replaces the one before.
+    if (parsed.source === "paste") for (const [k, f] of upload.files) if (f.parsed.source === "paste") upload.files.delete(k);
     upload.files.set(hash, { name: fileName, parsed });
     upload.at = Date.now();
     const token = opts.addTo ?? this.ledger.id();
@@ -129,6 +151,9 @@ export class RetailImports {
       from: r.from,
       to: r.to,
       ...r.orders,
+      priced: r.priced,
+      payments: r.entries.added,
+      wholeFoods: files.reduce((s, f) => s + f.parsed.wholeFoods, 0),
       newest: newest(input.orders),
       skipped: [...files.flatMap((f) => f.parsed.skipped), ...r.skipped.map((s) => ({ reason: s.orderRef ? `${s.reason} (order ${s.orderRef})` : s.reason }))],
     };
@@ -138,6 +163,6 @@ export class RetailImports {
     const files = [...this.get(token).files.values()];
     const r = importRetailOrders(this.ledger, combine(files.map((f) => f.parsed)), { actor: opts.actor, label: files.map((f) => f.name).join(", ").slice(0, 200) });
     this.uploads.delete(token);
-    return { batchId: r.batchId, ...r.orders, toReview: retailChargesToReview(this.ledger.db) };
+    return { batchId: r.batchId, ...r.orders, priced: r.priced, payments: r.entries.added, toReview: retailChargesToReview(this.ledger.db) };
   }
 }
