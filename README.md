@@ -457,8 +457,8 @@ files imported since need importing again. Today's AI switches and how long AI t
 
 A household whose data file is damaged or missing is left out of new backups, and Settings and Today say so. The others are
 backed up and restored as usual, and cleanup never deletes the last backup that still holds that household. The app can't
-open a household in that state yet, so restore it by hand: stop gmoney, move the damaged file and any `-wal` and `-shm`
-files beside it out of the way, and copy the household's file from that backup to the same place.
+open a household in that state yet, so restore it from the newest backup that has it, as under
+[Recover one household by hand](#recover-one-household-by-hand).
 
 ### Keep backups on another disk
 
@@ -476,12 +476,12 @@ loses both. In the stack, mount a folder on another disk and point gmoney at it.
 ### Recover one household by hand
 
 Use this if the app can't restore it. `households.json` in the data folder shows each household's file: `ledger.db` for the
-first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. For the first
-household:
+first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. The commands
+below first move the old file and its `-wal` and `-shm` aside, with `.old` and the time added, so nothing is lost. For the first household:
 
 ```bash
 docker stop gmoney
-docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'rm -f /data/ledger.db-wal /data/ledger.db-shm && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
+docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'for f in /data/ledger.db /data/ledger.db-wal /data/ledger.db-shm; do [ ! -e $f ] || mv $f $f.old-$(date +%s); done && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
 docker start gmoney
 ```
 

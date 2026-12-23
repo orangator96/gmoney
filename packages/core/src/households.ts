@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { openDb, openDbRaw } from "./db.ts";
+import { openDb, openDbRaw, openDbReadOnly } from "./db.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -85,12 +85,32 @@ export class Households {
 
   /**
    * Takes a household offline while its file is replaced: its ledger is closed, and until the returned function is called
-   * every attempt to open it fails with "restoring".
+   * every attempt to open it fails with "restoring". With `untouched`, closing doesn't write the -wal into the file: it
+   * may be damaged, and has to be kept as it is.
    */
-  hold(id: string): () => void {
+  hold(id: string, opts: { untouched?: boolean } = {}): () => void {
     this.get(id);
     this.requireNotHeld(id);
-    this.open_.get(id)?.db.close();
+    const open = this.open_.get(id);
+    if (open) {
+      // While a read-only connection has the database too, the ledger's isn't the last, so closing it checkpoints
+      // nothing; and a read-only one never does.
+      const path = join(this.dataDir, this.get(id).file);
+      let other: ReturnType<typeof openDbReadOnly> | undefined;
+      try {
+        if (opts.untouched && existsSync(path) && statSync(path).size > 0) {
+          other = openDbReadOnly(path);
+          other.prepare("SELECT 1 FROM sqlite_master").get();
+        }
+      } catch {
+        /* damaged: it holds its place all the same */
+      }
+      try {
+        open.db.close();
+      } finally {
+        other?.close();
+      }
+    }
     this.open_.delete(id);
     this.held_.add(id);
     return () => void this.held_.delete(id);

@@ -66,7 +66,9 @@ download dialog then adds "You'll also need your GMONEY_SECRET_KEY."
   file is never listed. The broken file is never deleted or overwritten: restoring over a damaged one first keeps it as
   `<file>.damaged-<backup id>`. Cleanup of old backups never removes the last one holding a household that is still listed.
   An empty (0 byte) file counts as damaged, so `Households` gives every new household's file a database header at once and refuses an empty one.
-  The original is only ever read through a read-only connection, so a damaged file and its `-wal` stay byte for byte as they were.
+  Backups read the original through a read-only connection, and a restore closes the household without checkpointing, so a damaged
+  file and its `-wal` stay byte for byte as they were. (Opening a damaged household to use it is ordinary SQLite and may change it.)
+  A copy with no tables is left out too when an earlier backup has data for that household, and so is a file that gives a read error.
   `households.json` in the archive lists every household, the left-out ones too.
   Not done yet: the app can't load its screens for a household whose file is damaged or missing, so that one is restored by hand.
 - Work in a temporary folder inside the backup folder, then rename into place. Files are mode 0600, the folder 0700. Leftovers are removed at start.

@@ -6,7 +6,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import * as tar from "tar-stream";
-import { Backups, Households, Users, openDb, q, type BackupOptions, type Ledger } from "../src/index.ts";
+import { Backups, Households, Users, openDb, q, type BackupOptions, type Ledger, openDbRaw } from "../src/index.ts";
 
 let root: string;
 let data: string;
@@ -147,6 +147,26 @@ describe("making a backup", () => {
     const list = await backups.list();
     // The newest three, and the newest one that has the household.
     expect(list.map((b) => b.at.slice(8, 10))).toEqual(["08", "07", "06", "02"]);
+    expect(list.at(-1)!.households).toContain(other.id);
+  });
+
+  it("doesn't count a household file with no tables as a copy", async () => {
+    const other = households.create("Cabin");
+    const backups = make();
+    backups.setSettings({ keep: 3 });
+    now = new Date(2026, 2, 1, 12);
+    await backups.runDue(6);
+    households.hold(other.id)();
+    // Back to the bare first page, as a new file whose -wal was lost.
+    const path = join(data, other.file);
+    for (const ext of ["", "-wal", "-shm"]) rmSync(path + ext, { force: true });
+    openDbRaw(path).close();
+    for (let d = 2; d <= 6; d++) {
+      now = new Date(2026, 2, d, 12);
+      await backups.runDue(6);
+    }
+    const list = await backups.list();
+    expect(list[0]!.missing).toEqual([other.id]);
     expect(list.at(-1)!.households).toContain(other.id);
   });
 
@@ -428,6 +448,28 @@ describe("restoring a household", () => {
       expect(readFileSync(join(data, "households", f))).toEqual(bytes);
       expect(readFileSync(join(data, "households", `${f}-wal`))).toEqual(wal);
     }
+  });
+
+  it.each([["middle pages", 4096], ["header", 0]] as const)("keeps an open household's file and -wal as they were (damaged %s)", async (_, from) => {
+    const other = households.create("Cabin");
+    addAccount(households.ledger(other.id), "Jar");
+    const backups = make();
+    const made = await backups.make();
+    const path = join(data, other.file);
+    households.ledger(other.id).db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    addAccount(households.ledger(other.id), "Tin");
+    const bytes = readFileSync(path);
+    bytes.fill(0x5a, from, from + (from ? 4096 * 5 : 100));
+    writeFileSync(path, bytes);
+    const wal = readFileSync(`${path}-wal`);
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, other.id);
+    const kept = readdirSync(join(data, "households")).find((f) => f.includes(".damaged-") && !f.endsWith("-wal"));
+    if (kept) {
+      expect(readFileSync(join(data, "households", kept))).toEqual(bytes);
+      expect(readFileSync(join(data, "households", `${kept}-wal`))).toEqual(wal);
+    }
+    expect(kept).toBeDefined();
   });
 
   it("doesn't open an emptied household file as a new one", () => {

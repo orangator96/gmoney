@@ -355,6 +355,12 @@ export class Backups {
         }
         try {
           const e = await copy(from, h.file);
+          // No tables where an earlier backup has data: a file back to its first page, its -wal lost. It could never be
+          // restored, so it isn't a copy. (A household nobody has opened has no tables either, and nothing to lose.)
+          if (!hasSchema(e.path) && (await this.files()).some((f) => f.households.some((x) => x.id === h.id && x.size > ONE_PAGE))) {
+            if (!gone()) missing.push(h.id);
+            continue;
+          }
           entries.push(e);
           households.push({ ...h, size: statSync(e.path).size });
         } catch (e) {
@@ -414,7 +420,7 @@ export class Backups {
     return this.locked(async () => {
       const h = this.households.get(householdId);
       // Offline before the first wait, so nothing starts writing between the request and the swap.
-      const release = this.households.hold(householdId);
+      const release = this.households.hold(householdId, { untouched: true });
       const path = join(this.households.dataDir, h.file);
       const copy = `${path}.restoring`;
       try {
@@ -449,7 +455,7 @@ export class Backups {
       throw broken();
     }
     try {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw broken();
+      if (!hasTables(db)) throw broken();
       if (checkMigrations(db).issues.some((i) => i.kind === "newer" || i.kind === "diverged"))
         throw new BackupError("That backup is from a newer or different version of gmoney, so nothing was changed.", "failed");
       try {
@@ -618,12 +624,29 @@ function hasData(path: string) {
   return existsSync(path) && statSync(path).size > 0;
 }
 
-/** SQLite result codes that say the database can't be read as one: ERROR, CORRUPT, CANTOPEN, NOTADB. */
-const BAD_DATABASE = new Set([1, 11, 14, 26]);
+/** The size of a database with no tables yet. */
+const ONE_PAGE = 4096;
+
+/** Whether this is a gmoney database, not just a valid file. */
+function hasTables(db: Db) {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+}
+
+function hasSchema(path: string) {
+  const db = openDbRaw(path);
+  try {
+    return hasTables(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** SQLite result codes that say the database can't be read as one: ERROR, IOERR (a bad sector), CORRUPT, CANTOPEN, NOTADB. */
+const BAD_DATABASE = new Set([1, 10, 11, 14, 26]);
 
 /**
  * Asked after a copy failed: is it the database itself that is bad? Reads only the original, so a failing backup folder
- * or a full disk isn't taken for damage. A busy database or a read error isn't either.
+ * or a full disk isn't taken for damage. A busy database isn't either.
  */
 function damaged(path: string) {
   let db: Db | undefined;
