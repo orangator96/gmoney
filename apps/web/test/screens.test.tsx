@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, InvestmentNews, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, MoneyReport, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -43,6 +43,18 @@ const full: State = {
   sources: [],
   fileAccounts: [],
   reviewCounts: { toReview: 2 },
+};
+
+const line = (id: string | null, name: string, total: number) => ({ id, name, parentId: null, amounts: [total], total });
+const side = (total: number, categories: MoneyReport["out"]["categories"]) => ({ total, amounts: [total], uncategorized: null, categories, tracking: [] });
+const REPORT: MoneyReport = {
+  from: "2026-03-01", to: "2026-03-31", accounts: "on-budget", accountIds: ["chk"], by: "auto", interval: "week",
+  intervals: [{ id: "day", allowed: true }, { id: "week", allowed: true }],
+  totals: { in: 100000, out: 5162, net: 94838 },
+  periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }],
+  columns: [{ from: "2026-03-01", to: "2026-03-31" }],
+  in: side(100000, []), out: side(5162, [line("food", "Groceries", 5162)]),
+  counted: 3, unapproved: 2, leftOut: { count: 0, amount: 0 },
 };
 
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -87,6 +99,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
+  if (path === "/reports/in-and-out") return REPORT;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
@@ -1461,4 +1474,34 @@ it("writes a whole long account name on its page on a phone, where the bar cuts 
   history.replaceState(null, "", "/accounts/chk");
   render(<App />);
   expect(await screen.findByText(name, { selector: "header p" })).toBeTruthy();
+});
+
+describe("the In and out report", () => {
+  it("is reached from the sidebar, and a number opens the rows behind it", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    expect(location.pathname).toBe("/reports/in-and-out");
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    expect(table.getByRole("rowheader", { name: "Groceries" })).toBeTruthy();
+    screen.getByRole("button", { name: "2 of 3 not approved" });
+    fireEvent.click(table.getByRole("button", { name: "Groceries: $51.62" }));
+    await screen.findByText("In this report");
+    expect(location.pathname).toBe("/transactions/all");
+    const list = new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-03-01", to: "2026-03-31", account: "chk", category: "food", counted: "out" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove the report filter" }));
+    await waitFor(() => expect(screen.queryByText("In this report")).toBeNull());
+  });
+
+  it("keeps its settings in the address, so it reloads as it was", async () => {
+    history.replaceState(null, "", "/reports/in-and-out?dates=last-month&by=day");
+    render(<App />);
+    await screen.findByRole("table", { name: "By category" });
+    expect(asked.find((u) => u.startsWith("/api/reports/"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}$/);
+    fireEvent.click(screen.getByRole("button", { name: /^Last month/ }));
+    const dates = within(screen.getByRole("dialog", { name: "Dates" }));
+    fireEvent.click(dates.getByRole("button", { name: "All time" }));
+    fireEvent.click(dates.getByRole("button", { name: "Apply" }));
+    expect(location.search).toBe("?dates=all-time&by=day");
+  });
 });

@@ -24,6 +24,7 @@
   --color-destructive: var(--neg);
   --color-warning: var(--warn);
   --color-success: var(--pos);
+  --color-spend: var(--spend);
   --color-hero: var(--hero);
   --color-hero-foreground: var(--hero-ink);
   --color-hero-label: var(--hero-label);

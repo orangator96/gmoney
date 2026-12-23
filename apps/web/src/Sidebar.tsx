@@ -9,12 +9,13 @@ import { Button } from "./ui/button.tsx";
 import { cn } from "./ui/cn.ts";
 import { linkProps, type Route } from "./route.ts";
 
-export type Place = "today" | "transactions" | "settings" | { account: string };
+export type Place = "today" | "transactions" | "reports" | "settings" | { account: string };
 
 /** The page a sidebar place opens. */
 export const placeRoute = (place: Place): Route =>
   place === "today" ? { kind: "today" }
   : place === "settings" ? { kind: "settings", section: "banks" }
+  : place === "reports" ? { kind: "report", settings: {} }
   : place === "transactions" ? { kind: "transactions", tab: "review" }
   : { kind: "transactions", accountId: place.account, tab: "all" };
 
@@ -32,7 +33,7 @@ const loadRail = () => {
 /**
  * The app's sidebar, as in docs/mockups (Main and TransactionsRail): the main places at the top, accounts grouped
  * into on budget and tracking only, and Import a file and Settings at the bottom. It collapses to a rail of icons.
- * Budget and Reports join the top list when they're built. The rail leaves out the live-updates dot. The household
+ * Budget joins the top list when it's built. The rail leaves out the live-updates dot. The household
  * switcher lives in the top bar (TopBar.tsx), and on a phone at the end of this list, which is then the menu.
  */
 export function Sidebar(p: {
@@ -64,6 +65,7 @@ export function Sidebar(p: {
   const top: { place: Place; icon: IconName; label: string; badge?: number; aria?: string }[] = [
     { place: "today", icon: "today", label: "Today" },
     { place: "transactions", icon: "transactions", label: "Transactions", badge: p.reviewCount, aria: p.reviewCount > 0 ? `Transactions, ${p.reviewCount} to review` : undefined },
+    { place: "reports", icon: "reports", label: "Reports" },
   ];
   const bottom = (
     <>
@@ -125,8 +127,8 @@ export function Sidebar(p: {
         )}
       </div>
       {/* In a short desktop window only the accounts scroll; the places above and below them stay put. In one too short
-          even for that, the whole sidebar scrolls: the minimum height is the two places, the gap and 96px of accounts. */}
-      <nav aria-label="Main" className={cn("tw:flex tw:flex-col tw:pt-2", !p.menu && "tw:min-h-[196px] tw:flex-1 tw:pointer-coarse:min-h-[220px]")}>
+          even for that, the whole sidebar scrolls: the minimum height is the three places, the gap and 96px of accounts. */}
+      <nav aria-label="Main" className={cn("tw:flex tw:flex-col tw:pt-2", !p.menu && "tw:min-h-[232px] tw:flex-1 tw:pointer-coarse:min-h-[268px]")}>
         <div className="tw:flex tw:flex-col tw:gap-1">
           {top.map((t) => (
             <NavItem key={t.label} icon={t.icon} label={t.label} aria={t.aria} badge={t.badge} current={is(t.place)} {...link(t.place)} />

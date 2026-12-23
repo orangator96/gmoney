@@ -18,3 +18,21 @@ describe("addresses", () => {
     expect(formatRoute(route)).toBe(path);
   });
 });
+
+describe("a report's address", () => {
+  it.each<[string, Route]>([
+    ["/reports/in-and-out", { kind: "report", settings: {} }],
+    ["/reports/in-and-out?dates=last-6-months&by=week", { kind: "report", settings: { dates: "last-6-months", by: "week" } }],
+    ["/reports/in-and-out?dates=2026-07-01..2026-09-15&accounts=all", { kind: "report", settings: { dates: { from: "2026-07-01", to: "2026-09-15" }, accounts: "all" } }],
+    ["/reports/in-and-out?accounts=a-1,a-2&by=2-weeks", { kind: "report", settings: { accounts: ["a-1", "a-2"], by: "2-weeks" } }],
+  ])("%s is one page, both ways", (path, route) => {
+    expect(parseRoute(path)).toEqual(route);
+    expect(formatRoute(route)).toBe(path);
+  });
+
+  it("leaves what it can't read, and the defaults, at the default", () => {
+    for (const query of ["dates=soon", "dates=2026-09-15..2026-07-01", "dates=2026-02-30..2026-03-01", "dates=this-month", "by=hour", "by=auto", "accounts=on-budget", "accounts=,"])
+      expect(parseRoute(`/reports/in-and-out?${query}`)).toEqual({ kind: "report", settings: {} });
+    expect(parseRoute("/reports")).toEqual({ kind: "report", settings: {} });
+  });
+});

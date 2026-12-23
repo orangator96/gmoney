@@ -13,6 +13,20 @@ const PATHS = {
       <path d="M20 16H5l4 4" />
     </>
   ),
+  reports: (
+    <>
+      <path d="M4 4v16h16" />
+      <path d="M9 17v-6" />
+      <path d="M13 17V8" />
+      <path d="M17 17v-4" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
   import: (
     <>
       <path d="M12 15V4" />
