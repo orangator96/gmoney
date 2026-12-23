@@ -24,6 +24,7 @@ import { setPayeesHidden } from "./payee-hidden.ts";
 import { keepPayeesApart } from "./lookalike.ts";
 import { applyChanges } from "./bulk-edit.ts";
 import { keptByUndo } from "./history-import.ts";
+import { moveTransactions } from "./move.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
 
@@ -128,6 +129,9 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return ledger.getTransaction(t.id);
     }
 
+    case "moveTransactions":
+      return moveTransactions(ledger, cmd);
+
     case "splitByItem": {
       const t = tx(cmd.id);
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
@@ -142,6 +146,10 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "acceptSuggestion": {
       const s = q.get(db, "SELECT * FROM match_suggestions WHERE id = ? AND status = 'open'", cmd.suggestionId);
       if (!s) throw new CommandError("Suggestion not found or already handled", "not_found");
+      // Merging rows of two accounts would take money out of one of them.
+      if (s.kind === "duplicate" && tx(s.transaction_id).account_id !== tx(s.other_transaction_id).account_id) {
+        throw new CommandError("These are in different accounts now, so they can't be merged.");
+      }
       ledger.updateRow("match_suggestions", s.id, { status: "accepted" }, "suggestion.accepted");
       if (s.kind === "transfer") {
         const a = tx(s.transaction_id);
@@ -153,6 +161,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // Duplicate: keep the older transaction (it may carry the user's edits) and fold the new one into it.
       const keep = tx(s.other_transaction_id);
       const drop = tx(s.transaction_id);
+      // Passing a link on clears the category, so a row the user approved, split or categorized doesn't take one.
+      const keepsCategory = !!keep.approved || keep.category_source === "user" || !!q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", keep.id);
       // Whose copy is whose, read before the records move. A copy that only another app knows never changes what a
       // bank says; when the other way round or neither is from a bank, the newer row's facts are copied as today.
       const dropHistory = hasHistoryRecord(db, drop.id) && bankRecordCount(db, drop.id) === 0;
@@ -180,7 +190,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       for (const a of new Set([keep.account_id, drop.account_id])) recomputeStartingBalance(ledger, a);
       retireLinks(ledger, drop.id);
       const peer = peerId ? q.get(db, "SELECT * FROM transactions WHERE id = ?", peerId) : null;
-      if (peer && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -drop.amount) {
+      if (peer && !keepsCategory && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -drop.amount) {
         for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", keep.id, peer.id, keep.id, peer.id)) {
           ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
         }
@@ -603,7 +613,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return undoBatch(ledger, cmd.batchId);
 
     case "undoAction": {
-      const r = undoAction(ledger, cmd.actionId);
+      const { movedAccounts, ...r } = undoAction(ledger, cmd.actionId);
+      for (const id of movedAccounts) recomputeStartingBalance(ledger, id);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.

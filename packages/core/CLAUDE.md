@@ -48,6 +48,22 @@ interface change.
   reports by an undone batch, and `restoreBankBalances` puts the account's own figure back when a batch is undone.
   Deleting an account deletes its rows through `deleteRow`.
 
+**Moving rows to another account** (`move.ts`, `docs/specs/2026-12-23-move-transactions`)
+- `moveTransactions` takes `{ id, version }` rows and moves all of them or none. `previewMove` is the same code rolled
+  back, so a screen offers only the rows it says would move. `ownRefusal` is the list of reasons a row stays.
+- A move changes `transactions.account_id` and refiles the row's file records (account, source and fingerprint, never
+  what the file sent). So a row's account can differ from what older events say: ask `accountAt` (`as-of.ts`).
+- "Counted in the starting balance" means it existed, posted and not hidden, **in this account** when the balance was
+  worked out (`starting-balance.ts`).
+- **A move is never redone,** and no action is redone on a row that is in another account than when it first ran. A redo
+  replays writes without a command's checks. `checkRedo`, `checkUndoMove` and `checkTransfers` (`undo.ts`) refuse before
+  or instead of writing; the starting balances of both accounts are recomputed after an undone move (`commands.ts`).
+- A row moved earlier counts as worked on (`user_touched`), so a second identical row moved alone is refused; moved
+  together they both go.
+- `movedOutTo` and `recordWasMoved` answer for `fileimport`: a remembered file asks for its account again after a move,
+  and "apply again" leaves moved records as they are.
+- `acceptSuggestion` refuses a duplicate question between two accounts (never a transfer question).
+
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
 - `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
   read that rather than comparing `bank_balance` with a sum of their own.

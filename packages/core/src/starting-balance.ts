@@ -1,3 +1,4 @@
+import { accountAt, asOf } from "./as-of.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { shift } from "./match.ts";
@@ -105,21 +106,17 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
 /**
  * What a bank's starting balance, created at event `seq` with amount `base`, should be now.
  *
- * A row was *counted* if it existed then, was posted and wasn't hidden. So the amount is `base`,
+ * A row was *counted* if it existed then, was in this account, was posted and wasn't hidden. So the amount is `base`,
  * - less every row not counted that is from a bank, posted and dated before the coverage `from`,
  * - plus every counted row hidden since (merged away, or its import undone), at the amount it was counted at, unless
  *   another row took its place: a live row that wasn't counted, dated on or after `from`, that it was merged into or
  *   that holds a record which was on it.
  */
 function openingAmount(db: Db, accountId: string, base: number, seq: number, from: string): number {
-  // A column as it was at `seq`: the first change since says what it was, else it still is.
-  const then = (c: string) =>
-    `COALESCE((SELECT json_extract(e.data, '$.undo.before.${c}') FROM events e WHERE e.entity_id = o.id AND e.seq > :seq
-                 AND json_type(e.data, '$.undo.before.${c}') IS NOT NULL ORDER BY e.seq LIMIT 1), o.${c})`;
   const rows = q.all(
     db,
-    `SELECT o.id, o.date, o.amount, o.pending, o.deleted, o.manual, ${then("amount")} AS was_amount,
-            ${then("pending")} AS was_pending, ${then("deleted")} AS was_deleted,
+    `SELECT o.id, o.date, o.amount, o.pending, o.deleted, o.manual, ${asOf("amount")} AS was_amount,
+            ${asOf("pending")} AS was_pending, ${asOf("deleted")} AS was_deleted, ${asOf("account_id")} AS was_account,
             (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) AS first_seq,
             (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) AS first_type,
             (SELECT json_extract(e.data, '$.into') FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged' ORDER BY e.seq DESC LIMIT 1) AS into_id,
@@ -133,7 +130,7 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
   );
   const byId = new Map(rows.map((r) => [r.id as string, r]));
   const counted = (r: Row) =>
-    r.first_seq < seq && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
+    r.first_seq < seq && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
   const takesPlaces = (r: Row | undefined): r is Row => !!r && !r.deleted && !r.pending && r.date >= from && !counted(r);
 
   let amount = base;
@@ -187,20 +184,35 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
 }
 
 /**
- * Whether a row typed by hand was there when the bank's starting balance was worked out, and so was taken into it.
- * Whether the bank's balance then already held that purchase can't be known, so such a row can't be folded into the
+ * Whether a row typed by hand was in this account when the bank's starting balance was worked out, and so was taken into
+ * it. Whether the bank's balance then already held that purchase can't be known, so such a row can't be folded into the
  * bank's row (useBankAmount).
  */
 export function inStartingBalance(db: Db, row: Row): boolean {
-  const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", row.account_id);
-  // One from another app's history never counts rows typed by hand.
-  if (!sb || isFromHistory(db, sb)) return false;
-  return !!q.get(
-    db,
-    "SELECT 1 FROM events s, events r WHERE s.entity_id = ? AND s.type = 'transaction.starting_balance' AND r.entity_id = ? AND r.seq < s.seq LIMIT 1",
-    sb.id,
-    row.id,
-  );
+  const seq = openingSeq(db, row.account_id);
+  return seq !== null && existedIn(db, row, seq);
+}
+
+/**
+ * Whether the account's starting balance was worked out from this row: it was there then, in this account, posted and not
+ * hidden. Such a row can't be moved away, since no account has to work out a figure without it.
+ */
+export function countedInStartingBalance(db: Db, row: Row): boolean {
+  const seq = openingSeq(db, row.account_id);
+  if (seq === null || !existedIn(db, row, seq)) return false;
+  const was = q.get(db, `SELECT ${asOf("pending")} AS pending, ${asOf("deleted")} AS deleted FROM transactions o WHERE o.id = :id`, { id: row.id, seq })!;
+  return !was.pending && !was.deleted;
+}
+
+/** The event that made the account's starting balance, or null. One from another app's history never counts rows. */
+function openingSeq(db: Db, accountId: string): number | null {
+  const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
+  if (!sb || isFromHistory(db, sb)) return null;
+  return (q.get(db, "SELECT seq FROM events WHERE entity_id = ? AND type = 'transaction.starting_balance' ORDER BY seq LIMIT 1", sb.id)?.seq as number | undefined) ?? null;
+}
+
+function existedIn(db: Db, row: Row, seq: number): boolean {
+  return !!q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND seq < ? LIMIT 1", row.id, seq) && accountAt(db, row.id, seq) === row.account_id;
 }
 
 /** A starting balance a history import made (history-import.ts): its batch is a `history:` one. */
