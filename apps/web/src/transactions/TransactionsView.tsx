@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, num, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { FilterChips, buildQuery, filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { keepInPlace } from "../keepInPlace.ts";
@@ -622,6 +622,7 @@ export function TransactionsView(p: {
         compact={compact}
         onDensity={density}
         shortcuts={shortcuts}
+        onDownload={total > 0 ? () => saveDownload(`/export/csv?${txQueryParams(p.list.query ?? query)}`).catch((e) => p.notify((e as Error).message, "trouble")) : undefined}
       />
       <FilterChips
         filters={p.filters}

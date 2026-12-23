@@ -164,6 +164,15 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   restores (and scheduled backups). The README has the by-hand way for one household.
 - Errors stored for the screen (`lastError`) never name a household or a path.
 
+**Downloads and opening a file** (`export.ts`)
+- `csvExport` and `jsonExport` are synchronous generators: drain one without awaiting and it holds one moment. They are
+  also where a new column of a transaction, account or category goes if people should get it (adding a JSON field keeps
+  `JSON_VERSION`).
+- `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, AI features off, `VACUUM`). A new table
+  or column that holds a credential, a link or a permission to share needs its rule there, as well as in backups' `sanitize`.
+- A file from outside is checked and stripped before `Households.openFile` lists it: tables and indexes only, judged by
+  each schema row's SQL, not its `type`.
+
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a
   released migration is never edited.
@@ -181,7 +190,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - A household `users.db` has never seen (`known_households`) goes to the first owner at start; one that was ever owned is
   never handed over, so insert memberships only through `addMembership`. Roles are owner, member and view-only; the server
   enforces them (`capScope`, `roleAtLeast`). Households are private from each other, not from whoever runs the server.
-- Making a household (`create`, `clone`, `openBundle`) claims its owner before listing it, and on any failure undoes file,
+- Making a household (`create`, `clone`, `openBundle`, `openFile`) claims its owner before listing it, and on any failure undoes file,
   listing and claim (`undoing` in `households.ts`). The claim goes only once the list no longer names the household.
 - **People** (`Users`): invites make new people only (`createInvite`, `useInvite`); `addMember`, `setRole`, `removeMember` and
   `removeUser` take who is asking as `by` and check the right themselves. A household keeps an owner. Removing a person

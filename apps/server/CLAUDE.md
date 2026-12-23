@@ -51,6 +51,12 @@ and delete are the server owner's, restore is the open household's owner's, and 
 `auth_log` before the first byte. After a restore the household's cached API is dropped and its streams get a `restored`
 event. The hourly tick (`index.ts`) backs up before it syncs, also with `AUTO_SYNC=0`.
 
+**Downloads:** `GET /export/csv` (the transaction list's query; `account` picks accounts), `/export/json` and `/export/file`.
+CSV and JSON are for every role and a read token; `/export/file` is on `OWNER_ONLY` and refuses tokens. Each is written to a
+private folder beside the household's database, opened, unlinked and streamed. A gmoney file being copied counts as `busy()`,
+which holds off a restore. `POST /households/bundle` takes a gmoney file or a debug bundle, told apart by the first bytes,
+streamed to disk (500 MB, a bundle 200 MB).
+
 **Store orders:** `POST /api/retail/import` (and `/:token/commit`) takes order files, with its own 100 MB cap;
 `GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
 `/api/commands`).

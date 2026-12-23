@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { openDb, openDbRaw } from "./db.ts";
+import { cleanOutsideDatabase } from "./export.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -17,7 +18,7 @@ export interface Household {
   /** Sync bank connections daily. Clones start with this off. */
   autoSync: boolean;
   createdAt: string;
-  /** Where it came from: "clone:<id>" or "bundle" */
+  /** Where it came from: "clone:<id>", "bundle" or "file" (a gmoney file) */
   origin?: string;
 }
 
@@ -204,6 +205,35 @@ export class Households {
         }
       } catch {
         throw new HouseholdError("That bundle's database couldn't be opened as a gmoney household.");
+      }
+    });
+    return h;
+  }
+
+  /**
+   * A gmoney file (or any gmoney database) opened as a new household. `path` is a copy the caller made inside the data
+   * folder; it is checked and stripped of bank links and models before the household is listed, then moved into place.
+   * Unlike a bundle it isn't dev data, and daily sync is on.
+   */
+  openFile(path: string, name: string, opts: NewHousehold = {}): Household {
+    const refused = () => new HouseholdError("That file couldn't be opened as a gmoney household.");
+    try {
+      cleanOutsideDatabase(path);
+    } catch (e) {
+      console.warn("[households] refused a file:", (e as Error).message);
+      // A full disk isn't the file's fault.
+      if (/database or disk is full/i.test((e as Error).message)) throw new HouseholdError("There isn't enough disk space to open that file.");
+      throw refused();
+    }
+    const h = this.add(name, { origin: "file" }, opts);
+    this.undoing(h, opts, () => {
+      renameSync(path, join(this.dataDir, h.file));
+      try {
+        // A file from a newer or different version may need a decision, shown on the decision screen.
+        const r = this.open(h.id);
+        if ("ledger" in r) r.ledger.listAccounts();
+      } catch {
+        throw refused();
       }
     });
     return h;

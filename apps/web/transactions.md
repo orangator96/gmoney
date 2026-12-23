@@ -6,7 +6,7 @@
   | File | Holds |
   | --- | --- |
   | `TransactionsView.tsx` | the screen: cursor, selection, keyboard, adding, which rows show |
-  | `Header.tsx`, `Shortcuts.tsx` | title, count, search, Add; tabs, review actions, row height; the shortcuts popover |
+  | `Header.tsx`, `Shortcuts.tsx` | title, count, search, Add; tabs, review actions, the CSV download, row height; the shortcuts popover |
   | `TransactionList.tsx` | the table, its column widths and filters, and `useRowWindow` (only visible rows are drawn) |
   | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |

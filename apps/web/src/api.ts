@@ -772,6 +772,21 @@ export async function fetchBackup(id: string): Promise<{ blob: Blob; name: strin
   return { blob: await res.blob(), name: `gmoney-backup-${id}.tar.gz` };
 }
 
+/** Fetches a download and saves it under the server's name for it. Fetched, not linked, so a refusal can be read. */
+export async function saveDownload(path: string): Promise<void> {
+  const res = await fetch(`/api${path}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401 && body.code === "signed_out") notifySignedOut();
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "gmoney-download";
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
 export const api = {
   backups: () => call<Backups>("/backups"),
   backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
@@ -845,7 +860,7 @@ export const api = {
   newHousehold: (name: string) => call<Household>("/households", { method: "POST", body: JSON.stringify({ name }) }),
   cloneHousehold: (id: string, name: string, includeConnections: boolean) =>
     call<Household>(`/households/${id}/clone`, { method: "POST", body: JSON.stringify({ name, includeConnections }) }),
-  openBundle: (file: File, name: string) => call<Household>(`/households/bundle?name=${encodeURIComponent(name)}`, { method: "POST", body: file }),
+  openFile: (file: File, name: string) => call<Household>(`/households/bundle?name=${encodeURIComponent(name)}`, { method: "POST", body: file }),
   updateHousehold: (id: string, patch: { name?: string; autoSync?: boolean }) => call<Household>(`/households/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   removeHousehold: (id: string) => call<{ ok: true }>(`/households/${id}`, { method: "DELETE" }),
   members: (id: string) => call<Member[]>(`/households/${id}/members`),

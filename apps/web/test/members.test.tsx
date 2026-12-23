@@ -158,7 +158,7 @@ describe("the Households page", () => {
     render(<HouseholdsCard notify={notify} />);
     await screen.findByRole("button", { name: "Start a new household" });
   };
-  const ownersOnly = [() => screen.queryAllByRole("button", { name: "Rename" }), () => screen.queryAllByRole("button", { name: "Remove" }), () => screen.queryAllByRole("checkbox", { name: "Sync banks daily" }), () => screen.queryAllByRole("button", { name: /^Clone/ }), () => screen.queryAllByRole("button", { name: "Open a debug bundle" })];
+  const ownersOnly = [() => screen.queryAllByRole("button", { name: "Rename" }), () => screen.queryAllByRole("button", { name: "Remove" }), () => screen.queryAllByRole("checkbox", { name: "Sync banks daily" }), () => screen.queryAllByRole("button", { name: /^Clone/ }), () => screen.queryAllByRole("button", { name: "Open a file" })];
 
   it.each(["member", "view-only"] as const)("shows a %s none of the owner's actions", async (role) => {
     await card(role);

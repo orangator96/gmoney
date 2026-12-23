@@ -31,6 +31,7 @@ import { Today } from "./Today.tsx";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { BackupsSettings } from "./Backups.tsx";
+import { DownloadsSettings } from "./Downloads.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 
@@ -46,7 +47,7 @@ const SETTINGS_SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "households", label: "Households" },
   // Only for whoever runs the server.
   { id: "people", label: "People" },
-  // For whoever runs the server, and a household's owner.
+  // Downloads are for everyone; backups for whoever runs the server and a household's owner.
   { id: "backups", label: "Backups and data" },
   { id: "help", label: "Troubleshooting" },
 ];
@@ -793,7 +794,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
   const canEdit = useCanEdit();
   const owner = useIsOwner();
   // Some sections aren't for everyone; anyone else at such an address goes to Settings.
-  const allowed = (id: SettingsSection) => (id === "people" ? serverOwner : id === "backups" ? serverOwner || owner : true);
+  const allowed = (id: SettingsSection) => (id === "people" ? serverOwner : true);
   useEffect(() => {
     if (!allowed(section)) setSection("banks", true);
   }, [section, serverOwner, owner]);
@@ -956,7 +957,12 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
 
       {section === "households" && <HouseholdsCard notify={notify} />}
       {section === "people" && serverOwner && <PeopleSettings notify={notify} />}
-      {section === "backups" && allowed("backups") && <BackupsSettings notify={notify} />}
+      {section === "backups" && (
+        <div className="tw:flex tw:flex-col tw:gap-8">
+          {(serverOwner || owner) && <BackupsSettings notify={notify} />}
+          <DownloadsSettings notify={notify} accounts={[...state.accounts, ...(state.closedAccounts ?? [])]} />
+        </div>
+      )}
       {section === "help" && (owner ? <DebugBundleCard notify={notify} /> : <p className="sub">Only an owner of this household can make a debug bundle.</p>)}
 
       {section === "banks" && batches.length > 0 && (

@@ -236,6 +236,8 @@ export class Backups {
     };
     sweep(this.dir, /^\.tmp-/);
     for (const dir of [this.households.dataDir, join(this.households.dataDir, "households")]) sweep(dir, /\.(restoring|before-restore)(-wal|-shm)?$/);
+    // A download being written, or a file being opened, when the process stopped.
+    for (const dir of [this.households.dataDir, join(this.households.dataDir, "households")]) sweep(dir, /^\.(export|opening)-/);
   }
 
   // ---------- making one ----------
