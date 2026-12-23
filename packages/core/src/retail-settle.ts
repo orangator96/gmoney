@@ -416,5 +416,5 @@ export function settleRetail(ledger: Ledger, txId: string, what: RetailDecision)
 /** Days from an order to a bank row, for reasons the user reads. */
 export function daysAfter(from: string, to: string): string {
   const n = dayDiff(from, to);
-  return n === 0 ? "same day" : `${n} day${n === 1 ? "" : "s"} after`;
+  return n === 0 ? "same day" : `${Math.abs(n)} day${Math.abs(n) === 1 ? "" : "s"} ${n < 0 ? "before" : "after"}`;
 }

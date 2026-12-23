@@ -3,7 +3,7 @@
 // number, the barcode, card digits, approval lines, names and addresses are never read. The copy never leaves the
 // browser; `costcoCsv` writes what was read as the rows the server takes (packages/fileimport: keep the two in step).
 
-import { flatten } from "./pageText.ts";
+import { flatten, pasteRows } from "./pageText.ts";
 
 export interface CostcoItem {
   product: string;
@@ -168,18 +168,15 @@ export function readCostcoPage(html: string, plain: string): CostcoCopy | Costco
 
 export const PASTED_COSTCO_NAME = "Pasted from Costco.csv";
 
-const COLUMNS = ["gmoneypaste", "store", "page", "order", "date", "whse", "trm", "trn", "subtotal", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "taxed", "shipment", "amount", "paidwith", "reason"];
 const decimal = (value: number | null) => (value === null ? "" : (value / 100).toFixed(2));
 
 export function costcoCsv(c: CostcoCopy): string {
-  const rows: Record<string, string>[] = [
+  return pasteRows("costco", [
     {
       gmoneypaste: "order", date: c.date, whse: c.whse, trm: c.trm, trn: c.trn, subtotal: decimal(c.subtotal), cardtotal: decimal(c.cardTotal),
       total: decimal(c.total), giftcard: decimal(c.giftCard), tax: decimal(c.tax),
     },
     ...c.items.map((i) => ({ gmoneypaste: "item", product: i.product, name: i.name, quantity: String(i.quantity), price: decimal(i.price), taxed: i.taxed ? "1" : "" })),
     ...c.payments.map((amount) => ({ gmoneypaste: "entry", amount: decimal(amount) })),
-  ].map((r) => ({ ...r, store: "costco", page: "1" }));
-  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return [COLUMNS, ...rows.map((r) => COLUMNS.map((k) => (r as Record<string, string>)[k] ?? ""))].map((r) => r.map(cell).join(",")).join("\n") + "\n";
+  ]);
 }

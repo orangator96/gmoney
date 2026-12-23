@@ -351,3 +351,39 @@ describe("the rows of a pasted Costco copy", () => {
     expect(read(receipt({ ...good, order: "12ab" })).skipped).toHaveLength(1);
   });
 });
+
+describe("the rows of a pasted Sam's Club copy", () => {
+  const columns = "gmoneypaste,store,page,order,date,tc,subtotal,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,taxed,shipment,amount,paidwith,reason".split(",");
+  const paste = (...rows: Record<string, string>[]) => new TextEncoder().encode([columns.join(","), ...rows.map((r) => columns.map((c) => r[c] ?? "").join(","))].join("\n"));
+  const head = (over: Record<string, string> = {}) => ({ gmoneypaste: "order", store: "sams_club", page: "1", order: "100000000000001", date: "2026-03-10", subtotal: "45.00", cardtotal: "37.00", total: "47.00", giftcard: "10.00", tax: "2.00", ...over });
+  const line = (name: string, price: string, taxed = "1") => ({ gmoneypaste: "item", store: "sams_club", page: "1", name, quantity: "1", price, taxed });
+  const items = [line("Oil", "10.00"), line("Towel", "30.00"), line("Driver tip", "5.00", "")];
+  const read = (...rows: Record<string, string>[]) => parseRetailFile(paste(...rows), { timeZone: "UTC" })!;
+
+  it("shares what the items don't add up to over all but the tip", () => {
+    const file = read(head(), ...items);
+    expect(file.retailer).toBe("sams_club");
+    expect(file.orders[0]).toMatchObject({ orderRef: "100000000000001", total: 4700, cardTotal: 3700, giftCard: 1000, spread: 200 });
+    expect(file.orders[0].items.map((i) => [i.productRef, i.amount, i.spread])).toEqual([[undefined, 1000, true], [undefined, 3000, true], [undefined, 500, false]]);
+  });
+
+  it("hashes the number of a purchase in the club, and keeps it nowhere", () => {
+    const [o] = read(head({ order: "", tc: "6000000000000000001" }), ...items).orders;
+    expect(o.orderRef).toMatch(/^T[0-9a-f]{16}$/);
+    expect(JSON.stringify(o)).not.toContain("6000000000000000001");
+    expect(read(head({ order: "", tc: "" }), ...items).orders).toEqual([]);
+  });
+
+  it("takes a negative line shared over the items, and leaves out what couldn't be shared", () => {
+    expect(read(head({ total: "44.00", cardtotal: "44.00", giftcard: "" }), ...items).orders[0].spread).toBe(-100);
+    expect(read(head({ subtotal: "5.00", total: "7.00", cardtotal: "7.00", giftcard: "" }), line("Driver tip", "5.00", "")).orders).toEqual([]);
+  });
+
+  it("imports through an upload", () => {
+    const ledger = new Ledger(openDb(":memory:"));
+    const uploads = new RetailImports(ledger);
+    const preview = uploads.add(paste(head(), ...items), "Pasted from Sam's Club.csv", { timeZone: "UTC" })!;
+    expect(preview).toMatchObject({ retailer: "sams_club", added: 1, skipped: [] });
+    expect(uploads.commit(preview.token)).toMatchObject({ added: 1, items: 3 });
+  });
+});

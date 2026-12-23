@@ -1,4 +1,4 @@
-// What both stores' readers need: a copied page as one run of text, and its dates.
+// What the stores' readers need: a copied page as one run of text, its dates, and the rows the server takes.
 
 // ---- the copied HTML as one run of text, with where each link is in it ----
 
@@ -54,3 +54,12 @@ export function flatten(html: string): Flat {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 /** YYYY-MM-DD from a month's name, a day and a year. */
 export const day = (month: string, d: string, year: string) => `${year}-${String(MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1).padStart(2, "0")}-${d.padStart(2, "0")}`;
+
+const COLUMNS = ["gmoneypaste", "store", "page", "order", "date", "whse", "trm", "trn", "tc", "subtotal", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "taxed", "shipment", "amount", "paidwith", "reason"];
+
+/** One store's copy as the CSV the server takes (packages/fileimport, `PASTE_COLUMNS`). */
+export function pasteRows(store: "costco" | "sams_club", rows: Record<string, string>[]): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const all = rows.map((r): Record<string, string> => ({ ...r, store, page: "1" }));
+  return [COLUMNS, ...all.map((r) => COLUMNS.map((k) => r[k] ?? ""))].map((r) => r.map(cell).join(",")).join("\n") + "\n";
+}

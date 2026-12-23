@@ -31,7 +31,7 @@ describe("engine against the corpus", () => {
     it(`store orders matched with no wrong link, synced every ${every} day(s)`, async () => {
       const r = await replay(storeOrders(), { tailDays: 7, every });
       expect(perfect(headline(r.score))).toEqual(zero);
-      expect(r.score.orders).toEqual({ expected: 9, linked: 9, wrong: [] });
+      expect(r.score.orders).toEqual({ expected: 11, linked: 11, wrong: [] });
     });
   }
 

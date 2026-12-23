@@ -221,8 +221,8 @@ function oneFit(list: Row[], claimed: Set<string>, value: number, paid: number |
  * The listed payments still unexplained once the accepted charges have taken theirs. Each accepted bank row takes one
  * it could have been, chosen so that the rows still open can have as many of the others as possible.
  */
-function unpaid(dates: string[], taken: string[], open: string[], days: number): string[] {
-  const could = (entry: string, row: string) => dayDiff(entry, row) >= 0 && dayDiff(entry, row) <= days;
+function unpaid(dates: string[], taken: string[], open: string[], days: number, before: number): string[] {
+  const could = (entry: string, row: string) => dayDiff(entry, row) >= -before && dayDiff(entry, row) <= days;
   const rows = [...taken, ...open];
   const holder: (number | undefined)[] = dates.map(() => undefined);
   // Augmenting paths: a row that has an entry keeps one, so the accepted rows, taken first, all stay explained.
@@ -324,7 +324,7 @@ function apply(ledger: Ledger, retailer: Retailer, plan: { offer: Offer; tx: Tx 
 
 function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const db = ledger.db;
-  const { names, parts: inParts } = RETAILERS[retailer];
+  const { names, parts: inParts, daysBefore } = RETAILERS[retailer];
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
   const entries = new Map(listed.map((o) => [o.id as string, entriesOfOrder(db, o).filter((e) => e.paid_with === "card")]));
@@ -334,7 +334,9 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const ambiguous: AmbiguousMatch[] = [];
   const plan: { offer: Offer; tx: Tx }[] = [];
   if (!orders.length && !reported.length && ![...entries.values()].some((e) => e.length) && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) return ambiguous;
-  const since = [...orders, ...reported, ...[...entries.values()].flat()].reduce((min, x) => (x.date < min ? (x.date as string) : min), "9999-12-31");
+  const earliest = [...orders, ...reported, ...[...entries.values()].flat()].reduce((min, x) => (x.date < min ? (x.date as string) : min), "9999-12-31");
+  // A charge may be dated before the order it pays for, by the store's days.
+  const since = daysBefore && earliest !== "9999-12-31" ? new Date(Date.parse(`${earliest}T12:00:00Z`) - daysBefore * 86_400_000).toJSON().slice(0, 10) : earliest;
   const txs = candidates(db, names, since);
   const byId = new Map(txs.map((t) => [t.id, t]));
   const knownCards = new Set(q.all(db, "SELECT last4 FROM accounts WHERE last4 IS NOT NULL").map((a) => a.last4 as string));
@@ -356,7 +358,7 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const free = (order: Row, taken: Set<string>) => items.get(order.id)!.filter((i) => !taken.has(i.id));
   const cardPart = (o: Row) => cardPartOf(db, o);
   const spends = (t: Tx) => t.amount < 0;
-  const inWindow = (from: string, t: Tx, days: number) => dayDiff(from, t.date) >= 0 && dayDiff(from, t.date) <= days;
+  const inWindow = (from: string, t: Tx, days: number, before = 0) => dayDiff(from, t.date) >= -before && dayDiff(from, t.date) <= days;
   const open = orders.filter((o) => cardPart(o) !== 0 && !orderMatched(db, o.id) && !entries.get(o.id)!.some((e) => e.amount < 0));
   /** Orders some tier found a fit for: later tiers leave them alone. */
   const found = new Set<string>();
@@ -372,7 +374,7 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
       if (amount == null || paid.has(o.id)) continue;
       const list = items.get(o.id)!;
       for (const t of txs) {
-        if (-t.amount !== amount || !inWindow(o.date, t, WINDOW.charge) || !rightCard(o.last4, t) || !allowed([o.id], t)) continue;
+        if (-t.amount !== amount || !inWindow(o.date, t, WINDOW.charge, daysBefore) || !rightCard(o.last4, t) || !allowed([o.id], t)) continue;
         offers.push({ claim: o.id, txId: t.id, orderIds: [o.id], itemIds: list.map((i) => i.id), score: 1, reasons: ["same amount", `${daysAfter(o.date, t.date)} the order`] });
       }
     }
@@ -454,6 +456,7 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
       const accepted = chargesOfOrder(db, o.id).filter((c) => c.state === "accepted");
       for (const amount of amounts) {
         const days = amount < 0 ? WINDOW.entry : WINDOW.refund;
+        const before = amount < 0 ? daysBefore : 0;
         const listedOn = card.filter((e) => e.amount === amount).map((e) => e.date as string);
         // The store's export may list the same refunds, maybe on another day: they are linked as these.
         const rows = amount > 0 ? reported.filter((r) => r.order_id === o.id && r.amount === amount).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
@@ -461,18 +464,18 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
         const mine = txs.filter((t) => t.amount === amount && allowed([o.id], t) && (amount > 0 || rightCard(o.last4, t)));
         // By the bank row's date: a refund the export reported carries the export's own.
         const on = taken.map((c) => q.get(db, "SELECT date FROM transactions WHERE id = ?", c.transaction_id)!.date as string);
-        const dates = unpaid(listedOn, on.sort(), mine.map((t) => t.date).sort(), days);
+        const dates = unpaid(listedOn, on.sort(), mine.map((t) => t.date).sort(), days, before);
         const need = explained(db, o, amount) - taken.length;
         const claims = Array.from({ length: Math.max(need, 0) }, (_, i) => ({ date: dates[i] ?? (rows[i]?.date as string | undefined), chargeId: rows[i]?.id as string | undefined }))
           .filter((c): c is { date: string; chargeId: string | undefined } => !!c.date)
           .sort((a, b) => a.date.localeCompare(b.date));
         const fitting = mine
-          .filter((t) => claims.some((c) => inWindow(c.date, t, days)))
+          .filter((t) => claims.some((c) => inWindow(c.date, t, days, before)))
           .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
         // Equal payments of one order are interchangeable: with as many bank rows, they pair in date order.
-        const paired = fitting.length === claims.length && claims.every((c, i) => inWindow(c.date, fitting[i], days));
+        const paired = fitting.length === claims.length && claims.every((c, i) => inWindow(c.date, fitting[i], days, before));
         claims.forEach((claim, i) => {
-          for (const t of paired ? [fitting[i]] : fitting.filter((t) => inWindow(claim.date, t, days))) {
+          for (const t of paired ? [fitting[i]] : fitting.filter((t) => inWindow(claim.date, t, days, before))) {
             offers.push({
               claim: `${o.id}|entry|${amount}|${i}`,
               ...(claim.chargeId ? { chargeId: claim.chargeId } : {}),

@@ -49,6 +49,11 @@ const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 // order's, `cardtotal` what the cards paid and `giftcard` what a shop card paid. A receipt paid with several cards has
 // one `entry` row for each, with its `page`. The browser sends only what adds up; it is checked again here, so that
 // nothing of a wrong copy is stored.
+//
+// Sam's Club (docs/specs/2026-12-23-sams-club) sends the same columns with `store` "sams_club", and `tc` for a purchase in
+// the club, which has no order number (`tc` is only hashed, never kept). The driver tip is an item of its own with no
+// `taxed` mark, `total` is what was paid in all (tip included), `cardtotal` the cards' part and `giftcard` the Sam's Cash.
+// What the items don't add up to (tax and fees) is shared over the marked items.
 
 const PASTE_COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
 
@@ -252,7 +257,7 @@ function extensionItems(table: Table, out: RetailFile) {
 
 const ORDER_COLUMNS = ["order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled"];
 /** Not the register's numbers: with the date they may be what the receipt's barcode holds. */
-const COSTCO_ITEM_COLUMNS = ["product", "name", "quantity", "price", "taxed"];
+const PAGE_ITEM_COLUMNS = ["product", "name", "quantity", "price", "taxed"];
 const ITEM_COLUMNS = ["order", "product", "name", "quantity", "price", "shipment"];
 
 function pasted(table: Table, out: RetailFile) {
@@ -311,7 +316,7 @@ function pasted(table: Table, out: RetailFile) {
   out.wholeFoods = wholeFoods.size;
 }
 
-interface CostcoCopy {
+interface StoreCopy {
   row: number;
   order: RetailOrder;
   receipt: boolean;
@@ -322,7 +327,7 @@ interface CostcoCopy {
 }
 
 /** Why a copy doesn't add up, or null. The core shares what's left over its items, so a missing line would go unseen. */
-function wrongSums({ order, receipt, subtotal, payments }: CostcoCopy): string | null {
+function wrongSums({ order, receipt, subtotal, payments }: StoreCopy): string | null {
   const total = order.total!;
   const items = order.items.reduce((s, i) => s + i.amount!, 0);
   if (total <= 0) return "This copy's total isn't above zero";
@@ -331,13 +336,19 @@ function wrongSums({ order, receipt, subtotal, payments }: CostcoCopy): string |
   if (amounts.some((a) => a < 0 || a > MAX_CENTS) || order.items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1) || payments.some((p) => p >= 0)) return "This copy has an amount that can't be right, so nothing was added";
   if (items !== subtotal || (receipt && subtotal + order.tax! !== total) || order.cardTotal! + order.giftCard! > total) return "This copy doesn't add up, so nothing was added";
   if (receipt && order.tax && !order.items.some((i) => i.spread)) return "This receipt has tax but no taxed item";
+  // What the core would refuse, since it keeps payments it can't place: a share with no item to take it, or too large.
+  const spread = receipt ? order.tax! : total - subtotal;
+  const marked = order.items.filter((i) => i.spread).reduce((s, i) => s + i.amount!, 0);
+  if (spread && (!order.items.some((i) => i.spread) || marked + spread < 0)) return "This copy doesn't add up, so nothing was added";
   if (payments.length && payments.reduce((s, p) => s - p, 0) !== order.cardTotal) return "This receipt's card payments don't add up, so nothing was added";
   return null;
 }
 
-function costcoPasted(table: Table, out: RetailFile) {
+/** Costco's and Sam's Club's copies: each is a whole order, checked here again before any of it is stored. */
+function storePasted(table: Table, out: RetailFile) {
+  const sams = out.retailer === "sams_club";
   const count = counter(MAX_ORDER_ROWS);
-  const copies = new Map<string, CostcoCopy>();
+  const copies = new Map<string, StoreCopy>();
   const refs = new Set<string>();
   const day = (text: string, what: string) => required(parseDateAs(text, "YMD"), what);
   const skip = (row: number, reason: string) => {
@@ -351,15 +362,21 @@ function costcoPasted(table: Table, out: RetailFile) {
         if (copies.has(page)) throw new Unreadable("Two orders came as one, so neither was added");
         const date = day(get("date"), "date");
         const number = get("order").trim();
-        const receipt = !number;
-        const ref = receipt ? `W${sha([date, ...["whse", "trm", "trn"].map((c) => required(get(c).trim() || null, "receipt's number"))].join("|"))}` : required(/^\d{6,20}$/.test(number) ? number : null, "order number");
+        // A Costco receipt is told by the columns it has in place of a number. Every copy of Sam's states what the card
+        // paid, and its purchases in the club are known only by a number that isn't kept.
+        const receipt = !sams && !number;
+        const ref = receipt
+          ? `W${sha([date, ...["whse", "trm", "trn"].map((c) => required(get(c).trim() || null, "receipt's number"))].join("|"))}`
+          : sams && !number
+            ? `T${sha(required(/^\d{19,}$/.test(get("tc")) ? get("tc") : null, "receipt's number"))}`
+            : required(/^\d{6,20}$/.test(number) ? number : null, "order number");
         const order = emptyOrder(ref, date);
         order.total = required(money(get("total")), "total");
-        order.cardTotal = receipt ? required(money(get("cardtotal")), "card total") : order.total;
-        order.giftCard = receipt ? orZero(get("giftcard"), "shop card amount") : 0;
+        order.cardTotal = receipt || sams ? required(money(get("cardtotal")), "card total") : order.total;
+        order.giftCard = receipt || sams ? orZero(get("giftcard"), "shop card amount") : 0;
         order.tax = optional(get("tax"), "tax") ?? 0;
         order.shipping = optional(get("shipping"), "shipping");
-        order.raw.push(kept(receipt ? ORDER_COLUMNS.filter((c) => c !== "order") : ORDER_COLUMNS));
+        order.raw.push(kept(receipt || (sams && !number) ? ORDER_COLUMNS.filter((c) => c !== "order") : ORDER_COLUMNS));
         copies.set(page, { row, order, receipt, subtotal: required(money(get("subtotal")), "subtotal"), payments: [], unreadable: false });
       } else if (what === "item") {
         const copy = required(copies.get(page), "order of an item");
@@ -368,8 +385,8 @@ function costcoPasted(table: Table, out: RetailFile) {
         const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
         const name = required(get("name") || null, "item name");
         const amount = required(money(get("price")), "price");
-        copy.order.items.push({ ...(get("product") ? { productRef: get("product") } : {}), name, quantity, amount, total: null, spread: !copy.receipt || get("taxed") === "1" });
-        copy.order.raw.push(kept(COSTCO_ITEM_COLUMNS));
+        copy.order.items.push({ ...(get("product") ? { productRef: get("product") } : {}), name, quantity, amount, total: null, spread: !(copy.receipt || sams) || get("taxed") === "1" });
+        copy.order.raw.push(kept(PAGE_ITEM_COLUMNS));
       } else if (what === "entry") {
         const copy = required(copies.get(page), "order of a payment");
         count(copy.order.orderRef);
@@ -391,7 +408,7 @@ function costcoPasted(table: Table, out: RetailFile) {
       skip(row, problem);
       continue;
     }
-    // A receipt's tax is shared over its taxed items; an online order's tax, shipping and discounts over all of them.
+    // A receipt's tax is shared over its taxed items; what else an order adds, over all its items (at Sam's Club, all but the tip).
     order.spread = receipt ? order.tax! : order.total! - copy.subtotal;
     // The same one twice would count its payments twice.
     if (refs.has(order.orderRef)) {
@@ -490,8 +507,8 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
       const [store = "amazon"] = stores;
       if (stores.size > 1 || !isRetailer(store)) throw new Error("This copy couldn't be read: it isn't from one store gmoney knows.");
       out.retailer = store;
-      if (store === "costco") costcoPasted(table, out);
-      else pasted(table, out);
+      if (store === "amazon") pasted(table, out);
+      else storePasted(table, out);
     }
     else if (kind === "zip-orders") zipOrders(table, out, day);
     else if (kind === "zip-refunds") zipRefunds(table, out, day);

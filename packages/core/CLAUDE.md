@@ -124,10 +124,15 @@ interface change.
 - An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
 - Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.
 
-**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`, `2026-12-23-paste-store-orders` and `2026-12-23-costco-receipts`)
+**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`, `2026-12-23-paste-store-orders`, `2026-12-23-costco-receipts` and `-sams-club`)
 - A store is an entry in `RETAILERS` (`retail-stores.ts`: its label, the words in the bank's description, whether it
   charges in parts, its order link, which of its orders are receipts), a reader in the browser and a name on screen. No
   new column: if a store needs one, the shared design is wrong.
+- `latestWins` (Sam's Club): one order is copied in two forms, and again after its charge changed, so the latest copy
+  replaces items, payments (`retail_entries`, removed and written again) and every amount, 0 included, keeping the later
+  date. Once a match is accepted another copy changes nothing. Other stores only add to what's stored.
+- `daysBefore` (Sam's Club, 3): a charge may be dated before its order, since a receipt carries the delivery date. It
+  applies to the order's date and its listed payments, never to refunds.
 - `spread` on an order, with `spread` on its items, is how a store without per-item totals gets them: the core shares the
   signed amount over the marked items with `shares`, and refuses an order whose totals then don't add up. Neither is stored.
 - `card_total` is total less gift card, except when a source states both (a receipt part paid in cash): then it's stated.
