@@ -41,7 +41,7 @@ function timeZoneOr(name: string | undefined): string {
  * /api/stream server-sent events, which carry new sequence numbers.
  */
 
-export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** The household's name, for the names of its downloads. */ name?: () => string; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
+export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** The category guess job's timing (tests). */ guesses?: AiRouteOptions["guesses"]; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** The household's name, for the names of its downloads. */ name?: () => string; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
   let connecting = 0;
@@ -111,7 +111,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   }
   // Without the household app around it (tests, a bare ledger API) models live in a private in-memory store.
   const aiOpts = opts.ai ?? { providers: new ProviderStore(Users.memory().db), householdId: "home" };
-  api.route("/ai", createAiRoutes(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, ...aiOpts }).ai);
+  const { ai, guesses } = createAiRoutes(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, guesses: opts.guesses, ...aiOpts });
+  api.route("/ai", ai);
 
   api.onError((err, c) => {
     if (err instanceof ConflictError) return c.json({ error: err.message, code: err.code, current: err.current }, 409);
@@ -366,6 +367,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
       return c.json({ id, firstSync: first });
     } finally {
+      guesses.poke();
       connecting--;
     }
   });
@@ -379,6 +381,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       return c.json(await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, dryRun: body.dryRun, today: body.today, onRaw: opts.onRaw }));
     } finally {
       syncing.delete(id);
+      // The end of a sync, good or not, tries the guesses again.
+      if (!body.dryRun) guesses.poke();
     }
   });
 
@@ -528,6 +532,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     busy: () => syncing.size > 0 || connecting > 0 || exporting > 0,
     /** Closes every live stream, before this API is dropped. */
     async end(restored: boolean) {
+      guesses.dispose();
       await Promise.all([...streams].map((close) => close(restored)));
     },
     /** Run any source whose last successful sync was before today. Used by the scheduler. */
@@ -544,6 +549,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
           results.push({ id: s.id, error: (e as Error).message });
         } finally {
           syncing.delete(s.id);
+          guesses.poke();
         }
       }
       return results;

@@ -7,6 +7,7 @@ import { feature as featureDef } from "./features.ts";
 import { pinnedFetch } from "./pinned-fetch.ts";
 import { classify, type Location, type Lookup } from "./location.ts";
 import { scrubDeep } from "./scrub.ts";
+import { featureModel, type FeatureModel } from "./following.ts";
 
 /** What a feature hands the runner. Everything in it is scrubbed before it leaves. */
 export interface FeatureRequest {
@@ -47,6 +48,18 @@ export interface TestResult {
   /** The model that answered the "reply with OK", when one did. */
   model?: string;
 }
+
+export type Readiness =
+  | { state: "ready"; providerId: string; model: string }
+  | { state: "off" | "no_model" | "provider_unavailable" }
+  | { state: "not_allowed"; providerName: string };
+
+/** The permission kept on a feature's row covers this provider, as it is now, and what the feature sends today. */
+export const consented = (f: Record<string, any>, p: Record<string, any>, manifestVersion: number) =>
+  f.consent_provider_id === p.id && f.consent_manifest_version === manifestVersion && f.consent_provider_epoch === p.consent_epoch;
+
+/** A feature's row with the provider and model it uses now, which may be Ask Glen's. Consent stays the row's own. */
+const withModel = (row: Record<string, any>, uses: FeatureModel): Record<string, any> => ({ ...row, provider_id: uses.providerId, model: uses.model });
 
 const DAY = 86_400_000;
 
@@ -149,9 +162,10 @@ export class AiRunner {
     if (!def.available) refuse(`${def.name} isn't available yet.`);
     const extra = req.dataClasses.filter((c) => !def.dataClasses.includes(c) || !(c in DATA_CLASSES));
     if (extra.length) refuse(`This request carries data the feature hasn't declared (${extra.join(", ")}).`);
+    const row = opts.eval ? undefined : listAiFeatures(this.ledger).find((r) => r.feature === featureId);
     const f = opts.eval
       ? ({ enabled: 1, provider_id: opts.eval.providerId, model: opts.eval.model } as Record<string, any>)
-      : listAiFeatures(this.ledger).find((r) => r.feature === featureId);
+      : row && withModel(row, featureModel(this.ledger, featureId));
     if (!f?.enabled) refuse(`${def.name} is switched off.`);
     if (!f!.provider_id) refuse("No provider is chosen for this feature.");
     const p = this.usable(f!.provider_id);
@@ -165,7 +179,7 @@ export class AiRunner {
       p!.consent_epoch = (this.providers.get(p!.id)?.consent_epoch as number) ?? p!.consent_epoch;
     }
     const where = { provider_id: p!.id as string, model: f!.model as string, location };
-    if (location === "cloud" && !opts.eval && (f!.consent_provider_id !== p!.id || f!.consent_manifest_version !== def.manifestVersion || f!.consent_provider_epoch !== p!.consent_epoch)) {
+    if (location === "cloud" && !opts.eval && !consented(f!, p!, def.manifestVersion)) {
       refuse("This sends data to a cloud service and you haven't allowed that for this feature.", where);
     }
     const limits = (p!.limits ?? {}) as { callsPerDay?: number; tokensPerMonth?: number };
@@ -207,6 +221,27 @@ export class AiRunner {
       this.providers.recordUsage(p!.id, this.householdId, started, 1, 0, 0);
       throw err;
     }
+  }
+
+  /**
+   * Whether a call for this feature would go out now, without making one (limits aside): for the screen, and so a job
+   * that runs by itself doesn't log a refusal at every sync.
+   */
+  async ready(featureId: string): Promise<Readiness> {
+    const def = featureDef(featureId);
+    const f = listAiFeatures(this.ledger).find((r) => r.feature === featureId);
+    if (!def?.available || !f?.enabled) return { state: "off" };
+    const { providerId, model } = featureModel(this.ledger, featureId);
+    if (!providerId || !model) return { state: "no_model" };
+    const p = this.usable(providerId);
+    if (!p) return { state: "provider_unavailable" };
+    const location = await classify(p.base_url, this.lookup);
+    if (location !== p.location) {
+      this.providers.refreshLocation(p.id, location);
+      p.consent_epoch = (this.providers.get(p.id)?.consent_epoch as number) ?? p.consent_epoch;
+    }
+    if (location === "cloud" && !consented(f, p, def.manifestVersion)) return { state: "not_allowed", providerName: p.name as string };
+    return { state: "ready", providerId, model };
   }
 
   /** The models a provider lists (carries no user data). */

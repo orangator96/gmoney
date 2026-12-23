@@ -153,7 +153,7 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
 // ---------- the gmoney file ----------
 
 /** What holds a bank link, a model's address or key, or what was sent to a model. In an order foreign keys allow. */
-const EMPTIED = ["ai_eval_results", "ai_eval_runs", "ai_calls", "source_accounts", "data_sources", "ai_providers"];
+const EMPTIED = ["ai_asked", "ai_eval_results", "ai_eval_runs", "ai_calls", "source_accounts", "data_sources", "ai_providers"];
 
 /**
  * Takes out of a database everything that could reconnect a bank or reach a model, and turns every AI feature off. Then

@@ -30,6 +30,16 @@ export const FEATURES: FeatureDef[] = [
     trigger: "ask",
     available: true,
   },
+  {
+    id: "categorize",
+    name: "Category guesses",
+    purpose: "A model guesses a category for new transactions that gmoney couldn't. Guesses wait for your review.",
+    dataClasses: ["categories", "descriptions", "payees", "amounts"],
+    manifestVersion: 1,
+    trigger: "auto",
+    // Switched on by the screen, which isn't built yet.
+    available: false,
+  },
 ];
 
 export function feature(id: string): FeatureDef | undefined {
