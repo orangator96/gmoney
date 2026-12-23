@@ -17,18 +17,19 @@ const STANDING = "NOT EXISTS (SELECT 1 FROM import_batches i WHERE i.id = b.batc
  * Keeps what the bank said an account held on a day, one row for each time it was said. It is the bank's record, like
  * imported_records: nothing is edited and it isn't part of undo, so it is written directly, not through a command.
  */
-export function recordBankBalance(ledger: Ledger, batchId: string, accountId: string, date: string, balance: number) {
+export function recordBankBalance(ledger: Ledger, batchId: string, accountId: string, date: string | null, balance: number) {
   q.run(ledger.db, "INSERT INTO bank_balances (id, account_id, date, balance, reported_at, batch_id) VALUES (?, ?, ?, ?, ?, ?)", ledger.id(), accountId, date, balance, ledger.now(), batchId);
 }
 
 /**
  * One balance for each day the bank has given one, oldest day first: the one reported last (a day can go A, B, then A
- * again). Reports by an undone import don't count.
+ * again). Reports by an undone import don't count, nor do
+ * ones with no date.
  */
 export function bankBalances(db: Db, accountId: string): BankBalance[] {
   const rows = q.all(
     db,
-    `SELECT b.date, b.balance, b.reported_at FROM bank_balances b WHERE b.account_id = ? AND ${STANDING}
+    `SELECT b.date, b.balance, b.reported_at FROM bank_balances b WHERE b.account_id = ? AND b.date IS NOT NULL AND ${STANDING}
       ORDER BY b.date, b.reported_at DESC, b.rowid DESC`,
     accountId,
   );

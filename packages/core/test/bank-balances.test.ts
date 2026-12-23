@@ -37,9 +37,23 @@ describe("the bank's balances", () => {
     expect(kept()).toEqual([["2026-12-01", 1000]]);
   });
 
-  it("records nothing for a balance with no date", () => {
-    report(1000, undefined);
-    expect(count()).toBe(0);
+  it("keeps an undated balance out of the days, but not out of undo", () => {
+    const dated = report(1000, "2026-12-01").batchId;
+    report(1200, undefined);
+    expect(kept()).toEqual([["2026-12-01", 1000]]);
+    undo(dated);
+    expect(bank()).toEqual([1200, null]);
+  });
+
+  it("goes back to an undated balance", () => {
+    report(1000, undefined, "file:ofx");
+    undo(report(1200, "2026-12-01").batchId);
+    expect(bank()).toEqual([1000, null]);
+  });
+
+  it("clears the balance when the only, undated, report is undone", () => {
+    undo(report(1000, undefined, "file:ofx").batchId);
+    expect(bank()).toEqual([null, null]);
   });
 
   for (const [name, order] of [["first then second", [0, 1]], ["second then first", [1, 0]]] as const) {
@@ -86,7 +100,7 @@ describe("the bank's balances", () => {
 });
 
 describe("migration 25", () => {
-  it("starts the history from each account's latest dated balance", () => {
+  it("starts the history from each account's latest balance", () => {
     const db = openDbRaw(":memory:");
     migrate(db, MIGRATIONS.filter((m) => m.version <= 24), { env: {}, channel: "release" });
     const now = "2026-12-01T00:00:00.000Z";
@@ -95,6 +109,9 @@ describe("migration 25", () => {
       ('a2', 'Savings', 2000, NULL, '${now}', '${now}'),
       ('a3', 'Cash', NULL, NULL, '${now}', '${now}')`);
     migrate(db, MIGRATIONS, { env: {}, channel: "release" });
-    expect(db.prepare("SELECT account_id, date, balance, batch_id FROM bank_balances").all()).toEqual([{ account_id: "a1", date: "2026-11-30", balance: 1000, batch_id: null }]);
+    expect(db.prepare("SELECT account_id, date, balance, batch_id FROM bank_balances ORDER BY account_id").all()).toEqual([
+      { account_id: "a1", date: "2026-11-30", balance: 1000, batch_id: null },
+      { account_id: "a2", date: null, balance: 2000, batch_id: null },
+    ]);
   });
 });

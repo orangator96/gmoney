@@ -6,7 +6,7 @@ Board: [docs/mockups/Reconcile.dc.html](../../mockups/Reconcile.dc.html). Design
 
 "When it went off" needs the balance the bank reported on each day; only the latest is kept today.
 
-New table `bank_balances`: `id`, `account_id`, `date` (the balance's own date), `balance` (cents, ledger sign),
+New table `bank_balances`: `id`, `account_id`, `date` (the balance's own date, or none), `balance` (cents, ledger sign),
 `reported_at`, `batch_id`. Append-only: one row for each time a balance is reported, nothing updated. A day's balance is
 the one in the latest report that stands (not from an undone import); "first observed" is the earliest standing report of
 that balance. About one row per account for each sync.
@@ -15,7 +15,8 @@ that balance. About one row per account for each sync.
   settings make it skip is not recorded either.
 - It is the bank's record: never edited, and not part of undo.
 - Undoing a bank or file import puts `accounts.bank_balance` back to the latest report that still stands, or none.
-- The migration seeds one row per account from `accounts.bank_balance` when it has a date, with no batch (so it always
+- A balance with no date is recorded too, so undo knows it; readers of the history skip it.
+- The migration seeds one row per account from `accounts.bank_balance`, with no batch (so it always
   stands) and the oldest `reported_at`. There is no other history.
 - Deleting an account deletes its rows with `deleteRow`, so undoing the deletion brings them back.
 - Export includes them; the debug bundle scrubs `balance` as an amount and `date` as a date.

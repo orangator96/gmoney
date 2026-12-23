@@ -683,7 +683,7 @@ CREATE INDEX idx_retail_entries_order ON retail_entries(retailer, order_ref);`,
     sql: `CREATE TABLE bank_balances (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id),
-  date TEXT NOT NULL,
+  date TEXT, -- NULL when the bank or file didn't date it: it stands as the latest, but says nothing about a day
   balance INTEGER NOT NULL,
   reported_at TEXT NOT NULL,
   batch_id TEXT REFERENCES import_batches(id)
@@ -692,6 +692,6 @@ CREATE INDEX idx_bank_balances_account ON bank_balances(account_id, date, report
 -- No batch, so nothing undoes it, and older than any report that follows.
 INSERT INTO bank_balances (id, account_id, date, balance, reported_at)
   SELECT lower(hex(randomblob(16))), id, bank_balance_date, bank_balance, '1970-01-01T00:00:00.000Z'
-    FROM accounts WHERE bank_balance IS NOT NULL AND bank_balance_date IS NOT NULL;`,
+    FROM accounts WHERE bank_balance IS NOT NULL;`,
   },
 ];
