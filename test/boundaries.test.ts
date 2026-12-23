@@ -55,6 +55,7 @@ const SQL_OUTSIDE_CORE = [
  */
 const NOT_ABOUT_A_TRANSACTION = `
   account.created account.deleted account.reordered account.updated action.undone ai.feature_set ai.setting_set
+  bank_balance.deleted_with_account
   batch.finished batch.reapplied batch.started category.created category.deleted category.hidden category.moved
   category.renamed category.reordered category.shown import_categories.created import_categories.updated
   import_category_map.category_moved import_category_map.set import_profile.created import_profile.deleted
@@ -71,7 +72,6 @@ const NOT_ABOUT_A_TRANSACTION = `
 /** These are on a row, record or proposal that history does read, and are left out for the reason given. */
 const LEFT_OUT: Record<string, string> = {
   "proposal.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
-  "bank_balance.deleted_with_account": "bookkeeping of a deleted account, read only by Undo",
   "record.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
   "proposal.category_moved": "the category's own history already says it",
   "proposal.payee_released": "housekeeping on a proposal that was already closed",

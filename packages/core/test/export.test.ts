@@ -232,10 +232,13 @@ describe("JSON", () => {
   it("lists the household in cents with splits inside their transaction, and no credential", () => {
     const { split } = sample();
     const { stored } = connect();
+    const accountId = ledger.listAccounts()[0]!.id as string;
+    ledger.importBatch({ source: "simplefin:x", accounts: [{ accountId, transactions: [], balance: 4200, balanceDate: "2026-03-09" }] });
     const text = [...jsonExport(ledger.db, { household: "Home", exportedAt: "2026-03-10T00:00:00Z" })].join("");
     for (const secret of [ACCESS, "s3cretpass", stored, "enc-model-key", "evil.example.com"]) expect(text).not.toContain(secret);
     const out = JSON.parse(text);
     expect(out).toMatchObject({ format: "gmoney", version: 1, household: "Home" });
+    expect(out.bankBalances).toContainEqual({ accountId, date: "2026-03-09", balance: 4200 });
     for (const a of out.accounts) expect(a.balance).toBe(out.transactions.filter((t: any) => t.accountId === a.id).reduce((s: number, t: any) => s + t.amount, 0));
     expect(out.transactions.find((t: any) => t.id === split).splits.map((s: any) => s.amount)).toEqual([-2000, -1000]);
   });
