@@ -1,3 +1,4 @@
+import { Modal } from "./ui/modal.tsx";
 import { useEffect, useRef, useState } from "react";
 import { showDate } from "./dates.ts";
 import { PASTED_TABLE_NAME } from "./pasteTable.ts";
@@ -412,8 +413,8 @@ export function ImportSettings(p: { accountId: string; accountName: string; onCl
       .catch((e) => p.notify(e.message, "error"));
   }, [p.accountId]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
-      <div className="modal" role="dialog" aria-label="Import settings">
+    <Modal label="Import settings" onClose={p.onClose}>
+      <div className="modal">
         <header>
           <div>
             <h1>File import: {p.accountName}</h1>
@@ -426,7 +427,7 @@ export function ImportSettings(p: { accountId: string; accountName: string; onCl
           <button onClick={p.onClose}>Close</button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
 

@@ -5,6 +5,10 @@ import { daysAgo, expiryText, localToday, relativeDay, showDate } from "./dates.
 import { Dialog } from "./Dialog.tsx";
 import { HandOver, InviteDialog } from "./InviteDialog.tsx";
 import { ROLE_LABELS } from "./RoleChoice.tsx";
+import { PHONE, useMedia } from "./layout.ts";
+import { Avatar, Block, Note, Row, RowName, Tag } from "./settings/Block.tsx";
+import { RowMenu } from "./settings/RowMenu.tsx";
+import { Button } from "./ui/button.tsx";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble") => void;
 
@@ -23,6 +27,7 @@ export function PeopleSettings({ notify }: { notify: Notify }) {
   const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState<Person>();
   const [resetting, setResetting] = useState<Person>();
+  const phone = useMedia(PHONE);
 
   const load = useCallback(async () => {
     try {
@@ -49,50 +54,61 @@ export function PeopleSettings({ notify }: { notify: Notify }) {
   if (!data) return null;
   return (
     <>
-      <div className="people-head">
-        <div className="grow">
-          <h2>People</h2>
-          <p className="hint">You can add and remove people. Their own households aren't shown to you, but backups include them.</p>
-        </div>
-        <button className="primary" onClick={() => setInviting(true)}>
-          Invite someone
-        </button>
-      </div>
-      <div className="card people-list">
-        {data.people.map((p) => (
-          <div key={p.id} className="person">
-            <span className={`avatar ${p.you ? "" : "other"}`} aria-hidden="true">
-              {[...p.name][0]?.toUpperCase()}
-            </span>
-            <div className="grow">
-              <b>{p.name}</b> {p.you && <span className="sub">(you)</span>} {p.you && <span className="pill">Runs this server</span>}
-              <div className="sub">
-                Added {showDate(p.createdAt)} · {signedIn(p)} · {count(p.households, "household")}
-              </div>
-            </div>
-            {!p.you && <button onClick={() => setResetting(p)}>Reset sign-in</button>}
-            {!p.you && <button onClick={() => setRemoving(p)}>Remove</button>}
-          </div>
-        ))}
-        {data.people.length === 1 && <p className="sub">It's just you here. Invite someone to share a household, or to keep one of their own.</p>}
+      <div className="tw:flex tw:flex-col tw:gap-2">
+        <Block
+          title="People"
+          actions={
+            <Button variant="primary" size="control" onClick={() => setInviting(true)}>
+              Invite someone
+            </Button>
+          }
+        >
+          {data.people.map((p) => (
+            <Row key={p.id} className="tw:pl-2">
+              <Avatar name={p.name} you={p.you} />
+              <RowName
+                name={
+                  <>
+                    <b className="tw:font-normal">{p.name}</b> {p.you && <span className="tw:text-muted-foreground">(you)</span>} {p.you && <Tag>Runs this server</Tag>}
+                  </>
+                }
+                sub={`Added ${showDate(p.createdAt)} · ${signedIn(p)} · ${count(p.households, "household")}`}
+              />
+              {!p.you &&
+                (phone ? (
+                  <RowMenu label={`Actions for ${p.name}`} items={[{ label: "Reset sign-in", onSelect: () => setResetting(p) }, { label: "Remove", danger: true, onSelect: () => setRemoving(p) }]} />
+                ) : (
+                  <>
+                    <Button variant="ghost" size="control" onClick={() => setResetting(p)}>
+                      Reset sign-in
+                    </Button>
+                    <Button variant="ghost" size="control" onClick={() => setRemoving(p)}>
+                      Remove
+                    </Button>
+                  </>
+                ))}
+            </Row>
+          ))}
+          {data.people.length === 1 && <Row className="tw:text-muted-foreground">It's just you here. Invite someone to share a household, or to keep one of their own.</Row>}
+        </Block>
+        <Note>Their own households aren't shown to you, but backups include them.</Note>
       </div>
 
       {data.invites.length > 0 && (
-        <>
-          <h3>Pending invites</h3>
-          <div className="card people-list">
-            {data.invites.map((i) => (
-              <div key={i.id} className="person">
-                <div className="grow">
-                  <b>{i.householdId ? `New person, joining ${households.find((h) => h.id === i.householdId)?.name ?? "a household"}` : "New person, starting their own household"}</b>{" "}
-                  {i.role && <span className="pill">{ROLE_LABELS[i.role]}</span>}
-                  <div className="sub">Expires {expiryText(i.expiresAt)}</div>
-                </div>
-                <button onClick={() => cancel(i.id)}>Cancel invite</button>
-              </div>
-            ))}
-          </div>
-        </>
+        <Block title="Pending invites">
+          {data.invites.map((i) => (
+            <Row key={i.id}>
+              <RowName
+                name={i.householdId ? `New person, joining ${households.find((h) => h.id === i.householdId)?.name ?? "a household"}` : "New person, starting their own household"}
+                sub={`Expires ${expiryText(i.expiresAt)}`}
+              />
+              {i.role && <Tag plain>{ROLE_LABELS[i.role]}</Tag>}
+              <Button variant="ghost" size="control" onClick={() => cancel(i.id)}>
+                Cancel invite
+              </Button>
+            </Row>
+          ))}
+        </Block>
       )}
 
       {inviting && (

@@ -1,17 +1,14 @@
-import { HouseholdSwitcher, HouseholdsCard } from "./Households.tsx";
-import { ApiTokensSettings } from "./ApiTokensSettings.tsx";
-import { SignInSettings } from "./SignInSettings.tsx";
+import { HouseholdSwitcher } from "./Households.tsx";
+import { SettingsPage } from "./settings/SettingsPage.tsx";
+import { SETTINGS_SECTIONS } from "./settings/sections.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type RetailPreview, ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews } from "./api.ts";
 import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
-import { Categories } from "./Categories.tsx";
-import { AiSettings } from "./AISettings.tsx";
-import { ImportDialog, ImportSettings, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
+import { ImportDialog, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
 import { OrdersView } from "./orders/OrdersView.tsx";
 import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
-import { ImportCategoriesSettings } from "./ImportCategories.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
 import { formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
@@ -26,34 +23,17 @@ import { useTopModal } from "./ui/modal.tsx";
 import { PHONE, useMedia } from "./layout.ts";
 import { HttpBanner } from "./SecureFirst.tsx";
 import { SIGNED_IN_EVENT, UserContext } from "./auth.ts";
-import { PeopleSettings } from "./PeopleSettings.tsx";
 import { ResetBanner } from "./ResetBanner.tsx";
 import { AddAccountDialog } from "./AddAccountDialog.tsx";
 import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { Today } from "./Today.tsx";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
-import { BackupsSettings } from "./Backups.tsx";
-import { DownloadsSettings } from "./Downloads.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
-
-/** Settings in sections, one at a time: one long page of everything had become hard to find your way around. */
-const SETTINGS_SECTIONS: { id: SettingsSection; label: string }[] = [
-  { id: "banks", label: "Banks and files" },
-  { id: "categories", label: "Categories" },
-  { id: "ai", label: "AI" },
-  { id: "access", label: "Sign-in and tokens" },
-  { id: "households", label: "Households" },
-  // Only for whoever runs the server.
-  { id: "people", label: "People" },
-  // Downloads are for everyone; backups for whoever runs the server and a household's owner.
-  { id: "backups", label: "Backups and data" },
-  { id: "help", label: "Troubleshooting" },
-];
 
 /** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
 function pageTitle(view: Route, state: State | null) {
@@ -785,7 +765,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             hideGlen={askOpen}
           />
         )}
-        {view.kind === "settings" && <Connections state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} />}
+        {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} />}
       </main>
       </NewRowsContext.Provider>
       </div>
@@ -895,301 +875,6 @@ type Run = (cmd: Record<string, unknown>, done?: Done) => Promise<any>;
 /** "done": a sync or connection that worked; "trouble": one that failed (shown in red, like errors). */
 type Notice = "info" | "error" | "done" | "trouble";
 
-function Connections({ state, notify, reload, pickFile, section, setSection, onAccountDetails }: { state: State; notify: (t: string, k?: Notice) => void; reload: () => Promise<void>; pickFile: () => void; section: SettingsSection; setSection: (s: SettingsSection, replace?: boolean) => void; onAccountDetails: (id: string) => void }) {
-  const [settings, setSettings] = useState<{ id: string; name: string } | null>(null);
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [batches, setBatches] = useState<any[]>([]);
-  const [simDay, setSimDay] = useState("");
-  const [addingSource, setAddingSource] = useState(false);
-  const serverOwner = !!useContext(UserContext)?.serverOwner;
-  const canEdit = useCanEdit();
-  const owner = useIsOwner();
-  // Some sections aren't for everyone; anyone else at such an address goes to Settings.
-  const allowed = (id: SettingsSection) => (id === "people" ? serverOwner : true);
-  useEffect(() => {
-    if (!allowed(section)) setSection("banks", true);
-  }, [section, serverOwner, owner]);
-  useEffect(() => {
-    api.batches().then(setBatches).catch(() => {});
-  }, [state.seq]);
-
-  const describeOrders = (s: any) => (s ? `Amazon orders: ${s.orders.added} new, ${s.orders.updated} updated` : "");
-  const describe = (s: any) => (s ? `${s.created} new, ${s.autoMatched} matched, ${s.updatedByBank} updated${s.transferSuggestions ? `, ${s.transferSuggestions} transfer(s) to review` : ""}${s.pendingRemoved ? `, ${s.pendingRemoved} pending dropped` : ""}` : "");
-
-  return (
-    <section>
-      <header className="page settings-head">
-        <h1>Settings</h1>
-      </header>
-      <nav className="tabs settings-tabs" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.filter((t) => allowed(t.id)).map((t) => (
-          <a key={t.id} aria-current={section === t.id ? "page" : undefined} {...linkProps({ kind: "settings", section: t.id }, () => setSection(t.id))}>
-            {t.label}
-          </a>
-        ))}
-      </nav>
-      {section === "banks" && (
-        <>
-          <h2>Bank connections</h2>
-          {state.sources.map((s) => (
-            <div key={s.id} className="card">
-              <div className="row">
-                {s.last_error && <img src="/glen-puzzled.svg" alt="Glen the gator looking puzzled" width={56} className="glen-inline" />}
-                <div className="grow">
-                  <b>{s.name}</b>
-                  <div className="sub">
-                    {s.last_error ? <span className="warn">Last sync failed: {s.last_error}</span> : s.last_sync_at ? `Last synced ${showMoment(String(s.last_sync_at))}` : "Not synced yet"}
-                  </div>
-                  <div className="sub">
-                    Add, fix or remove the banks it shares in{" "}
-                    <a href="https://beta-bridge.simplefin.org/my-account" target="_blank" rel="noopener noreferrer">
-                      your SimpleFIN account
-                    </a>
-                    .
-                  </div>
-                </div>
-                {canEdit && <div className="buttons">
-                  <input className="small" placeholder="Simulated day (testing)" value={simDay} onChange={(e) => setSimDay(e.target.value)} title="Only for testing against the mock server: sync as if today were this date (YYYY-MM-DD)" />
-                  <button
-                    className="primary"
-                    disabled={busy === s.id}
-                    onClick={async () => {
-                      setBusy(s.id);
-                      try {
-                        const r = await api.sync(s.id, simDay ? { today: simDay } : {});
-                        notify(`Synced: ${describe(r.summary)}`, "done");
-                      } catch (e) {
-                        notify((e as Error).message, "trouble");
-                      } finally {
-                        setBusy(null);
-                        reload();
-                      }
-                    }}
-                  >
-                    {busy === s.id ? "Syncing…" : "Sync now"}
-                  </button>
-                </div>}
-              </div>
-            </div>
-          ))}
-
-          {!owner ? (
-            state.sources.length === 0 && <p className="sub">Only an owner of this household can connect a bank.</p>
-          ) : state.sources.length > 0 && !addingSource ? (
-            <div className="card compact">
-              <span className="grow sub">Another SimpleFIN Bridge account, or a second login?</span>
-              <button className="link" onClick={() => setAddingSource(true)}>
-                Add a SimpleFIN connection
-              </button>
-            </div>
-          ) : (
-          <div className={`card${state.sources.length === 0 && state.fileAccounts.length === 0 ? " with-glen" : ""}`}>
-            {state.sources.length === 0 && state.fileAccounts.length === 0 && <img className="glen-side" src="/glen-wave.svg" alt="Glen the gator holding up a gold coin" width={104} />}
-            <b>Connect SimpleFIN</b>
-            <p className="sub">Create a setup token in SimpleFIN Bridge and paste it here. It's exchanged once for a private access link, which is stored encrypted on this server.</p>
-            <div className="row">
-              <input className="grow" placeholder="Setup token" value={token} onChange={(e) => setToken(e.target.value)} />
-              <button
-                className="primary"
-                disabled={!token || busy === "connect"}
-                onClick={async () => {
-                  setBusy("connect");
-                  try {
-                    const r = await api.connect(token.trim());
-                    setToken("");
-                    setAddingSource(false);
-                    notify(`Connected. First sync: ${describe(r.firstSync?.summary)}`, "done");
-                  } catch (e) {
-                    notify((e as Error).message, "trouble");
-                  } finally {
-                    setBusy(null);
-                    reload();
-                  }
-                }}
-              >
-                {busy === "connect" ? "Connecting…" : "Connect"}
-              </button>
-            </div>
-          </div>
-          )}
-
-          <h2>Files from your bank</h2>
-          <p className="hint">For banks that can't connect safely: download transactions from the bank's site and drop the file anywhere in gmoney. QFX, OFX and QBO files work best; CSV works too. Overlapping files are fine: nothing is imported twice.</p>
-          {state.fileAccounts.map((f) => {
-            const stale = needsFile(f);
-            return (
-              <div key={f.account_id} className="card compact">
-                <div className="grow">
-                  <b>{f.account_name}</b>
-                  <div className={`sub ${stale ? "warn" : ""}`}>{importedText(f)}{f.last_import_at && f.last_through ? `, through ${showDate(f.last_through)}` : ""}{f.synced ? " · also syncs through SimpleFIN" : ""}</div>
-                </div>
-                {f.download_url && (
-                  <a className="button-link" href={f.download_url} target="_blank" rel="noreferrer noopener">
-                    Download page ↗
-                  </a>
-                )}
-                {canEdit && (
-                  <button className="link" onClick={() => setSettings({ id: f.account_id, name: f.account_name })}>
-                    Settings
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          {canEdit && (
-            <div className="card compact">
-              <span className="grow sub">Drop a file anywhere, or</span>
-              <button className="primary" onClick={pickFile}>
-                Choose a file
-              </button>
-            </div>
-          )}
-          {settings && <ImportSettings accountId={settings.id} accountName={settings.name} notify={notify} onClose={() => { setSettings(null); reload(); }} />}
-
-          <fieldset className="plain" disabled={!canEdit}>
-            <ImportCategoriesSettings seq={state.seq} categories={state.categories} notify={notify} reload={reload} />
-
-            <ClosedAccountsCard closed={state.closedAccounts ?? []} notify={notify} reload={reload} onDetails={onAccountDetails} />
-          </fieldset>
-        </>
-      )}
-
-      {section === "categories" && (
-        <Categories seq={state.seq} notify={notify} reload={reload} />
-      )}
-
-      {section === "ai" && <AiSettings notify={notify} showGlen={!state.sources.some((s) => s.last_error) && state.sources.length + state.fileAccounts.length > 0} />}
-      {section === "access" && (
-        <>
-          <SignInSettings notify={notify} />
-          <ApiTokensSettings notify={notify} />
-        </>
-      )}
-
-      {section === "households" && <HouseholdsCard notify={notify} />}
-      {section === "people" && serverOwner && <PeopleSettings notify={notify} />}
-      {section === "backups" && (
-        <div className="tw:flex tw:flex-col tw:gap-8">
-          {(serverOwner || owner) && <BackupsSettings notify={notify} />}
-          <DownloadsSettings notify={notify} accounts={[...state.accounts, ...(state.closedAccounts ?? [])]} />
-        </div>
-      )}
-      {section === "help" && (owner ? <DebugBundleCard notify={notify} /> : <p className="sub">Only an owner of this household can make a debug bundle.</p>)}
-
-      {section === "banks" && batches.length > 0 && (
-        <>
-          <h2>Recent imports</h2>
-          <table className="register">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Result</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {batches.map((b) => (
-                <tr key={b.id} className={b.undone ? "muted" : ""}>
-                  <td className="d">{showMoment(String(b.started_at))}</td>
-                  <td>
-                    {b.undone ? "Undone" : String(b.source).startsWith("retail:") ? describeOrders(b.summary) : describe(b.summary)}
-                    {String(b.source).startsWith("file:") && <span className="sub"> · file</span>}
-                  </td>
-                  <td className="actions">
-                    {!b.undone && canEdit && (
-                      <button
-                        className="link"
-                        onClick={async () => {
-                          try {
-                            const r = await api.undoBatch(b.id);
-                            notify(`Import undone (${r.result.kept} edited transaction(s) kept)`);
-                          } catch (e) {
-                            notify((e as Error).message, "error");
-                          }
-                          reload();
-                        }}
-                      >
-                        Undo
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-    </section>
-  );
-}
-
-function download(href: string, fileName: string) {
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = fileName;
-  a.click();
-}
-
-/** A scrubbed copy of the database for reproducing a problem, without sharing anyone's real money. */
-function DebugBundleCard({ notify }: { notify: (t: string, k?: Notice) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [keep, setKeep] = useState(false);
-  const [made, setMade] = useState<Awaited<ReturnType<typeof api.debugBundle>> | null>(null);
-  return (
-    <>
-      <h2>Troubleshooting</h2>
-      <div className="card">
-        <b>Debug bundle</b>
-        <p className="sub">
-          A copy of your data with everything personal scrubbed out: names, descriptions and memos become made-up words, account numbers and bank ids are replaced, amounts are scaled and dates moved by amounts that aren't recorded anywhere, and bank credentials are left out. What links to what, how things matched and what you decided in review all stay, so a problem can be reproduced and fixed.
-        </p>
-        <div className="row">
-          <label className="sub grow">
-            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep exact amounts (only when a problem depends on the cents)
-          </label>
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                const bundle = await api.debugBundle(keep);
-                setMade(bundle);
-                // Saved at once, even if the screen was left while it was being made.
-                download(bundle.download, bundle.fileName);
-              } catch (e) {
-                notify((e as Error).message, "trouble");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "Making…" : "Make a debug bundle"}
-          </button>
-        </div>
-        {made && (
-          <div className="bundle-made">
-            <ul className="sub">
-              {made.report.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <div className="row">
-              <span className="grow sub">
-                Downloaded {made.fileName} · {(made.bytes / 1024).toFixed(0)} KB
-              </span>
-              <a className="button-link" href={made.download} download={made.fileName}>
-                Download again
-              </a>
-            </div>
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
 /** Shown instead of the app when opening this household's data needs a decision (see packages/core/src/migrate.ts). */
 function MigrationGate({ info, owner, onAccept }: { info: MigrationInfo; owner: boolean; onAccept: (kind: MigrationIssue["kind"]) => void }) {
   const action = {
@@ -1218,43 +903,5 @@ function MigrationGate({ info, owner, onAccept }: { info: MigrationInfo; owner: 
         <p className="explain">Nothing has been changed. To back out, stop this container and start the image you meant to run.</p>
       </div>
     </div>
-  );
-}
-
-/** Closed accounts, hidden from the sidebar, with Reopen and Details (where Delete is). Shown only when there are some. */
-function ClosedAccountsCard(p: { closed: ClosedAccount[]; notify: (t: string, k?: Notice, undo?: string) => void; reload: () => Promise<void>; onDetails: (id: string) => void }) {
-  const closed = p.closed;
-  if (!closed.length) return null;
-  return (
-    <>
-      <h2>Closed accounts</h2>
-      <p className="hint">Hidden from the sidebar, with all their history kept. Their transactions still show in Transactions and in search.</p>
-      {closed.map((a) => (
-        <div key={a.id} className="card compact">
-          <div className="grow">
-            <b>{a.name}</b>
-            <div className="sub">
-              {[a.institution, a.closed_on ? `Closed ${showDate(a.closed_on)}` : "Closed", a.balance !== 0 ? `balance ${money(a.balance)}` : null].filter(Boolean).join(" · ")}
-            </div>
-          </div>
-          <button
-            onClick={async () => {
-              try {
-                const r = await sendUndoable({ type: "updateAccount", id: a.id, version: a.version, closed: false }, `Reopened ${a.name}`);
-                await p.reload();
-                p.notify(`Reopened ${a.name}`, "done", r.undoable ? r.actionId : undefined);
-              } catch (e) {
-                p.notify((e as Error).message, "error");
-              }
-            }}
-          >
-            Reopen
-          </button>
-          <button className="link" onClick={() => p.onDetails(a.id)}>
-            Details
-          </button>
-        </div>
-      ))}
-    </>
   );
 }

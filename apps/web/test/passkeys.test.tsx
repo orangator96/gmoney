@@ -15,7 +15,7 @@ const settings = async () => {
   const methods: Methods = { passkeys: [], hasPassword: true, recoveryCodes: { left: 0, total: 0, createdAt: null }, resets: [] };
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify(methods)));
   render(<SignInSettings notify={() => {}} />);
-  await screen.findByRole("heading", { name: "Sign-in" });
+  await screen.findByRole("heading", { name: "Passkeys" });
 };
 const owner = async () => {
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ticket: "t", purpose: "claim" })));
@@ -56,7 +56,7 @@ describe.each([
     await settings();
     expect(screen.queryByRole("button", { name: "Add a passkey" })).toBeNull();
     expect(screen.getByText(why, { exact: false })).toBeTruthy();
-    expect(screen.queryByText(/Add a passkey first/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /passkey/i })).toBeNull();
     // Only an insecure page is fixed by opening gmoney another way.
     expect(screen.queryByText(/Open gmoney over HTTPS/) === null).toBe(secure);
   });
@@ -77,6 +77,6 @@ describe("over HTTPS or at localhost", () => {
     browser(true);
     await settings();
     expect(screen.getByRole("button", { name: "Add a passkey" })).toBeTruthy();
-    expect(screen.getByText(/Add a passkey first/)).toBeTruthy();
+    expect(screen.getByText("Your only way to sign in")).toBeTruthy();
   });
 });
