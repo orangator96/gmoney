@@ -160,8 +160,9 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
   makes the household.
 - Unpacking reads the archive to its end: gzip's checksum is what catches a flipped bit, which `quick_check` doesn't.
-- Known limit: the backup made before a restore covers every household, so one damaged or missing household file blocks all
-  restores (and scheduled backups). The README has the by-hand way for one household.
+- A damaged or missing household is left out (`manifest.missing`), never a reason to fail; a damaged `users.db` or a full
+  disk still fails the whole backup. Pruning keeps the last backup holding any listed household. Restoring over a damaged
+  file keeps it as `<file>.damaged-<backup id>`; nothing deletes those.
 - Errors stored for the screen (`lastError`) never name a household or a path.
 
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)

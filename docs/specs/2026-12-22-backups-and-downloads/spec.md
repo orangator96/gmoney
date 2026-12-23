@@ -59,7 +59,12 @@ download dialog then adds "You'll also need your GMONEY_SECRET_KEY."
 
 - Copy each database with `backup()` from `node:sqlite`, which is safe while it's in use and doesn't block the server. A household that isn't open, or
   whose migration waits for a decision, is opened with `openDbRaw` for the copy and never migrated.
-- Check each copy with `PRAGMA quick_check`. Any failure fails the whole backup; a partial one is never listed.
+- Check each copy with `PRAGMA quick_check`. **A household whose file is damaged or missing is left out** and the rest are backed up
+  (changed after Phase A: failing the whole backup left everyone without backups or restores). The manifest lists it under `missing`;
+  Settings shows it on that backup and in a warning, and Today says the last backup left a household out. Names are shown only to
+  people in the household. A failure with `users.db`, or anything else (a full disk), still fails the whole backup, and a half-written
+  file is never listed. The broken file is never deleted or overwritten: restoring over a damaged one first keeps it as
+  `<file>.damaged-<backup id>`. Cleanup of old backups never removes the last one holding a household that is still listed.
 - Work in a temporary folder inside the backup folder, then rename into place. Files are mode 0600, the folder 0700. Leftovers are removed at start.
 - Before starting, require free space of twice the databases' size (`statfs`).
 - The database file must already exist: `openDbRaw` would make an empty one at a missing path. A household removed while the backup runs is left out.

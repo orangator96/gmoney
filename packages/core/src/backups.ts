@@ -29,6 +29,8 @@ export interface BackupManifest {
   /** False when the key comes from GMONEY_SECRET_KEY: restoring elsewhere needs that too. */
   keyFile: boolean;
   households: { id: string; file: string; size: number }[];
+  /** Ids of households left out because their data was damaged or missing */
+  missing?: string[];
 }
 export interface BackupEntry {
   id: string;
@@ -36,6 +38,8 @@ export interface BackupEntry {
   kind: BackupKind;
   /** Ids of the households it holds */
   households: string[];
+  /** Ids of households it should hold and doesn't: their data was damaged or missing */
+  missing: string[];
   /** Absent once deleted */
   bytes?: number;
   keyFile?: boolean;
@@ -191,11 +195,11 @@ export class Backups {
   async list(): Promise<BackupEntry[]> {
     const downloads = this.users.backupDownloads();
     const files = await this.files();
-    const kept: BackupEntry[] = files.map((f) => ({ id: f.id, at: f.at, kind: f.kind, households: f.households.map((h) => h.id), bytes: f.bytes, keyFile: f.keyFile, downloadedAt: downloads.get(f.id) ?? null, deleted: false }));
+    const kept: BackupEntry[] = files.map((f) => ({ id: f.id, at: f.at, kind: f.kind, households: f.households.map((h) => h.id), missing: f.missing ?? [], bytes: f.bytes, keyFile: f.keyFile, downloadedAt: downloads.get(f.id) ?? null, deleted: false }));
     const cutoff = this.now().getTime() - DELETED_SHOWN_MS;
     const gone = this.state()
       .deleted.filter((d) => Date.parse(d.deletedAt) > cutoff && !files.some((f) => f.id === d.id))
-      .map((d) => ({ id: d.id, at: d.at, kind: d.kind, households: d.households, downloadedAt: downloads.get(d.id) ?? null, deleted: true }));
+      .map((d) => ({ id: d.id, at: d.at, kind: d.kind, households: d.households, missing: [], downloadedAt: downloads.get(d.id) ?? null, deleted: true }));
     return [...kept, ...gone].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   }
 
@@ -278,11 +282,11 @@ export class Backups {
     }
   }
 
-  /** Makes a backup and records how it went. `skip` is a household whose missing file is why this one is made. */
-  private async record(kind: BackupKind, skip?: string): Promise<BackupEntry> {
+  /** Makes a backup and records how it went. */
+  private async record(kind: BackupKind): Promise<BackupEntry> {
     let made: BackupEntry;
     try {
-      made = await this.create(kind, skip);
+      made = await this.create(kind);
     } catch (e) {
       console.error("[backups] a backup failed:", e);
       const message = reason(e);
@@ -301,11 +305,20 @@ export class Backups {
   private async prune(kind: BackupKind, justMade: string) {
     if (kind === "manual") return;
     const keep = kind === "daily" ? this.state().keep : RESTORE_KEPT;
-    const same = (await this.files()).filter((f) => f.kind === kind);
-    for (const f of same.slice(keep)) if (f.id !== justMade) this.delete(f);
+    const all = await this.files();
+    const listed = new Set(this.households.list().map((h) => h.id));
+    // Oldest first. The only backup still holding a household stays whatever its age: while that household's file is
+    // damaged or missing, newer backups leave it out.
+    for (const f of all.filter((x) => x.kind === kind).slice(keep).reverse()) {
+      if (f.id === justMade) continue;
+      const onlyCopy = f.households.some((h) => listed.has(h.id) && !all.some((o) => o !== f && o.households.some((x) => x.id === h.id)));
+      if (onlyCopy) continue;
+      this.delete(f);
+      all.splice(all.indexOf(f), 1);
+    }
   }
 
-  private async create(kind: BackupKind, skip?: string): Promise<BackupEntry> {
+  private async create(kind: BackupKind): Promise<BackupEntry> {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
       chmodSync(this.dir, 0o700);
@@ -331,16 +344,24 @@ export class Backups {
       };
       const entries = [await copy(usersDb, "users.db")];
       const households: (Household & { size: number })[] = [];
+      const missing: string[] = [];
       for (const h of listed) {
         const from = join(data, h.file);
+        const gone = () => !this.households.list().some((x) => x.id === h.id);
         if (!existsSync(from)) {
-          // Removed while this ran, or the household being restored because its file is gone.
-          if (h.id === skip || !this.households.list().some((x) => x.id === h.id)) continue;
-          throw new BackupError("a household's data file is missing", "failed");
+          if (!gone()) missing.push(h.id); // else removed while this ran
+          continue;
         }
-        const e = await copy(from, h.file);
-        entries.push(e);
-        households.push({ ...h, size: statSync(e.path).size });
+        try {
+          const e = await copy(from, h.file);
+          entries.push(e);
+          households.push({ ...h, size: statSync(e.path).size });
+        } catch (e) {
+          // A damaged household mustn't stop everyone else's backup. Anything else (a full disk) fails the whole one.
+          if (!damaged(e)) throw e;
+          console.error(`[backups] left a household out, its database is damaged (${h.id}):`, e);
+          if (!gone()) missing.push(h.id);
+        }
       }
       const registry = join(work, "households.json");
       writeFileSync(registry, JSON.stringify(households.map(({ size: _size, ...h }) => h), null, 2) + "\n", { mode: 0o600 });
@@ -351,13 +372,14 @@ export class Backups {
       const manifest: BackupManifest = {
         format: 1, id, at: at.toISOString(), kind, build: `${BUILD.channel} ${BUILD.commit}`, keyFile: !!key,
         households: households.map((h) => ({ id: h.id, file: h.file, size: h.size })),
+        ...(missing.length ? { missing } : {}),
       };
       const archive = join(work, "archive");
       await writeArchive(archive, manifest, entries);
       const path = join(this.dir, `gmoney-backup-${id}.tar.gz`);
       sync(archive);
       renameSync(archive, path);
-      return { id, at: manifest.at, kind, households: manifest.households.map((h) => h.id), bytes: statSync(path).size, keyFile: manifest.keyFile, downloadedAt: null, deleted: false };
+      return { id, at: manifest.at, kind, households: manifest.households.map((h) => h.id), missing, bytes: statSync(path).size, keyFile: manifest.keyFile, downloadedAt: null, deleted: false };
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -401,8 +423,8 @@ export class Backups {
         mkdirSync(dirname(path), { recursive: true });
         await unpack(backup.path, entry.file, copy);
         this.prepare(copy, path);
-        await this.record("restore", householdId);
-        this.swap(path, copy);
+        const before = await this.record("restore");
+        this.swap(path, copy, before.missing.includes(householdId) ? `${path}.damaged-${before.id}` : undefined);
       } finally {
         removeDatabase(copy);
         release();
@@ -443,11 +465,14 @@ export class Backups {
     sync(copy);
   }
 
-  /** At every moment the household's file is the whole old database or the whole new one. */
-  private swap(path: string, copy: string) {
+  /**
+   * At every moment the household's file is the whole old database or the whole new one. With `aside`, the old one is
+   * damaged and no backup holds it: it isn't opened again, and it and its -wal are kept under that name for good.
+   */
+  private swap(path: string, copy: string, aside?: string) {
     const before = `${path}.before-restore`;
     const step = this.opts.onSwapStep ?? (() => {});
-    if (existsSync(path)) {
+    if (!aside && existsSync(path)) {
       const db = openDbRaw(path);
       try {
         db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -458,6 +483,9 @@ export class Backups {
       if (existsSync(`${path}-wal`)) throw new BackupError("Something else has this household open (the gmoney command, perhaps), so nothing was changed.", "failed");
     }
     const had = existsSync(path);
+    if (had && aside) {
+      for (const ext of ["", "-wal"]) if (existsSync(path + ext)) linkSync(path + ext, aside + ext);
+    }
     if (!had) {
       // The database is gone but a stopped process left its -wal: opened beside the new file, its old pages would be
       // written into it. Set aside, not deleted.
@@ -470,6 +498,7 @@ export class Backups {
     try {
       step("linked");
       rmSync(`${path}-shm`, { force: true });
+      if (aside) rmSync(`${path}-wal`, { force: true }); // kept under `aside`
       renameSync(copy, path);
       renamed = true;
       try {
@@ -486,6 +515,8 @@ export class Backups {
         if (had) renameSync(before, path);
         else rmSync(path, { force: true });
       }
+      // The old -wal goes back beside its file.
+      if (aside && existsSync(`${aside}-wal`) && !existsSync(`${path}-wal`)) linkSync(`${aside}-wal`, `${path}-wal`);
       rmSync(before, { force: true });
       console.error("[backups] a restore failed and was undone:", e);
       throw new BackupError("The restore failed, so the household is as it was.", "failed");
@@ -577,6 +608,11 @@ function quickCheck(path: string) {
   } finally {
     db.close();
   }
+}
+
+/** Whether a copy failed because the database itself is bad, not the disk or the folder. */
+function damaged(e: unknown) {
+  return /failed its check|malformed|not a database/i.test((e as Error).message);
 }
 
 /** Why a backup failed, in words for the screen. Never a path or a household's name. */

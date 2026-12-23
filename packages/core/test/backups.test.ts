@@ -86,17 +86,68 @@ describe("making a backup", () => {
     await backups.make();
     expect(backups.lastError()).toBeNull();
 
-    const other = households.create("Broken");
-    households.hold(other.id)();
-    const path = join(data, other.file);
+    // Damage users.db in a table nothing reads on the way to copying it: only the copy's check can find it.
+    users.db.exec("CREATE TABLE filler (x TEXT)");
+    for (let i = 0; i < 40; i++) users.db.prepare("INSERT INTO filler VALUES (?)").run("x".repeat(1000));
+    users.db.close();
+    const path = join(data, "users.db");
+    const whole = readFileSync(path);
+    const bytes = Buffer.from(whole);
+    bytes.fill(0x5a, whole.length - 4096 * 3);
+    writeFileSync(path, bytes);
+    users = Users.open(data);
+    now = new Date(now.getTime() + 60_000);
+    await expect(make().make()).rejects.toMatchObject({ code: "failed" });
+    users.db.close();
+    writeFileSync(path, whole);
+    users = Users.open(data);
+    expect(await make().list()).toHaveLength(1);
+    expect(backups.lastError()?.message).toMatch(/damaged|failed its check/);
+    expect(readdirSync(backups.dir).filter((f) => f.startsWith(".tmp"))).toEqual([]);
+  });
+
+  const spoil = (file: string) => {
+    const path = join(data, file);
     const bytes = readFileSync(path);
     bytes.fill(0x5a, 4096, 4096 * 6);
     writeFileSync(path, bytes);
-    now = new Date(now.getTime() + 60_000);
-    await expect(backups.make()).rejects.toMatchObject({ code: "failed" });
-    expect(await backups.list()).toHaveLength(1);
-    expect(backups.lastError()?.message).toMatch(/damaged|failed its check/);
-    expect(readdirSync(backups.dir).filter((f) => f.startsWith(".tmp"))).toEqual([]);
+    return bytes;
+  };
+
+  it("leaves out a household that is damaged or missing, says which, and leaves its file alone", async () => {
+    const damaged = households.create("Damaged");
+    const gone = households.create("Gone");
+    households.hold(damaged.id)();
+    households.hold(gone.id)();
+    const bytes = spoil(damaged.file);
+    rmSync(join(data, gone.file));
+    const backups = make();
+    const made = await backups.make();
+    expect(made.households).toEqual(["home"]);
+    expect(made.missing.sort()).toEqual([damaged.id, gone.id].sort());
+    expect(backups.lastError()).toBeNull();
+    expect((await backups.list())[0]!.missing).toHaveLength(2);
+    expect(readFileSync(join(data, damaged.file))).toEqual(bytes);
+  });
+
+  it("never prunes the only backup that still holds a household", async () => {
+    const other = households.create("Cabin");
+    const backups = make();
+    backups.setSettings({ keep: 3 });
+    now = new Date(2026, 2, 1, 12);
+    await backups.runDue(6);
+    now = new Date(2026, 2, 2, 12);
+    await backups.runDue(6);
+    households.hold(other.id)();
+    spoil(other.file);
+    for (let d = 3; d <= 8; d++) {
+      now = new Date(2026, 2, d, 12);
+      await backups.runDue(6);
+    }
+    const list = await backups.list();
+    // The newest three, and the newest one that has the household.
+    expect(list.map((b) => b.at.slice(8, 10))).toEqual(["08", "07", "06", "02"]);
+    expect(list.at(-1)!.households).toContain(other.id);
   });
 
   it("records a backup folder that can't be written", async () => {
@@ -311,6 +362,29 @@ describe("restoring a household", () => {
     const db = households.ledger("home").db;
     expect(Object.fromEntries(q.all(db, "SELECT key, value FROM ai_settings").map((r) => [r.key, r.value]))).toEqual({ similar_guess: "off", log_retention_days: "0" });
     expect(q.all(db, "SELECT request_body, body_expires_at FROM ai_calls")).toEqual([{ request_body: null, body_expires_at: null }]);
+  });
+
+  it("restores a damaged household and keeps the damaged file aside", async () => {
+    const other = households.create("Cabin");
+    addAccount(households.ledger(other.id), "Jar");
+    const backups = make();
+    const made = await backups.make();
+    households.hold(other.id)();
+    const path = join(data, other.file);
+    const bytes = readFileSync(path);
+    bytes.fill(0x5a, 4096, 4096 * 6);
+    writeFileSync(path, bytes);
+    const asides = () => readdirSync(join(data, "households")).filter((f) => f.includes(".damaged-"));
+    const failing = make({ onSwapStep: (s) => { if (s === "renamed") throw new Error("boom"); } });
+    now = new Date(now.getTime() + 60_000);
+    await expect(failing.restore(made.id, other.id)).rejects.toThrow(/as it was/);
+    expect(readFileSync(path)).toEqual(bytes);
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, other.id);
+    expect(names(households.ledger(other.id))).toEqual(["Jar"]);
+    backups.cleanup();
+    expect(asides().length).toBeGreaterThan(0);
+    for (const f of asides()) expect(readFileSync(join(data, "households", f))).toEqual(bytes);
   });
 
   it("changes nothing when the backup is from a newer version", async () => {

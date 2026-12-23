@@ -747,6 +747,13 @@ export interface Backup {
   downloadedAt: string | null;
   deleted: boolean;
   bytes?: number;
+  /** Households it left out because their data was damaged or missing */
+  missing?: LeftOut;
+}
+/** Names only of households you're in; `others` counts the rest, for whoever runs the server. */
+export interface LeftOut {
+  names: string[];
+  others: number;
 }
 export interface BackupServer {
   every: "day" | "week" | "off";
@@ -755,6 +762,8 @@ export interface BackupServer {
   keyFile: boolean;
   running: boolean;
   lastError: { at: string; message: string } | null;
+  /** The newest backup left households out */
+  incomplete?: ({ at: string } & LeftOut) | null;
 }
 export interface Backups {
   backups: Backup[];
