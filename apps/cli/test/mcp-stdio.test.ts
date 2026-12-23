@@ -30,7 +30,7 @@ describe("gmoney mcp over stdio", () => {
       await seen;
       const messages = lines.map((l) => JSON.parse(l));
       expect(messages.every((m) => m.jsonrpc === "2.0")).toBe(true);
-      expect(messages.find((m) => m.id === 2).result.tools).toHaveLength(11);
+      expect(messages.find((m) => m.id === 2).result.tools).toHaveLength(12);
     } finally {
       child.kill();
       rmSync(data, { recursive: true, force: true });

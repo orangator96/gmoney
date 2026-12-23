@@ -13,21 +13,24 @@ import { AddForm, AddRow } from "./AddRow.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { Header, TabsRow } from "./Header.tsx";
-import { PhoneFilters, PhoneSearch } from "./PhoneHead.tsx";
+import { PhoneFilters } from "./PhoneHead.tsx";
+import { PhoneSearch } from "../table/Search.tsx";
+import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
-import type { ShortcutsHandle } from "./Shortcuts.tsx";
+import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
 import { blocked, canCategorize, needsApprove, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
 import { useCanEdit } from "../access.ts";
 import { TransactionDetail } from "./TransactionDetail.tsx";
 import type { FilterColumn } from "./ColumnFilter.tsx";
-import { TransactionList, useRowWindow, type TableLayout } from "./TransactionList.tsx";
+import { TransactionList, type TableLayout } from "./TransactionList.tsx";
+import { useRowWindow } from "../table/useRowWindow.ts";
+import { notForTable } from "../table/keys.ts";
 import { transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
-const DENSITY_KEY = "gmoney.transactions.density";
 /** Fetch the next page when the rendered rows come this close to the end of what's loaded. */
 const LOAD_AHEAD = 50;
 
@@ -110,11 +113,7 @@ export function TransactionsView(p: {
   const [text, setText] = useState(p.search);
   const searchBox = useRef<HTMLInputElement>(null);
   // One line per row (bank description on hover, chips as dots), remembered on this browser.
-  const [compact, setCompact] = useState(() => localStorage.getItem(DENSITY_KEY) === "compact");
-  const density = (c: boolean) => {
-    setCompact(c);
-    localStorage.setItem(DENSITY_KEY, c ? "compact" : "comfortable");
-  };
+  const [compact, density] = useRowHeight();
   const searching = p.search !== "";
   // On a phone the search box takes the title's place, only while it's asked for.
   const [searchOpen, setSearchOpen] = useState(searching);
@@ -450,12 +449,7 @@ export function TransactionsView(p: {
   // Keyboard, while no field has focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const target = e.target as HTMLElement;
-    if (target.closest('[role="dialog"]')) return; // a filter popover has its own keys
-    // Typing in a field is just typing; a focused checkbox still lets the shortcuts work.
-    if (target.closest('input:not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable]')) return;
-    if ((e.key === "Enter" || e.key === " ") && target.closest("button, a")) return; // the focused button handles it
+    if (notForTable(e)) return;
     const i = rows.findIndex((t) => t.id === cursor);
     const t = rows[i] ?? pinnedRows.find((r) => r.id === cursor);
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -584,7 +578,7 @@ export function TransactionsView(p: {
       isLoaded={(id) => rows.some((r) => r.id === id)}
     />
   );
-  const phoneSearch = { searchBox, open: searchOpen || searching, setOpen: setSearchOpen, text, setText, onSearch: p.onSearch };
+  const phoneSearch = { label: "Search transactions", searchBox, open: searchOpen || searching, setOpen: setSearchOpen, text, setText, onSearch: p.onSearch };
   const filterColumns: FilterColumn[] = [...(p.tab === "review" ? [] : ["status" as const]), "date", "payee", "category", ...(p.account ? [] : ["account" as const]), "amount"];
   const emptyProps = { tab: p.tab, onFilters: p.onFilters, filtered, searching, search: p.search };
 
@@ -616,11 +610,11 @@ export function TransactionsView(p: {
         onSearch={p.onSearch}
         total={total}
         matching={searching || filtered}
-        onAdd={openAdd}
       />
 
       <TabsRow
         phone={phone}
+        onAdd={openAdd}
         tracking={p.account?.on_budget === 0}
         tab={p.tab}
         onTab={p.onTab}

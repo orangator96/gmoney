@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
 
-/** A state in words (Pending, Uncleared): outlined, or filled when it's pending. */
+/** A state in words (Closed, Used): outlined, or filled for a warning. */
 export function StatusWord({ filled, className, ...props }: ComponentProps<"span"> & { filled?: boolean }) {
   return (
     <span

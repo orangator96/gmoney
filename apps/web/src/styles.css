@@ -339,17 +339,9 @@ button.funnel.on { background: var(--accent); color: var(--panel); }
 
 /* Cleared column */
 .clr-mark { display: inline-flex; justify-content: center; border: 0; background: transparent; padding: 4px; color: var(--ink-soft); }
-/* The button fills its cell, so a row that looks blank is still easy to hit. */
+/* The button fills its cell, so the mark is easy to hit. */
 button.clr-mark, .register tr.add-row .cleared-btn { width: 100%; cursor: pointer; border-radius: 8px; }
 button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.bank-word { font-size: 12px; line-height: 16px; font-weight: 600; padding: 2px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px #b9ae93; }
-button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: inset 0 0 0 1px var(--ink-soft); }
-.bank-word.pending { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
-/* A cleared row says nothing until it's pointed at, focused or selected. Opacity, so the button stays reachable and nothing shifts. */
-.register button.is-cleared .bank-word { opacity: 0; color: var(--muted); }
-.register tr:hover button.is-cleared .bank-word, .register button.is-cleared:focus-visible .bank-word, .register tr.sel button.is-cleared .bank-word { opacity: 1; }
-/* With no pointer to show the word first, a tap on a blank cell selects the row instead of unclearing it. */
-@media (hover: none) { .register tr:not(.sel) button.is-cleared { pointer-events: none; } }
 
 /* Add transaction */
 .register tbody.adding tr.add-row td, .register tbody.adding tr.add-foot td { background: var(--accent-soft); border: 0; overflow: visible; vertical-align: top; padding: 4px 8px; }

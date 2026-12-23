@@ -28,6 +28,7 @@ describe("read-only", () => {
     expect(L.listProposals({}).filter((p) => p.kind === "payee_merge")).toHaveLength(1);
     const args: Record<string, Record<string, unknown>> = {
       list_households: {},
+      app_help: { topic: "split" },
       list_accounts: {},
       list_categories: {},
       list_suggestions: { status: "all" },

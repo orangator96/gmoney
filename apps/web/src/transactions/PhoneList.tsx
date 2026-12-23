@@ -4,14 +4,14 @@ import { money, type Account, type Category, type ReviewProposal, type Suggestio
 import { useCanEdit } from "../access.ts";
 import { showDate } from "../dates.ts";
 import { cn } from "../ui/cn.ts";
-import { StatusWord } from "../ui/status-word.tsx";
 import { CategoryCell } from "./CategoryCell.tsx";
+import { BankMark } from "./ClearedMark.tsx";
 import { EmptyText, type EmptyProps } from "./EmptyText.tsx";
 import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
 import { Approval, type RowHandlers } from "./Row.tsx";
 import { blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
-import type { useRowWindow } from "./TransactionList.tsx";
+import type { useRowWindow } from "../table/useRowWindow.ts";
 import type { Batch, Run } from "./types.ts";
 
 /**
@@ -113,7 +113,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
                 <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
               </div>
             </div>
-            <BankWord t={t} />
+            <RowBankMark t={t} />
             <span className="tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums">{showDate(t.date)}</span>
           </div>
         </div>
@@ -133,17 +133,13 @@ export const PhoneRow = memo(function PhoneRow(p: {
   );
 });
 
-/** Where the bank is with a row, said only while it's open: the details panel is where it's changed. */
-function BankWord({ t }: { t: Tx }) {
-  if (t.cleared === "reconciled")
-    return (
-      <span className="tw:flex tw:text-muted-foreground" role="img" aria-label="Reconciled">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="5" y="11" width="14" height="10" rx="2" />
-          <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" />
-        </svg>
-      </span>
-    );
-  if (t.pending) return <StatusWord filled>Pending</StatusWord>;
-  return t.cleared === "uncleared" ? <StatusWord>Uncleared</StatusWord> : null;
+/** Where the bank is with a row: the details panel is where it's changed. */
+function RowBankMark({ t }: { t: Tx }) {
+  const state = t.cleared === "reconciled" ? "reconciled" : t.pending ? "pending" : t.cleared === "cleared" ? "cleared" : "uncleared";
+  const label = { uncleared: "Uncleared", pending: "Pending at the bank", cleared: "Cleared", reconciled: "Reconciled" }[state];
+  return (
+    <span className="tw:flex tw:text-muted-foreground" role="img" title={label} aria-label={label}>
+      <BankMark state={state} />
+    </span>
+  );
 }

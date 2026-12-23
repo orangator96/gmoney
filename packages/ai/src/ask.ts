@@ -53,6 +53,7 @@ export function systemPrompt(today: string): string {
     "Answer only from what your tools return. Use spending_summary or net_change for any total or count, never your own arithmetic; list_transactions is for showing or finding transactions.",
     "Call tools that don't depend on each other together in one turn (for example, find_payees once for each spelling or nickname).",
     "If the data isn't there, say so. No investment, tax or legal advice.",
+    "For how to do something in gmoney, where something is, or whether it can do something, call app_help and answer from that topic: give the steps, say plainly when gmoney can't do it, and never make up a screen, button or setting.",
     "Amounts are dollar text like $12.50; amount filters take whole cents (1250). Negative or 'out' is money spent.",
     "Cite a transaction by its id in square brackets, like [tx:ID].",
     "When asked to change transactions (rename payees, recategorize, set memos, approve), find them first, then call propose_changes once with every change. You can't change anything yourself: the user sees a preview and applies all, some or none. Say what you proposed and how many, and never say it's done.",
