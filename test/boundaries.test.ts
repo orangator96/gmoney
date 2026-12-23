@@ -79,7 +79,6 @@ const LEFT_OUT: Record<string, string> = {
   "record.updated": "what it changes on the row has its own transaction line",
   "transaction.guess_cleared": "the dismissal already says it",
   "transaction.import_undone": "the import's own undone line says it",
-  "transaction.reimported": "a row brought back keeps the history it had",
   "transaction.marked_transfer": "the transfer link written with it has its own line",
   "transaction.merged": "written on the row that goes away; the kept row shows the merge",
   "transfer.awaiting": "matching state, nothing happened yet",

@@ -187,7 +187,8 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         undoneAt.get(group!)!.push(...items.map((body) => ({ at: original.seq as number, body })));
         break;
       }
-      case "transaction.imported": {
+      case "transaction.imported":
+      case "transaction.reimported": {
         const source = e.batch_id ? (q.get(db, "SELECT source FROM import_batches WHERE id = ?", e.batch_id)?.source as string | undefined) : undefined;
         const label = source ? sourceLabel(ledger, source, e.batch_id, tx?.account_id) : "Unknown source";
         let init: Row | null = null;

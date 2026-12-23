@@ -215,11 +215,14 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   // D. A row an undone import left behind: the same one comes back.
   const own = ownUndone(ctx, accountId, row.externalId, fingerprint);
   const ownRow = own?.transaction_id ? q.get(db, "SELECT * FROM transactions WHERE id = ? AND account_id = ?", own.transaction_id, accountId) : undefined;
-  // Still there, kept by another source, and nothing else matched: this is that row, corrected since.
+  // Still there, kept by another source, and nothing else matched: it is that row, not a second one.
   if (ownRow && !ownRow.deleted && !ctx.matchedTx.has(ownRow.id)) {
+    // Read before the record takes the new facts. Unchanged since it was last read, it has nothing to tell the row,
+    // which may have been corrected by another source since. And a pending copy never takes back a posted row.
+    const changed = own!.date !== row.date || own!.amount !== row.amount || own!.description !== row.description || !!own!.pending !== row.pending;
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
     ctx.matchedTx.add(ownRow.id);
-    applyBankUpdate(ctx, ownRow, row);
+    if (changed && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
     ctx.summary.autoMatched++;
     return;
   }
@@ -660,6 +663,21 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
     transfer_like: transferLike ? 1 : 0,
     created_batch_id: ctx.batchId,
   };
+  // What the history and the change-back test read: the same for a new row and one brought back.
+  const said: Row = {
+    accountId,
+    amount: row.amount,
+    date: row.date,
+    description: row.description,
+    pending: row.pending ? 1 : 0,
+    payee_id: payeeId,
+    payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
+    category_id: category,
+    category_source: category ? guess.source : null,
+    category_confidence: category ? guess.confidence : null,
+    rule_id: guess.ruleId && (guess.payee || guess.source === "rule") ? guess.ruleId : null,
+    ...(category && guess.source === "similar" ? { similar_count: guess.similarCount } : {}),
+  };
   if (back) {
     // The row as a new one would be, under its old id: nothing of its earlier links or review stays.
     ledger.updateRow(
@@ -667,6 +685,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
       id,
       { ...fields, deleted: 0, approved: 0, manual: 0, transfer_peer_id: null, transfer_state: "none", needs_review: null, bank_conflict: null, changed_by_bank: 0 },
       "transaction.reimported",
+      { extra: said },
     );
     ctx.broughtBack.add(accountId);
   } else {
@@ -674,20 +693,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
       "transactions",
       { id, ...fields, created_at: now, updated_at: now },
       "transaction.imported",
-      {
-        accountId,
-        amount: row.amount,
-        date: row.date,
-        description: row.description,
-        pending: row.pending ? 1 : 0,
-        payee_id: payeeId,
-        payee_by: alias ? alias.by : guess.payee ? "rule" : "name",
-        category_id: category,
-        category_source: category ? guess.source : null,
-        category_confidence: category ? guess.confidence : null,
-        rule_id: guess.ruleId && (guess.payee || guess.source === "rule") ? guess.ruleId : null,
-        ...(category && guess.source === "similar" ? { similar_count: guess.similarCount } : {}),
-      },
+      said,
     );
   }
   ctx.newTx.push(id);

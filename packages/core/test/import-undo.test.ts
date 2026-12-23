@@ -127,6 +127,68 @@ describe("undoing a bank or file import", () => {
     expect(rest()).toHaveLength(1);
   });
 
+  const recordOf = (source: string) => L.transactionDetail(grocers()[0].id)!.records.find((r) => r.source === source)!.id;
+
+  it("refuses to undo a split once that would strand the charge", () => {
+    file();
+    const s = sync(GROCER, CAFE);
+    const split = L.execute({ type: "unmatch", recordId: recordOf("file:ofx:a") });
+    undo(s);
+    expect(() => L.execute({ type: "undoAction", actionId: split.actionId })).toThrow(/changed/i);
+    expect(grocers()).toHaveLength(1);
+  });
+
+  it("can't split off a record whose import was undone", () => {
+    const f = file();
+    sync(GROCER, CAFE);
+    const record = recordOf("file:ofx:a");
+    undo(f);
+    expect(() => L.execute({ type: "unmatch", recordId: record })).toThrow(/not found/i);
+    expect(grocers()).toHaveLength(1);
+  });
+
+  it("refuses to undo a merge that would hand back a copy with no import behind it", () => {
+    file();
+    const s = sync(GROCER, CAFE);
+    L.execute({ type: "unmatch", recordId: recordOf("file:ofx:a") });
+    const fromFile = grocers().find((t) => L.transactionDetail(t.id)!.records.some((r) => r.source === "file:ofx:a"))!;
+    const fromBank = grocers().find((t) => t.id !== fromFile.id)!;
+    L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, created_at) VALUES ('d1', 'duplicate', ?, ?, 0.8, '2026-12-12')").run(fromFile.id, fromBank.id);
+    const merge = L.execute({ type: "acceptSuggestion", suggestionId: "d1" });
+    undo(s);
+    expect(() => L.execute({ type: "undoAction", actionId: merge.actionId })).toThrow(/changed/i);
+    expect(grocers()).toHaveLength(1);
+  });
+
+  it("leaves another source's correction alone when the same file is imported again", () => {
+    const v = imp("file:csv:b", [GROCER]);
+    sync(["g", "2026-12-02", -4200, "GROCER"], CAFE);
+    sync(["g", "2026-12-02", -4500, "GROCER"], CAFE);
+    undo(v);
+    const total = posted();
+    imp("file:csv:b", [GROCER]);
+    expect(grocers().map((t) => [t.date, t.amount])).toEqual([["2026-12-02", -4500]]);
+    expect(posted()).toBe(total);
+  });
+
+  it("applies a file's own correction to the row another source kept", () => {
+    const f = file();
+    sync(GROCER, CAFE);
+    undo(f);
+    file(["g", "2026-12-01", -4500, "GROCER"]);
+    expect(grocers().map((t) => t.amount)).toEqual([-4500]);
+    expect(posted()).toBe(BANK - 300);
+  });
+
+  it("says a row brought back was downloaded, with the payee it has now", () => {
+    const f = file();
+    undo(f);
+    file();
+    const history = L.transactionDetail(grocers()[0].id)!.history;
+    expect(history.filter((e) => e.kind === "downloaded")).toHaveLength(2);
+    expect(L.db.prepare("SELECT json_extract(data, '$.payee_id') AS p FROM events WHERE type = 'transaction.reimported'").get()).toEqual({ p: grocers()[0].payee_id });
+  });
+
   it("holds through random mixes of import, undo, import again and split", () => {
     let seed = 1;
     const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

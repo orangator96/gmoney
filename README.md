@@ -906,7 +906,7 @@ Key design points (see the design doc for the full reasoning):
 - **Undo and redo.** Every event of one user action shares an `action_id`; `undoAction` reverses it (and redo reverses the
   undo), refusing when a newer change touched the same fields. The list of what to undo lives in the browser tab.
 - **Imports are reversible.** Raw rows are stored as received, matches can be undone (`unmatch`), and so can whole
-  imports. Transactions you have edited, or that another import also reported, are
+  imports. Transactions you have edited, or that an import from another source also reported, are
   kept when an import is undone.
 - **SQLite via Node's built-in `node:sqlite`**: no native modules, one file to back up. The SQL is kept portable for a later Postgres option.
 

@@ -10,7 +10,7 @@ import { linkTransfer, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
 import { undoAction } from "./undo.ts";
-import { bankRecordCount, hasHistoryRecord, isHistorySource } from "./history-records.ts";
+import { bankRecordCount, hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import { payeeAsTyped, setPayeeOn } from "./set-payee.ts";
 import { isTracking, onBudgetByDefault, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, renameCategory, setCategoryHidden } from "./categories.ts";
@@ -220,7 +220,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     }
 
     case "unmatch": {
-      const rec = q.get(db, "SELECT * FROM imported_records WHERE id = ?", cmd.recordId);
+      const rec = q.get(db, `SELECT * FROM imported_records WHERE id = ? AND ${notUndone("imported_records")}`, cmd.recordId);
       if (!rec || !rec.transaction_id) throw new CommandError("Record not found", "not_found");
       // Another app's copy split off would become a second row for the same money.
       if (isHistorySource(rec.source)) throw new CommandError("This came from your imported history, not your bank. Undo that import instead.");
