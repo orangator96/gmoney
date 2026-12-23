@@ -40,6 +40,9 @@ function timeZoneOr(name: string | undefined): string {
 export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
+  let connecting = 0;
+  /** How to close each live stream; `restored` tells its tab first that the household was put back to an earlier state. */
+  const streams = new Set<(restored: boolean) => Promise<void>>();
   // The household app puts the caller's role on the env (never a header). Without it (a bare ledger API) there are no
   // roles. Registered before every route, so a new one is covered without anyone remembering to.
   api.use("*", async (c, next) => {
@@ -296,9 +299,18 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       const off = ledger.onCommit((seq) => {
         if (open) stream.writeSSE({ event: "seq", data: String(seq) }).catch(() => {});
       });
+      const end = async (restored: boolean) => {
+        open = false;
+        off();
+        streams.delete(end);
+        if (restored) await stream.writeSSE({ event: "restored", data: "" }).catch(() => {});
+        await stream.close();
+      };
+      streams.add(end);
       stream.onAbort(() => {
         open = false;
         off();
+        streams.delete(end);
       });
       await stream.writeSSE({ event: "seq", data: String(ledger.latestSeq()) });
       while (open) {
@@ -310,6 +322,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       }
       open = false;
       off();
+      streams.delete(end);
     }),
   );
 
@@ -318,9 +331,14 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.post("/sources/simplefin", async (c) => {
     const { setupToken, name } = (await c.req.json()) as { setupToken: string; name?: string };
     if (!setupToken) return c.json({ error: "Paste the setup token from SimpleFIN Bridge" }, 400);
-    const id = await connectSimplefin(ledger, secrets, setupToken, { name, fetch: opts.fetch });
-    const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
-    return c.json({ id, firstSync: first });
+    connecting++;
+    try {
+      const id = await connectSimplefin(ledger, secrets, setupToken, { name, fetch: opts.fetch });
+      const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
+      return c.json({ id, firstSync: first });
+    } finally {
+      connecting--;
+    }
   });
 
   api.post("/sources/:id/sync", async (c) => {
@@ -406,6 +424,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   return {
     api,
+    /** A bank is being synced or connected, so the household's file mustn't be replaced now. */
+    busy: () => syncing.size > 0 || connecting > 0,
+    /** Closes every live stream, before this API is dropped. */
+    async end(restored: boolean) {
+      await Promise.all([...streams].map((close) => close(restored)));
+    },
     /** Run any source whose last successful sync was before today. Used by the scheduler. */
     async syncDue(today = localDay()) {
       const results = [];

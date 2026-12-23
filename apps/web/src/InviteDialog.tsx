@@ -44,7 +44,7 @@ export function InviteDialog({ households, onClose }: { /** The ones you own, wh
             <input type="radio" name="start" checked={!share} onChange={() => setShare(false)} />
             <span>
               They start their own household
-              <span className="sub">Private to them. You won't see it in gmoney.</span>
+              <span className="sub">Private to them, apart from backups.</span>
             </span>
           </label>
           {households.length > 0 && (
