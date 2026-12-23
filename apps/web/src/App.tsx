@@ -630,6 +630,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   } as const;
   const bar = {
     sources: state.sources,
+    undo: () => undo(),
     redo: () => redo(),
     reload,
     notify,
@@ -681,14 +682,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
           back={view.kind === "orders" ? () => navigate({ kind: "transactions", tab: "review" }) : undefined}
           open={menuOpen}
           setOpen={setMenuOpen}
-          undo={() => undo()}
+          undo={bar.undo}
           viewOnly={bar.viewOnly}
           titleSlot={setBarTitle}
           actionsSlot={setBarActions}
           menu={<Sidebar {...sidebar} menu={{ onClose: () => setMenuOpen(false), extra: <MenuTools {...bar} /> }} />}
         />
       ) : (
-        <TopBar {...bar} undo={() => undo()} />
+        <TopBar {...bar} />
       )}
       <ResetBanner page={formatRoute(view)} />
       {askOpen && (

@@ -631,12 +631,23 @@ describe("on a phone", () => {
     await screen.findByText("Corner Grocer");
   };
 
+  it("puts a file account's name over how far its files go, on Today", async () => {
+    const files = [{ account_id: "a9", account_name: "Old Savings", synced: 0, last_import_at: "2026-03-01T00:00:00Z", last_through: "2026-02-27", download_url: null }];
+    state = { ...full, fileAccounts: files as unknown as State["fileAccounts"] };
+    windowWidth(390);
+    await open();
+    expect((await screen.findByText("File · through 02/27/2026")).parentElement!.firstChild!.textContent).toBe("Old Savings");
+  });
+
   it("has a bar and a menu for the sidebar, which choosing a place closes", async () => {
     windowWidth(390);
     await open();
     expect(document.querySelector("aside.sidebar")).toBeNull();
     fireEvent.click(bar().getByRole("button", { name: "Menu" }));
     expect(menu().getByRole("button", { name: /Ask Glen/ })).toBeTruthy();
+    // Undo is in the bar too, but Redo alone in the menu would read as a mistake.
+    expect(menu().getByRole("button", { name: "Nothing to undo" })).toBeTruthy();
+    expect(menu().getByRole("button", { name: "Nothing to redo" })).toBeTruthy();
     fireEvent.click(menu().getByRole("link", { name: "Settings" }));
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
     expect(bar().getByRole("heading", { name: "Settings" })).toBeTruthy();
