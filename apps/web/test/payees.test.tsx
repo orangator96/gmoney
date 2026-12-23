@@ -249,3 +249,18 @@ it("doesn't suggest a hidden payee", async () => {
   fireEvent.change(box, { target: { value: "old sh" } });
   expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Manage payees"]);
 });
+
+it("offers no way out of the split editor, which would drop the split", async () => {
+  await at("/transactions");
+  await screen.findByRole("button", { name: "Corner Grocer" });
+  fireEvent.keyDown(document.body, { key: "j" });
+  fireEvent.keyDown(document.body, { key: "s" });
+  const [part] = await waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>(".split .cat-button")];
+    expect(found.length).toBeGreaterThan(0);
+    return found;
+  });
+  fireEvent.click(part);
+  expect(screen.getByRole("listbox", { name: "Categories" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Manage categories" })).toBeNull();
+});
