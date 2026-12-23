@@ -4,6 +4,7 @@ import { eventStands } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 import type { HistoryBody, HistoryEntry } from "./types.ts";
 import { ordersOfCharge } from "./retail-settle.ts";
+import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 
 export const HISTORY_MAX = 500;
@@ -128,7 +129,10 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const originOf = (p: Row | undefined, data?: Row | null) => {
     const name = String(p?.origin_name ?? data?.origin_name ?? "An assistant");
     const model = p?.origin_model ?? data?.origin_model;
-    return { name, ...(model ? { model: String(model) } : {}) };
+    // A store order's: the store is in the event that made the suggestion. Older ones are all Amazon's.
+    const made = p?.origin_kind === "order" || data?.origin_kind === "order" ? q.get(db, "SELECT data FROM events WHERE entity_id = ? AND type = 'proposal.created'", p?.id ?? data?.proposal_id) : undefined;
+    const retailer = made ? String(safeParse(made.data)?.retailer ?? "amazon") : undefined;
+    return { name, ...(model ? { model: String(model) } : {}), ...(retailer ? { retailer } : {}) };
   };
 
   const payeeLine = (e: Row, payeeId: unknown, how: unknown, ruleId: unknown) => {
@@ -396,9 +400,15 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "retail.dismissed": {
         const c = charges.get(e.entity_id);
         if (!c || !eventStands(db, c.id, e.type)) break;
-        const orders = ordersOfCharge(db, c).map((id) => q.get(db, "SELECT order_ref FROM retail_orders WHERE id = ?", id)?.order_ref as string);
+        const rows = ordersOfCharge(db, c)
+          .map((id) => q.get(db, "SELECT order_ref, date FROM retail_orders WHERE id = ?", id))
+          .filter((o): o is Row => !!o);
+        const receipt = (o: Row) => isRetailer(c.retailer) && RETAILERS[c.retailer].receipt(o.order_ref);
+        const orders = rows.filter((o) => !receipt(o)).map((o) => o.order_ref as string);
+        const receipts = rows.filter(receipt).map((o) => o.date as string);
         const kind = e.type === "retail.matched" ? "order_matched" : e.type === "retail.accepted" ? "order_accepted" : "order_dismissed";
-        push(e, { kind, orders: orders.filter(Boolean) }, e.type === "retail.matched" ? { by: "gmoney" } : {});
+        const byItem = typeof data?.by_item === "number" ? { byItem: data.by_item as number } : {};
+        push(e, { kind, retailer: c.retailer, orders, receipts, ...byItem }, e.type === "retail.matched" ? { by: "gmoney" } : {});
         break;
       }
       case "batch.undone":

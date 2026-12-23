@@ -1,6 +1,10 @@
 import { q, type Db, type Row } from "./db.ts";
-import { priced, suggestParts } from "./retail-match.ts";
+import { categoryVisible } from "./categories.ts";
+import { payeeDefault } from "./categorize.ts";
+import { itemCategory, priced, shares, suggestParts, totalled } from "./retail-match.ts";
+import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
+import { isTracking } from "./txquery.ts";
 
 /** Store orders as screens read them (docs/specs/2026-12-16-retail-orders). Read only; money is cents, as the store writes it. */
 
@@ -26,11 +30,24 @@ export interface RetailOrderSummary {
   id: string;
   retailer: string;
   orderRef: string;
-  /** The store's own page for the order */
-  url: string;
+  /** The store's own page for the order; null when there is none to link to */
+  url: string | null;
+  /** A receipt, shown by its date: its `orderRef` means nothing to the user */
+  receipt: boolean;
   date: string;
   /** The whole order across every way of paying; null when unknown */
   total: number | null;
+}
+
+/** One item of a suggested charge, for filing it item by item. */
+export interface RetailItemShare {
+  itemId: string;
+  name: string;
+  quantity: number;
+  /** Its share of the transaction, signed like it; the shares add up to the amount */
+  amount: number;
+  /** What gmoney would file it under; null when it can't tell */
+  categoryId: string | null;
 }
 
 /** The order (or orders) behind one transaction's charge. */
@@ -39,6 +56,8 @@ export interface TransactionOrder {
   chargeId: string;
   version: number;
   state: "suggested" | "accepted";
+  /** Present when the row can be filed item by item (`splitByItem`): a suggestion, with every item's total known */
+  byItem?: RetailItemShare[];
   /** One, or several for a charge the store made for more than one order. `items`: as on a `RetailOrderCharge`. */
   orders: (RetailOrderSummary & { items: RetailOrderItem[]; partial: boolean; otherCharges: RetailOrderCharge[] })[];
 }
@@ -57,10 +76,6 @@ export interface RetailOrderListing extends RetailOrderSummary {
   hasEntries: boolean;
 }
 
-/** The invoice, which is the cleanest page to copy; digital orders may not have one. */
-const orderUrl = (_retailer: string, ref: string) =>
-  `https://www.amazon.com/gp/${/^D/i.test(ref) ? "your-account/order-details" : "css/summary/print.html"}?orderID=${encodeURIComponent(ref)}`;
-
 /** A pasted order may not say its whole total: then it's what the card and any gift card paid. */
 function wholeTotal(db: Db, o: Row): number | null {
   if (o.total != null) return o.total as number;
@@ -68,7 +83,10 @@ function wholeTotal(db: Db, o: Row): number | null {
   return (o.card_total as number) + (giftCardOf(db, o) ?? 0) || null;
 }
 
-const summary = (db: Db, o: Row): RetailOrderSummary => ({ id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: orderUrl(o.retailer, o.order_ref), date: o.date, total: wholeTotal(db, o) });
+function summary(db: Db, o: Row): RetailOrderSummary {
+  const store = isRetailer(o.retailer) ? RETAILERS[o.retailer] : undefined;
+  return { id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: store?.url(o.order_ref) ?? null, receipt: !!store?.receipt(o.order_ref), date: o.date, total: wholeTotal(db, o) };
+}
 
 const itemView = (i: Row): RetailOrderItem => ({ name: i.name, quantity: i.quantity, amount: i.amount });
 
@@ -99,6 +117,23 @@ function needsPrices(db: Db, o: Row): boolean {
   });
 }
 
+/** The items of a suggested match with what each is of the row, when there is more than one to choose a category for. */
+function itemShares(db: Db, charge: Row, txId: string): RetailItemShare[] | undefined {
+  if (charge.state !== "suggested") return;
+  const t = q.get(db, "SELECT amount, approved, payee_id, account_id FROM transactions WHERE id = ?", txId);
+  if (!t || t.approved || isTracking(db, t.account_id) || q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", txId)) return;
+  const ids = new Set(chargeItemIds(db, charge.id));
+  const rows = ordersOfCharge(db, charge)
+    .flatMap((id) => q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", id))
+    .filter((i) => ids.has(i.id as string));
+  if (rows.length < 2 || !totalled(rows)) return;
+  const rules = q.all(db, "SELECT * FROM rules WHERE set_category_id IS NOT NULL ORDER BY priority DESC, created_at");
+  const d = t.payee_id ? payeeDefault(db, [t.payee_id as string]) : null;
+  const usual = d && categoryVisible(db, d.categoryId) ? d.categoryId : null;
+  const each = shares(rows.map((i) => i.total as number), t.amount as number);
+  return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules, usual) }));
+}
+
 export function transactionOrder(db: Db, txId: string): TransactionOrder | null {
   const c = q.get(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted') ORDER BY state = 'accepted' DESC, rowid LIMIT 1", txId);
   if (!c) return null;
@@ -113,7 +148,8 @@ export function transactionOrder(db: Db, txId: string): TransactionOrder | null 
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
         .map((x) => chargeView(db, x, o.id)),
     }));
-  return { chargeId: c.id, version: c.version, state: c.state, orders };
+  const byItem = itemShares(db, c, txId);
+  return { chargeId: c.id, version: c.version, state: c.state, ...(byItem ? { byItem } : {}), orders };
 }
 
 function statusOf(db: Db, o: Row): RetailOrderStatus {

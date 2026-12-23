@@ -4,6 +4,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { descriptionKey } from "./payee.ts";
+import { RETAILERS, type Retailer } from "./retail-stores.ts";
 import { proposeFromOrder, staleReason, type OrderPart } from "./proposals.ts";
 import { cardPartOf, chargeItemIds, chargesOfOrder, daysAfter, entriesOfOrder, explained, giftCardOf, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
 import { PROPOSAL_LIMITS } from "./types.ts";
@@ -18,9 +19,6 @@ import { PROPOSAL_LIMITS } from "./types.ts";
  * An order whose card payments the store listed (`retail_entries`) is matched only by them: its real charges are
  * known, so nothing is estimated from it.
  */
-
-/** Words in a bank row's description or payee that mark a store's charge; `digital` descriptors count too. */
-export const RETAILERS: Record<string, { names: string[] }> = { amazon: { names: ["AMAZON", "AMZN", "KINDLE SVCS"] } };
 
 const WINDOW = { charge: 14, refund: 10, inferredRefund: 60, digital: 3, entry: 5 };
 const SUBSET_ITEMS = 12;
@@ -97,10 +95,10 @@ export function shares(weights: number[], total: number): number[] {
 export const priced = (items: Row[]) => items.every((i) => i.total != null) || items.every((i) => i.amount != null);
 const weight = (items: Row[]) => (items.every((i) => i.total != null) ? items.map((i) => i.total as number) : items.map((i) => i.amount as number));
 
-const clip = (text: string) => (text.length > PROPOSAL_LIMITS.memoMax ? `${text.slice(0, PROPOSAL_LIMITS.memoMax - 1)}…` : text);
+export const clip = (text: string) => (text.length > PROPOSAL_LIMITS.memoMax ? `${text.slice(0, PROPOSAL_LIMITS.memoMax - 1)}…` : text);
 
 /** The category of one item: what the user taught for the product, else a rule on its name, else the payee's usual one. */
-function itemCategory(db: Db, retailer: string, item: Row, rules: Row[], usual: string | null): string | null {
+export function itemCategory(db: Db, retailer: string, item: Row, rules: Row[], usual: string | null): string | null {
   const learned = learnedCategory(db, retailer, productKey(item));
   if (learned && categoryVisible(db, learned)) return learned;
   const name = String(item.name).toUpperCase();
@@ -112,13 +110,21 @@ function itemCategory(db: Db, retailer: string, item: Row, rules: Row[], usual: 
   return usual;
 }
 
-/** The charge's amount divided over its items and merged by category. Items with no category stay apart. */
+export const itemLabel = (item: Row) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : String(item.name));
+
+/** Whether every item's own total is known, so the charge can be shared out item by item. */
+export const totalled = (items: Row[]) => items.length > 0 && items.every((i) => i.total != null);
+
+/**
+ * The charge's amount divided over its items and merged by category. When every item's total is known, the ones with no
+ * category share one part, which the user splits item by item; else each stays apart.
+ */
 export function suggestParts(db: Db, retailer: string, items: Row[], amount: number, payeeId: string | null): OrderPart[] {
   if (!items.length) return [];
   const rules = q.all(db, "SELECT * FROM rules WHERE set_category_id IS NOT NULL ORDER BY priority DESC, created_at");
   const d = payeeId ? payeeDefault(db, [payeeId]) : null;
   const usual = d && categoryVisible(db, d.categoryId) ? d.categoryId : null;
-  const label = (item: Row) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : String(item.name));
+  const label = itemLabel;
   // With a price unknown, only a charge that all belongs to one category can be filed: no amount is made up.
   if (!priced(items)) {
     const found = items.map((item) => itemCategory(db, retailer, item, rules, usual));
@@ -129,7 +135,7 @@ export function suggestParts(db: Db, retailer: string, items: Row[], amount: num
   const groups: { categoryId: string | null; amount: number; names: string[]; items: string[] }[] = [];
   items.forEach((item, i) => {
     const categoryId = itemCategory(db, retailer, item, rules, usual);
-    let group = categoryId ? groups.find((g) => g.categoryId === categoryId) : undefined;
+    let group = categoryId || totalled(items) ? groups.find((g) => g.categoryId === categoryId) : undefined;
     if (!group) groups.push((group = { categoryId, amount: 0, names: [], items: [] }));
     group.amount += each[i];
     group.names.push(label(item));
@@ -165,11 +171,11 @@ function suggest(db: Db, retailer: string, itemIds: string[], orderIds: string[]
  * shipment or the one set of items whose prices fit. None when a price is unknown, or nothing or more than one fits.
  * `claimed` items are named by another charge already.
  */
-function pickItems(list: Row[], claimed: Set<string>, amount: number, card: number | null, gift: number | null): string[] {
+function pickItems(list: Row[], claimed: Set<string>, amount: number, card: number | null, gift: number | null, inParts: boolean): string[] {
   const value = Math.abs(amount);
   const rest = list.filter((i) => !claimed.has(i.id));
   if (card === value) return rest.length === list.length ? list.map((i) => i.id) : [];
-  if (!rest.length || !priced(list)) return [];
+  if (!inParts || !rest.length || !priced(list)) return [];
   // Items' own prices are what the card was charged only when no gift card paid part; else they're scaled to its share.
   const full = gift === 0 || (gift == null && card == null);
   const picked = oneFit(list, claimed, value, card, !full);
@@ -248,7 +254,7 @@ export function nameAcceptedCharges(ledger: Ledger, orderId: string) {
   const accepted = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.order_id === orderId);
   for (const c of accepted.sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
     if (chargeItemIds(db, c.id).length) continue;
-    for (const itemId of pickItems(list, claimedBy(db, accepted, c.amount), c.amount, cardPartOf(db, order), giftCardOf(db, order))) {
+    for (const itemId of pickItems(list, claimedBy(db, accepted, c.amount), c.amount, cardPartOf(db, order), giftCardOf(db, order), RETAILERS[order.retailer as Retailer].parts)) {
       ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: c.id, item_id: itemId }, "retail_charge_item.added");
     }
   }
@@ -287,13 +293,13 @@ function subsets<T>(list: T[], min: number, max: number): T[][] {
 /** Match every retailer's open orders and refunds, and return what was left because more than one thing fits. */
 export function matchRetail(ledger: Ledger): { ambiguous: AmbiguousMatch[] } {
   return ledger.transaction(
-    () => ({ ambiguous: Object.entries(RETAILERS).flatMap(([retailer, { names }]) => matchRetailer(ledger, retailer, names)) }),
+    () => ({ ambiguous: (Object.keys(RETAILERS) as Retailer[]).flatMap((retailer) => matchRetailer(ledger, retailer)) }),
     { actor: ledger.actor },
   );
 }
 
 /** Makes the store's undecided matches equal to the plan: the ones that still hold stay as they are. */
-function apply(ledger: Ledger, retailer: string, plan: { offer: Offer; tx: Tx }[]) {
+function apply(ledger: Ledger, retailer: Retailer, plan: { offer: Offer; tx: Tx }[]) {
   const db = ledger.db;
   const key = (txId: string, amount: number, orderIds: string[], itemIds: string[]) => JSON.stringify([txId, amount, [...orderIds].sort(), [...itemIds].sort()]);
   const wanted = new Map(plan.map((p) => [key(p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
@@ -310,8 +316,9 @@ function apply(ledger: Ledger, retailer: string, plan: { offer: Offer; tx: Tx }[
   for (const p of wanted.values()) link(ledger, retailer, p.offer, p.tx);
 }
 
-function matchRetailer(ledger: Ledger, retailer: string, names: string[]): AmbiguousMatch[] {
+function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const db = ledger.db;
+  const { names, parts: inParts } = RETAILERS[retailer];
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
   const entries = new Map(listed.map((o) => [o.id as string, entriesOfOrder(db, o).filter((e) => e.paid_with === "card")]));
@@ -367,7 +374,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
   }
 
   // b. One shipment, when the source gives them and no gift card muddies the amounts.
-  {
+  if (inParts) {
     const from = offers.length;
     for (const o of open) {
       const list = items.get(o.id)!;
@@ -388,7 +395,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
   }
 
   // c. Some of the items, estimated from their prices (the extension's files name no shipments).
-  {
+  if (inParts) {
     const from = offers.length;
     for (const o of open) {
       const list = items.get(o.id)!;
@@ -419,7 +426,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
   }
 
   // d. Several digital orders from a few days, billed as one charge.
-  {
+  if (inParts) {
     const digital = open.filter((o) => o.digital && !found.has(o.id) && !paid.has(o.id) && items.get(o.id)!.length && (cardPart(o) ?? 0) > 0);
     for (const t of txs.filter(spends)) {
       const pool = digital.filter((o) => inWindow(o.date, t, WINDOW.digital) && rightCard(o.last4, t) && allowed([o.id], t)).slice(-DIGITAL_POOL);
@@ -519,7 +526,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
     const key = `${order.id}|${t.amount < 0}`;
     const claimed = named.get(key) ?? claimedBy(db, chargesOfOrder(db, order.id).filter((c) => c.state === "accepted"), t.amount);
     const list = q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", order.id);
-    o.itemIds = pickItems(list, claimed, t.amount, cardPartOf(db, order), giftCardOf(db, order));
+    o.itemIds = pickItems(list, claimed, t.amount, cardPartOf(db, order), giftCardOf(db, order), inParts);
     named.set(key, new Set([...claimed, ...o.itemIds]));
   }
   for (const o of sure) {
@@ -552,7 +559,7 @@ const says = (parts: { categoryId: string | null; amount: number }[]) =>
  * A match that still holds, whose suggestion no longer does: its category was removed, hidden or brought back, or
  * more has been learned. Writes nothing when what would be suggested now is what already is, or can't be made.
  */
-function refresh(ledger: Ledger, retailer: string, charge: Row, t: Tx) {
+function refresh(ledger: Ledger, retailer: Retailer, charge: Row, t: Tx) {
   const db = ledger.db;
   const p = charge.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", charge.proposal_id) : undefined;
   const parts = suggest(db, retailer, chargeItemIds(db, charge.id), ordersOfCharge(db, charge), t.amount, t.payee_id);
@@ -566,22 +573,22 @@ function refresh(ledger: Ledger, retailer: string, charge: Row, t: Tx) {
     ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
     restoreGuess(ledger, p);
   }
-  const id = proposeFromOrder(ledger, t.id, parts);
+  const id = proposeFromOrder(ledger, t.id, parts, retailer);
   if (id || p) ledger.updateRow("retail_charges", charge.id, { proposal_id: id }, "retail_charge.updated");
 }
 
 /** Writes the match and, when there's something to say about the category, the suggestion. */
-function link(ledger: Ledger, retailer: string, offer: Offer, t: Tx) {
+function link(ledger: Ledger, retailer: Retailer, offer: Offer, t: Tx) {
   const db = ledger.db;
   const now = ledger.now();
   const orderId = offer.orderIds.length === 1 ? offer.orderIds[0] : null;
   const fields = { transaction_id: t.id, state: "suggested", score: offer.score, reasons: JSON.stringify(offer.reasons) };
   const id = offer.chargeId ?? ledger.id();
-  if (offer.chargeId) ledger.updateRow("retail_charges", id, fields, "retail.matched");
-  else ledger.insertRow("retail_charges", { id, retailer, order_id: orderId, date: t.date, amount: t.amount, kind: "inferred", ...fields, created_at: now, updated_at: now }, "retail.matched");
+  if (offer.chargeId) ledger.updateRow("retail_charges", id, fields, "retail.matched", { extra: { retailer } });
+  else ledger.insertRow("retail_charges", { id, retailer, order_id: orderId, date: t.date, amount: t.amount, kind: "inferred", ...fields, created_at: now, updated_at: now }, "retail.matched", { retailer });
   for (const itemId of offer.itemIds) ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: id, item_id: itemId }, "retail_charge_item.added");
 
-  const proposalId = proposeFromOrder(ledger, t.id, suggest(db, retailer, offer.itemIds, offer.orderIds, t.amount, t.payee_id));
+  const proposalId = proposeFromOrder(ledger, t.id, suggest(db, retailer, offer.itemIds, offer.orderIds, t.amount, t.payee_id), retailer);
   if (proposalId) ledger.updateRow("retail_charges", id, { proposal_id: proposalId }, "retail_charge.updated");
 }
 

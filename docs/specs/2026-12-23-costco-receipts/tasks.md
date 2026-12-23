@@ -4,10 +4,10 @@ Spec: `spec.md` in this folder. Each section is its own pull request, in this or
 `docs/specs/2026-12-23-paste-store-orders`.
 
 ## Core (Opus reviews)
-- [ ] Accept a second retailer: settings per store in `RETAILERS`, the order link, the proposal's origin, and undoing an import
+- [x] Accept a second retailer: settings per store in `RETAILERS`, the order link, the proposal's origin, and undoing an import
       when a later one touched other orders.
-- [ ] One part for items without a category, and `splitByItem`, with its history line.
-- [ ] Mock receipts in the scorecard. `packages/core/CLAUDE.md`: how to add a store.
+- [x] One part for items without a category, and `splitByItem`, with its history line.
+- [x] Mock receipts in the scorecard. `packages/core/CLAUDE.md`: how to add a store.
 
 ## File parser
 - [ ] The rows a pasted receipt sends, with the store in them. `packages/fileimport/CLAUDE.md`.

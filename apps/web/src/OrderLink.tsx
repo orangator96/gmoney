@@ -1,7 +1,8 @@
 import { cn } from "./ui/cn.ts";
 
 /** An order number: opens that order at the store, in a new tab. */
-export function OrderLink(p: { url: string; orderRef: string; className?: string }) {
+export function OrderLink(p: { url: string | null; orderRef: string; className?: string }) {
+  if (!p.url) return <span className={cn("tw:whitespace-nowrap tw:text-xs tw:tabular-nums", p.className)}>{p.orderRef}</span>;
   return (
     <a className={cn("tw:flex tw:w-fit tw:items-center tw:gap-1 tw:whitespace-nowrap tw:text-xs tw:text-primary tw:tabular-nums tw:no-underline tw:pointer-coarse:relative tw:pointer-coarse:after:absolute tw:pointer-coarse:after:inset-x-0 tw:pointer-coarse:after:-inset-y-3.5", p.className)} href={p.url} target="_blank" rel="noreferrer">
       {p.orderRef}
