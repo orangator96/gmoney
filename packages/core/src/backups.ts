@@ -664,6 +664,7 @@ async function unpack(archive: string, name: string, to: string) {
       true,
     );
   } catch (e) {
+    console.error("[backups] couldn't unpack a household to restore:", e);
     // A full disk or a folder that can't be written isn't the backup's fault, and mustn't get a good one deleted.
     if (/^E[A-Z]+$/.test((e as { code?: string }).code ?? "")) throw new BackupError(`Nothing was changed: ${reason(e)}.`, "failed");
     throw damaged();

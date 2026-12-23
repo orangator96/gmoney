@@ -116,6 +116,23 @@ describe("backup routes", () => {
     expect((await h.req(`/backups/${id}/restore`, post({ household: "home" }))).status).toBe(200);
   });
 
+  it("leaves the household's open streams alone when a restore is refused as busy", async () => {
+    const { h, id } = await setup();
+    const stream = await h.req("/stream");
+    const reader = stream.body!.getReader();
+    await reader.read(); // the sequence number it starts with
+    const backing = h.req("/backups", post());
+    await vi.waitFor(() => expect(h.backups.running).toBe(true), { interval: 1 });
+    expect((await h.req(`/backups/${id}/restore`, post({ household: "home" }))).status).toBe(409);
+    await backing;
+    // A change still reaches the stream, so it was never closed.
+    h.households.ledger("home").execute({ type: "createAccount", name: "After", accountType: "checking" } as any, "user");
+    const next = await reader.read();
+    expect(next.done).toBe(false);
+    expect(new TextDecoder().decode(next.value)).toContain("event: seq");
+    await reader.cancel();
+  });
+
   it("answers an assistant 503 while the household is being restored", async () => {
     const { h } = await setup();
     const { token } = h.users.createToken(h.owner.id, { name: "a", scope: "read", householdId: null, expiresInDays: null });
