@@ -88,11 +88,12 @@ export function InAndOut(p: {
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room, false, true);
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
   const [picked, setPicked] = useState<string | null>(null);
-  const period = phone ? report?.periods.find((x) => x.from === picked) : undefined;
+  // Only from a report of the category now chosen: what shows under a category's name has to be its own.
+  const ofChosen = (r: MoneyReport | undefined) => (r && r.categoryId === (p.settings.categoryId ?? null) ? r : undefined);
+  const period = phone ? ofChosen(report)?.periods.find((x) => x.from === picked) : undefined;
   const one = useReport(period ? { accounts: p.settings.accounts, categoryId: p.settings.categoryId, dates: { from: period.from, to: period.to } } : null, p.seq, false, true);
   // What the lists and the table are about: nothing until a tapped interval's own report is in, or until the report is
   // of the category now chosen.
-  const ofChosen = (r: MoneyReport | undefined) => (r && r.categoryId === (p.settings.categoryId ?? null) ? r : undefined);
   const shown = period ? (one.current ? ofChosen(one.report) : undefined) : ofChosen(report);
   // What is pointed at in the ring or its list; the chart and the table show it too.
   const [over, setOver] = useState<string | null>(null);
@@ -289,7 +290,13 @@ export function InAndOut(p: {
       {report && large && (
         <div className={cn("tw:flex tw:flex-col tw:gap-4", !current && "tw:opacity-60")} aria-busy={!current}>
           <Card className={cn("tw:@container tw:p-6", phone && "tw:-mx-4 tw:rounded-none tw:border-x-0 tw:p-4")}>
-            {level.length ? ring(true) : <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>}
+            {level.length ? (
+              ring(true)
+            ) : shown ? (
+              <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>
+            ) : (
+              !failed && !one.failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>
+            )}
           </Card>
           {phone && category && (
             <button type="button" className={cn(link, "tw:self-start tw:font-semibold")} onClick={() => list(side)}>

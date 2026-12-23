@@ -1711,6 +1711,38 @@ describe("report tiles on Today", () => {
     expect(screen.getByRole("rowheader", { name: "Food" }).closest("tr")!.className).toContain("tw:bg-accent");
   });
 
+  /** Every request for Food's own report fails from here on. */
+  const failFood = () => {
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("category=food") && url.includes("/reports/in-and-out") ? new Response(JSON.stringify({ error: "No luck" }), { status: 500 }) : plain(url, init)));
+  };
+
+  it("keeps a tapped interval's amounts and shares to itself on a phone", async () => {
+    windowWidth(390);
+    insideFood();
+    report = { ...report, periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }] };
+    await at("");
+    fireEvent.click(screen.getByRole("button", { name: /^03\/01\/2026/ }));
+    const slice = await screen.findByRole("button", { name: "Food, $51.62, 100%" });
+    // The bars are the range's intervals, so no share of one interval's report goes into them.
+    fireEvent.pointerEnter(slice);
+    expect(document.querySelector("[data-share]")).toBeNull();
+    failFood();
+    fireEvent.click(slice);
+    await screen.findAllByRole("alert");
+    expect(screen.queryByRole("button", { name: /^Food: / })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "03/01/2026 – 03/31/2026" })).toBeNull();
+  });
+
+  it("doesn't call a category's large ring empty when its report didn't arrive", async () => {
+    insideFood();
+    await at("?view=ring");
+    failFood();
+    fireEvent.click(screen.getByRole("button", { name: "Food, $51.62, 100%" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No luck");
+    expect(screen.queryByText("Nothing in these dates")).toBeNull();
+  });
+
   it("opens the ring large, with a Payees switch that adds the outer ring", async () => {
     insideFood();
     await at("");
