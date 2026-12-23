@@ -20,7 +20,7 @@ On In and out (inside a category and on the large ring too) and Money flow: a pl
 - **Smooth:** one position moves at a constant speed from start to end, and the bar and every chart read it on each frame. The length is 0.9 seconds a step (1.1 one at a time), at least 6 and at most 16 seconds, at normal speed.
   - *Adding up:* the finished intervals and the matching part of the next one. Its bars fill from pale to solid.
   - *One at a time:* each interval holds for a third of its time, then glides into the next. The others' bars are pale.
-- **Speed:** one small button that reads "1×" and steps through 1×, 2×, 4× and ½× on each click. It works while playing, without a jump, and is remembered on this device. Its name is "Speed, 1×". With reduced motion it changes how long each interval stays.
+- **Speed:** one small button that reads "1×" and steps through 1×, 2×, 4×, ¼× and ½× on each click. It works while playing, without a jump, and is remembered on this device. Its name is "Speed, 1×". With reduced motion it changes how long each interval stays.
 - **Dragging** follows the finger with a short glide. On letting go, on pause and when switching between the two, it settles on the nearest whole interval.
 - The label under the bar names the days shown: "to Aug 31", or "Aug 1–31". At the end the report is back as it was, and pressing play starts over.
 - **Steady:** while playing, the scale is that of the largest moment, and the order, colors and what is in "Other" are those of the whole range. The ring is a gray circle when nothing was spent.

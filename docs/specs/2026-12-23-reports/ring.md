@@ -19,7 +19,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
     (23 days of December are 23/31), so $5,950 over 07/01 to 12/23 is 5,950 / 5.74 = $1,036. Shown when that is over one.
   - *Of money out:* the whole report's money out is the other number. Not shown when that isn't above zero, or the category's own total isn't.
   - The counts of unapproved and left-out rows are the category's own; none left out shows nothing.
-- **Payees at the deepest level.** A category with none under it shows its payees, in the ring and in the table, by the same rules; no payee is "No payee". Opening a row of the table asks for the report of that category, as choosing it does. A payee opens
+- **Payees at the deepest level.** A category with none under it shows its payees, in the ring and in the table, by the same rules; no payee is "No payee". A payee opens
   its transactions. So do Uncategorized, a tracking account and "Food, other" (`exactCategory`). "Other" opens a list of its members in place; the setting doesn't change.
 - **A page, not a dialog.** The arrow in the card's corner opens the ring large on the report's own address with `view=ring`. It is an ordinary link: Back returns, it can be
   reloaded, and Cmd or Ctrl opens a new tab. Large views of later charts work the same way. Pop-ups are only for small choices such as dates.
@@ -30,6 +30,8 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 - **Core:** `moneyReport` takes `detail: true` (and its route `detail=1`), on the same walk, since the rows already carry the payee and each part's side. It adds:
   - `payees` on each side, shaped like a `ReportLine` with the payee's id, or null for none. It holds only the parts that have a category, in accounts on budget, so
     **payees + uncategorized + tracking = the side's total**, and nothing is counted twice. With a category chosen, payees alone are the total.
+  - `payees` on every category line too, for its own rows only, not those of categories under it. Added up over a category and all under it, they are its total. The table's
+    opened rows and Money flow's last column read these.
   - `periods` on every line, on its `own` and on payees: its amount in each interval drawn, beside `amounts` for the table's columns.
   - `whole`: the whole report's money in and out, all categories, when one is chosen.
 - **Filter:** `payeeIds` in `TransactionQuery` takes `"none"`, alone or beside ids. A payee's list is `payeeIds`, `counted` for its side and `categoryIds`: the chosen category, or the
@@ -38,7 +40,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 
 ## Tests
 
-1. Payees, uncategorized and tracking lines add up to their side's total, in cents, on both sides and in each interval, with a split over two categories, a refund, a row without a payee, an uncategorized deposit from a known payee and a tracking account. Each payee equals its list, "No payee" too.
+1. Payees, uncategorized and tracking lines add up to their side's total, in cents, on both sides and in each interval, with a split over two categories, a refund, a row without a payee, an uncategorized deposit from a known payee and a tracking account. A category's own payees, with those of the categories under it, add up to its total. Each payee equals its list, "No payee" too.
 2. Slices: six, seven and eight categories, one below zero, all below zero, Uncategorized alone, percentages that add up to 100.
 3. A month: a full range, one that ends after today, one that starts mid-month. Of money out when the whole is zero or below.
 4. `category` and `view` survive a reload; Back steps out one level at a time; a category that was deleted falls back to the whole report.

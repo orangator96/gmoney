@@ -30,8 +30,8 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 
 `{ dates, accounts, by, categoryId? }`, the same shape for the page, a tile and Glen.
 
-- **Dates:** This month (the default), Last month, Last 3, 6 and 12 months (this month and the ones before it), This year, Last year, All time, or
-  From and To. A preset is stored as a preset, so it moves with the calendar. All time starts at
+- **Dates:** This month (the default), Last month, Last 3, 6 and 12 months (this month and the ones before it), Year to date, This year, Last year, All, or
+  From and To. Year to date ends today; This year runs to 12/31, so its columns don't move. A preset is stored as a preset, so it moves with the calendar. All (`all-time`) starts at
   the first counted row and ends today.
 - **Accounts:** On budget (the default), All, Tracking only, or any ticked accounts, grouped as in the sidebar, where a heading ticks its group. A preset
   follows accounts added or changed later; a hand-picked list doesn't. Presets include closed accounts, which the picker lists last. A deleted account

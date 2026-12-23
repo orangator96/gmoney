@@ -39,7 +39,7 @@ svg{display:block;width:100%;overflow:visible;font-family:inherit}svg text{fill:
 </style></head><body><main>
 <header><h1>Reports</h1><span>Made-up numbers</span></header>
 <div class="seg" role="tablist" id="tabs"><button role="tab" data-v="io">In and out</button><button role="tab" data-v="fl">Money flow</button><button role="tab" data-v="ch">What changed</button><button role="tab" data-v="yrw">Year in review</button></div>
-<div id="pick"><label>Dates<select id="dates"><option value="tm">This month</option><option value="lm">Last month</option><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="ty">This year</option><option value="c">From and to</option></select></label><label>By<select id="by"><option value="auto">Automatic</option><option value="1">Day</option><option value="7">Week</option><option value="14">2 weeks</option><option value="m">Month</option><option value="q">Quarter</option></select></label><span id="cust" hidden><label>From<input type="date" id="from" min="2026-01-01" max="2026-12-23" value="2026-10-12"></label><label>To<input type="date" id="to" min="2026-01-01" max="2026-12-23" value="2026-11-20"></label></span></div>
+<div id="pick"><label>Dates<select id="dates"><option value="tm">This month</option><option value="lm">Last month</option><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="ty">Year to date</option><option value="c">From and to</option></select></label><label>By<select id="by"><option value="auto">Automatic</option><option value="1">Day</option><option value="7">Week</option><option value="14">2 weeks</option><option value="m">Month</option><option value="q">Quarter</option></select></label><span id="cust" hidden><label>From<input type="date" id="from" min="2026-01-01" max="2026-12-23" value="2026-10-12"></label><label>To<input type="date" id="to" min="2026-01-01" max="2026-12-23" value="2026-11-20"></label></span></div>
 <div id="player" class="card"><button id="play" aria-label="Play"></button><div class="sl"><input id="m" type="range" min="0" max="1" step="any" value="1" aria-label="Position in the dates"><div id="ml"></div></div><div class="ctl"><div class="seg" id="mode"><button data-m="add">Adding up</button><button data-m="one">One at a time</button></div><button id="spd" title="Speed"></button></div></div>
 <button id="crumb" hidden></button>
 <section id="io"><div class="card"><div class="figs" id="f1"></div><svg id="bars" height="230" role="img" aria-label="Money by month" style="margin-top:12px"></svg></div>
@@ -152,9 +152,9 @@ for(const n of['ring','list']){$(n).onclick=e=>{const i=e.target.closest('[data-
 $('bars').onclick=e=>{const g=e.target.closest('[data-k]');if(g){stop();S.p=+g.dataset.k+.001;S.mode='one';sync();move()}};
 // ---- player: one clock, one position. The slider and every chart read the same number on each frame.
 const I={play:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',stop:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'};
-const M=$('m'),SP=[1,2,4,.5];let speed=1;try{const v=+localStorage.getItem('speed');if(SP.includes(v))speed=v}catch{}
-const spd=()=>{const t=speed==.5?'½×':speed+'×';$('spd').textContent=t;$('spd').setAttribute('aria-label','Speed, '+t)};spd();
-$('spd').onclick=()=>{speed=SP[(SP.indexOf(speed)+1)%4];try{localStorage.setItem('speed',speed)}catch{}spd()};
+const M=$('m'),SP=[1,2,4,.25,.5];let speed=1;try{const v=+localStorage.getItem('speed');if(SP.includes(v))speed=v}catch{}
+const spd=()=>{const t=speed==.5?'½×':speed==.25?'¼×':speed+'×';$('spd').textContent=t;$('spd').setAttribute('aria-label','Speed, '+t)};spd();
+$('spd').onclick=()=>{speed=SP[(SP.indexOf(speed)+1)%5];try{localStorage.setItem('speed',speed)}catch{}spd()};
 function sync(){M.max=R.n;M.value=S.p;$('play').innerHTML=S.play?I.stop:I.play;$('play').setAttribute('aria-label',S.play?'Pause':'Play');document.body.classList.toggle('playing',S.play);$('player').classList.toggle('off',R.n<2);
  for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m==S.mode)}
 function stop(){cancelAnimationFrame(raf);if(S.play){S.play=false;sync()}}

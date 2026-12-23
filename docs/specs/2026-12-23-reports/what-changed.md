@@ -7,7 +7,7 @@ pinning are those of [spec.md](spec.md). Money in isn't compared.
 ## The two ranges
 
 - **Now** is the report's dates, cut off at today, so a month in progress is compared with the same days of another. Hand-picked dates that all lie after today show "Nothing in these dates".
-- **Its length** comes from the dates before the cut: This and Last month 1 month; Last 3, 6 and 12 months that many; This and Last year 12 months; hand-picked days from the 1st of a month to
+- **Its length** comes from the dates before the cut: This and Last month 1 month; Last 3, 6 and 12 months that many; Year to date, This and Last year 12 months; hand-picked days from the 1st of a month to
   the last of one, the months in them. Any other hand-picked range (01/01 to 06/15 too) has a length in days, counted after the cut.
 - **One step back** moves both ends by that length. By months: a range that ends on a month's last day ends on the last day there too; otherwise the day stays, or is the month's last when it's shorter
   (03/30 against 02/28). So This year on 06/15 is 01/01 to 06/15 against the same days last year. By days: the same number of days just before.
@@ -17,8 +17,8 @@ pinning are those of [spec.md](spec.md). Money in isn't compared.
   - `average-3` and `average-12`: the average of the ranges 1 to 3, or 1 to 12, steps back. Each is counted from Now, never from the one after it (03/30 gives 02/28, then 01/30).
   - two days, `2026-10-01..2026-10-23`.
 - This is new code in `report-dates.ts`. `periodBefore` there draws the running total's gray line by other rules (whole ranges, not cut at today); leave it as it is.
-- The button names the choice and its days. With This month it reads "Last month", with This year "Last year"; an average reads "Average of 3".
-- All time has nothing before it, so this report shows This year in its place; the setting stays as it was for the other reports. "By" and a chosen category don't apply either.
+- The button names the choice and its days. With This month it reads "Last month", with This year or Year to date "Last year"; an average reads "Average of 3".
+- All has nothing before it, so this report shows Year to date in its place; the setting stays as it was for the other reports. "By" and a chosen category don't apply either.
 - When the accounts' first counted row is later than the start of an earlier range, a line says "Nothing before 11/09/2026". When there is nothing in it at all, the page says "Nothing to compare with" and
   shows only the figures for now. An average uses only the periods that start on or after that row's day, divides by how many those are, and says so ("Average of 2"); with none, there is nothing to compare with.
 
