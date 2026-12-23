@@ -2,21 +2,13 @@ import { gunzipSync } from "node:zlib";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
-import { FEATURES } from "@gmoney/ai";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createApi } from "../src/app.ts";
 import { signedInApp } from "./helpers/auth.ts";
-
-// Switched on by the screen, which isn't built yet.
-const feature = FEATURES.find((f) => f.id === "categorize")!;
-const wasAvailable = feature.available;
-afterAll(() => {
-  feature.available = wasAvailable;
-});
 
 let dir: string;
 let L: Ledger;
@@ -84,7 +76,6 @@ const useForAsk = (providerId: string, model = "tiny", extra: object = {}) => se
 const switchOn = (extra: object = {}) => send("POST", "/ai/features/categorize", { enabled: true, follow: true, ...extra });
 
 beforeEach(async () => {
-  feature.available = true;
   dir = mkdtempSync(join(tmpdir(), "guesses-"));
   L = new Ledger(openDb(join(dir, "ledger.db")));
   const users = Users.memory();
@@ -323,6 +314,16 @@ describe("guessing", () => {
     expect(row("CORNER CAFE").category_id).toBe(cat("Dining Out"));
   });
 
+  it("drops the old failure line as soon as another job is set", async () => {
+    status = 500;
+    bring(tx("CORNER CAFE"));
+    await settle();
+    expect((await guessing()).guesses.line).toBeTruthy();
+    status = 200;
+    await send("POST", "/ai/features/ask", { model: "bigger" });
+    expect((await guessing()).guesses).toMatchObject({ due: true, line: null });
+  });
+
   it("waits out a rate limit", async () => {
     let first = true;
     status = 429;
@@ -501,6 +502,36 @@ describe("testing a model on your own rows, and asking about one row", () => {
   });
 });
 
+describe("what the screens are told", () => {
+  it("says whether a row can be asked about", async () => {
+    await useForAsk(local);
+    bring(tx("CORNER CAFE"));
+    const id = row("CORNER CAFE").id;
+    const ask = async () => (await send("GET", `/transactions/${id}/guesses`)).body.ask;
+    expect(await ask()).toBe(false);
+    await switchOn();
+    await settle();
+    await send("POST", `/transactions/${id}/ask-guess`);
+    expect(await ask()).toBe(true);
+    // Money moving between your own accounts has nothing to guess.
+    const savings = (L.execute({ type: "createAccount", name: "Savings" }).result as any).id;
+    L.execute({ type: "markTransfer", id, version: row("CORNER CAFE").version, accountId: savings });
+    expect((await send("GET", `/transactions/${id}/guesses`)).body).toEqual({ guesses: [], ask: false });
+  });
+
+  it("says when a job is about to start, and not after Stop", async () => {
+    await useForAsk(local);
+    await switchOn();
+    await settle();
+    expect((await guessing()).guesses.due).toBe(false);
+    bring(tx("CORNER CAFE"));
+    await send("POST", "/ai/features/ask", { model: "bigger" });
+    expect((await guessing()).guesses).toMatchObject({ due: true, line: null });
+    expect((await send("DELETE", "/ai/features/categorize/job")).status).toBe(200);
+    expect((await guessing()).guesses).toMatchObject({ due: false, running: null });
+  });
+});
+
 describe("a household that goes away while its guesses are being made", () => {
   /** A model on this machine that never answers, and notes when a request is given up on. */
   const silentModel = async () => {
@@ -520,8 +551,7 @@ describe("a household that goes away while its guesses are being made", () => {
 
   /** A household app where `household` is guessing and its model is still thinking. */
   const guessingIn = async (name: "Cabin" | "home") => {
-    feature.available = true;
-    const model = await silentModel();
+      const model = await silentModel();
     const h = signedInApp({ guesses: { delayMs: 5 } });
     let id = "home";
     if (name !== "home") {

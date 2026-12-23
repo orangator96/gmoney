@@ -262,6 +262,10 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 (this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
 
+A ring beside the bars shows money out by category. Press a slice to go inside a category, down to its payees;
+**All categories** comes back out. The arrow in the ring's corner opens it large, where **Payees** adds each category's
+payees around it.
+
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
 the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. Tiles and the report's last
@@ -791,6 +795,14 @@ The local category guess needs no model: when a row's payee has no history, gmon
 `--provider` it tests a model's category guesses instead; on your own rows that sends them to the model, so a cloud
 provider also needs `--allow-cloud`.
 
+### Category guesses from a model
+
+Switch on **Category guesses** under Settings → AI and a model suggests categories for transactions that gmoney
+couldn't categorize: the ones already waiting for review, then new ones as they arrive. It starts on the model Ask Glen uses, and a cloud model asks for your consent first. Guesses wait in
+To review like any other. **Test models** compares models on your own approved transactions or on made-up ones, next to what
+similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
+that one row.
+
 ### Ask Glen
 
 Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an "Ask Glen" button appears in the top bar;
@@ -804,8 +816,8 @@ The conversation lives in that browser tab only.
 
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
-size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about fifty
-questions about a made-up household (no data of yours is sent) and keeps the result under How it's doing, next to the
+size. It is advice only; turning on a Not recommended model asks once. Under **Test results**, **Run test** asks about fifty
+questions about a made-up household (no data of yours is sent) and keeps the result there, next to the
 benchmarks that ship with the app. The same test runs from the command line with `pnpm gmoney ai eval`. The project's
 maintainer refreshes the published benchmarks with `pnpm gmoney ai benchmark`, which writes `packages/eval/ai-benchmarks.json` (shipped in the image) and
 `docs/ai-benchmarks.md`; the list is empty until that has been run.
@@ -817,11 +829,13 @@ Protocol) straight from your ledger: "how much did I spend on groceries last mon
 with the bank?". It is off by default and strictly read-only: the tools can't categorize, approve, import or change
 anything.
 
-Turn it on by adding `GMONEY_MCP=1` to the stack's environment. Without it, `/mcp` answers 404. `1` is a starting value:
-the server also stores an on or off switch, set by whoever runs it (`PUT /api/auth/assistants`; no screen for it yet),
-and once used that decides. `GMONEY_MCP=0` keeps `/mcp` off whatever was stored. An assistant can't sign
-in with a passkey, so it sends a personal API token instead: in the app, open Settings → API tokens, choose New token
-(a name, what it may do, which households, when it expires), and copy it from the dialog. It is shown once; gmoney keeps
+Whoever runs the server turns it on in Settings → AI → Connect your own assistant. While it's off, `/mcp` answers 404.
+Adding `GMONEY_MCP=1` to the stack's environment starts it on, for an install set up from a file. `1` is only a starting value:
+the switch in the app decides once someone has used it. `GMONEY_MCP=0` keeps `/mcp` off whatever the switch said.
+
+An assistant can't sign in with a passkey, so it sends a personal API token instead: under Settings → AI → Connect your
+own assistant, choose Connect (a name, what it may do, which households, when it expires), and copy the command from the
+dialog. It is shown once; gmoney keeps
 only a fingerprint. Tokens look like `gm_` followed by 42 letters and digits, and each one can be revoked on its own.
 Every token acts as you, only in your households.
 
@@ -865,8 +879,8 @@ numbers (`last4`), the bank's own ids, the raw records, or internal ids of recor
 digits in a description, account name, file name or history line (a number inside a transfer description, say) is shown
 as `••••`.
 
-gmoney itself never calls out, but whatever a tool returns goes to the assistant and so to its provider. Turning on
-`GMONEY_MCP` and connecting an assistant is your consent to that; leave it off if you don't want it.
+gmoney itself never calls out, but whatever a tool returns goes to the assistant and so to its provider. Switching assistants on
+and connecting one is your consent to that; leave it off if you don't want it.
 
 ## Use the REST API
 

@@ -3,14 +3,14 @@ import { api, type IntervalId, type MoneyReport, type ReportSettings } from "../
 import { localToday } from "../dates.ts";
 
 /** The report for these settings, asked for again when the ledger changes. The last one stays up meanwhile. */
-export function useReport(settings: ReportSettings | null, seq: number, before = false) {
-  const key = settings && JSON.stringify([settings, before]);
+export function useReport(settings: ReportSettings | null, seq: number, before = false, detail = false) {
+  const key = settings && JSON.stringify([settings, before, detail]);
   const [state, setState] = useState<{ key: string; report?: MoneyReport; failed?: string }>();
   useEffect(() => {
     if (!key) return;
     let live = true;
-    const [asked, running] = JSON.parse(key) as [ReportSettings, boolean];
-    api.inAndOut(asked, localToday(), running).then(
+    const [asked, running, detailed] = JSON.parse(key) as [ReportSettings, boolean, boolean];
+    api.inAndOut(asked, localToday(), running, detailed).then(
       (report) => live && setState({ key, report }),
       (e) => live && setState({ key, failed: (e as Error).message }),
     );
@@ -44,10 +44,10 @@ export function useRoom(axis: number) {
  * The report, with a longer interval where the chart is too narrow for the one asked for. The settings keep the person's
  * choice; the report says which interval it drew.
  */
-export function useFittingReport(settings: ReportSettings, seq: number, room: number | null, before = false) {
+export function useFittingReport(settings: ReportSettings, seq: number, room: number | null, before = false, detail = false) {
   const own = `${JSON.stringify(settings)}:${room}:${before}`;
   const [longer, setLonger] = useState<{ own: string; by: IntervalId } | null>(null);
-  const state = useReport(longer?.own === own ? { ...settings, by: longer.by } : settings, seq, before);
+  const state = useReport(longer?.own === own ? { ...settings, by: longer.by } : settings, seq, before, detail);
   const { report, current } = state;
   useEffect(() => {
     if (!report || !current || room === null || report.periods.length <= room) return;

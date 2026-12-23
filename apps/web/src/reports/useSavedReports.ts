@@ -66,7 +66,9 @@ export function useSavedReports(look: boolean, notify: Notify) {
 
   const known = !!saved;
   const rememberLast = useCallback(
-    (last: ReportSettings) => {
+    (shown: ReportSettings) => {
+      // The sidebar's Reports never opens inside a category.
+      const { categoryId: _, ...last } = shown;
       if (current.current && JSON.stringify(current.current.last ?? {}) !== JSON.stringify(last)) write({ last });
     },
     // `known` asks again once the saved settings arrive.
@@ -82,7 +84,9 @@ export function useSavedReports(look: boolean, notify: Notify) {
     pin(report: ReportTile["report"], settings: ReportSettings, visual?: TileVisual) {
       if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       const pinned = REPORTS[report].pinned;
-      const tile: ReportTile = { ...pinned, visual: visual ?? pinned.visual, id: newActionId(), report, settings };
+      // A tile has no room for payees, and its visual says how it's drawn.
+      const { payees: _, chart: __, ...kept } = settings;
+      const tile: ReportTile = { ...pinned, visual: visual ?? pinned.visual, id: newActionId(), report, settings: kept };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
     },

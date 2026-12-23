@@ -423,7 +423,7 @@ export class Ledger {
   }
 
   /** Money in and out for a report's settings (see report.ts). Read only. */
-  moneyReport(settings: ReportSettings, opts: { today: string; before?: boolean }) {
+  moneyReport(settings: ReportSettings, opts: { today: string; before?: boolean; detail?: boolean }) {
     return moneyReport(this.db, settings, opts);
   }
 

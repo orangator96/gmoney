@@ -735,7 +735,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   /** The list behind a report's number: All, filtered to the rows that make it. */
   const openReportList = (l: ReportList) => {
     setSearch("");
-    setFilters({ ...NO_FILTERS, date: { from: l.from, to: l.to }, accountIds: l.accountIds, categoryIds: l.categoryIds ?? [], report: { counted: l.counted, exactCategory: l.exactCategory } });
+    setFilters({ ...NO_FILTERS, date: { from: l.from, to: l.to }, accountIds: l.accountIds, categoryIds: l.categoryIds ?? [], payees: l.payees ?? [], report: { counted: l.counted, exactCategory: l.exactCategory } });
     navigate({ kind: "transactions", tab: "all" });
   };
 
@@ -773,7 +773,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "In and out" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
@@ -931,7 +931,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
         {view.kind === "report" && (
           <InAndOut
             settings={view.settings}
-            onSettings={(settings) => navigate({ kind: "report", settings }, { replace: true })}
+            onSettings={(settings) => navigate({ kind: "report", settings, view: view.view }, { replace: true })}
+            view={view.view}
+            navigate={navigate}
+            covered={askOpen || menuOpen}
             seq={state.seq}
             accounts={state.accounts}
             closedAccounts={state.closedAccounts ?? []}

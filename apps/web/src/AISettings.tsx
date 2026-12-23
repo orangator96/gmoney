@@ -2,17 +2,20 @@ import { useIsOwner } from "./access.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Block, Box, FIELD, ROW_LINE, Row, RowName, Tag } from "./settings/Block.tsx";
 import { showDate, showMoment } from "./dates.ts";
-import { priceLabel } from "./modelPrice.ts";
 import { RowMenu } from "./settings/RowMenu.tsx";
 import { Icon } from "./Icons.tsx";
 import { Button } from "./ui/button.tsx";
 import { cn } from "./ui/cn.ts";
 import { Modal } from "./ui/modal.tsx";
-import { ApiError, api, getEvents, postEvents, type AiBenchmark, type AiCall, type AiEvalMetrics, type AiEvalRun, type AiFeature, type AiHardware, type AiModelInfo, type AiProvider, type AiProviderUsage, type AiRating, type AiSpeed, type AiState } from "./api.ts";
+import { ApiError, api, postEvents, type AiCall, type AiFeature, type AiHardware, type AiProvider, type AiProviderUsage, type AiRating, type AiSpeed, type AiState } from "./api.ts";
+import { RatingBadge, WhereBadge, gb, isOllama, pct, pretty, sameModel, where } from "./settings/aiText.tsx";
+import { evalWatch, followEval, useEvalRun, type EvalStart, type Notify } from "./settings/evalRun.ts";
+import { Assistants } from "./settings/Assistants.tsx";
+import { ModelPicker } from "./settings/ModelPicker.tsx";
+import { TestResults, type TestTarget } from "./settings/TestResults.tsx";
+import { Toggle } from "./settings/Toggle.tsx";
 
-type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: string) => void;
-type EvalProgress = { feature: string; model: string; providerId: string; done: number; total: number; startedAt: number; sofar?: AiEvalMetrics; waitUntil?: number };
-type RunEval = (feature: string, providerId: string, model: string) => Promise<void>;
+export { ModelPicker };
 
 type Preset = { id: string; label: string; kind: "openai" | "anthropic"; name: string; url: string; local: boolean; keyUrl?: string; hint?: string };
 const PRESETS: Preset[] = [
@@ -24,134 +27,13 @@ const PRESETS: Preset[] = [
   { id: "lmstudio", label: "LM Studio", kind: "openai", name: "LM Studio", url: "http://host.docker.internal:1234/v1", local: true, hint: "On the host" },
 ];
 
-const where = (loc: string | null) => (loc === "network" ? "On your network" : loc === "cloud" ? "Cloud" : "");
-const WhereBadge = ({ loc }: { loc: string | null }) => (loc ? <span className={`ai-badge ${loc}`}>{where(loc)}</span> : null);
-const RATING_LABEL: Record<AiRating["rating"], string> = { good: "Good", okay: "Okay", not_recommended: "Not recommended", unrated: "Not rated yet" };
-const RatingBadge = ({ r }: { r: AiRating }) => <span className={`ai-badge rating-${r.rating}`}>{RATING_LABEL[r.rating]}</span>;
-const pct = (n: number) => `${Math.round(n * 100)}%`;
-const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-const CLASS_NAME: Record<AiBenchmark["class"], string> = { small: "Small local class", medium: "Medium local class", large: "Large local class", "fast-cloud": "Fast cloud class", "frontier-cloud": "Frontier cloud class" };
-const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`;
-/** A logged request or response, indented when it is JSON (it nearly always is), as-is otherwise. */
-const pretty = (body: string | null | undefined) => {
-  if (!body) return "";
-  try {
-    return JSON.stringify(JSON.parse(body), null, 2);
-  } catch {
-    return body;
-  }
-};
-const isOllama = (p: AiProvider) => p.adapter === "openai" && /:11434\b/.test(p.base_url);
-/** Ollama's implied `:latest` tag counts as the same model. */
-/** Cost of a hundred test questions: unknown for a cloud model without prices, free for one on your own computer or network. */
-const costLabel = (cost: number | null | undefined, location: string | null | undefined) => (cost != null ? `$${cost.toFixed(2)}` : location === "cloud" ? "–" : "free");
-const sameModel = (a: string, b: string) => (a.includes(":") ? a : `${a}:latest`) === (b.includes(":") ? b : `${b}:latest`);
-const duration = (ms: number) => {
-  const s = Math.max(1, Math.round(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s` : ""}`.trim();
-};
-
-/** An on/off switch: reads as the state it is in, not as an action. */
-export function Toggle({ on, onChange, disabled, label, title }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string; title?: string }) {
-  return (
-    <span className="switch-wrap" title={title}>
-      <button type="button" role="switch" aria-checked={on} aria-label={label} className={on ? "switch on" : "switch"} disabled={disabled} onClick={() => onChange(!on)}>
-        <i />
-      </button>
-    </span>
-  );
-}
-
 /**
  * Settings → AI (docs/mockups/AISettings.dc.html): models (with this computer folded into a local Ollama's row),
- * features, then test results and activity folded away. Nothing here sends your data anywhere; "Test connection" and the
+ * features, connecting your own assistant, then test results and activity folded away. Nothing here sends your data anywhere; "Test connection" and the
  * speed check send fixed prompts with none. Glen shows only in the empty Models card, and only when no other Glen is
  * on the Settings screen.
  */
-/**
- * The built-in test runs on the server, so it carries on when you leave Settings. This follows it from outside any
- * component: leaving and coming back picks up its progress, and the "done" notice still shows wherever you are.
- */
-const evalWatch = {
-  run: null as EvalProgress | null,
-  following: false,
-  /** While a page is only checking whether a test is running: resolves once it knows. */
-  checking: null as Promise<void> | null,
-  tick: 0,
-  subs: new Set<() => void>(),
-  /** The latest notifier from the page, so a notice still reaches whichever screen is showing. */
-  notify: null as Notify | null,
-  set(run: EvalProgress | null) {
-    this.run = run;
-    for (const f of this.subs) f();
-  },
-};
-
-async function followEval(start?: { feature: string; providerId: string; model: string }) {
-  // "Run the test" while the page is still checking for a running one: wait for the answer rather than drop the click.
-  if (start && evalWatch.checking) await evalWatch.checking;
-  if (evalWatch.following) return;
-  evalWatch.following = true;
-  if (start) evalWatch.set({ ...start, done: 0, total: 0, startedAt: Date.now() });
-  const notify: Notify = (...a) => evalWatch.notify?.(...a);
-  let known!: () => void;
-  if (!start) evalWatch.checking = new Promise((r) => (known = r));
-  else known = () => {};
-  let ended = false;
-  const onEvent = (type: string, data: any) => {
-    const r = evalWatch.run;
-    if (type === "running") {
-      known();
-      evalWatch.set(r && r.model === data.model ? r : { feature: data.feature, providerId: data.providerId, model: data.model, done: 0, total: 0, startedAt: Date.parse(data.startedAt) || Date.now() });
-    } else if (type === "progress" && r) evalWatch.set({ ...r, done: data.done, total: data.total, sofar: data.sofar, waitUntil: undefined });
-    else if (type === "wait" && r) evalWatch.set({ ...r, waitUntil: Date.now() + Number(data.ms) });
-    else if (type === "stopped" || type === "error" || type === "done") {
-      ended = true;
-      if (type === "stopped") notify("Stopped the built-in test. Nothing was saved from it.", "info");
-      else if (type === "error") notify(data.error, "trouble");
-      else notify(`${data.run.model}: ${pct(data.run.metrics.accuracy)} right in the built-in test. ${RATING_LABEL[data.rating.rating as AiRating["rating"]]}.`, "done");
-    }
-  };
-  let refused = false;
-  try {
-    if (start) await postEvents("/ai/evals", start, onEvent);
-    else await getEvents("/ai/evals/running", onEvent);
-  } catch (e) {
-    // A refusal (already running, no such provider) ends it; a dropped connection doesn't stop the test on the server.
-    refused = e instanceof ApiError;
-    // Only looking for a running test, before the app knew your role: nothing to say. A test someone started says why.
-    if (refused && (start || (e as ApiError).body?.code !== "owner_only")) notify((e as Error).message, "trouble");
-  } finally {
-    known();
-    evalWatch.checking = null;
-    evalWatch.following = false;
-  }
-  if (evalWatch.run && !ended && !refused) {
-    // The stream dropped mid-run (network, a proxy's idle timeout): follow the test again.
-    await new Promise((r) => setTimeout(r, 2000));
-    return followEval();
-  }
-  if (evalWatch.run) {
-    evalWatch.tick++;
-    evalWatch.set(null);
-  }
-}
-
-function useEvalRun(notify: Notify, owner: boolean) {
-  const [, rerender] = useState(0);
-  evalWatch.notify = notify;
-  useEffect(() => {
-    const f = () => rerender((n) => n + 1);
-    evalWatch.subs.add(f);
-    // A test started earlier (in this tab or another, or before a reload) shows its progress again.
-    // The test is the household's: asking about it is refused to anyone but an owner.
-    if (owner) followEval();
-    return () => void evalWatch.subs.delete(f);
-  }, [owner]);
-  return evalWatch.run;
-}
-
-export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boolean }) {
+export function AiSettings({ notify, showGlen, manageTokens }: { notify: Notify; showGlen: boolean; /** Goes to Sign-in and tokens. */ manageTokens: () => void }) {
   const owner = useIsOwner();
   const [ai, setAi] = useState<AiState | null>(null);
   const [hw, setHw] = useState<AiHardware | null>(null);
@@ -159,7 +41,18 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
   const evalTick = evalWatch.tick;
   // "Use it for Ask Glen" from a model's row goes through the feature's own choose(), so a cloud model still asks first.
   const [pick, setPick] = useState<FeaturePick | null>(null);
-  const load = useCallback(() => api.ai().then(setAi).catch(() => {}), []);
+  const [target, setTarget] = useState<TestTarget | null>(null);
+  const load = useCallback(
+    () =>
+      api
+        .ai()
+        .then((s) => {
+          setAi(s);
+          return s;
+        })
+        .catch(() => null),
+    [],
+  );
   const loadHw = useCallback(() => api.aiHardware().then(setHw).catch(() => {}), []);
   useEffect(() => {
     load();
@@ -169,28 +62,36 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
   useEffect(() => {
     if (evalTick) load();
   }, [evalTick, load]);
+  // While guesses are being made (or are about to be), the row follows along.
+  const job = ai?.features.find((f) => f.id === "categorize");
+  const busy = !!job?.enabled && !!job.guesses && !job.guesses.paused && (!!job.guesses.running || job.guesses.due);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [busy, load]);
   if (!ai) return <p className="tw:m-0 tw:text-muted-foreground" role="status">Loading…</p>;
   const apply = (s: AiState) => setAi({ providers: s.providers, features: s.features, neverSent: s.neverSent, settings: s.settings, serverOwner: s.serverOwner });
-  const runEval: RunEval = async (feature, providerId, model) => {
-    if (evalRun) return;
-    await followEval({ feature, providerId, model });
-  };
+  const runEval = async (start: EvalStart) => (evalRun ? undefined : followEval(start));
+  const usePick = (feature: string, providerId: string, model: string) => setPick((p) => ({ feature, providerId, model, n: (p?.n ?? 0) + 1 }));
   const stopEval = () => {
     api.stopAiEval().catch((e) => notify((e as Error).message, "trouble"));
   };
   const hasOllama = ai.providers.some((p) => p.mine && isOllama(p));
   return (
     <>
-      <Models ai={ai} hw={hw} apply={apply} notify={notify} showGlen={showGlen} reloadHw={loadHw} onPick={(feature, providerId, model) => setPick((p) => ({ feature, providerId, model, n: (p?.n ?? 0) + 1 }))} />
+      <Models ai={ai} hw={hw} apply={apply} notify={notify} showGlen={showGlen} reloadHw={loadHw} onPick={usePick} />
       {hw && !hasOllama && <ThisComputer hw={hw} notify={notify} onAdded={(s) => { apply(s); loadHw(); }} />}
       {/* Features and tests are the household's, so its owners'; the models above are each person's own. */}
       <fieldset className="plain" disabled={!owner}>
         {!owner && <p className="tw:m-0 tw:text-muted-foreground">Only an owner of this household can change its AI features.</p>}
-        <Features ai={ai} apply={apply} notify={notify} runEval={runEval} running={evalRun} stopEval={stopEval} pick={pick} />
+        <Features ai={ai} apply={apply} notify={notify} reload={load} test={(feature) => setTarget((t) => ({ feature, n: (t?.n ?? 0) + 1 }))} pick={pick} />
       </fieldset>
+      {/* Tokens are each person's own, so this is outside the owners' fieldset. */}
+      <Assistants notify={notify} manageTokens={manageTokens} />
       <Box>
         <fieldset className="plain" disabled={!owner}>
-          <TestResults ai={ai} tick={evalTick} running={evalRun} runEval={runEval} stopEval={stopEval} />
+          <TestResults ai={ai} tick={evalTick} running={evalRun} start={runEval} stop={stopEval} use={usePick} reload={load} target={target} />
         </fieldset>
         <Activity ai={ai} apply={apply} notify={notify} running={!!evalRun} />
       </Box>
@@ -663,16 +564,11 @@ function ThisComputer({ hw, notify, onAdded }: { hw: AiHardware; notify: Notify;
   );
 }
 
-function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai: AiState; apply: (s: AiState) => void; notify: Notify; runEval: RunEval; running: EvalProgress | null; stopEval: () => void; pick: FeaturePick | null }) {
+function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; apply: (s: AiState) => void; notify: Notify; reload: () => Promise<AiState | null>; test: (feature: string) => void; pick: FeaturePick | null }) {
   const [anyway, setAnyway] = useState<{ feature: AiFeature; body: Record<string, unknown>; message: string } | null>(null);
-  const [asking, setAsking] = useState<{ feature: AiFeature; provider: AiProvider; model: string | null } | null>(null);
+  const [asking, setAsking] = useState<Permission | null>(null);
+  const [shares, setShares] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<Record<string, string>>({});
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [running]);
 
   useEffect(() => {
     const f = pick && ai.features.find((x) => x.id === pick.feature);
@@ -682,63 +578,96 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
   }, [pick?.n]);
 
   const choose = async (f: AiFeature, providerId: string | null, chosen: string | null) => {
-    // The built-in test runs on the model it started with; changing the feature's model mid-run would mislabel it.
-    if (running?.feature === f.id) {
-      notify(`Wait for the built-in test on ${running.model} to finish, or stop it, before changing ${f.name}'s model.`, "info");
-      return;
-    }
     const provider = ai.providers.find((p) => p.id === providerId);
     // A model is never picked for the person: suggestions show first in the list and on the model's row, and they choose.
     // (Only a provider with a single model has nothing to choose between.)
     const model = chosen ?? (provider && providerId !== f.providerId && provider.models?.length === 1 ? provider.models[0] : null);
+    // Changing the model of a feature that's on asks about a Not recommended one, as switching on does.
+    const body = { providerId, model, ...(f.enabled && providerId && model ? { enabled: true } : {}) };
     // A cloud provider (or a feature that now shares more) needs permission first.
-    if (provider?.location === "cloud" && !(f.providerId === provider.id && f.consented)) {
-      setAsking({ feature: f, provider, model });
+    if (provider?.location === "cloud" && !(f.uses.providerId === provider.id && f.consented)) {
+      setAsking({ feature: f, provider, body, now: f.enabled });
       return;
     }
-    await send(f, { providerId, model });
+    await send(f, body);
+  };
+  /** Permission for what a feature uses (or is about to follow): a follower's Allow says which provider the dialog showed. */
+  const permit = (f: AiFeature, provider: AiProvider, enable: boolean, follow = f.follows, accepted?: unknown) => {
+    const followed = follow ? { follow: true, consentProviderId: provider.id, consentEpoch: provider.consent_epoch } : { providerId: provider.id, model: f.uses.model };
+    setAsking({ feature: f, provider, body: { ...followed, ...(enable ? { enabled: true } : {}), ...(accepted ? { acceptRating: true } : {}) }, now: true });
+  };
+  const toggle = (f: AiFeature, on: boolean) => {
+    const provider = ai.providers.find((p) => p.id === f.uses.providerId);
+    if (on && provider?.location === "cloud" && !f.consented) return permit(f, provider, true);
+    send(f, { enabled: on, ...(f.follows ? { follow: true } : {}) });
   };
   const send = async (f: AiFeature, body: Record<string, unknown>) => {
     try {
       apply(await api.setAiFeature(f.id, { ...body, version: f.version ?? undefined }));
     } catch (e) {
       // Advice, never a block: a model rated Not recommended asks once before it is switched on.
-      if (e instanceof ApiError && e.body?.code === "not_recommended") setAnyway({ feature: f, body, message: e.message });
-      else notify((e as Error).message, "trouble");
+      if (e instanceof ApiError && e.body?.code === "not_recommended") return setAnyway({ feature: f, body, message: e.message });
+      const code = e instanceof ApiError ? e.body?.code : undefined;
+      // Going back to Ask Glen's model may need permission for where that is.
+      const asksPermission = code === "consent_required" && body.follow === true;
+      if (!asksPermission) notify((e as Error).message, "trouble");
+      if (!asksPermission && code !== "consent_stale") return;
+      // Ask about where the model is now; it may have moved since the dialog opened.
+      const now = await reload();
+      const fresh = now?.features.find((x) => x.id === f.id);
+      const follow = body.follow === true;
+      const uses = follow ? now?.features.find((x) => x.id === "ask")?.uses : fresh?.uses;
+      const provider = now?.providers.find((p) => p.id === uses?.providerId);
+      if (fresh && provider?.location === "cloud") permit(fresh, provider, !!body.enabled, follow, body.acceptRating);
     }
   };
 
   return (
     <Block title="Features" hint="Each one that uses a model is off until you switch it on.">
       {ai.features.map((f) => {
-        const provider = ai.providers.find((p) => p.id === f.providerId);
-        const mine = running?.feature === f.id ? running : null;
-        const left = mine && mine.done > 0 && mine.total ? ((now - mine.startedAt) / mine.done) * (mine.total - mine.done) : null;
+        const provider = ai.providers.find((p) => p.id === f.uses.providerId);
+        const follower = f.id === "categorize";
+        const ready = !!f.uses.providerId && !!f.uses.model;
+        const why = ready ? undefined : f.follows ? "Choose a model for Ask Glen first" : "Choose a model first";
+        const guesses = f.enabled ? f.guesses : undefined;
         return (
-          <div key={f.id} className={cn(ROW_LINE, "tw:py-2 tw:pr-2 tw:pl-4")}>
+          <div key={f.id} data-feature={f.id} className={cn(ROW_LINE, "tw:py-2 tw:pr-2 tw:pl-4")}>
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
               <RowName
+                className="tw:max-lg:basis-1/2"
                 name={
-                  <span title={f.purpose}>
+                  <span className="tw:font-medium" title={f.purpose}>
                     {f.name} {f.note && <Tag>{f.note}</Tag>}
                   </span>
                 }
               />
-              {/* On a phone the two get the whole width, one above the other. */}
-              <div className="tw:flex tw:w-[400px] tw:max-w-full tw:items-start tw:gap-2 tw:max-lg:w-full tw:max-lg:flex-col tw:max-lg:items-stretch tw:max-lg:[&>.model-picker]:flex-none">
-              <select className={cn(FIELD, "tw:max-w-44 tw:max-lg:max-w-full")} aria-label={`Model provider for ${f.name}`} id={`ai-p-${f.id}`} disabled={!!mine} title={mine ? "The built-in test is running on this model" : undefined} value={f.providerId ?? ""} onChange={(e) => choose(f, e.target.value || null, null)}>
-                <option value="">Choose a provider</option>
-                {f.providerId && !provider && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
-                {ai.providers.filter((p) => p.usable).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({where(p.location)})
-                  </option>
-                ))}
-              </select>
-              <ModelPicker id={`ai-m-${f.id}`} provider={provider} value={f.model} disabled={!!mine || !f.providerId} title={mine ? "The built-in test is running on this model" : undefined} onChange={(m) => choose(f, f.providerId, m)} />
+              {/* On a phone the switch stays beside the name and the two pickers go below, one above the other. */}
+              <div className="tw:flex tw:w-[400px] tw:max-w-full tw:items-center tw:gap-2 tw:max-lg:order-last tw:max-lg:w-full tw:max-lg:flex-col tw:max-lg:items-stretch tw:max-lg:[&>.model-picker]:flex-none">
+                <select
+                  className={cn(FIELD, "tw:w-44 tw:max-lg:w-full")}
+                  aria-label={`Model provider for ${f.name}`}
+                  id={`ai-p-${f.id}`}
+                  value={follower && f.follows ? "follow" : (f.providerId ?? "")}
+                  onChange={(e) => (e.target.value === "follow" ? send(f, { follow: true, ...(f.enabled ? { enabled: true } : {}) }) : choose(f, e.target.value || null, null))}
+                >
+                  {follower ? <option value="follow">Same as Ask Glen</option> : <option value="">Choose a provider</option>}
+                  {f.providerId && !ai.providers.some((p) => p.id === f.providerId) && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
+                  {ai.providers.filter((p) => p.usable).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({where(p.location)})
+                    </option>
+                  ))}
+                </select>
+                {follower && f.follows ? (
+                  <span className="tw:w-[216px] tw:truncate tw:px-2 tw:text-muted-foreground tw:max-lg:hidden" title={f.uses.model ?? undefined}>
+                    {f.uses.model}
+                  </span>
+                ) : (
+                  <ModelPicker id={`ai-m-${f.id}`} provider={provider} value={f.model} disabled={!f.providerId} onChange={(m) => choose(f, f.providerId, m)} />
+                )}
               </div>
               {f.available ? (
-                <Toggle on={f.enabled} disabled={!f.providerId || !f.model} label={`${f.name} on or off`} title={!f.providerId || !f.model ? "Choose a model first" : undefined} onChange={(on) => send(f, { enabled: on })} />
+                <Toggle on={f.enabled} disabled={!ready && !f.enabled} label={`${f.name} on or off`} title={why} onChange={(on) => toggle(f, on)} />
               ) : (
                 <span className="tw:text-xs tw:text-muted-foreground">Not available yet</span>
               )}
@@ -753,81 +682,102 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                 Shared by {f.providerSharedBy}.{provider?.location === "cloud" ? " Agreeing to send your data to a cloud model is still your household's own choice." : ""}
               </div>
             )}
-            {f.available &&
-              (mine ? (
-                <div role="status">
-                  <div className="tw:flex tw:items-center tw:gap-2">
-                    <div className="ai-progress" style={{ marginTop: 0 }}>
-                      <i style={{ width: mine.total ? `${Math.max(3, (100 * mine.done) / mine.total)}%` : "3%" }} />
-                    </div>
-                    <Button variant="outline" size="control" onClick={stopEval}>
-                      Stop
-                    </Button>
-                  </div>
-                  <span className="sub">
-                    Testing {mine.model}: {mine.total ? `question ${Math.min(mine.done + 1, mine.total)} of ${mine.total}` : "starting"} · {duration(now - mine.startedAt)} so far
-                    {mine.waitUntil && mine.waitUntil > now
-                      ? ` · waiting for the rate limit, trying again in ${duration(mine.waitUntil - now)}`
-                      : left != null
-                        ? ` · about ${duration(left)} left`
-                        : mine.total
-                          ? " · waiting for the first answer (slow models take a minute or more each)"
-                          : ""}
-                  </span>
-                </div>
-              ) : (
-                <div className="sub">
-                  <RatingBadge r={f.rating} /> {f.rating.why}
-                  {f.providerId && f.model && (
-                    <>
-                      {" "}
-                      <button type="button" className="link" disabled={!!running} onClick={() => runEval(f.id, f.providerId!, f.model!)}>
-                        Run the built-in test
-                      </button>
-                    </>
-                  )}
-                </div>
-              ))}
-            <details className="ai-details">
-              <summary>What it shares ({f.dataClasses.length} kinds of data)</summary>
-              <ul>
-                {f.dataClasses.map((d) => (
-                  <li key={d.id} title={d.example}>
-                    {d.label}
-                  </li>
-                ))}
-              </ul>
-              <div className="sub">Never sent: {ai.neverSent.join(", ")}.</div>
-              <div style={{ marginTop: 8 }}>
-                {preview[f.id] ? (
-                  <button className="link" onClick={() => setPreview(({ [f.id]: _, ...rest }) => rest)}>
-                    Hide the request
-                  </button>
-                ) : (
+            <div className="tw:mt-1 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-xs tw:text-muted-foreground">
+              {guesses?.running ? (
+                <span role="status" className="tw:flex tw:items-center tw:gap-2">
+                  Guessing {guesses.running.done} of {guesses.running.total}
                   <button
+                    type="button"
                     className="link"
                     onClick={async () => {
-                      const r = await api.aiPreview(f.id).catch((e) => ({ request: null, note: (e as Error).message, dataClasses: [] }));
-                      setPreview((p) => ({ ...p, [f.id]: r.request ? JSON.stringify(r.request, null, 2) : (r.note ?? "") }));
+                      try {
+                        apply(await api.stopAiGuesses());
+                      } catch (e) {
+                        notify((e as Error).message, "trouble");
+                      }
                     }}
                   >
-                    Preview a request
+                    Stop
                   </button>
-                )}
+                </span>
+              ) : guesses?.line ? (
+                <span role="status" className="tw:flex tw:items-center tw:gap-2">
+                  <span className="tw:text-warning">{guesses.line}</span>
+                  {guesses.paused && provider && (
+                    <button type="button" className="link" onClick={() => permit(f, provider, false)}>
+                      Allow
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <>
+                  <span title={f.rating.why}>
+                    <RatingBadge r={f.rating} />
+                  </span>
+                  {f.rating.accuracy != null && <span>{pct(f.rating.accuracy)} right</span>}
+                  <button type="button" className="link" onClick={() => test(f.id)}>
+                    Test models
+                  </button>
+                </>
+              )}
+              {/* Not a <button>: the disabled fieldset around these rows would stop someone who isn't an owner reading it. */}
+              <span
+                role="button"
+                tabIndex={0}
+                className="tw:ml-auto tw:cursor-pointer tw:text-[color:var(--accent)]"
+                aria-expanded={!!shares[f.id]}
+                onClick={() => setShares((m) => ({ ...m, [f.id]: !m[f.id] }))}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  setShares((m) => ({ ...m, [f.id]: !m[f.id] }));
+                }}
+              >
+                What it shares ({f.dataClasses.length}) {shares[f.id] ? "▾" : "▸"}
+              </span>
+            </div>
+            {shares[f.id] && (
+              <div className="ai-details">
+                <ul>
+                  {f.dataClasses.map((d) => (
+                    <li key={d.id} title={d.example}>
+                      {d.label}
+                    </li>
+                  ))}
+                  {follower && <li>{EXAMPLES}</li>}
+                </ul>
+                <div className="sub">Never sent: {ai.neverSent.join(", ")}.</div>
+                <div style={{ marginTop: 8 }}>
+                  {preview[f.id] ? (
+                    <button className="link" onClick={() => setPreview(({ [f.id]: _, ...rest }) => rest)}>
+                      Hide the request
+                    </button>
+                  ) : (
+                    <button
+                      className="link"
+                      onClick={async () => {
+                        const r = await api.aiPreview(f.id).catch((e) => ({ request: null, note: (e as Error).message, dataClasses: [] }));
+                        setPreview((p) => ({ ...p, [f.id]: r.request ? JSON.stringify(r.request, null, 2) : (r.note ?? "") }));
+                      }}
+                    >
+                      Preview a request
+                    </button>
+                  )}
+                </div>
+                {preview[f.id] && <div className="ai-mono">{preview[f.id]}</div>}
               </div>
-              {preview[f.id] && <div className="ai-mono">{preview[f.id]}</div>}
-            </details>
+            )}
           </div>
         );
       })}
-      <Row className="tw:text-xs tw:text-muted-foreground">Watching for subscriptions and odd charges, and category guesses from a model, come in later updates.</Row>
+      <Row className="tw:text-xs tw:text-muted-foreground">Watching for subscriptions and odd charges comes in a later update.</Row>
       {anyway && (
-        <Modal label="Turn it on anyway?" onClose={() => setAnyway(null)}>
+        <Modal label={anyway.feature.enabled ? "Use it anyway?" : "Turn it on anyway?"} onClose={() => setAnyway(null)}>
           <div className="modal add-account">
             <header>
-              <h1>Turn it on anyway?</h1>
+              <h1>{anyway.feature.enabled ? "Use it anyway?" : "Turn it on anyway?"}</h1>
             </header>
-            <p>{anyway.message}</p>
+            <p>{anyway.feature.enabled ? anyway.message.replace(/ Turn it on anyway\?$/, "") : anyway.message}</p>
             <p className="sub">This is advice, not a block. You can switch it off again any time.</p>
             <footer>
               <button onClick={() => setAnyway(null)}>Not now</button>
@@ -839,7 +789,7 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                   await send(a.feature, { ...a.body, acceptRating: true });
                 }}
               >
-                Turn it on anyway
+                {anyway.feature.enabled ? "Use it anyway" : "Turn it on anyway"}
               </button>
             </footer>
           </div>
@@ -853,11 +803,12 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                 Let {asking.feature.name} use {asking.provider.name}? <WhereBadge loc="cloud" />
               </h1>
             </header>
-            <p>{asking.provider.name} runs outside your home. To work, this feature sends it:</p>
+            <p>{permissionLead(asking)}</p>
             <ul>
               {asking.feature.dataClasses.map((d) => (
                 <li key={d.id}>{d.label}</li>
               ))}
+              {asking.feature.id === "categorize" && <li>{EXAMPLES}</li>}
             </ul>
             <p>
               <b>Never sent:</b> {ai.neverSent.join(", ")}.
@@ -870,7 +821,7 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
                 onClick={async () => {
                   const a = asking;
                   setAsking(null);
-                  await send(a.feature, { providerId: a.provider.id, model: a.model, consent: true });
+                  await send(a.feature, { ...a.body, consent: true });
                 }}
               >
                 Allow
@@ -883,6 +834,19 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
   );
 }
 
+/** A permission being asked for: what Allow sends, and whether the sending starts with it. */
+type Permission = { feature: AiFeature; provider: AiProvider; body: Record<string, unknown>; now: boolean };
+
+const EXAMPLES = "Up to 40 payees you’ve categorized, as examples";
+
+/** Category guesses start with the rows already waiting, so their dialog says how many. */
+function permissionLead({ feature, provider, now }: Permission) {
+  if (feature.id !== "categorize" || !now) return `${provider.name} runs outside your home. To work, this feature sends it:`;
+  const n = feature.guesses?.waiting ?? 0;
+  if (!n) return `${provider.name} runs outside your home. It sends this for new transactions as they arrive:`;
+  return `${provider.name} runs outside your home. It sends this for ${n.toLocaleString("en-US")} waiting transaction${n === 1 ? "" : "s"} now, then for new ones as they arrive:`;
+}
+
 /** After a good connection test: how well this model suits each feature, in one line per rating. */
 function ConnectSummary({ ai, model, ratings }: { ai: AiState; model: string; ratings: Record<string, AiRating> }) {
   const names = (r: AiRating["rating"]) => ai.features.filter((f) => ratings[f.id]?.rating === r).map((f) => f.name);
@@ -892,156 +856,8 @@ function ConnectSummary({ ai, model, ratings }: { ai: AiState; model: string; ra
   return (
     <div>
       {model && <b>{model}: </b>}
-      {parts.length ? `${parts.join(". ")}.` : ""} {unrated.length ? `Not rated yet for ${unrated.join(", ")}; the built-in test under Features finds out, on made-up data.` : ""}
+      {parts.length ? `${parts.join(". ")}.` : ""} {unrated.length ? `Not tested yet for ${unrated.join(", ")}; Test models under Features finds out.` : ""}
     </div>
-  );
-}
-
-/** Settings → AI → Test results, folded away: the built-in test's results for each model, next to the published benchmarks. */
-function TestResults({ ai, tick, running, runEval, stopEval }: { ai: AiState; tick: number; running: EvalProgress | null; runEval: RunEval; stopEval: () => void }) {
-  const [data, setData] = useState<{ runs: AiEvalRun[]; benchmarks: AiBenchmark[] } | null>(null);
-  // Try any model here without changing which one a feature uses.
-  const testable = ai.features.filter((f) => f.available);
-  const usable = ai.providers.filter((p) => p.usable);
-  const [featureChoice, setFeatureId] = useState("");
-  const [providerChoice, setProviderId] = useState("");
-  const [modelChoice, setModel] = useState<string | null>(null);
-  // What's chosen, or else a sensible default; worked out on each render so a provider added or removed since the page
-  // opened is never a stale choice.
-  const feature = testable.find((f) => f.id === featureChoice) ?? testable[0];
-  const featureId = feature?.id ?? "";
-  const providerId = usable.some((p) => p.id === providerChoice) ? providerChoice : usable.some((p) => p.id === feature?.providerId) ? feature!.providerId! : (usable[0]?.id ?? "");
-  const model = providerChoice === providerId ? modelChoice : feature?.providerId === providerId ? (feature?.model ?? null) : null;
-  // Opens by itself when a run starts, so its row can be watched filling in; the person can still fold it.
-  const [open, setOpen] = useState(false);
-  const runningNow = !!running;
-  useEffect(() => {
-    if (runningNow) setOpen(true);
-  }, [runningNow]);
-  useEffect(() => {
-    api.aiEvals().then((r) => setData({ runs: r.runs, benchmarks: r.benchmarks.results })).catch(() => {});
-  }, [tick]);
-  if (!data) return null;
-  const names = new Map(ai.providers.map((p) => [p.id, p.name]));
-  const feat = (id: string) => ai.features.find((f) => f.id === id)?.name ?? id;
-  const count = data.runs.length + data.benchmarks.length + (running ? 1 : 0);
-  const live = running?.sofar;
-  return (
-    <details className={cn(ROW_LINE, "ai-fold")} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>
-        <b>Test results</b> <span className="sub">{data.runs.length ? `${data.runs.length} run${data.runs.length === 1 ? "" : "s"}` : "none yet"}</span>
-      </summary>
-      <p className="sub">The built-in test asks about fifty questions about a made-up household, so it is safe on any provider. Testing a model here doesn't change which one a feature uses. Benchmarks are dated runs by the project's maintainer that ship with the app{data.benchmarks.length ? "" : "; none have been run so far"}.</p>
-      {testable.length > 0 && usable.length > 0 && (
-        <div className="ai-runform">
-          {testable.length > 1 && (
-            <select aria-label="Feature to test" value={featureId} disabled={!!running} onChange={(e) => setFeatureId(e.target.value)}>
-              {testable.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            aria-label="Provider to test"
-            value={providerId}
-            disabled={!!running}
-            onChange={(e) => {
-              setProviderId(e.target.value);
-              setModel(null);
-            }}
-          >
-            {usable.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({where(p.location)})
-              </option>
-            ))}
-          </select>
-          <ModelPicker
-            id="ai-test-model"
-            provider={usable.find((p) => p.id === providerId)}
-            value={model}
-            disabled={!!running}
-            onChange={(m) => {
-              setProviderId(providerId);
-              setModel(m);
-            }}
-          />
-          {running ? (
-            <button onClick={stopEval}>Stop the test</button>
-          ) : (
-            <button className="primary" disabled={!featureId || !providerId || !model} title={!model ? "Choose a model first" : undefined} onClick={() => runEval(featureId, providerId, model!)}>
-              {data.runs.length ? "Run another test" : "Run the test"}
-            </button>
-          )}
-        </div>
-      )}
-      {count > 0 && (
-        <table className="ai-calls">
-          <thead>
-            <tr>
-              <th>Feature</th>
-              <th>Model</th>
-              <th>Right</th>
-              <th>Confidently wrong</th>
-              <th>Invalid</th>
-              <th>Timed out</th>
-              <th>Speed</th>
-              <th>Tokens</th>
-              <th>Per 100</th>
-            </tr>
-          </thead>
-          <tbody>
-            {running && (
-              <tr className="live">
-                <td>{feat(running.feature)}</td>
-                <td>
-                  {running.model} <span className="sub">({names.get(running.providerId) ?? "running"}, running: {running.done} of {running.total || "…"}{running.waitUntil && running.waitUntil > Date.now() ? ", waiting for the rate limit" : ""})</span>
-                </td>
-                <td>{live ? pct(live.accuracy) : "…"}</td>
-                <td>{live ? pct(live.confidentWrong) : "…"}</td>
-                <td>{live ? pct(live.invalid) : "…"}</td>
-                <td>{live ? pct(live.timedOut ?? 0) : "…"}</td>
-                <td>{live ? `${secs(live.p50Ms)} · ${secs(live.p95Ms)}` : "…"}</td>
-                <td>{live ? `${live.tokensIn} / ${live.tokensOut}` : "…"}</td>
-                <td>{live ? costLabel(live.costPer100, ai.providers.find((p) => p.id === running.providerId)?.location) : "…"}</td>
-              </tr>
-            )}
-            {data.runs.map((r) => (
-              <tr key={r.id}>
-                <td>{feat(r.feature)}</td>
-                <td>
-                  {r.model} <span className="sub">({names.get(r.providerId ?? "") ?? "removed"}, {showDate(r.startedAt)})</span>
-                </td>
-                <td>{pct(r.metrics.accuracy)}</td>
-                <td>{pct(r.metrics.confidentWrong)}</td>
-                <td>{pct(r.metrics.invalid)}</td>
-                <td>{r.metrics.timedOut == null ? "–" : pct(r.metrics.timedOut)}</td>
-                <td>{secs(r.metrics.p50Ms)} · {secs(r.metrics.p95Ms)}</td>
-                <td>{r.metrics.tokensIn} / {r.metrics.tokensOut}</td>
-                <td>{costLabel(r.metrics.costPer100, r.location)}</td>
-              </tr>
-            ))}
-            {data.benchmarks.map((b) => (
-              <tr key={`${b.class}-${b.model}-${b.feature}`} className="dim">
-                <td>{feat(b.feature)}</td>
-                <td>
-                  {CLASS_NAME[b.class]} <span className="sub">(benchmark: {b.model}, {showDate(b.date.slice(0, 10))})</span>
-                </td>
-                <td>{pct(b.metrics.accuracy)}</td>
-                <td>{pct(b.metrics.confidentWrong)}</td>
-                <td>{pct(b.metrics.invalid)}</td>
-                <td>{b.metrics.timedOut == null ? "–" : pct(b.metrics.timedOut)}</td>
-                <td>{secs(b.metrics.p50Ms)} · {secs(b.metrics.p95Ms)}</td>
-                <td>{b.metrics.tokensIn} / {b.metrics.tokensOut}</td>
-                <td>{costLabel(b.metrics.costPer100, b.class.endsWith("cloud") ? "cloud" : "network")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </details>
   );
 }
 
@@ -1180,145 +996,5 @@ function Activity({ ai, apply, notify, running }: { ai: AiState; apply: (s: AiSt
       )}
       <p className="sub">Text is kept for 0 to 365 days (0: never kept); the summary rows stay.</p>
     </details>
-  );
-}
-
-// ----- the model picker: searchable, with prices where the provider reports them -----
-
-/** Live model lists with prices, fetched once per provider while the page is open (they carry no user data). */
-const modelInfoCache = new Map<string, Promise<AiModelInfo[]>>();
-const loadModelInfo = (providerId: string) => {
-  let p = modelInfoCache.get(providerId);
-  if (!p) {
-    p = api
-      .aiModels(providerId)
-      .then((r) => r.info)
-      .catch(() => {
-        modelInfoCache.delete(providerId);
-        return [];
-      });
-    modelInfoCache.set(providerId, p);
-  }
-  return p;
-};
-
-type PickerItem = { id: string; why?: string; price: string | null; typed?: boolean };
-
-/** OpenRouter lists hundreds of models, so the list filters as you type. A name the list doesn't have can still be typed and kept with Enter. */
-export function ModelPicker({ provider, value, onChange, disabled, title, id }: { provider: AiProvider | undefined; value: string | null; onChange: (model: string | null) => void; disabled?: boolean; title?: string; id?: string }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const [info, setInfo] = useState<AiModelInfo[] | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const moved = useRef(false);
-  const pid = provider?.id;
-  useEffect(() => {
-    setInfo(null);
-    if (!pid) return;
-    let live = true;
-    loadModelInfo(pid).then((r) => live && setInfo(r));
-    return () => {
-      live = false;
-    };
-  }, [pid]);
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-  const byId = new Map((info ?? []).map((m) => [m.id, m]));
-  const ids = [...new Set([...(provider?.models ?? []), ...(info ?? []).map((m) => m.id)])].sort();
-  const sug = (provider?.suggested ?? []).flatMap((x) => {
-    const m = ids.find((i) => sameModel(i, x.model));
-    return m ? [{ id: m, why: x.why }] : [];
-  });
-  const q = query.trim().toLowerCase();
-  const item = (m: string, why?: string): PickerItem => ({ id: m, why, price: priceLabel(byId.get(m)) });
-  const items: PickerItem[] = q ? ids.filter((m) => m.toLowerCase().includes(q)).map((m) => item(m)) : [...sug.map((s) => item(s.id, s.why)), ...ids.filter((m) => !sug.some((s) => s.id === m)).map((m) => item(m))];
-  const typed = query.trim();
-  const shown = items.slice(0, 200);
-  // A name the list doesn't have can still be used: it is offered as the last row (the only one when nothing matches).
-  if (typed && !ids.includes(typed)) shown.push({ id: typed, price: null, typed: true });
-  const choose = (m: string | null) => {
-    setOpen(false);
-    setQuery("");
-    if ((m ?? null) !== (value ?? null)) onChange(m);
-  };
-  const listId = `${id ?? "model"}-list`;
-  const current = value ? priceLabel(byId.get(value)) : null;
-  return (
-    <div className="model-picker">
-      <input
-        id={id}
-        role="combobox"
-        aria-label="Model"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open && shown[active] ? `${listId}-${active}` : undefined}
-        autoComplete="off"
-        disabled={disabled}
-        title={title}
-        placeholder={ids.length ? `Search ${ids.length} models` : "model name"}
-        value={open ? query : (value ?? "")}
-        onFocus={() => {
-          moved.current = false;
-          setOpen(true);
-          setQuery("");
-          setActive(0);
-        }}
-        onBlur={() => {
-          setOpen(false);
-          setQuery("");
-        }}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            moved.current = true;
-            setActive((a) => Math.max(0, Math.min(a + 1, shown.length - 1)));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            moved.current = true;
-            setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            // Nothing typed and no arrow pressed: Enter just closes, rather than switching to the first model.
-            if ((typed || moved.current) && shown[active]) choose(shown[active].id);
-            (e.target as HTMLInputElement).blur();
-          } else if (e.key === "Escape") {
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-      />
-      {!open && current && <span className="model-price sub">{current === "free" ? "free" : `${current} per million tokens`}</span>}
-      {open && (
-        <ul className="model-list" id={listId} role="listbox" ref={listRef}>
-          {shown.length === 0 && <li className="sub empty">This provider didn't list any models. Type a model name and press Enter.</li>}
-          {shown.map((m, i) => (
-            <li
-              key={m.id}
-              id={`${listId}-${i}`}
-              data-i={i}
-              role="option"
-              aria-selected={m.id === value}
-              className={`${i === active ? "active" : ""}${!q && sug.length > 0 && i === sug.length ? " first-all" : ""}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => choose(m.id)}
-            >
-              <span className="grow">
-                {m.typed ? `Use “${m.id}”` : m.id}
-                {m.typed && <span className="sub"> · not in the provider's list</span>}
-                {m.why && <span className="sub"> · suggested, {m.why}</span>}
-              </span>
-              {m.price && <span className="sub">{m.price}</span>}
-            </li>
-          ))}
-          {items.length > 200 && <li className="sub empty">{items.length - 200} more: keep typing to narrow it down.</li>}
-        </ul>
-      )}
-    </div>
   );
 }

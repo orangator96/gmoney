@@ -98,6 +98,7 @@ export const HELP_TOPICS = {
     title: "See what came in and went out (reports)",
     text: [
       "**Reports** in the sidebar shows **In and out**: a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Pin to Today** adds a tile with what's on screen; Today starts with one for this month. The button in a tile's corner changes its dates, accounts and width, or removes it. **Show** there picks the two bars, **Over time** (bars for each interval) or **Running total** (money out adding up, with the period before in gray), and **By** picks the interval. **Reports** opens the report as you last left it.",
       "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates.",
     ],
@@ -134,7 +135,8 @@ export const HELP_TOPICS = {
   "sign-in": {
     title: "Passwords, passkeys, recovery codes and assistant tokens",
     text: [
-      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. An assistant also needs GMONEY_MCP=1 set on the server. Passkeys need gmoney to be reached over HTTPS.",
+      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. Passkeys need gmoney to be reached over HTTPS.",
+      "To connect an assistant: **Settings** → **AI** → **Connect your own assistant**. Whoever runs the server switches it on; then anyone signed in presses **Connect** to make their own token and copy the command. **Manage tokens** there lists and revokes them.",
       "Locked out: on the sign-in screen use a recovery or reset code.",
     ],
   },
@@ -162,7 +164,7 @@ export const HELP_TOPICS = {
   "ai-setup": {
     title: "Set up AI and Ask Glen",
     text: [
-      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
+      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent). Category guesses, under the same **Features**, starts on the model Ask Glen uses and suggests categories for transactions that gmoney couldn't categorize (those already waiting, then new ones); the guesses wait for your review. **Test results** shows how well each model does, and **Use** puts one on the feature. In a transaction's **Compare guesses**, **Ask** asks the model about that one row.",
       "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself.",
       "Ask about money in or out, or one category's spending, and a small chart of the report shows under the answer. Press it to open the report, or **Pin to Today** to keep it.",
     ],

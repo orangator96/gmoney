@@ -16,6 +16,8 @@ export interface GuessJobOptions {
 export interface GuessState {
   /** While a job runs: rows asked about, out of those it has to ask */
   running: { done: number; total: number } | null;
+  /** A job is set to start in a moment */
+  due: boolean;
   /** Why the last job stopped short, in one line */
   line: string | null;
 }
@@ -40,6 +42,8 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
       again = true;
       return;
     }
+    // What stopped the last job short says nothing about the one now coming.
+    line = null;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
@@ -116,7 +120,7 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
   return {
     poke,
     stop,
-    state: (): GuessState => ({ running: running && !running.ac.signal.aborted ? { done: running.done, total: running.total } : null, line }),
+    state: (): GuessState => ({ running: running && !running.ac.signal.aborted ? { done: running.done, total: running.total } : null, due: !!timer, line }),
     /** Before the household's API is dropped. */
     dispose() {
       gone = true;

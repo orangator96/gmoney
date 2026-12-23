@@ -131,8 +131,11 @@ export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): {
   }
   const marks = (n: number) => Array(n).fill("?").join(",");
   if (omit !== "payee" && query.payeeIds?.length) {
-    where.push(`t.payee_id IN (${marks(query.payeeIds.length)})`);
-    params.push(...query.payeeIds);
+    // "none" is the rows without a payee.
+    const ids = query.payeeIds.filter((id) => id !== "none");
+    const any = [...(ids.length ? [`t.payee_id IN (${marks(ids.length)})`] : []), ...(ids.length < query.payeeIds.length ? ["t.payee_id IS NULL"] : [])];
+    where.push(`(${any.join(" OR ")})`);
+    params.push(...ids);
   }
   if (omit !== "account" && query.accountIds?.length) {
     where.push(`t.account_id IN (${marks(query.accountIds.length)})`);
