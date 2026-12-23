@@ -12,6 +12,9 @@ limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Te
   `featureModel` (`following.ts`) is the one lookup of the provider and model a feature uses. `RateLimits` waits out a rate
   limit, for tests and jobs alike. `AiRunner.ready` says whether a call would go out, without making or logging one.
 - **In:** `AiRunner.call(feature, request)`, with the data classes the request carries.
+- **Testing a model** (`call(..., { eval })`, `EvalCall`): runs even before the feature can be switched on. Made-up data
+  (`markSynthetic`) needs no permission. Real data is taken for `categorize` only, and a cloud provider then needs the
+  stored permission or `allowed`, the person's yes for one run naming the provider and its consent epoch, never stored.
 - **Out:** the model's answer, tokens used, where it ran and a log id. **Errors:** `AiError` with a code.
 - **Changes:** one call log entry, and provider usage once a call is sent.
 
@@ -27,6 +30,8 @@ limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Te
   route gives a slow name lookup 300 ms before it answers with the stored location.
 - Providers belong to a person and live in `users.db`, usable in a household when shared or when the owner is a member. AI settings
   change only through the server's `/api/ai` routes, never `/api/commands`.
+- A tool result's `forUser` is for the app and never reaches the model: a preview of changes, or a report to draw as a
+  tile. An answer carries the last two reports (`reports`).
 - Ask Glen reads through `callTool` like any assistant. Asked for bulk changes it uses `propose_changes`: the user gets a preview and applies
   all, some or none.
 - New `ai_*` columns need debug-bundle rules (`packages/fileimport/CLAUDE.md`).

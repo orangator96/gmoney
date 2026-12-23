@@ -37,7 +37,7 @@ canvas without changing the files here.
 | `PayeesLinks.dc.html` | **Built** (same spec). "Manage payees" and "Manage categories" at the end of the lists that open from a transaction |
 | `Reports.dc.html`, `ReportsStates.dc.html`, `ReportsPhone.dc.html` | **Built** (`docs/specs/2026-12-23-reports/`). In and out, the first report: the chart by week with the table by month, one month, choosing dates and accounts, and the phone with Today and tile settings |
 | `ReportsToday.dc.html`, `ReportsTiles.dc.html` | **Built** (same spec). Reports pinned to Today; the tile's three visuals, its widths, the intervals and its settings |
-| `ReportsGlen.dc.html` | **Approved, not built** (same spec, last step). A report's tile inside Ask Glen's answers |
+| `ReportsGlen.dc.html` | **Built** (same spec, step 5). A report's tile inside Ask Glen's answers |
 | `ReportsRing.dc.html`, `ReportsRingHover.dc.html`, `ReportsRingFood.dc.html`, `ReportsRingLarge.dc.html`, `ReportsRingPhone.dc.html` | **Approved, not built** (`ring.md` in the same folder). The ring of spending by category on In and out: pointing at a category, going inside it, the large page, the phone |
 | `ReportsFlow.dc.html`, `ReportsFlowShort.dc.html`, `ReportsFlowPhone.dc.html` | **Approved, not built** (`money-flow.md` in the same folder). Money flow, the second report: a usual range, a month with more out than in (its own example, before the second paycheck), the phone and the tile |
 | `ReportsChange.dc.html`, `ReportsChangePhone.dc.html` | **Approved, not built** (`what-changed.md` in the same folder). What changed, the third report: the steps chart and the reasons, the phone, the tile, choosing what to compare with |

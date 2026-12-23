@@ -35,7 +35,7 @@ describe("the screens Ask Glen's answers can link to", () => {
     setConversationHousehold("home");
     answer = "Open **Backups and data**, then press **Download**.";
     await askQuestion("How do I export?", () => "");
-    render(<AskGlen onClose={() => {}} openTransaction={() => {}} settings={() => {}} />);
+    render(<AskGlen onClose={() => {}} openTransaction={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={[]} navigate={() => {}} />);
     expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "Backups and data" }));
     expect(location.pathname).toBe("/settings/backups");

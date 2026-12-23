@@ -34,8 +34,8 @@ describe("synthetic household", () => {
     expect((byId.get("cat-Groceries-3") as any).expected).toBe(out({ categoryIds: [cat("Groceries")], dateFrom: "2026-03-01", dateTo: "2026-03-31" }));
     expect((byId.get("year-Coffee") as any).expected).toBe(out({ categoryIds: [cat("Coffee")], dateFrom: "2026-01-01", dateTo: "2026-12-31" }));
     expect((byId.get("spend-4") as any).expected).toBe(out({ dateFrom: "2026-04-01", dateTo: "2026-04-30" }));
-    const net = (callTool("net_change", { dateFrom: "2026-04-01", dateTo: "2026-06-30" }, ctx) as any).value;
-    expect((byId.get("income-q2") as any).expected).toBe(net.income);
+    const net = (callTool("in_and_out", { dateFrom: "2026-04-01", dateTo: "2026-06-30" }, ctx) as any).value;
+    expect((byId.get("income-q2") as any).expected).toBe(net.totals.in);
   });
 });
 
@@ -81,6 +81,8 @@ let asked: string[];
 const fakeModel = (behave: (i: number) => "right" | "wrong" | "unsure" | "empty"): FetchLike => async (_url, init) => {
   const body = JSON.parse(init!.body as string);
   const q = body.messages.filter((m: any) => m.role === "user").at(-1).content as string;
+  // A category request: no guess for any of it (guess-suite.test.ts is where guesses are tested).
+  if (q.startsWith("{")) return Response.json({ choices: [{ message: { content: '{"answers":[]}' } }], usage: { prompt_tokens: 100, completion_tokens: 20 } });
   let i = asked.indexOf(q);
   if (i < 0) i = asked.push(q) - 1;
   const c = cases.find((x) => x.question === q)!;
@@ -181,7 +183,7 @@ describe("runSuite", () => {
 
   it("won't run a suite that doesn't exist", async () => {
     const runner = new AiRunner(L, Secrets.ephemeral(), { providers: store, householdId: "home", fetch: fakeModel(() => "right"), lookup });
-    await expect(runSuite({ ledger: L, runner, feature: "categorize", providerId, model: "x" })).rejects.toThrow(/no built-in test/);
+    await expect(runSuite({ ledger: L, runner, feature: "import", providerId, model: "x", lookup })).rejects.toThrow(/no built-in test/);
     await expect(runSuite({ ledger: L, runner, feature: "ask", providerId, model: "x", source: "history" })).rejects.toThrow(/built-in/);
   });
 });
@@ -224,10 +226,12 @@ describe("benchmark", () => {
     const dir = mkdtempSync(join(tmpdir(), "gmoney-bench-"));
     const runner = new AiRunner(L, Secrets.ephemeral(), { providers: store, householdId: "home", fetch: fakeModel(() => "right"), lookup });
     const f = await runBenchmark({ ledger: L, runner, providers: ["Home"], klass: "medium", jsonPath: join(dir, "b.json"), mdPath: join(dir, "b.md"), version: "1.2.3", now: () => new Date("2026-12-17T10:00:00Z") });
-    expect(f.results).toHaveLength(1);
-    expect(f.results[0]).toMatchObject({ class: "medium", model: "llama3.1:8b", feature: "ask", gmoneyVersion: "1.2.3" });
-    expect(f.results[0].metrics.accuracy).toBe(1);
-    expect(JSON.parse(readFileSync(join(dir, "b.json"), "utf8")).results).toHaveLength(1);
+    // Every feature that has a made-up test, when none is named.
+    expect(f.results.map((r) => r.feature).sort()).toEqual(["ask", "categorize"]);
+    expect(f.results.find((r) => r.feature === "ask")).toMatchObject({ class: "medium", model: "llama3.1:8b", feature: "ask", gmoneyVersion: "1.2.3" });
+    expect(f.results.find((r) => r.feature === "ask")!.metrics.accuracy).toBe(1);
+    expect(f.results.find((r) => r.feature === "categorize")!.metrics).toMatchObject({ accuracy: 0, noGuess: 1, invalid: 0 });
+    expect(JSON.parse(readFileSync(join(dir, "b.json"), "utf8")).results).toHaveLength(2);
     expect(readFileSync(join(dir, "b.md"), "utf8")).toMatch(/Medium local[\s\S]*llama3.1:8b[\s\S]*100%/);
     await expect(runBenchmark({ ledger: L, runner, providers: ["Nope"], klass: "small", jsonPath: join(dir, "b.json"), mdPath: join(dir, "b.md"), version: "1" })).rejects.toThrow(/no saved provider/);
   });

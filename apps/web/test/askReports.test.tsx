@@ -1,0 +1,82 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AskGlen } from "../src/AskGlen.tsx";
+import { askQuestion, forgetConversation, setConversationHousehold } from "../src/askConversation.ts";
+import type { AnswerReport, Category, MoneyReport, ReportSettings } from "../src/api.ts";
+
+let reports: AnswerReport[] = [];
+/** The days "this month" means when the tile is drawn. */
+let month = { from: "2026-03-01", to: "2026-03-31" };
+const asked: ReportSettings[] = [];
+
+const report = (s: ReportSettings): MoneyReport => {
+  const range = typeof s.dates === "object" ? s.dates : month;
+  const side = { total: 0, amounts: [0], uncategorized: null, categories: [], tracking: [] };
+  return {
+    ...range, accounts: "on-budget", accountIds: ["chk"], categoryId: s.categoryId ?? null, by: s.by ?? "auto", interval: "month",
+    intervals: [{ id: "month", allowed: true }],
+    totals: { in: 100000, out: 5162, net: 94838 },
+    periods: [{ ...range, in: 100000, out: 5162, running: 5162 }],
+    columns: [range], in: side, out: side, counted: 3, unapproved: 0, leftOut: { count: 0, amount: 0 },
+  };
+};
+
+vi.mock("../src/api.ts", async (orig) => ({
+  ...(await orig<typeof import("../src/api.ts")>()),
+  postEvents: async (_path: string, _body: unknown, on: (type: string, data: unknown) => void) => on("answer", { text: "Here.", citations: [], tools: [], model: "m", location: "network", reports }),
+  api: {
+    ai: async () => ({ features: [], providers: [] }),
+    transactions: async () => ({ rows: [] }),
+    inAndOut: async (s: ReportSettings) => (asked.push(s), report(s)),
+  },
+}));
+
+afterEach(() => {
+  cleanup();
+  forgetConversation();
+  asked.length = 0;
+  month = { from: "2026-03-01", to: "2026-03-31" };
+  history.replaceState(null, "", "/");
+});
+
+const open = async (answer: AnswerReport) => {
+  reports = [answer];
+  setConversationHousehold("home");
+  await askQuestion("How are we doing?", () => "");
+  const props = { onPin: vi.fn(), navigate: vi.fn() };
+  const categories = [{ id: "food", name: "Groceries" } as Category];
+  render(<AskGlen onClose={() => {}} openTransaction={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={categories} {...props} />);
+  return props;
+};
+const march = { from: "2026-03-01", to: "2026-03-31" };
+
+describe("the report under one of Glen's answers", () => {
+  it("is named by its preset, opens the report, and pins as it was asked", async () => {
+    const p = await open({ report: "in-and-out", settings: {}, days: march, visual: "bars" });
+    const tile = within(await screen.findByRole("group", { name: "In and out, This month · On budget" }));
+    await tile.findAllByText("+$948");
+    fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
+    expect(p.onPin).toHaveBeenCalledWith({}, "bars");
+    fireEvent.click(tile.getByRole("link", { name: "In and out" }));
+    expect(p.navigate).toHaveBeenCalledWith({ kind: "report", settings: {} });
+  });
+
+  it("keeps the days it was asked about once the preset means others, and still pins the preset", async () => {
+    month = { from: "2026-04-01", to: "2026-04-30" };
+    const p = await open({ report: "in-and-out", settings: {}, days: march, visual: "bars" });
+    const tile = within(await screen.findByRole("group", { name: "In and out, 03/01/2026 – 03/31/2026 · On budget" }));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ dates: march }));
+    expect(tile.getByRole("link", { name: "In and out" }).getAttribute("href")).toBe("/reports/in-and-out?dates=2026-03-01..2026-03-31");
+    fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
+    expect(p.onPin).toHaveBeenCalledWith({}, "bars");
+  });
+
+  it("is one category's name, total and money out", async () => {
+    await open({ report: "in-and-out", settings: { categoryId: "food", by: "month" }, days: march, visual: "over-time" });
+    const tile = within(await screen.findByRole("group", { name: "Groceries, This month · On budget · by month" }));
+    expect(tile.getAllByText("$52").length).toBeGreaterThan(0);
+    expect(tile.queryByText("In")).toBeNull();
+    expect(tile.getByRole("img").getAttribute("aria-label")).toBe("Mar 2026: out $51.62");
+  });
+});

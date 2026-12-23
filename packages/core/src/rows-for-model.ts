@@ -64,3 +64,45 @@ export function categoryExamples(ledger: Ledger): CategoryExample[] {
       return categoryId && r.payee && categoryVisible(db, categoryId) ? [{ payee: r.payee as string, categoryId, count: r.n as number }] : [];
     });
 }
+
+/** An approved row a model can be tested on: `categoryId` is the right answer. */
+export interface GuessTestRow extends ModelRow {
+  accountId: string;
+  categoryId: string;
+}
+
+/**
+ * The newest approved, categorized row of each of the `limit` payees used last, from the rows the guessers learn from
+ * (no transfers, splits or starting balances). Read only.
+ */
+export function guessTestRows(ledger: Ledger, limit = 100): GuessTestRow[] {
+  const db = ledger.db;
+  const rows = q.all(
+    db,
+    `SELECT t.id, t.payee_id, (SELECT name FROM payees WHERE id = t.payee_id) AS payee, t.bank_description, t.amount, t.account_id, t.category_id
+     ${trainingFilter("t.approved = 1 AND t.payee_id IS NOT NULL")} ORDER BY t.date DESC, t.created_at DESC, t.rowid DESC`,
+    ...CASH_TYPES,
+  );
+  const seen = new Set<string>();
+  const out: GuessTestRow[] = [];
+  for (const t of rows) {
+    if (out.length >= limit) break;
+    const payeeId = t.payee_id as string;
+    if (seen.has(payeeId) || !t.payee || !categoryVisible(db, t.category_id as string)) continue;
+    seen.add(payeeId);
+    out.push({ id: t.id as string, payeeId, payee: t.payee as string, description: (t.bank_description as string | null) ?? (t.payee as string), amount: t.amount as number, accountId: t.account_id as string, categoryId: t.category_id as string });
+  }
+  return out;
+}
+
+/** These rows as a model would be asked about them, whatever their state; deleted and unknown ids are left out. */
+export function modelRows(ledger: Ledger, ids: string[]): ModelRow[] {
+  return q
+    .all(
+      ledger.db,
+      `SELECT t.id, t.payee_id, p.name AS payee_name, t.bank_description, t.amount FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+       WHERE t.deleted = 0 AND t.id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(ids),
+    )
+    .map((t) => ({ id: t.id as string, payeeId: (t.payee_id as string | null) ?? null, payee: (t.payee_name as string | null) ?? null, description: (t.bank_description as string | null) || ((t.payee_name as string | null) ?? ""), amount: t.amount as number }));
+}

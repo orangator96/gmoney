@@ -1,4 +1,5 @@
-import { q, type Db } from "./db.ts";
+import { categoryVisible } from "./categories.ts";
+import { q, type Db, type Row } from "./db.ts";
 import { CASH_TYPES, trainingFilter, trainingRows } from "./training.ts";
 import type { Ledger } from "./ledger.ts";
 
@@ -145,10 +146,10 @@ function cacheKey(db: Db): string {
   return `${t?.n}|${t?.v}|${t?.u}|${a?.v}`;
 }
 
-function trainedModel(db: Db, exceptId?: string): SimilarModel {
+function trainedModel(db: Db, except?: (row: Row) => boolean, rows = trainingRows(db, SIMILAR.maxTraining)): SimilarModel {
   const model = new SimilarModel();
-  for (const r of trainingRows(db, SIMILAR.maxTraining)) {
-    if (r.id === exceptId) continue;
+  for (const r of rows) {
+    if (except?.(r)) continue;
     model.add({ text: String(r.text ?? ""), payeeId: r.payee_id ?? null, accountId: r.account_id, amount: r.amount, categoryId: r.category_id });
   }
   return model;
@@ -161,7 +162,7 @@ function trainedModel(db: Db, exceptId?: string): SimilarModel {
 export function similarModelWithout(ledger: Ledger, txId: string): SimilarModel {
   const db = ledger.db;
   const trainsOn = q.get(db, `SELECT 1 ${trainingFilter("t.id = ?")}`, txId, ...CASH_TYPES);
-  return trainsOn ? trainedModel(db, txId) : similarModel(ledger);
+  return trainsOn ? trainedModel(db, (r) => r.id === txId) : similarModel(ledger);
 }
 
 /** The model for this household, rebuilt only when approved rows (or accounts) have changed. */
@@ -175,3 +176,26 @@ export function similarModel(ledger: Ledger): SimilarModel {
   cache.set(db, { key, model });
   return model;
 }
+
+/**
+ * What similar rows would guess for each of these, with every row of its own payee left out of what is learned: the
+ * comparison for a model's test, which gets no example of that payee either.
+ */
+export function similarGuessesWithoutPayee(ledger: Ledger, rows: { payeeId: string | null; description: string; accountId: string | null; amount: number }[]): (string | null)[] {
+  const db = ledger.db;
+  // A model is rebuilt for each payee, which takes seconds on a long history, so the answer is kept until something changes.
+  const key = `${cacheKey(db)}|${q.get(db, "SELECT COALESCE(SUM(version),0) AS v FROM categories")?.v}|${JSON.stringify(rows)}`;
+  const hit = comparisons.get(db);
+  if (hit?.key === key) return hit.guesses;
+  const training = trainingRows(db, SIMILAR.maxTraining);
+  const whole = trainedModel(db, undefined, training);
+  const known = new Set(training.map((r) => r.payee_id as string | null));
+  const guesses = rows.map((row) => {
+    const model = row.payeeId && known.has(row.payeeId) ? trainedModel(db, (r) => r.payee_id === row.payeeId, training) : whole;
+    return model.guess({ text: row.description, payeeId: row.payeeId, accountId: row.accountId, amount: row.amount }, (id) => categoryVisible(db, id))?.categoryId ?? null;
+  });
+  comparisons.set(db, { key, guesses });
+  return guesses;
+}
+
+const comparisons = new WeakMap<Db, { key: string; guesses: (string | null)[] }>();

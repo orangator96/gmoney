@@ -48,7 +48,8 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
   const largest = Math.max(1, ...[report.out.uncategorized, ...report.out.categories, ...report.out.tracking].map((l) => l?.total ?? 0));
 
   const cells = (what: string, line: { amounts: number[]; total: number }, filter: Filter, strong?: boolean): ReactNode => {
-    const list = (range: DayRange): ReportList => ({ accountIds: report.accountIds, ...filter, from: range.from, to: range.to });
+    // A report about one category lists only its rows, whichever number was pressed.
+    const list = (range: DayRange): ReportList => ({ accountIds: report.accountIds, ...(report.categoryId ? { categoryIds: [report.categoryId] } : {}), ...filter, from: range.from, to: range.to });
     return (
       <>
         {columns.map((c, i) => (
@@ -79,6 +80,11 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
 
   const name = (text: ReactNode) => <span className="tw:pl-5">{text}</span>;
 
+  // In a report about one category, the rows above it hold only its money, so their lists are its rows too.
+  const above = new Set<string>();
+  const parentOf = new Map(report.out.categories.map((c) => [c.id!, c.parentId]));
+  for (let id = report.categoryId && parentOf.get(report.categoryId); id && !above.has(id); id = parentOf.get(id) ?? null) above.add(id);
+
   const categories = (side: Side, parentId: string | null, depth: number): ReactNode =>
     report[side].categories
       .filter((c) => c.parentId === parentId)
@@ -97,7 +103,7 @@ export function ReportTable({ report, totals, openList }: { report: MoneyReport;
         );
         return (
           <Fragment key={id}>
-            {row(id, label, c.name, c, { categoryIds: [id], counted: side }, { depth, bar: side })}
+            {row(id, label, c.name, c, { categoryIds: [above.has(id) ? report.categoryId! : id], counted: side }, { depth, bar: side })}
             {shown && categories(side, id, depth + 1)}
             {shown && c.own!.amounts.some(Boolean) && row(`${id}:own`, name(`${c.name}, other`), `${c.name}, other`, c.own!, { categoryIds: [id], exactCategory: true, counted: side }, { depth: depth + 1, bar: side })}
           </Fragment>

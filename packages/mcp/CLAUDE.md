@@ -15,7 +15,11 @@ review. Tests: `pnpm test packages/mcp`.
 - **App help** (`src/help.ts`, the `app_help` tool): one short topic per task, written from the screens, not from specs. A change that
   moves, renames or adds a feature updates its topic. `test/help.test.ts` fails when a **bold** screen or button name is gone from
   the web app; it can't tell that steps went stale.
-- `spending_summary` and `net_change` use the reports' rule (`packages/core/CLAUDE.md`, "Money in and out"): money out is net
+- `in_and_out` is the report itself (`moneyReport`, projected line by line). For gmoney's own features its result also
+  carries `forUser` (`ReportTileRef`: the settings, the days they meant, bars or over time) for the app's tile; an outside
+  client gets numbers only (and a report about Ready to Assign, or a group holding it, has no tile, since a category's tile draws money out), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
+  means. An account id the report doesn't know is refused here, since the report itself would fall back to on budget.
+- `spending_summary` and `in_and_out` use the reports' rule (`packages/core/CLAUDE.md`, "Money in and out"): money out is net
   of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.

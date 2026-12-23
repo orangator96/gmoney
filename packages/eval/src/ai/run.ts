@@ -3,67 +3,19 @@ import { addEvalResult, discardEvalRun, finishEvalRun, startEvalRun, type Ledger
 import { AiError, ask, RateLimits, classify, type AiRunner, type Lookup } from "@gmoney/ai";
 import { buildSynthetic } from "./household.ts";
 import { askCases, grade, type Case } from "./suite.ts";
+import { runGuessSuite } from "./run-guesses.ts";
+import { FATAL, percentile, type EvalMetrics, type EvalRun, type RunSuiteOptions } from "./run-shared.ts";
 
-export interface EvalMetrics {
-  cases: number;
-  passed: number;
-  /** passed / cases */
-  accuracy: number;
-  /** Wrong answers given without any hedge, per case. */
-  confidentWrong: number;
-  /** No usable output at all (empty, or the call failed), per case. Includes timed out ones. */
-  invalid: number;
-  /** Questions the model didn't answer in time, per case (part of invalid). Absent on runs from before it was counted. */
-  timedOut?: number;
-  p50Ms: number;
-  p95Ms: number;
-  /** Average tokens per question. */
-  tokensIn: number;
-  tokensOut: number;
-  /** Estimated dollars for a hundred questions, from the provider's prices; null without prices. */
-  costPer100: number | null;
-}
+export type { EvalMetrics, EvalRun, RunSuiteOptions };
 
-export interface EvalRun {
-  id: string;
-  feature: string;
-  providerId: string;
-  model: string;
-  source: "builtin";
-  metrics: EvalMetrics;
-}
-
-export interface RunSuiteOptions {
-  ledger: Ledger;
-  runner: AiRunner;
-  feature: string;
-  providerId: string;
-  model: string;
-  source?: "builtin" | "history";
-  version?: string;
-  lookup?: Lookup;
-  /** After each question: how far along, and the metrics so far (for a live row while it runs). */
-  onProgress?: (done: number, total: number, sofar?: EvalMetrics) => void;
-  /** The provider is rate limiting: waiting this long before trying the question again. */
-  onWait?: (ms: number) => void;
-  signal?: AbortSignal;
-  /** Dollars per million tokens when the provider has none saved, from its live model list (OpenRouter reports them). */
-  prices?: { input?: number; output?: number } | null;
-  /** Tests: how waiting is done (default a timer that the signal cancels). */
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-  /** Tests: a smaller suite. */
-  limit?: number;
-  now?: () => Date;
-}
-
-const percentile = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0);
-const FATAL = new Set(["unreachable", "bad_key", "unknown_model", "refused", "rate_limited"]);
 /**
  * Runs a feature's built-in question suite against one provider and model, stores the run and every result in the
  * household's database, and returns the metrics. Built-in means made-up data only, so it is safe on any provider;
- * the user's own history as a source isn't built yet. A model that can't be reached stops the run with its message.
+ * only category guesses can also be tested on the user's own rows (run-guesses.ts). A model that can't be reached stops
+ * the run with its message.
  */
 export async function runSuite(o: RunSuiteOptions): Promise<EvalRun> {
+  if (o.feature === "categorize") return runGuessSuite(o);
   if (o.feature !== "ask") throw new AiError(`There's no built-in test for ${o.feature} yet.`, "refused");
   if ((o.source ?? "builtin") !== "builtin") throw new AiError("Only the built-in test is available so far.", "refused");
   const provider = o.runner.provider(o.providerId);

@@ -1,4 +1,5 @@
 import { api, ApiError, postEvents, type AskAnswer, type BulkResult, type Tx } from "./api.ts";
+import { localToday } from "./dates.ts";
 
 /**
  * The Ask Glen conversation, kept outside the panel so closing and reopening it (or reloading the page) picks up
@@ -134,7 +135,7 @@ export async function askQuestion(question: string, stepLabel: (step: { type: st
     let failure: { error: string; code?: string } | null = null;
     await postEvents(
       "/ai/ask",
-      { question: q, prior },
+      { question: q, prior, today: localToday() },
       (type, data) => {
         if (type === "step") setBusy(stepLabel(data));
         else if (type === "answer") answer = data;
