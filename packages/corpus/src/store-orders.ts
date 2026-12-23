@@ -24,7 +24,7 @@ const order = (orderRef: string, date: string, total: number, items: Item[], mor
 });
 
 export function storeOrders(): Scenario {
-  const s = new ScenarioBuilder(new Rng(112), "store-orders", "Amazon charges and the orders behind them: whole, in shipments, combined, refunded and lookalike.", "2026-10-05", "2026-11-02");
+  const s = new ScenarioBuilder(new Rng(112), "store-orders", "Amazon and Costco charges and the orders behind them: whole, in shipments, combined, refunded and lookalike.", "2026-10-05", "2026-11-02");
   s.account(CARD, SUMMIT_CARD);
   const buy = (date: string, amount: number, orderItems?: string[], descriptor = "AMAZON MKTPL*AB12CD34") => {
     const t = s.add({ accountId: CARD.id, kind: amount > 0 ? "refund" : "purchase", purchaseDate: date, postDelay: 1, amount, payee: "Amazon", category: "Shopping", descriptor });
@@ -46,6 +46,18 @@ export function storeOrders(): Scenario {
   buy("2026-10-15", -14_99, undefined, "AMAZON PRIME*RT5K2");
   buy("2026-10-22", 8_00, ["Steel ruler"], "AMAZON MKTPL REFUND");
 
+  // Costco: receipts, one part paid by shop card; an online order beside a fuel charge that some of its items fit;
+  // and two receipts of one amount with two charges, which nobody can tell apart.
+  const shop = (date: string, amount: number, orderItems?: string[], descriptor = "COSTCO WHSE #0112") => {
+    const t = s.add({ accountId: CARD.id, kind: "purchase", purchaseDate: date, postDelay: 1, amount, payee: "Costco", category: "Shopping", descriptor });
+    t.orderItems = orderItems;
+  };
+  shop("2026-10-06", -45_67, ["OLIVE OIL 2L", "PAPER TOWEL"]);
+  shop("2026-10-16", -50_00, ["COFFEE BEANS", "DOG FOOD 40"]);
+  shop("2026-10-19", -30_00, undefined, "COSTCO GAS #0112");
+  shop("2026-10-21", -17_17);
+  shop("2026-10-22", -17_17);
+
   const s0 = s.build(["store-orders"]);
   return {
     ...s0,
@@ -58,6 +70,25 @@ export function storeOrders(): Scenario {
           order("112-0003", "2026-10-07", 38_50, [["Kettle", 20_00], ["Toaster", 10_00], ["Sponge pack", 5_00]]),
           order("D01-0001", "2026-10-08", 9_99, [["Story book", 9_99]], { digital: true }),
           order("D01-0002", "2026-10-09", 5_99, [["Puzzle book", 5_99]], { digital: true }),
+        ],
+        refunds: [],
+      },
+      {
+        availableFrom: "2026-10-18",
+        retailer: "costco" as const,
+        orders: [
+          order("W-0001", "2026-10-06", 45_67, [["OLIVE OIL 2L", 20_00, { total: 21_00 }], ["PAPER TOWEL", 24_67, { total: 24_67 }]]),
+          order("W-0002", "2026-10-16", 60_00, [["COFFEE BEANS", 25_00, { total: 26_00 }], ["DOG FOOD 40", 34_00, { total: 34_00 }]], { giftCard: 10_00 }),
+          order("1100000001", "2026-10-17", 90_00, [["TV STAND", 60_00, { total: 60_00 }], ["CUSHION", 30_00, { total: 30_00 }]]),
+        ],
+        refunds: [],
+      },
+      {
+        availableFrom: "2026-10-27",
+        retailer: "costco" as const,
+        orders: [
+          order("W-0003", "2026-10-21", 17_17, [["AA BATT 48", 17_17, { total: 17_17 }]]),
+          order("W-0004", "2026-10-21", 17_17, [["WOOL SOCKS", 17_17, { total: 17_17 }]]),
         ],
         refunds: [],
       },

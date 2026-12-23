@@ -93,7 +93,7 @@ export interface Scenario {
   rows: SourceRow[];
   truth: TruthTx[];
   /** store order files the user imports, each on its day */
-  orderFiles?: { availableFrom: string; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
+  orderFiles?: { availableFrom: string; /** Amazon when left out */ retailer?: "costco"; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
   /** the edge cases this scenario exercises, for reporting */
   tags: string[];
 }

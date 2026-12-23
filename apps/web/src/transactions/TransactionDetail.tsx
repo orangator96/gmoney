@@ -531,7 +531,11 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
 const glen = (o?: { name: string; model?: string }) => (o ? <>Glen <span className="sub">(using {o.model || o.name})</span></> : <>Glen</>);
 
 /** Suggestions from a store order are gmoney's, not Glen's (the core's name for their origin). */
-const fromOrder = (o?: { name: string }) => o?.name === "Amazon order";
+const fromOrder = (o?: { name: string }) => o?.name === "Store order" || o?.name === "Amazon order";
+const storeName = (retailer?: string) => (retailer === "costco" ? "Costco" : "Amazon");
+/** "order 111-1", or for a receipt, which has no number worth showing, "receipt 11/14/2026". */
+const orderNames = (e: { orders: string[]; receipts: string[] }) =>
+  [...(e.orders.length ? [`order ${e.orders.join(", ")}`] : []), ...(e.receipts.length ? [`receipt ${e.receipts.map(showDate).join(", ")}`] : [])].join(" and ");
 
 const mono = (s: string) => <span className="mono-inline">{s}</span>;
 
@@ -650,7 +654,7 @@ export function sentence(e: HistoryEntry): ReactNode {
       ) : e.how === "imported" ? (
         e.importedFrom ? `Category guessed: ${e.category}, from ${e.importedFrom.label}'s “${e.importedFrom.text}”` : `Category guessed: ${e.category}, from the file's own category`
       ) : e.how === "model" && fromOrder(e.suggestedBy) ? (
-        `Category from your Amazon order: ${e.category}`
+        `Category from your ${storeName(e.suggestedBy?.retailer)} order: ${e.category}`
       ) : e.how === "model" ? (
         <>
           Category guessed by {glen(e.suggestedBy)}: {e.category}
@@ -660,7 +664,7 @@ export function sentence(e: HistoryEntry): ReactNode {
       );
     case "proposed":
       if (e.proposal === "payee_merge") return `Glen asked: same as ${e.otherPayee ?? "another payee"}?`;
-      if (fromOrder(e.origin)) return e.proposal === "split" ? `Split from your Amazon order: ${e.parts ?? "several"} categories` : "Category from your Amazon order";
+      if (fromOrder(e.origin)) return e.proposal === "split" ? `Split from your ${storeName(e.origin.retailer)} order: ${e.parts ?? "several"} categories` : `Category from your ${storeName(e.origin.retailer)} order`;
       return e.proposal === "split" ? (
         <>
           Split guessed by {glen(e.origin)}: {e.parts ?? "several"} categories
@@ -675,11 +679,11 @@ export function sentence(e: HistoryEntry): ReactNode {
     case "proposal_changed":
       return `${you} changed ${fromOrder(e.origin) ? "the order's" : "Glen's"} guess`;
     case "order_matched":
-      return `Matched to Amazon order ${e.orders.join(", ")}`;
+      return `Matched to ${storeName(e.retailer)} ${orderNames(e)}`;
     case "order_accepted":
-      return `${you} kept the match to order ${e.orders.join(", ")}`;
+      return e.byItem ? `${you} filed ${e.byItem} items from the ${orderNames(e)} one by one` : `${you} kept the match to ${orderNames(e)}`;
     case "order_dismissed":
-      return `${you} dismissed the match to order ${e.orders.join(", ")}`;
+      return `${you} dismissed the match to ${orderNames(e)}`;
     case "posted":
       return e.description ? <>Posted. The bank's description is now {mono(e.description)}</> : "Posted";
     case "bank_changed":

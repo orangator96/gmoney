@@ -154,7 +154,7 @@ export interface OrderPart {
   items: string[];
 }
 
-const ORDER_ORIGIN = { kind: "order" as const, name: "Amazon order", model: null, aiCallId: null };
+const ORDER_ORIGIN = { kind: "order" as const, name: "Store order", model: null, aiCallId: null };
 
 /**
  * A suggestion from a store order (retail-match.ts). Only core code can make one. Unlike an assistant's it may replace
@@ -162,7 +162,7 @@ const ORDER_ORIGIN = { kind: "order" as const, name: "Amazon order", model: null
  * have parts without a category, which the user fills in before accepting. One part is a category suggestion (none
  * without a category); several are a split.
  */
-export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[]): string | null {
+export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[], retailer: string): string | null {
   const db = ledger.db;
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", txId);
   if (!t || t.approved || t.category_source === "user" || t.category_source === "system" || t.transfer_peer_id || isTracking(db, t.account_id)) return null;
@@ -194,7 +194,7 @@ export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[
       updated_at: now,
     },
     "proposal.created",
-    { kind, transaction_id: t.id, ...stamp },
+    { kind, transaction_id: t.id, ...stamp, retailer },
   );
   // A split waits with no category on the row; the guess it replaces is kept in this event for a dismissal.
   const patch = categoryId ? { category_id: categoryId, category_source: "model", category_confidence: null } : { category_id: null, category_source: null, category_confidence: null };

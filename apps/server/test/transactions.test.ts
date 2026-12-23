@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, Secrets, openDb } from "@gmoney/core";
+import { Ledger, Secrets, importRetailOrders, openDb, transactionOrder } from "@gmoney/core";
 import { createApi } from "../src/app.ts";
 
 let L: Ledger;
@@ -284,6 +284,24 @@ describe("guesses after a category is picked", () => {
     });
     expect(((await r.json()) as any).results.every((x: any) => x.ok)).toBe(true);
     expect(L.getTransaction("t04")!.category_id).toBeNull();
+    await new Promise((done) => setTimeout(done, 80));
+    expect(L.getTransaction("t04")).toMatchObject({ category_id: food, category_source: "history", approved: false });
+  });
+
+  it("also after a store charge is filed item by item", async () => {
+    const api2 = createApi(L, Secrets.fromEnvOrFile(join(mkdtempSync(join(tmpdir(), "gmoney-tx-")), "secret.key")) as any, { refreshWaiting: false, reguessDelayMs: 20 }).api;
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: "c1", date: "2026-11-20", amount: -500, description: "COSTCO WHSE", pending: false }] }] });
+    const item = (name: string, total: number) => ({ name, quantity: 1, amount: total, total });
+    importRetailOrders(L, { retailer: "costco", refunds: [], orders: [{ orderRef: "W1", date: "2026-11-19", total: 500, cardTotal: 500, tax: 0, shipping: null, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [item("Oil", 200), item("Pan", 300)], raw: [] }] });
+    const row = L.listTransactions({ accountId: acct }).find((t) => t.amount === -500)!;
+    const payee = L.ensurePayee("Tea House");
+    for (const id of [row.id, "t04"]) L.db.prepare("UPDATE transactions SET payee_id = ? WHERE id = ?").run(payee, id);
+    const food = L.listCategories().find((c) => c.name === "Groceries")!.id;
+    const order = transactionOrder(L.db, row.id)!;
+    const items = order.byItem!.map((i) => ({ itemId: i.itemId, categoryId: food }));
+    const cmd = { type: "splitByItem", id: row.id, version: L.getTransaction(row.id)!.version, chargeId: order.chargeId, chargeVersion: order.version, items };
+    const r = await api2.request("/commands", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cmd) });
+    expect(r.status).toBe(200);
     await new Promise((done) => setTimeout(done, 80));
     expect(L.getTransaction("t04")).toMatchObject({ category_id: food, category_source: "history", approved: false });
   });

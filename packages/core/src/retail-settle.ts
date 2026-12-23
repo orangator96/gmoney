@@ -286,7 +286,7 @@ function unpair(ledger: Ledger, c: Row) {
   dropChargeItems(ledger, c.id);
   forget(ledger, c.id);
   if (c.order_id && c.kind === "inferred") {
-    ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed");
+    ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed", { extra: { retailer: c.retailer } });
     return;
   }
   const now = ledger.now();
@@ -295,6 +295,7 @@ function unpair(ledger: Ledger, c: Row) {
       "retail_charges",
       { id: ledger.id(), retailer: c.retailer, order_id: orderId, date: c.date, amount: c.amount, kind: "inferred", transaction_id: c.transaction_id, state: "dismissed", created_at: now, updated_at: now },
       "retail.dismissed",
+      { retailer: c.retailer },
     );
   }
   if (c.kind === "reported") ledger.updateRow("retail_charges", c.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
@@ -358,6 +359,15 @@ export function learnedCategory(db: Db, retailer: string, key: string): string |
   return (row?.category_id as string | undefined) ?? null;
 }
 
+/** The user filed the charge item by item: what each product is, taught from the items themselves. */
+export function acceptCharge(ledger: Ledger, t: Row, charge: Row, groups: { categoryId: string; items: string[] }[]) {
+  // What another accepted charge already paid can't be paid twice.
+  if (rivals(ledger.db, charge).some((r) => r.state === "accepted")) throw new ConflictError(ledger.getTransaction(t.id));
+  if (charge.amount < 0) for (const g of groups) learn(ledger, charge, g.items, g.categoryId);
+  ledger.updateRow("retail_charges", charge.id, { state: "accepted" }, "retail.accepted", { extra: { retailer: charge.retailer, by_item: groups.reduce((s, g) => s + g.items.length, 0) } });
+  for (const r of rivals(ledger.db, charge)) if (r.state === "suggested") releaseCharge(ledger, r);
+}
+
 export type RetailDecision =
   | { how: "approve" }
   | { how: "categorize"; categoryId: string | null }
@@ -398,7 +408,7 @@ export function settleRetail(ledger: Ledger, txId: string, what: RetailDecision)
         }
       }
     }
-    ledger.updateRow("retail_charges", c.id, { state: "accepted" }, "retail.accepted");
+    ledger.updateRow("retail_charges", c.id, { state: "accepted" }, "retail.accepted", { extra: { retailer: c.retailer } });
     for (const r of rivals(db, c)) if (r.state === "suggested") releaseCharge(ledger, r);
   }
 }

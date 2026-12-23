@@ -2,6 +2,7 @@ import { undoImport } from "./import-undo.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
+import { fileByItem } from "./retail-split.ts";
 import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
@@ -114,6 +115,17 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       );
       settleProposals(ledger, t.id, { how: "split", parts: cmd.splits });
       return ledger.getTransaction(t.id);
+    }
+
+    case "splitByItem": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      refuseTracking(t.account_id);
+      const parts = fileByItem(ledger, t, cmd.chargeId, cmd.chargeVersion, cmd.items);
+      // Releasing a rival match may have touched the row.
+      const { version } = tx(t.id);
+      if (parts.length === 1) return applyCommand(ledger, { type: "categorize", id: t.id, version, categoryId: parts[0].categoryId });
+      return applyCommand(ledger, { type: "split", id: t.id, version, splits: parts });
     }
 
     case "acceptSuggestion": {

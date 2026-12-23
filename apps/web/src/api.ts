@@ -210,11 +210,11 @@ export type HistoryBody =
   | { kind: "starting_balance"; amount: number }
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
-  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string } }
-  | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
+  | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string; retailer?: string } }
+  | { kind: "proposed"; proposal: string; origin: { name: string; model?: string; retailer?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
-  | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string } }
-  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; orders: string[] }
+  | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; byItem?: number }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
@@ -400,8 +400,12 @@ export interface OrderCharge {
 /** One imported order in the list (the server's `RetailOrderListing`). */
 export interface OrderListing {
   id: string;
+  retailer: string;
   orderRef: string;
-  url: string;
+  /** The store's page for it; null when there is none */
+  url: string | null;
+  /** A receipt, shown by its date */
+  receipt: boolean;
   date: string;
   total: number | null;
   status: "open" | "matched" | "ignored" | "cancelled";
@@ -418,10 +422,14 @@ export interface TransactionOrder {
   chargeId: string;
   version: number;
   state: "suggested" | "accepted";
+  /** Present when the row can be filed item by item; `amount` is each item's share of the transaction, signed */
+  byItem?: { itemId: string; name: string; quantity: number; amount: number; categoryId: string | null }[];
   orders: {
     id: string;
+    retailer: string;
     orderRef: string;
-    url: string;
+    url: string | null;
+    receipt: boolean;
     date: string;
     items: OrderItem[];
     /** `items` are the whole order's: which of them this charge paid for isn't known */
