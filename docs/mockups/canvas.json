@@ -393,6 +393,13 @@
       "w": 1298,
       "x": 69034,
       "y": 0
+    },
+    "MoveTransactions.dc.html": {
+      "h": 2120,
+      "title": "Move transactions to another account",
+      "w": 1856,
+      "x": 0,
+      "y": 4100
     }
   },
   "createdOnFiles": {
@@ -461,6 +468,7 @@
     "TransactionsRail.dc.html",
     "TransactionDetail.dc.html",
     "FindMatch.dc.html",
+    "MoveTransactions.dc.html",
     "Reconcile.dc.html",
     "TransactionsAdd.dc.html",
     "TopBar.dc.html",
