@@ -115,6 +115,15 @@ function outsideBatch(ledger: Ledger, fn: () => void) {
 }
 
 /**
+ * Takes back a row's undecided order matches, outside whatever import is running. For an import that is about to set
+ * the row's category itself: it accepts no match, which undoing it couldn't take back, and the orders are matched
+ * again from what is there.
+ */
+export function releaseSuggested(ledger: Ledger, txId: string) {
+  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state = 'suggested'", txId)) outsideBatch(ledger, () => releaseCharge(ledger, c));
+}
+
+/**
  * The transaction is going away or became a transfer: nothing may point at it. What the user decided (accepted,
  * dismissed) is released as part of the import that caused it, so undoing that import brings it back; an undecided
  * match is just made again.
