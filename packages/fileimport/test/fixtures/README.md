@@ -5,6 +5,9 @@ imports wrong is a test case waiting to be added.
 
 ## What's here now
 
+YNAB registers are written inline in `../ynab.test.ts`, in the shape the YNAB import spec assumes. `pnpm gmoney scrub` handles a
+real one; only a scrubbed copy its owner has read may become a file here.
+
 Synthetic files, written by hand to match the formats and the quirks banks are known for. The bank names are invented.
 
 | File | What it covers |

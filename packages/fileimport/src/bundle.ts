@@ -303,6 +303,9 @@ function scrubJsonText(s: Scrubber, uid: (v: string) => string, text: string): s
 /** Walk a JSON value: structure kept, values scrubbed by what their key and shape say they are. */
 function scrubJson(s: Scrubber, uid: (v: string) => string, v: unknown, key: string): unknown {
   if (Array.isArray(v)) return v.map((x) => scrubJson(s, uid, x, key));
+  // A line of YNAB's register, kept on the record under the file's own headers: scrubbed as the file would be.
+  if (v && typeof v === "object" && "Outflow" in v && "Inflow" in v)
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === "string" ? s.ynabCell(k, x) : null]));
   // A provider's sealed API key must never travel, wherever it shows up.
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "api_key_enc").map(([k, x]) => [k, scrubJson(s, uid, x, k)]));
   if (SAFE_KEYS.has(key)) return v;
@@ -356,7 +359,7 @@ function fixSplits(db: InstanceType<typeof import("node:sqlite").DatabaseSync>) 
 
 /** Fingerprints are hashes of the real row; recompute them from the scrubbed one so they give nothing away. */
 function refingerprint(db: InstanceType<typeof import("node:sqlite").DatabaseSync>) {
-  const recs = db.prepare("SELECT id, account_id, date, amount, description, pending FROM imported_records ORDER BY first_seen_at, rowid").all() as Row[];
+  const recs = db.prepare("SELECT id, source, fingerprint, account_id, date, amount, description, pending FROM imported_records ORDER BY first_seen_at, rowid").all() as Row[];
   const occ = new Map<string, number>();
   const update = db.prepare("UPDATE imported_records SET fingerprint = ? WHERE id = ?");
   for (const r of recs) {
@@ -364,7 +367,9 @@ function refingerprint(db: InstanceType<typeof import("node:sqlite").DatabaseSyn
     const probe = fingerprintFor(r.account_id, row, 0);
     const n = (occ.get(probe) ?? 0) + 1;
     occ.set(probe, n);
-    update.run(fingerprintFor(r.account_id, row, n), r.id);
+    // Another app's records carry its name in front, which is how they never equal a bank's.
+    const prefix = String(r.source).startsWith("history:") ? String(r.fingerprint).slice(0, String(r.fingerprint).indexOf(":") + 1) : "";
+    update.run(prefix + fingerprintFor(r.account_id, row, n), r.id);
   }
 }
 

@@ -17,6 +17,6 @@ Spec: [spec.md](spec.md). Two pull requests, in this order. The first needs an O
 ## 2. Screen (after the mockup is approved)
 
 - [x] `api.ts`: the new history values and their wording in `TransactionDetail.tsx` (done with the core, which the types require)
-- [ ] The three places that rename (`Row.tsx`, and the payee field and "Use the bank's description as payee" in `TransactionDetail.tsx`) share the toast wording, from `followed` and `split` (`api.ts`)
-- [ ] Criterion 13, and a web test for the wording
-- [ ] `README.md` (renaming a payee, and the known limits); `docs/mockups/README.md` (built); tick the item in `BACKLOG.md`
+- [x] The three places that rename (`Row.tsx`, and the payee field and "Use the bank's description as payee" in `TransactionDetail.tsx`) share the toast wording, from `followed` and `split` (`api.ts`)
+- [x] Criterion 13, and a web test for the wording
+- [x] `README.md` (renaming a payee, and the known limits); `docs/mockups/README.md` (built); tick the item in `BACKLOG.md`

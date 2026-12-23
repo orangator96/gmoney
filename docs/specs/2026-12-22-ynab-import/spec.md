@@ -25,8 +25,9 @@ the register is read. They are CSV, or TSV for a currency with a decimal comma. 
 ```
 
 YNAB documents neither the columns nor what a row looks like. They come from the published parser `parse-ynab-export` and its samples
-(2019 to 2022) and from a current converter's notes. **So these are assumptions until a real export has been read**, and the parser must
-report a file that breaks one, never guess:
+(2019 to 2022) and from a current converter's notes. The parser must
+report a file that breaks one, never guess. A real export read on December 23, 2026 (comma separated, month first) bore them all out,
+except that it had no hidden categories and no transfer inside a split, so those two are still assumptions:
 
 | Assumed | If it doesn't hold |
 | --- | --- |
@@ -36,7 +37,7 @@ report a file that breaks one, never guess:
 | The opening balance has the payee `Starting Balance` | No opening balance is set |
 | Hidden categories sit in the group `Hidden Categories` | They come in as ordinary categories |
 
-Dates follow the plan's setting and amounts carry its currency symbol. `dateFormatsFor`, `parseAmount` and `detectDecimal` already read
+Dates follow the plan's setting and amounts carry its currency symbol. `dateFormatsFor`, `parseAmount` and `ynabDecimal` (`detectDecimal` with the currency sign taken off first) already read
 both. The amount is inflow minus outflow. Years of dates leave one format; if two still fit, the preview asks.
 
 ## Decisions
@@ -251,15 +252,18 @@ interface YnabPreview {
 - **Categories:** only those that rows use. An earlier answer first (`import_category_maps`, key `ynab`); then the same group and name; then one category with
   that name, ignoring case; else a new one under its group, which is made too if needed. `Inflow: Ready to Assign` and the older `Inflow: To be Budgeted` are
   the category with the role. `Hidden Categories` become hidden, top-level categories. Names over `MAX_NAME` are cut; one that then equals a sibling uses that sibling.
-- **Commit:** `createAccount` (then `updateAccount` for closed), `createCategory`, `setImportCategories` (key and label `ynab` / "YNAB", mode `map`), then
+- **Commit** (not wrapped in one transaction, or the history batch couldn't be undone): `createAccount` (then `updateAccount` for closed), `createCategory`, `setImportCategories` (key and label `ynab` / "YNAB", mode `map`), then
   `importHistory`. It returns `{ fileName, results: [], history: { batchId, added, matched, known, changed, leftOut, unpairedTransfers } }`, from which the web writes its notice. No `import_profiles` row, or the app would remind them to download from YNAB again.
 - **Debug bundle and scrubbing:** `raw`'s new shape and the new event keys need rules. `gmoney scrub` must give an account the same made-up name in the Account column and
   after `Transfer : `, and keep `Split (1/2)`, `Starting Balance` and the Inflow categories readable.
 
+Built a little past this: the core gained `listAccounts({ closed: true })`, `importCategoryMap` and the `MAX_NAME` export, so the
+service reads nothing with SQL of its own. `gmoney import` on a register prints nothing to import and points to the app.
+
 ## Server and web
 
 The routes don't change; the commit's answer gains `history`. `apps/web/src/YnabImport.tsx` is the dialog on the board, opened by `App.tsx` when a preview has `ynab`. It uses the
-components in `src/ui` (`docs/agents/ui.md`) and the category picker the import dialog already has, plus "No category".
+components in `src/ui` (`docs/agents/ui.md`) and the category picker the import dialog already has, whose empty choice reads "Uncategorized".
 
 - **Loading:** changing an account or type asks for a new preview; the numbers stay, dimmed, until it arrives. **Error:** in words above the buttons, with everything
   chosen still there. **Importing:** both buttons off, and the spinner line the file import has.
