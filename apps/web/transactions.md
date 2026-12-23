@@ -24,7 +24,8 @@
   choosing "Uncategorized", there or for many rows, never approves. Picking the first option by default once approved rows
   people only tabbed past.
 - In the category picker Tab completes the highlighted category's path, so a subcategory's name can be typed straight after it, and
-  a second Tab picks and moves to the next row. Enter stays the one-key pick.
+  a second Tab picks and moves to the next row. Enter stays the one-key pick. On a touch screen, the + on a category that
+  can hold one does what the first Tab does.
 - A suggestion from a store order has its own box mark. A split with a part that has no category has a plain box, names
   that part first, and approving opens the editor. The editor keeps each part's item names as its memo.
 - The details panel fetches again when a row's `store_order` changes: taking an order off may leave the row's version alone.

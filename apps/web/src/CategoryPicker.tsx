@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { categoryLabel as pathOf, shortCategoryLabel, type Category } from "./api.ts";
 import { Icon } from "./Icons.tsx";
-import { checkNewCategory, parseNewCategory, splitPath, underOptions, type NewCategory } from "./categoryPaths.ts";
+import { checkNewCategory, parentChoices, parseNewCategory, splitPath, underOptions, type NewCategory } from "./categoryPaths.ts";
 
 export type PickOpts = { approve: boolean; next?: boolean };
-type PickerOption = { id: string | null; label: string; full: string; accountId?: string };
+type PickerOption = { id: string | null; label: string; full: string; accountId?: string; /** A new category can go inside it. */ holds?: boolean };
 /** The accounts a row can be a transfer with, its direction, and what picking one does. */
 export type TransferChoice = { accounts: { id: string; name: string }[]; outflow: boolean; onPick: (accountId: string, opts: PickOpts) => void };
 
@@ -103,12 +103,14 @@ export function CategoryPicker(p: {
   const [step, setStep] = useState<{ name: string; parentId: string | null; newParent?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const options = useMemo(() => {
+    const parents = new Set(parentChoices(p.categories).map((c) => c.id));
     // A typed path separator isn't part of any word.
     const words = query.replace(/[›>]/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
     const all: PickerOption[] = [
       { id: null, label: "Uncategorized", full: "Uncategorized" },
-      ...p.categories.filter((c) => c.visible).map((c) => ({ id: c.id as string | null, label: shortCategoryLabel(c), full: pathOf(c) })),
+      ...p.categories.filter((c) => c.visible).map((c) => ({ id: c.id as string | null, label: shortCategoryLabel(c), full: pathOf(c), holds: parents.has(c.id) })),
       ...(p.transfer?.accounts ?? []).map((a) => {
         const label = `Transfer ${p.transfer!.outflow ? "to" : "from"} ${a.name}`;
         return { id: `transfer:${a.id}`, accountId: a.id, label, full: label };
@@ -172,6 +174,7 @@ export function CategoryPicker(p: {
   return (
     <div className="picker" ref={box} onClick={(e) => e.stopPropagation()}>
       <input
+        ref={input}
         autoFocus
         aria-label="Category"
         placeholder="Type to find a category"
@@ -202,6 +205,24 @@ export function CategoryPicker(p: {
               choose(i, { approve: true });
             }}>
               {o.label}
+              {/* A finger has no Tab: this writes the path into the box, ready for the subcategory's name. */}
+              {o.holds && (
+                <button
+                  type="button"
+                  className="picker-sub"
+                  aria-label={`New category inside ${o.full}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={() => {
+                    setQuery(`${o.full} › `);
+                    input.current?.focus();
+                  }}
+                >
+                  <Icon name="add" size={16} />
+                </button>
+              )}
             </li>
           </Fragment>
         ))}

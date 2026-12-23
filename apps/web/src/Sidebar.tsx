@@ -9,13 +9,14 @@ import { Button } from "./ui/button.tsx";
 import { cn } from "./ui/cn.ts";
 import { linkProps, type Route } from "./route.ts";
 
-export type Place = "today" | "transactions" | "reports" | "settings" | { account: string };
+export type Place = "today" | "transactions" | "reports" | "orders" | "settings" | { account: string };
 
 /** The page a sidebar place opens. */
 export const placeRoute = (place: Place, report: ReportSettings = {}): Route =>
   place === "today" ? { kind: "today" }
   : place === "settings" ? { kind: "settings", section: "banks" }
   : place === "reports" ? { kind: "report", settings: report }
+  : place === "orders" ? { kind: "orders", tab: "all" }
   : place === "transactions" ? { kind: "transactions", tab: "review" }
   : { kind: "transactions", accountId: place.account, tab: "all" };
 
@@ -32,7 +33,7 @@ const loadRail = () => {
 
 /**
  * The app's sidebar, as in docs/mockups (Main and TransactionsRail): the main places at the top, accounts grouped
- * into on budget and tracking only, and Import a file and Settings at the bottom. It collapses to a rail of icons.
+ * into on budget and tracking only, and Import a file, Store orders and Settings at the bottom. It collapses to a rail of icons.
  * Budget joins the top list when it's built. The rail leaves out the live-updates dot. The household
  * switcher lives in the top bar (TopBar.tsx), and on a phone at the end of this list, which is then the menu.
  */
@@ -72,6 +73,7 @@ export function Sidebar(p: {
   const bottom = (
     <>
       {canEdit && <NavItem rail={rail} icon="import" label="Import a file" title="Import a file (or drop one anywhere, or paste a table copied from a bank site)" onClick={p.pickFile} />}
+      <NavItem rail={rail} icon="orders" label="Store orders" current={is("orders")} {...link("orders")} />
       <NavItem rail={rail} icon="settings" label="Settings" current={is("settings")} {...link("settings")} />
     </>
   );

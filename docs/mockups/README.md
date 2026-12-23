@@ -15,6 +15,7 @@ canvas without changing the files here.
 | `TransactionsNewAdd.dc.html`, `TransactionsNewAddDark.dc.html` | The same screen's review tab at full width: the add row, a question under its row, and the bar for selected rows |
 | `TransactionsNewPhone.dc.html` | The list, details and adding on a phone, light and dark |
 | `GuessCompare.dc.html` | **Built** (`docs/specs/2026-12-22-compare-guessers/`). "Compare guesses" in the details panel: what each way of guessing picks for this row and which one was used, closed and open. Its Ask button waits until Glen can guess categories |
+| `GuessModel.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-model-category-guesses/`). Settings, AI: category guesses from a model, following Ask Glen's model or its own; testing and comparing models; Ask in Compare guesses; the phone. The scores are made up |
 | `PayeeQuestion.dc.html` | **Built** (`docs/specs/2026-12-22-payee-learning/`). Renaming one of several rows that share a bank description: the toast's words, on a phone too, what changing one back does, and how later rows arrive |
 | `TransactionsRail.dc.html` | *Replaced by `TransactionsNew`.* The same with the sidebar collapsed to icons |
 | `TransactionsAdd.dc.html` | *Replaced by `TransactionsNew`.* Adding a transaction as a row in the table, editing a hand-entered row, and the cleared column |
@@ -28,7 +29,7 @@ canvas without changing the files here.
 | `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
 | `AmazonDetails.dc.html` | **Built**, with "Not this order" under it. The Order section in the details panel |
 | `AmazonPhone.dc.html` | **Built.** The same three on a phone |
-| `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | Built. The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
+| `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | Built. The list of imported orders in comfortable and compact rows, how to reach it, and the phone. Since changed: Store orders is also in the sidebar and the phone's menu, so its phone bar has the menu button, not Back |
 | `AmazonPaste.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-paste-store-orders/`). Pasting Amazon's pages: the import dialog, the preview, adding prices to an order, a charge for part of an order |
 | `CostcoReceipts.dc.html` | **Built** (`docs/specs/2026-12-23-costco-receipts/`). A pasted Costco receipt, choosing categories item by item, and the list of orders with two stores |
 | `Payees.dc.html`, `PayeesMerge.dc.html`, `PayeesPhone.dc.html` | **Built** (`docs/specs/2026-12-23-payees/`). Settings, Payees: the list with details beside it, merging, look-alikes, renaming to a name that exists, and the phone |
@@ -51,7 +52,7 @@ canvas without changing the files here.
 | `SettingsBanks.dc.html`, `SettingsSections.dc.html`, `SettingsPhone.dc.html` | **Built** (`docs/specs/2026-12-23-settings-look/`). Settings in the new look: Banks and files with the imports table, the other sections, and the phone. They replace the look of the older Settings boards below, which still say how each section behaves |
 | `ApiTokens.dc.html` | Settings, API tokens: the list, making a token (access, households, expiry) and the copy-it-now dialog |
 | `Categories.dc.html` | Settings, Categories: the category tree, any depth, rename, hide, move and delete with a merge |
-| `AISettings.dc.html` | Settings, AI: connect a model (on your network or cloud), this computer and a local model download, a switch per feature with what it shares, the cloud consent dialog, the call log |
+| `AISettings.dc.html` | Settings, AI: connect a model (on your network or cloud), this computer and a local model download, a switch per feature with what it shares, the cloud consent dialog, the call log. Since changed: the built-in guessers are always on and have no switches |
 | `AskGlen.dc.html` | Ask Glen: the right-hand panel opened from the top bar (welcome, an answer with a table, cited transactions and what Glen looked at, thinking, no model connected, a Not recommended model) |
 | `Budget.dc.html` | The envelope budget, with the budget style shown and changed in Settings |
 | `Phone.dc.html` | The phone layout. *Its transaction list is replaced by `TransactionsNewPhone`.* |

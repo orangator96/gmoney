@@ -227,6 +227,7 @@ kbd { display: inline-block; font-family: inherit; font-size: 11px; line-height:
 .picker input { width: 100%; }
 .picker ul { list-style: none; margin: 6px 0; padding: 0; max-height: 260px; overflow: auto; }
 .picker li { padding: 5px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.picker-sub { display: none; }
 .picker li.hi { background: var(--accent-soft); color: var(--accent); }
 .picker li.current { font-weight: 600; }
 .picker li.none { color: var(--muted); cursor: default; }
@@ -505,6 +506,7 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .ask-examples button { text-align: left; }
 .ask-me { align-self: flex-end; max-width: 85%; background: var(--accent); color: #fff; border-radius: 12px 12px 2px 12px; padding: 8px 12px; overflow-wrap: anywhere; }
 .ask-glen { align-self: flex-start; max-width: 96%; background: var(--hover); border-radius: 12px 12px 12px 2px; padding: 10px 12px; overflow-wrap: anywhere; }
+.ask-glen a.ask-place { color: var(--accent); text-decoration: underline; }
 .ask-glen p { margin: 0 0 8px; }
 .ask-glen ul, .ask-glen ol { margin: 0 0 8px; padding-left: 20px; }
 .ask-table-wrap { overflow-x: auto; margin-bottom: 8px; }
@@ -725,6 +727,8 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
   .user-menu .menu button, .topbar-pill, .ask-head button { min-height: 44px; }
   .auth-card summary { padding-block: 12px; }
   .picker li:not(.group):not(.none), .cat-options li:not(.none) { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
+  .picker li:has(> .picker-sub) { display: flex; align-items: center; gap: 8px; padding-block: 0; }
+  .picker .picker-sub { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -8px 0 auto; padding: 0; border: 0; background: transparent; color: var(--accent); }
   .popover .pop-actions button, .popover .presets button, .popover .option, .popover .radio, .filter-chips button,
   .rule-idea button, .ask-foot button, .split button, .split button:not(.link), .split input { min-height: 44px; }
   /* The two that are only an × are as wide as they are tall, with the glyph in the middle. */

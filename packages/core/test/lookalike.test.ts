@@ -59,10 +59,10 @@ describe("detection on import", () => {
     expect(p.transactionId).toBeTruthy();
   });
 
-  it("asks nothing while switched off in Settings → AI", () => {
+  it("asks even where an older version's switch was left off", () => {
     run({ type: "setAiSetting", key: "lookalike_payees", value: "off" });
     sync(tx("SHELL OIL 57444 SAN JOSE CA"));
-    expect(open()).toEqual([]);
+    expect(open()).toHaveLength(1);
   });
 
   it("asks once: the same description again creates no payee and no question", () => {

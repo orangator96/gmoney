@@ -137,4 +137,6 @@ Transactions add row, add form, filter popovers and picker still take their look
   server refuses the rest.
 - A restored household's sequence numbers start over, so `subscribe` reloads on a `restored` event, or when a new
   connection starts below what the tab has drawn. Don't go back to ignoring every lower number.
+- A bold screen name in Ask Glen's answer is a link (`askPlaces.ts`). Addresses come from that table only, never from the
+  model's text. A new page that help topics name goes in it.
 - Ask Glen's conversation is kept per tab in `sessionStorage` (`askConversation.ts`).

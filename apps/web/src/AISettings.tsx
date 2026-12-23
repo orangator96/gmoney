@@ -45,21 +45,6 @@ const isOllama = (p: AiProvider) => p.adapter === "openai" && /:11434\b/.test(p.
 /** Ollama's implied `:latest` tag counts as the same model. */
 /** Cost of a hundred test questions: unknown for a cloud model without prices, free for one on your own computer or network. */
 const costLabel = (cost: number | null | undefined, location: string | null | undefined) => (cost != null ? `$${cost.toFixed(2)}` : location === "cloud" ? "–" : "free");
-/** Guessers built into gmoney (packages/core/src/local-ai.ts): no model, on unless switched off. */
-const LOCAL_FEATURES: { key: "similar_guess" | "lookalike_payees"; name: string; purpose: string; off: string }[] = [
-  {
-    key: "similar_guess",
-    name: "Category guesses from rows you approved",
-    purpose: "Glen's ✦ guesses in To review, from transactions like this one you already approved. It starts once about 30 rows are approved.",
-    off: "Switched off: rows waiting for review lost these guesses, and new ones won't get them.",
-  },
-  {
-    key: "lookalike_payees",
-    name: "Same payee? suggestions",
-    purpose: "Asks \"Same as X?\" in To review when an import brings a payee that looks like one you already have.",
-    off: "Switched off: new imports won't ask. Any already showing stay until you answer them.",
-  },
-];
 const sameModel = (a: string, b: string) => (a.includes(":") ? a : `${a}:latest`) === (b.includes(":") ? b : `${b}:latest`);
 const duration = (ms: number) => {
   const s = Math.max(1, Math.round(ms / 1000));
@@ -184,7 +169,7 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
   useEffect(() => {
     if (evalTick) load();
   }, [evalTick, load]);
-  if (!ai) return null;
+  if (!ai) return <p className="tw:m-0 tw:text-muted-foreground" role="status">Loading…</p>;
   const apply = (s: AiState) => setAi({ providers: s.providers, features: s.features, neverSent: s.neverSent, settings: s.settings, serverOwner: s.serverOwner });
   const runEval: RunEval = async (feature, providerId, model) => {
     if (evalRun) return;
@@ -833,25 +818,6 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
               {preview[f.id] && <div className="ai-mono">{preview[f.id]}</div>}
             </details>
           </div>
-        );
-      })}
-      {LOCAL_FEATURES.map((l) => {
-        const on = ai.settings[l.key] !== "off";
-        return (
-          <Row key={l.key} className="tw:flex-nowrap">
-            <RowName name={<span title={l.purpose}>{l.name}</span>} sub={on ? "Built in" : `Built in · ${l.off}`} />
-            <Toggle
-              on={on}
-              label={`${l.name} on or off`}
-              onChange={async (v) => {
-                try {
-                  apply(await api.setLocalAi(l.key, v));
-                } catch (e) {
-                  notify((e as Error).message, "trouble");
-                }
-              }}
-            />
-          </Row>
         );
       })}
       <Row className="tw:text-xs tw:text-muted-foreground">Watching for subscriptions and odd charges, and category guesses from a model, come in later updates.</Row>

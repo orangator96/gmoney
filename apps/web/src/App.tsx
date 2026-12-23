@@ -738,7 +738,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     navigate({ kind: "transactions", tab: "all" });
   };
 
-  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "transactions" : view.kind === "report" ? "reports" : view.accountId ? { account: view.accountId } : "transactions";
+  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.accountId ? { account: view.accountId } : "transactions";
   const openSignIn = () => {
     setMenuOpen(false);
     navigate({ kind: "settings", section: "access" });
@@ -812,7 +812,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
       {phone ? (
         <PhoneBar
           title={barName}
-          back={view.kind === "orders" ? () => navigate({ kind: "transactions", tab: "review" }) : undefined}
           open={menuOpen}
           setOpen={setMenuOpen}
           undo={bar.undo}

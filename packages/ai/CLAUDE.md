@@ -17,6 +17,8 @@ limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Te
   undeclared data is included, and it scrubs text before it leaves.
 - AI is optional and off by default, and only ever suggests. Sums come from tools, never from the model.
 - Whether a provider is on the network or in the cloud is decided from its address on every save and call.
+- Loading Settings → AI never waits long on the network: `detectOllama` asks every candidate at once, and the `/api/ai`
+  route gives a slow name lookup 300 ms before it answers with the stored location.
 - Providers belong to a person and live in `users.db`, usable in a household when shared or when the owner is a member. AI settings
   change only through the server's `/api/ai` routes, never `/api/commands`.
 - Ask Glen reads through `callTool` like any assistant. Asked for bulk changes it uses `propose_changes`: the user gets a preview and applies

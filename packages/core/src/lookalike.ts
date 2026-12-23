@@ -3,7 +3,6 @@ import { q, type Db } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { CITY_STARTS, US_STATES, descriptionKey } from "./payee.ts";
 import { CommandError, PROPOSAL_LIMITS } from "./types.ts";
-import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 
 /**
  * Look-alike payees (docs/specs/2026-12-17-payee-merge): when an import creates a payee that looks like one the user
@@ -211,7 +210,6 @@ function charCounts(key: string): Uint8Array {
  * `fuzzy` the number of words (a typo can be in the first one).
  */
 export function listLookalikes(db: Db): LookalikePair[] {
-  if (!localAiOn(db, LOCAL_AI.lookalike)) return [];
   const apart = new Set(
     q.all(db, "SELECT dedupe_key FROM proposals WHERE kind = 'payee_merge' AND status = 'dismissed' AND dedupe_key IS NOT NULL").map((r) => r.dedupe_key as string),
   );
@@ -315,7 +313,6 @@ export function keepPayeesApart(ledger: Ledger, cmd: { id: string; otherId: stri
 /** Writes one `payee_merge` proposal for the new payee's best look-alike. Returns its id, or null when none. */
 export function proposeLookalike(ledger: Ledger, payeeId: string, txId: string, skip?: ReadonlySet<string>): string | null {
   const db = ledger.db;
-  if (!localAiOn(db, LOCAL_AI.lookalike)) return null;
   if ((q.get(db, "SELECT COUNT(*) AS n FROM proposals WHERE status = 'open'")!.n as number) >= PROPOSAL_LIMITS.openPerHousehold) return null;
   const hit = findLookalike(db, payeeId, skip);
   if (!hit) return null;

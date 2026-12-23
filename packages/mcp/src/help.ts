@@ -80,7 +80,7 @@ export const HELP_TOPICS = {
   categories: {
     title: "Categories",
     text: [
-      "Set a row's category by clicking it, or press C, then type to filter. A new name can be created right there.",
+      "Set a row's category by clicking it, or press C, then type to filter. A new name can be created right there. For a subcategory, press Tab on its parent (on a phone, the + beside it), then type the name.",
       "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
     ],
   },
@@ -117,7 +117,7 @@ export const HELP_TOPICS = {
   "export-and-backups": {
     title: "Download (export) your data, back up and restore",
     text: [
-      "To export: **Settings** → **Backups and data**, then **Download** next to **gmoney file** (everything except bank links; owners only), **CSV** (transactions, all accounts or one) or **JSON**. On **Transactions**, the download button above the list (not on a phone) saves just the rows shown as CSV.",
+      "To export: **Settings** → **Backups and data**, then **Download** next to **gmoney file** (everything except bank links; owners only), **CSV** (transactions, all accounts or the ones you pick) or **JSON**. On **Transactions**, the download button above the list (not on a phone) saves just the rows shown as CSV.",
       "Backups are made every day and kept on the server. In the same section, whoever runs the server can change how often and press **Back up now**, and a household owner can **Restore** that household from one.",
     ],
   },
@@ -140,7 +140,7 @@ export const HELP_TOPICS = {
     title: "Amazon, Costco and Sam's Club orders",
     text: [
       "Request your data from Amazon, then drop the zip Amazon sends (or the two CSVs from the Order History Reporter extension) into gmoney, or use **Import a file**. Charges that match an order show what you bought and a suggested split by category. Nothing is filed until you approve; **Not this order** in the details removes a wrong match.",
-      "Imported orders are listed on **Store orders**, with a **No match** tab for ones no charge matched. Open it with **All orders** in a matched transaction's details, or from the import preview.",
+      "Imported orders are listed on **Store orders**, in the sidebar (in the menu on a phone), with a **No match** tab for ones no charge matched.",
       "To get recent orders in without waiting for Amazon, copy a whole page at Amazon and paste it into gmoney on a computer: the Orders page, one order's page, or Transactions (Payments, then Transactions). **Import** on Store orders has links to them. The Orders page gives items and what your card paid, an order's page adds prices, and Transactions adds each charge and refund.",
       "**Needs prices** on Store orders lists the orders a price would help split: open one, copy its page and paste it.",
       "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. It's imported at once, with **Undo**. A copy that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",

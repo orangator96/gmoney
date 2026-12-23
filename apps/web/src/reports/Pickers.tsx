@@ -167,7 +167,18 @@ function Check(p: { label: string; checked: boolean; some?: boolean; heading?: b
   );
 }
 
-export function AccountsPicker(p: { value: ReportAccounts; label: ReactNode; accounts: Account[]; closedAccounts: ClosedAccount[]; onChange: (v: ReportAccounts) => void; className?: string }) {
+export function AccountsPicker(p: {
+  value: ReportAccounts;
+  label: ReactNode;
+  accounts: Account[];
+  closedAccounts: ClosedAccount[];
+  /** `ids`: the accounts that were ticked, whichever way the choice is named. */
+  onChange: (v: ReportAccounts, ids: string[]) => void;
+  /** What applying with nothing ticked means; the reports' default otherwise. */
+  empty?: ReportAccounts;
+  align?: "left" | "right";
+  className?: string;
+}) {
   const [draft, setDraft] = useState<ReportAccounts>(p.value);
   // Whether a closed account is on budget isn't in the app's state, so it's asked for when the list opens.
   const [closed, setClosed] = useState<Pickable[]>([]);
@@ -190,7 +201,7 @@ export function AccountsPicker(p: { value: ReportAccounts; label: ReactNode; acc
     ...(closed.length ? [{ id: "closed", label: "Closed", list: closed }] : []),
   ];
   return (
-    <Picker title="Accounts" icon="credit" label={p.label} className={p.className} onOpen={start} apply={{ run: () => p.onChange(Array.isArray(draft) && !draft.length ? "on-budget" : draft), can: true }}>
+    <Picker title="Accounts" icon="credit" label={p.label} align={p.align} className={p.className} onOpen={start} apply={{ run: () => p.onChange(Array.isArray(draft) && !draft.length ? (p.empty ?? "on-budget") : draft, [...ticked]), can: true }}>
       {() => (
         <>
           <div className="tw:flex tw:gap-2" role="group" aria-label="Sets of accounts">
