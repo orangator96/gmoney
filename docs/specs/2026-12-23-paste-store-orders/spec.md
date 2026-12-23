@@ -1,7 +1,7 @@
 # Paste store orders: copy Amazon's pages into gmoney by hand
 
 Adds to `docs/specs/2026-12-16-retail-orders`; build it after that spec's screens are merged. What each page holds was
-checked against one real copy of it (not stored). Mockup: `docs/mockups/AmazonPaste.dc.html`.
+checked against one real copy of it (not stored). Mockup: `docs/mockups/AmazonPaste.dc.html`, approved December 22, 2026.
 
 ## Goal
 
