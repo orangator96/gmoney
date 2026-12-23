@@ -34,6 +34,9 @@ Known gaps:
   account).
 - A suggestion for one item with no category yet has no proposal, so it can only be taken off from the details panel
   ("Not this order").
+- Approve an order, take it off, let another charge of the same amount get it suggested, then undo the removal: the
+  order is accepted on the first row and still suggested on the second until the next import. Approving the second
+  releases the suggestion, so nothing is paid twice.
 
 ## Server
 - [x] "Recent imports", in the web and the CLI, describes an order import (its summary isn't a bank import's).

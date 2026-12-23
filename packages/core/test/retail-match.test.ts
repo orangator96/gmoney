@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importRetailOrders, Ledger, matchRetail, openDb, learnedCategory, orderMatched, q, type RetailItem, type RetailOrder } from "../src/index.ts";
+import { importRetailOrders, Ledger, listRetailOrders, matchRetail, openDb, learnedCategory, orderMatched, q, type RetailItem, type RetailOrder } from "../src/index.ts";
 
 const item = (name: string, amount: number, over: Partial<RetailItem> = {}): RetailItem => ({ name, quantity: 1, amount, total: null, ...over });
 const order = (orderRef: string, total: number, items: RetailItem[], over: Partial<RetailOrder> = {}): RetailOrder => ({
@@ -607,6 +607,17 @@ describe("one charge, one order", () => {
     expect(paid(l, second)).toEqual(["Lamp"]);
   });
 
+  it("does the same when the suggestion is dismissed as a proposal", () => {
+    const { l, bank, orders, category } = setup();
+    teach(l, "B1", category("Home"));
+    const first = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000, { productRef: "B1" })])]);
+    // A second look-alike charge would make the match ambiguous at the next run, so it arrives without one.
+    q.run(l.db, "INSERT INTO transactions (id, account_id, date, amount, bank_description, pending, approved, created_at, updated_at) SELECT 'second', account_id, date, amount, bank_description, 0, 0, created_at, updated_at FROM transactions WHERE id = ?", first);
+    l.execute({ type: "dismissProposals", ids: [proposal(l, first)!.id] });
+    expect(paid(l, "second")).toEqual(["Lamp"]);
+  });
+
   it("suggests neither when Undo brings a dismissed suggestion back beside another", () => {
     const { l, bank, orders } = setup();
     const id = bank(-2000);
@@ -658,5 +669,16 @@ describe("one charge, one order", () => {
     l.execute({ type: "split", id, version: tx(l, id).version, splits: [{ categoryId: home, amount: -2000, memo: "Lamp" }, { categoryId: pets, amount: -1000, memo: "Treats" }] });
     dismiss(l, id);
     expect(tx(l, id).splits.map((s) => [s.category_id, s.amount, s.memo])).toEqual([[home, -2000, "Lamp"], [pets, -1000, "Treats"]]);
+  });
+});
+
+describe("the list of orders", () => {
+  it("says a gift card amount is unknown only for an order whose total is known", () => {
+    const { l, orders } = setup();
+    orders([
+      order("112-1", 2000, [item("Lamp", 2000)], { giftCard: null }),
+      order("112-2", 500, [item("Pen", 500)], { total: null, giftCard: null }),
+    ]);
+    expect(listRetailOrders(l.db).map((o) => [o.orderRef, o.reason])).toEqual([["112-2", null], ["112-1", "gift_card_unknown"]]);
   });
 });
