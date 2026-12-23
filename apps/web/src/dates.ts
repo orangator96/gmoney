@@ -3,7 +3,7 @@ export function localToday(now: Date = new Date()): string {
   return ymd(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-export type DatePreset = "this-month" | "last-month" | "last-90" | "this-year";
+export type DatePreset = "this-month" | "last-month" | "last-90" | "year-to-date" | "this-year";
 
 function ymd(y: number, m0: number, d: number): string {
   const dt = new Date(Date.UTC(y, m0, d));
@@ -23,6 +23,8 @@ export function presetRange(preset: DatePreset, today: string): { dateFrom?: str
       const d = Number(today.slice(8, 10));
       return { dateFrom: ymd(y, m0, d - 89) };
     }
+    case "year-to-date":
+      return { dateFrom: `${y}-01-01`, dateTo: today };
     case "this-year":
       return { dateFrom: `${y}-01-01`, dateTo: `${y}-12-31` };
   }

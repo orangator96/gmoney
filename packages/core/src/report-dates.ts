@@ -3,7 +3,7 @@
  * owner of this arithmetic (docs/specs/2026-12-23-reports); screens send names and get days back. Days are YYYY-MM-DD.
  */
 
-export const DATE_PRESETS = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "this-year", "last-year", "all-time"] as const;
+export const DATE_PRESETS = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"] as const;
 export type DatePresetId = (typeof DATE_PRESETS)[number];
 
 export interface DayRange {
@@ -54,6 +54,8 @@ export function presetRange(preset: DatePresetId, today: string, first: string |
       return months(6);
     case "last-12-months":
       return months(12);
+    case "year-to-date":
+      return { from: `${year}-01-01`, to: today };
     case "this-year":
       return { from: `${year}-01-01`, to: `${year}-12-31` };
     case "last-year":
@@ -65,10 +67,15 @@ export function presetRange(preset: DatePresetId, today: string, first: string |
 
 /**
  * The period before a range, which the running total is compared with: the same number of months for a preset, of days
- * for days picked by hand, and none for all time.
+ * for days picked by hand, and none for all time. Year to date is compared with the same days of last year.
  */
 export function periodBefore(dates: DatePresetId | DayRange, range: DayRange): DayRange | null {
   if (dates === "all-time") return null;
+  if (dates === "year-to-date") {
+    // February 29 has no day last year, so it stops on the 28th.
+    const same = monthStart(range.to, -12).slice(0, 8) + range.to.slice(8);
+    return { from: monthStart(range.from, -12), to: range.to.endsWith("-02-29") ? monthEnd(range.to, -12) : same };
+  }
   const to = addDays(range.from, -1);
   return { from: typeof dates === "string" ? monthStart(range.from, -monthsTouched(range)) : addDays(range.from, -daysIn(range)), to };
 }

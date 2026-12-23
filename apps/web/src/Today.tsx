@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { UserContext } from "./auth.ts";
 import { api, money, type Account, type InvestmentNews, type State } from "./api.ts";
 import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
@@ -16,7 +16,7 @@ import { cn } from "./ui/cn.ts";
  * total doesn't agree with the bank, and how fresh each bank connection and file is. The mockup's budget and
  * "coming up" cards wait for the budget engine, and "Ask about your money" for the AI features.
  */
-export function Today(p: { state: State; news: InvestmentNews[]; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; openBackups: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean }) {
+export function Today(p: { state: State; news: InvestmentNews[]; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; openBackups: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean; /** The reports pinned here. */ tiles?: ReactNode }) {
   const { state } = p;
   const now = new Date();
   const failed = state.sources.filter((s) => s.last_error);
@@ -42,6 +42,8 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
         <ReviewCard counts={state.reviewCounts} onReview={p.review} />
         <MatchCard accounts={state.accounts} openAccount={p.openAccount} />
       </section>
+
+      {p.tiles}
 
       <InvestmentNewsCard news={p.news} openAccount={p.openAccount} />
 

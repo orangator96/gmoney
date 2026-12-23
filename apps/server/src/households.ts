@@ -88,6 +88,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
           return (who && users.byId(who)?.name) || "Someone";
         },
         visit: (userId) => users.recordVisit(userId, id),
+        reportSettings: { householdId: id, get: (userId) => users.reportSettings(userId, id), save: (userId, patch) => users.saveReportSettings(userId, id, patch) },
         ai: {
           providers, householdId: id, serverOwnerId: () => users.owner()?.id,
           // A shared model used in a household you're not in must not reveal its name.

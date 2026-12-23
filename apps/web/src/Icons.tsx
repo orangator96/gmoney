@@ -21,6 +21,13 @@ const PATHS = {
       <path d="M17 17v-4" />
     </>
   ),
+  pin: (
+    <>
+      <path d="M9 4h6l-1 6 3 3H7l3-3z" />
+      <path d="M12 13v7" />
+    </>
+  ),
+  more: <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth={3} />,
   calendar: (
     <>
       <rect x="4" y="5" width="16" height="15" rx="2" />

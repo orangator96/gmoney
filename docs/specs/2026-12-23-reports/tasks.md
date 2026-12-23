@@ -24,11 +24,11 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 ## 3. Tiles on Today (core, `users.db`, server, web; Opus review)
 
-- [ ] The preset Year to date (`year-to-date`), and "All" as the label of `all-time`, in the core, the address and the labels, here and in Transactions' dates; tests 4 and 6 for them, and its period before
-- [ ] Migration, the settings routes, `last`
-- [ ] The list of reports, the Bars tile in three widths, Pin to Today, tile settings, Remove
-- [ ] Test 5; the same comparison with the boards
-- [ ] The docs as in step 2, and `docs/mockups/README.md`
+- [x] The preset Year to date (`year-to-date`), and "All" as the label of `all-time`, in the core, the address and the labels, here and in Transactions' dates; tests 4 and 6 for them, and its period before
+- [x] Migration, the settings routes, `last`
+- [x] The list of reports, the Bars tile in three widths, Pin to Today, tile settings, Remove
+- [x] Test 5; the same comparison with the boards
+- [x] The docs as in step 2, and `docs/mockups/README.md`
 
 ## 4. Over time and Running total (web; Sonnet review)
 

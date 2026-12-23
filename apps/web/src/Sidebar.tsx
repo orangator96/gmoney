@@ -1,6 +1,6 @@
 import { useCanEdit } from "./access.ts";
 import { useState, type MouseEvent, type ReactNode } from "react";
-import type { Account } from "./api.ts";
+import type { Account, ReportSettings } from "./api.ts";
 import { AccountsNav, AccountsRail, openGroup } from "./AccountsNav.tsx";
 import { Icon, Logo, type IconName } from "./Icons.tsx";
 import { Wordmark } from "./Wordmark.tsx";
@@ -12,10 +12,10 @@ import { linkProps, type Route } from "./route.ts";
 export type Place = "today" | "transactions" | "reports" | "orders" | "settings" | { account: string };
 
 /** The page a sidebar place opens. */
-export const placeRoute = (place: Place): Route =>
+export const placeRoute = (place: Place, report: ReportSettings = {}): Route =>
   place === "today" ? { kind: "today" }
   : place === "settings" ? { kind: "settings", section: "banks" }
-  : place === "reports" ? { kind: "report", settings: {} }
+  : place === "reports" ? { kind: "report", settings: report }
   : place === "orders" ? { kind: "orders", tab: "all" }
   : place === "transactions" ? { kind: "transactions", tab: "review" }
   : { kind: "transactions", accountId: place.account, tab: "all" };
@@ -41,6 +41,8 @@ export function Sidebar(p: {
   place: Place | null;
   accounts: Account[];
   reviewCount: number;
+  /** The settings last looked at, which Reports opens. */
+  report?: ReportSettings;
   live: boolean;
   go: (place: Place) => void;
   pickFile: () => void;
@@ -61,7 +63,7 @@ export function Sidebar(p: {
     }
   };
   const is = (x: Place) => p.place === x;
-  const link = (x: Place) => linkProps(placeRoute(x), () => p.go(x));
+  const link = (x: Place) => linkProps(placeRoute(x, p.report), () => p.go(x));
   const accountId = p.place && typeof p.place === "object" ? p.place.account : null;
   const top: { place: Place; icon: IconName; label: string; badge?: number; aria?: string }[] = [
     { place: "today", icon: "today", label: "Today" },
