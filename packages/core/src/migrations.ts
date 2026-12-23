@@ -638,4 +638,42 @@ CREATE INDEX idx_retail_product_categories_key ON retail_product_categories(reta
     // Set when a bank description covers more than one payee; payee_id is then the usual one (payee-split.ts).
     sql: `ALTER TABLE payee_aliases ADD COLUMN split_at TEXT;`,
   },
+  {
+    version: 24,
+    // Pasted store pages (docs/specs/2026-12-23-paste-store-orders): an item's price can be unknown (NULL, not 0), an
+    // order can say only what the card paid, and the store's list of payments is kept as evidence. SQLite can't drop
+    // NOT NULL, so retail_items is rebuilt, keeping rowids: the order items are listed in.
+    foreignKeysOff: true,
+    sql: `CREATE TABLE retail_items_new (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES retail_orders(id),
+  product_ref TEXT,
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  amount INTEGER,
+  total INTEGER,
+  ship_date TEXT,
+  shipment_ref TEXT,
+  returned INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO retail_items_new (rowid, id, order_id, product_ref, name, quantity, amount, total, ship_date, shipment_ref, returned)
+  SELECT rowid, id, order_id, product_ref, name, quantity, amount, total, ship_date, shipment_ref, returned FROM retail_items;
+DROP TABLE retail_items;
+ALTER TABLE retail_items_new RENAME TO retail_items;
+CREATE INDEX idx_retail_items_order ON retail_items(order_id);
+ALTER TABLE retail_orders ADD COLUMN card_total INTEGER;
+-- One row for each payment or refund a store's page listed, signed like transactions. It links to no transaction and
+-- has no order_id: the order may not have been imported yet.
+CREATE TABLE retail_entries (
+  id TEXT PRIMARY KEY,
+  retailer TEXT NOT NULL,
+  order_ref TEXT NOT NULL,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  paid_with TEXT NOT NULL,
+  batch_id TEXT REFERENCES import_batches(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_retail_entries_order ON retail_entries(retailer, order_ref);`,
+  },
 ];

@@ -35,15 +35,62 @@ export const chargesOfOrder = (db: Db, orderId: string) =>
     orderId,
   );
 
+/** What a store's own list of payments says about an order (`retail_entries`). Evidence only: it links nothing. */
+export const entriesOfOrder = (db: Db, order: Row) =>
+  q.all(db, "SELECT date, amount, paid_with FROM retail_entries WHERE retailer = ? AND order_ref = ? ORDER BY date, rowid", order.retailer, order.order_ref);
+
+/** What a gift card paid: what a source said, else what the store's list of payments shows; null when neither does. */
+export function giftCardOf(db: Db, order: Row): number | null {
+  if (order.gift_card != null) return order.gift_card as number;
+  const paid = entriesOfOrder(db, order).filter((e) => e.paid_with === "gift_card" && e.amount < 0);
+  return paid.length ? paid.reduce((s, e) => s - (e.amount as number), 0) : null;
+}
+
+/** What the card paid in all; null when nothing says. */
+export function cardPartOf(db: Db, order: Row): number | null {
+  if (order.card_total != null) return order.card_total as number;
+  const gift = giftCardOf(db, order);
+  return order.total == null || gift == null ? null : (order.total as number) - gift;
+}
+
+/**
+ * How many charges to the card of this amount the store's list of payments explains. For money coming back, the
+ * export may list the same refunds, so it's the larger of the two counts, never the sum, and the export's count less
+ * the ones that went to a gift card. 0 for an order the list says nothing about.
+ */
+export function explained(db: Db, order: Row, amount: number): number {
+  const entries = entriesOfOrder(db, order).filter((e) => e.amount === amount);
+  const card = entries.filter((e) => e.paid_with === "card").length;
+  if (amount < 0 || !entries.length) return card;
+  const reported = q.get(db, "SELECT COUNT(*) AS n FROM retail_charges WHERE order_id = ? AND kind = 'reported' AND amount = ?", order.id, amount)!.n as number;
+  return Math.max(card, reported - (entries.length - card));
+}
+
+/**
+ * Whether two charges of an order can both stand though one names no items: the list of payments has a charge for
+ * each of them, counting the ones already accepted.
+ */
+function bothExplained(db: Db, orderId: string, a: Row, b: Row): boolean {
+  const order = q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId)!;
+  const others = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.id !== a.id && c.id !== b.id);
+  return [a, b].every((c) => [a, b, ...others].filter((x) => x.amount === c.amount).length <= explained(db, order, c.amount));
+}
+
 /**
  * Other charges that can't stand beside this one: any on the same transaction, which one purchase explains, and any
- * that pays for something this one pays for (the same items, or the same order when it has none).
+ * that pays for something this one pays for: the same items, or for one without items the same order, unless the
+ * store's list of payments has a charge for each.
  */
 function rivals(db: Db, charge: Row): Row[] {
   const mine = new Set(chargeItemIds(db, charge.id));
   const others = new Map(ordersOfCharge(db, charge).flatMap((id) => chargesOfOrder(db, id)).map((c) => [c.id as string, c]));
   others.delete(charge.id);
-  const paying = [...others.values()].filter((o) => o.amount < 0 === charge.amount < 0 && (!mine.size || chargeItemIds(db, o.id).some((i) => mine.has(i))));
+  const paying = [...others.values()].filter((o) => {
+    if (o.amount < 0 !== charge.amount < 0) return false;
+    const theirs = chargeItemIds(db, o.id);
+    if (mine.size && theirs.length) return theirs.some((i) => mine.has(i));
+    return !ordersOfCharge(db, charge).every((id) => bothExplained(db, id, charge, o));
+  });
   const sameRow = q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND id != ? AND state != 'dismissed'", charge.transaction_id, charge.id);
   return [...new Map([...paying, ...sameRow].map((c) => [c.id as string, c])).values()];
 }
@@ -54,13 +101,18 @@ function forget(ledger: Ledger, chargeId: string) {
 }
 
 /**
- * Whether accepted charges cover every item of an order (or, with no items, any charge does). Worked out when read,
- * never stored, so undoing one approval can't leave it stale.
+ * Whether accepted charges cover every item of an order or add up to what the card paid; with no items and nothing
+ * saying what the card paid, any charge does. Worked out when read, never stored, so undoing one approval can't leave it stale.
  */
 export function orderMatched(db: Db, orderId: string): boolean {
   const paid = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.amount < 0);
   const covered = new Set(paid.flatMap((c) => chargeItemIds(db, c.id)));
-  return paid.length > 0 && q.all(db, "SELECT id FROM retail_items WHERE order_id = ?", orderId).every((i) => covered.has(i.id));
+  if (!paid.length) return false;
+  const items = q.all(db, "SELECT id FROM retail_items WHERE order_id = ?", orderId);
+  if (items.length && items.every((i) => covered.has(i.id))) return true;
+  const card = cardPartOf(db, q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId)!);
+  if (card == null) return !items.length;
+  return paid.reduce((s, c) => s - (c.amount as number), 0) === card;
 }
 
 function dropChargeItems(ledger: Ledger, chargeId: string) {
@@ -149,15 +201,15 @@ export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The
 
 /**
  * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
- * for the same items since (the later choice stands), or if its items are gone.
+ * for the same items since (the later choice stands). A charge can't come back stripped of its items: whatever takes
+ * them changes the charge too, which refuses the undo, and `restoreReleased` checks that each is still there.
  */
 export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
   const db = ledger.db;
   for (const id of new Set(chargeIds)) {
     const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
     if (!c) continue;
-    const emptied = !chargeItemIds(db, c.id).length && ordersOfCharge(db, c).some((o) => q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", o));
-    if (emptied || rivals(db, c).some((r) => r.state === "accepted")) {
+    if (rivals(db, c).some((r) => r.state === "accepted")) {
       forget(ledger, c.id);
       releaseCharge(ledger, c);
     }
