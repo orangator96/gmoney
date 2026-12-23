@@ -1093,6 +1093,8 @@ describe("store orders", () => {
     expect(totals()).toBe("Groceries $35.00Uncategorized $10.12");
     expect((save as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Category of Lamp: Uncategorized" }));
+    // Following it would drop the unsaved split.
+    expect(screen.queryByRole("button", { name: "Manage categories" })).toBeNull();
     fireEvent.mouseDown(await screen.findByRole("option", { name: "Groceries" }));
     expect(totals()).toBe("Groceries $45.12");
     fireEvent.click(save);

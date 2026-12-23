@@ -93,7 +93,8 @@ Transactions add row, add form, filter popovers and picker still take their look
 - `SplitEditor` picks the editor: a suggested order match whose detail has `byItem` gets `ItemSplit.tsx` (saves
   `splitByItem`), anything else is split by amount.
 - A picker changing a row ends in a way to its Settings page ("Manage payees", "Manage categories"), passed as `manage` to
-  `CategoryPicker`. The bulk bar and the add row don't pass it.
+  `CategoryPicker`. The bulk bar and the add row don't pass it, nor do the split
+  editors, where following it would drop the unsaved split.
 - A toast's Undo takes an action id, or a function for what isn't an action (an order import).
 
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare

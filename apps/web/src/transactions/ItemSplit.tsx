@@ -1,6 +1,5 @@
 // Filing a suggested order match item by item (board CostcoReceipts, 2): each item gets a category, and the split is
 // what they come to. The amounts are the server's shares and aren't edited here; "Split by amount" is for that.
-import { go } from "../route.ts";
 import { useState } from "react";
 import { categoryLabel as pathOf, money, shortCategoryLabel, type Category, type TransactionOrder, type Tx } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
@@ -71,7 +70,6 @@ export function ItemSplit(p: { t: Tx; order: TransactionOrder; categories: Categ
               </button>
               {picking === r.itemId && (
                 <CategoryPicker
-                  manage={() => go({ kind: "settings", section: "categories" })}
                   categories={p.categories}
                   current={r.create ? r.create.parentId : r.categoryId}
                   onPick={(id, _opts, create) => {

@@ -94,7 +94,8 @@ showing a hidden target.
 - **Where the links land.** On the row's current payee or category. The settings address takes an optional id: `/settings/payees/<id>` and `/settings/categories/<id>`
   (`route.ts`), so Back and reload work. Payees scrolls to the payee and opens its details, on the Hidden tab if it's hidden. Categories scrolls to the category, opens its
   parents and highlights it. A row with no category, a split row, a row with no payee, or an id that's gone opens the plain section.
-- Neither link shows where the picker isn't editing a row (the bulk bar, the add row), nor to view-only people. A half-typed name is dropped.
+- Neither link shows where the picker isn't editing a row (the bulk bar, the add row), nor in the split editor, where
+  leaving would drop the unsaved split, nor to view-only people. A half-typed name is dropped.
 - The Back button returns to the same list and place.
 
 ## Left out
