@@ -1,0 +1,195 @@
+import { useRef, useState, type RefObject } from "react";
+import { dollars, money, type Account, type ClosedAccount, type ReportSettings, type ReportTile, type TileWidth } from "../api.ts";
+import { Popover } from "../Filters.tsx";
+import { Icon } from "../Icons.tsx";
+import { PHONE, useMedia } from "../layout.ts";
+import { linkProps, type Navigate } from "../route.ts";
+import { Button } from "../ui/button.tsx";
+import { Card } from "../ui/card.tsx";
+import { cn } from "../ui/cn.ts";
+import { Modal } from "../ui/modal.tsx";
+import { PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
+import { AccountsPicker, CHOICE, DatesPicker } from "./Pickers.tsx";
+import { REPORTS } from "./registry.ts";
+import { useReport } from "./useReport.ts";
+
+interface Shared {
+  seq: number;
+  accounts: Account[];
+  closedAccounts: ClosedAccount[];
+  navigate: Navigate;
+  onChange: (tile: ReportTile) => void;
+  onRemove: (id: string) => void;
+}
+
+/**
+ * The space a tile takes of Today's four columns, by the room there is, not the window's width: Ask Glen can be beside it.
+ * Under 1000px a quarter is a half; under 640px a half is full, and two quarters share a row.
+ */
+const SPANS: Record<TileWidth, string> = {
+  quarter: "tw:col-span-2 tw:@min-[1000px]:col-span-1",
+  half: "tw:col-span-4 tw:@min-[640px]:col-span-2",
+  full: "tw:col-span-4",
+};
+
+/** The reports pinned to Today, in the order they were pinned. */
+export function Tiles({ tiles, ...p }: Shared & { tiles: ReportTile[] }) {
+  if (!tiles.length) return null;
+  return (
+    <div className="tw:@container">
+      <div className="tw:grid tw:grid-cols-4 tw:gap-4">
+        {tiles.map((t) => (
+          <Tile key={t.id} tile={t} {...p} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const datesText = (dates: ReportSettings["dates"] = "this-month") => (typeof dates === "string" ? PRESET_LABELS[dates] : rangeText(dates));
+
+/** Money in and out on one scale. No bar for nothing, or for money out below zero. */
+function Bars({ totals }: { totals: { in: number; out: number } }) {
+  const top = Math.max(1, totals.in, totals.out);
+  const row = (label: string, cents: number, color: string) => (
+    <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-1 tw:text-sm">
+      <span className="tw:w-8 tw:flex-none tw:text-muted-foreground">{label}</span>
+      {/* In a narrow tile the bar goes under its label and amount. */}
+      <span aria-hidden="true" className="tw:min-w-0 tw:flex-1 tw:@max-[220px]:order-last tw:@max-[220px]:basis-full">
+        {cents > 0 && <span className={cn("tw:block tw:h-4 tw:rounded-r-[4px] tw:@max-[220px]:h-2 tw:@max-[220px]:rounded-[4px]", color)} style={{ width: `${(cents / top) * 100}%` }} />}
+      </span>
+      <span className="tw:ml-auto tw:min-w-16 tw:flex-none tw:text-right tw:font-semibold tw:tabular-nums" title={money(cents)}>
+        {dollars(cents)}
+      </span>
+    </div>
+  );
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-2">
+      {row("In", totals.in, "tw:bg-success")}
+      {row("Out", totals.out, "tw:bg-spend")}
+    </div>
+  );
+}
+
+function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
+  const kind = REPORTS[tile.report];
+  const { report, failed } = useReport(tile.settings, p.seq);
+  const [settings, setSettings] = useState(false);
+  const corner = useRef<HTMLDivElement>(null);
+  const accounts = tile.settings.accounts ?? "on-budget";
+  // A quarter has no room to say what is usual.
+  const about = [datesText(tile.settings.dates), ...(tile.width === "quarter" && accounts === "on-budget" ? [] : [accountsText(accounts, p.accounts, p.closedAccounts)])].join(" · ");
+  const route = kind.route(tile.settings);
+  const net = report?.totals.net;
+  const difference = (className: string) =>
+    net !== undefined && (
+      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive", className)} title={money(net)}>
+        {(net > 0 ? "+" : "") + dollars(net)}
+      </span>
+    );
+  return (
+    <Card role="group" aria-label={`${kind.name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[tile.width], settings && "tw:z-20")}>
+      <div className="tw:flex tw:items-start tw:gap-2">
+        <div className="tw:min-w-0 tw:flex-1">
+          <h2 className="tw:m-0 tw:text-[16px] tw:font-semibold">
+            {/* The link covers the tile, so a click anywhere on it opens the report. */}
+            <a {...linkProps(route, () => p.navigate(route))} className="tw:text-foreground tw:no-underline tw:after:absolute tw:after:inset-0 tw:after:rounded-2xl">
+              {kind.name}
+            </a>
+          </h2>
+          <div className="tw:text-xs tw:text-muted-foreground">{about}</div>
+        </div>
+        {difference("tw:@max-[220px]:hidden")}
+        <div ref={corner} className="tw:relative tw:z-10">
+          <Button variant="icon" size="icon" className="tw:-my-1 tw:-mr-2" aria-label="Tile settings" title="Tile settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+            <Icon name="more" size={18} />
+          </Button>
+          {settings && <TileSettings tile={tile} anchor={corner} close={() => setSettings(false)} {...p} />}
+        </div>
+      </div>
+      {failed ? (
+        <p role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{failed}</p>
+      ) : !report ? (
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>
+      ) : (
+        <>
+          <Bars totals={report.totals} />
+          {difference("tw:hidden tw:@max-[220px]:block")}
+        </>
+      )}
+    </Card>
+  );
+}
+
+const WIDTHS: [TileWidth, string][] = [
+  ["quarter", "Quarter"],
+  ["half", "Half"],
+  ["full", "Full"],
+];
+
+/** A tile's own dates, accounts and width: a panel under its corner, or on a phone the whole screen. */
+function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile; anchor: RefObject<HTMLDivElement | null>; close: () => void }) {
+  const phone = useMedia(PHONE);
+  const [draft, setDraft] = useState(tile);
+  const set = (patch: ReportSettings) => setDraft((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
+  const apply = () => {
+    p.onChange(draft);
+    close();
+  };
+  const remove = () => {
+    close();
+    p.onRemove(tile.id);
+  };
+  const dates = draft.settings.dates ?? "this-month";
+  const accounts = draft.settings.accounts ?? "on-budget";
+  const heading = "tw:text-xs tw:font-semibold tw:text-muted-foreground";
+  const body = (
+    <>
+      <div className="tw:flex tw:flex-col tw:gap-1">
+        <span className={heading}>Dates</span>
+        <DatesPicker value={dates} label={datesText(dates)} onChange={(v) => set({ dates: v })} />
+      </div>
+      <div className="tw:flex tw:flex-col tw:gap-1">
+        <span className={heading}>Accounts</span>
+        <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => set({ accounts: v })} />
+      </div>
+      <div className="tw:flex tw:flex-col tw:gap-1">
+        <span className={heading}>Width</span>
+        <div className="tw:grid tw:grid-cols-3 tw:gap-2" role="group" aria-label="Width">
+          {WIDTHS.map(([id, label]) => (
+            <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+  if (!phone)
+    return (
+      <Popover title="Tile settings" align="right" anchor={anchor} onClose={close} onApply={apply} canApply onClear={remove} clearLabel="Remove">
+        {body}
+      </Popover>
+    );
+  return (
+    <Modal label="Tile settings" className="phone-full" onClose={close}>
+      <div className="tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-sidebar tw:px-1">
+        <Button variant="icon" size="icon" className="tw:size-11" aria-label="Close" onClick={close}>
+          <Icon name="close" size={20} />
+        </Button>
+        <h2 className="tw:m-0 tw:text-xl tw:font-bold">Tile settings</h2>
+      </div>
+      <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-4 tw:overflow-y-auto tw:p-4">
+        {body}
+        <Button variant="ghost" className="tw:self-start tw:pointer-coarse:min-h-11" onClick={remove}>
+          Remove
+        </Button>
+      </div>
+      <div className="tw:flex-none tw:border-t tw:border-border tw:p-4">
+        <Button variant="primary" size="control" className="tw:h-11 tw:w-full" onClick={apply}>
+          Apply
+        </Button>
+      </div>
+    </Modal>
+  );
+}

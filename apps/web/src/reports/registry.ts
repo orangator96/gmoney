@@ -1,0 +1,21 @@
+/**
+ * The reports there are. Today and pinning know only this list, so a new report is an entry here, with its page's case in
+ * `route.ts` and `App.tsx`.
+ */
+import type { ReportSettings, ReportTile } from "../api.ts";
+import type { Route } from "../route.ts";
+
+export interface ReportKind {
+  name: string;
+  /** Its page, with these settings. */
+  route: (settings: ReportSettings) => Route;
+  /** How "Pin to Today" draws it. */
+  pinned: Pick<ReportTile, "visual" | "width">;
+}
+
+export const REPORTS: Record<ReportTile["report"], ReportKind> = {
+  "in-and-out": { name: "In and out", route: (settings) => ({ kind: "report", settings }), pinned: { visual: "bars", width: "half" } },
+};
+
+/** What Today holds for someone who has never pinned or removed a tile. */
+export const DEFAULT_TILES: ReportTile[] = [{ id: "in-and-out", report: "in-and-out", settings: {}, visual: "bars", width: "full" }];

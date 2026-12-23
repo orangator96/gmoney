@@ -21,6 +21,7 @@ describe("presetRange", () => {
   });
   it("this year", () => {
     expect(presetRange("this-year", "2028-02-29")).toEqual({ dateFrom: "2028-01-01", dateTo: "2028-12-31" });
+    expect(presetRange("year-to-date", "2028-02-29")).toEqual({ dateFrom: "2028-01-01", dateTo: "2028-02-29" });
     expect(presetRange("this-year", "2026-12-31")).toEqual({ dateFrom: "2026-01-01", dateTo: "2026-12-31" });
   });
   it("reads today from local getters", () => {

@@ -109,4 +109,11 @@ ALTER TABLE users ADD COLUMN removed_at TEXT;`,
     sql: `CREATE TABLE visits (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, household_id TEXT NOT NULL,
   current_visit_at TEXT NOT NULL, previous_visit_at TEXT, last_seen_at TEXT NOT NULL, PRIMARY KEY (user_id, household_id));`,
   },
+  {
+    version: 8,
+    // What each person keeps about reports in each household: the settings last looked at, which the sidebar's Reports
+    // opens, and the tiles pinned to Today (docs/specs/2026-12-23-reports). Both JSON, shaped by the server.
+    sql: `CREATE TABLE report_settings (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, household_id TEXT NOT NULL,
+  last TEXT, tiles TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, household_id));`,
+  },
 ];

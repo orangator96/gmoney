@@ -47,6 +47,8 @@ export function Modal(p: { label: string; onClose: () => void; locked?: boolean;
       className={cn("modal-backdrop", p.className)}
       // Escape. A field or picker inside that has its own use for the key stops the browser from getting this far.
       onCancel={(e) => {
+        // A dialog opened over this one is its child here: its Escape is its own.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         close();
       }}

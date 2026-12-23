@@ -306,7 +306,7 @@ export interface TxQuery {
   exactCategory?: boolean;
 }
 
-export type DatePresetId = "this-month" | "last-month" | "last-3-months" | "last-6-months" | "last-12-months" | "this-year" | "last-year" | "all-time";
+export type DatePresetId = "this-month" | "last-month" | "last-3-months" | "last-6-months" | "last-12-months" | "year-to-date" | "this-year" | "last-year" | "all-time";
 export interface DayRange {
   from: string;
   to: string;
@@ -319,6 +319,23 @@ export interface ReportSettings {
   dates?: DatePresetId | DayRange;
   accounts?: ReportAccounts;
   by?: ReportBy;
+}
+export type TileVisual = "bars" | "over-time" | "running-total";
+export type TileWidth = "quarter" | "half" | "full";
+/** A report pinned to Today: its own settings, how it's drawn and how wide. */
+export interface ReportTile {
+  id: string;
+  report: "in-and-out";
+  settings: ReportSettings;
+  visual: TileVisual;
+  width: TileWidth;
+}
+/** What a person keeps about reports. Null: never saved. */
+export interface SavedReports {
+  /** Whose these are (household and person). A save sends it back, and is refused if that has changed since. */
+  for: string;
+  last: ReportSettings | null;
+  tiles: ReportTile[] | null;
 }
 export interface ReportLine {
   id: string | null;
@@ -1071,6 +1088,9 @@ export const api = {
     qs.set("today", today);
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
+  reportSettings: () => call<SavedReports>("/reports/settings"),
+  /** Writes only what is sent. */
+  saveReportSettings: (patch: { for: string; last?: ReportSettings; tiles?: ReportTile[] }) => call<unknown>("/reports/settings", { method: "PUT", body: JSON.stringify(patch) }),
   /** The tree with how much each category's own rows use it (for the delete dialog). */
   categoryUsage: () => call<Category[]>("/categories?usage=1"),
   /** The starter schemes. */

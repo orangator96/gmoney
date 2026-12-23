@@ -259,8 +259,12 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 ## Reports
 
 **Reports** in the sidebar shows **In and out**: money in and out as a chart, and by category and month. Pick the dates
-(this month to all time, or your own), the accounts and the chart's interval; the address holds them, so a report can be
+(this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
 bookmarked. Any amount opens the transactions behind it.
+
+**Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
+corner button changes its dates, accounts and width (quarter, half or full) or removes it. Tiles and the report's last
+settings are saved for you in each household, so every device shows the same.
 
 ## On a phone
 

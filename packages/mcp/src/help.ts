@@ -97,6 +97,7 @@ export const HELP_TOPICS = {
     title: "See what came in and went out (reports)",
     text: [
       "**Reports** in the sidebar shows **In and out**: a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "**Pin to Today** adds a tile with what's on screen; Today starts with one for this month. The button in a tile's corner changes its dates, accounts and width, or removes it. **Reports** opens the report as you last left it.",
       "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates.",
     ],
   },
