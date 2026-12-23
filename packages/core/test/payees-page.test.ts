@@ -77,6 +77,28 @@ describe("renamePayee", () => {
     expect(q.get(L.db, "SELECT payee_id FROM payee_aliases WHERE key = ?", key)!.payee_id).toBe(payee("Other").id);
   });
 
+  it("leaves a shared description meaning what it did", () => {
+    sync(tx("CEDAR WORKS", -200000), tx("CEDAR WORKS", -4100));
+    const [a, b] = rows();
+    const usual = a.payee!;
+    run({ type: "setPayee", id: a.id, version: a.version, payee: "Cedar Works expenses" });
+    const followed = rows().find((t) => t.id === b.id)!;
+    run({ type: "setPayee", id: b.id, version: followed.version, payee: usual });
+    const alias = () => q.get(L.db, "SELECT payee_id, split_at FROM payee_aliases WHERE key = ?", descriptionKey("CEDAR WORKS"))!;
+    const before = { ...alias() };
+    expect(before.split_at).not.toBeNull();
+    const id = payee(usual).id;
+    expect(before.payee_id).toBe(id);
+
+    rename(usual, "Cedar Pay");
+    expect({ ...alias() }).toEqual(before);
+    const count = q.all(L.db, "SELECT 1 FROM payees").length;
+    // The chooser still names a row like the one changed back with the renamed payee.
+    sync(tx("CEDAR WORKS", b.amount));
+    expect(rows().filter((t) => t.amount === b.amount).map((t) => t.payee_id)).toEqual([id, id]);
+    expect(q.all(L.db, "SELECT 1 FROM payees")).toHaveLength(count);
+  });
+
   it("refuses a stale version, a taken name, no name and the starting balance", () => {
     run({ type: "createAccount", name: "Savings", startingBalance: 100 });
     add("Green Grocer");
@@ -125,6 +147,38 @@ describe("hiding", () => {
     sync(tx("PINE MARKET"), tx("PINE MARKET"));
     expect(hidden(name)).toBe(false);
     expect(q.all(L.db, "SELECT 1 FROM events WHERE type = 'payee.shown'")).toHaveLength(1);
+  });
+
+  it("a bank update that keeps the row's payee leaves it hidden", () => {
+    sync(tx("GREEN GROCER", -700, { externalId: "p1", pending: true }));
+    const row = () => rows().find((t) => t.amount === -700)!;
+    expect(row().payee_id).toBe(payee("Green Grocer").id);
+    hide("Green Grocer");
+    sync(tx("GREEN GROCER 1234 SPRINGFIELD IL", -700, { externalId: "p1" }));
+    expect(row()).toMatchObject({ payee_id: payee("Green Grocer").id, pending: false, bank_description: "GREEN GROCER 1234 SPRINGFIELD IL" });
+    expect(hidden("Green Grocer")).toBe(true);
+  });
+
+  it("undoing the import that showed it leaves it shown", () => {
+    hide("Green Grocer");
+    const first = sync(tx("GREEN GROCER", -700));
+    sync(tx("GREEN GROCER", -800));
+    const version = payee("Green Grocer").version;
+    run({ type: "undoBatch", batchId: first.batchId });
+    expect(hidden("Green Grocer")).toBe(false);
+    expect(payee("Green Grocer").version).toBe(version);
+  });
+
+  it("undoing the history import that showed it leaves it shown", () => {
+    hide("Green Grocer");
+    L.importHistory({
+      origin: "ynab",
+      leftovers: "leave",
+      accounts: [{ accountId: acct, rows: [{ date: "2026-10-01", amount: -300, payee: "Green Grocer", memo: null, cleared: "cleared", raw: { account: "Checking", lines: [] } }] }],
+    });
+    expect(hidden("Green Grocer")).toBe(false);
+    L.undoLastImport();
+    expect(hidden("Green Grocer")).toBe(false);
   });
 
   it("a typed name shows it again, and undoing that hides it again", () => {

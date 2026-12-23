@@ -262,8 +262,12 @@ export class Ledger {
     if (versioned) params.push(this.now());
     q.run(this.db, `UPDATE ${table} SET ${sets.join(", ")} WHERE ${pk} = ?`, ...params, id);
     this.appendEvent(eventType, table, pk === "id" ? id : null, { ...(opts.extra ?? {}), after: patch, undo: { op: "update", table, id, ...(pk === "id" ? {} : { pk }), before } });
-    // Given a payee, or brought back with the one it had.
-    if (table === "transactions" && (patch.payee_id || patch.deleted === 0) && !(patch.deleted ?? current.deleted)) this.offerAgain(patch.payee_id ?? current.payee_id, eventType);
+    // Given another payee, or brought back with the one it had. An update that names the same payee again (a bank's
+    // fuller description) gives the row nothing new.
+    if (table === "transactions" && !(patch.deleted ?? current.deleted)) {
+      const payeeId = patch.payee_id ?? current.payee_id;
+      if (current.deleted || payeeId !== current.payee_id) this.offerAgain(payeeId, eventType);
+    }
     // Hidden again: a row later in this transaction has to be noticed.
     if (table === "payees" && patch.hidden_at) this.checkedShown.delete(id);
     return current;

@@ -235,7 +235,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   with `payee_exists`.
 - A hidden payee (`payees.hidden_at`) is shown again by `insertRow`/`updateRow` when a live transaction gets it, so no
   caller has to remember to. It is checked once per payee and database transaction. Undo puts back what was there, and
-  undoing an import doesn't hide it again. Hiding changes no transaction and no learned name.
+  undoing an import skips payees, so it doesn't hide it again. Hiding changes no transaction and no learned name.
 - `listPayees` includes hidden ones, marked; whoever offers payees leaves them out (assistants' `find_payees` doesn't).
   `descriptions` are the learned aliases only, so a payee nothing was learned for has none.
 - `listLookalikes` must answer what comparing every pair with `compareNames` would (a test does that), so a change to the

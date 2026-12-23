@@ -831,6 +831,8 @@ function undoBatch(ledger: Ledger, batchId: string) {
     const pk: string = u.pk ?? "id";
     // A bank import's order matches are put back afterwards, with checks (restoreReleased).
     if (!fromStore && (u.table === "retail_charges" || u.table === "retail_charge_items")) continue;
+    // Payees are harmless to keep and may be referenced, and one the import showed again stays shown.
+    if (u.table === "payees") continue;
     if (isKept) {
       const tx = transactionOf(db, u);
       if (tx && isKept(tx)) {
@@ -856,7 +858,6 @@ function undoBatch(ledger: Ledger, batchId: string) {
         q.run(db, "UPDATE transactions SET deleted = 1, version = version + 1 WHERE id = ?", u.id);
         removedTx.push(u.id);
       }
-      else if (u.table === "payees") continue; // payees are harmless to keep and may be referenced
       else if (u.table === "proposals") q.run(db, "DELETE FROM proposals WHERE id = ? AND status = 'open'", u.id); // a Keep separate outlives the import
       else q.run(db, `DELETE FROM ${u.table} WHERE ${pk} = ?`, u.id);
     } else if (u.op === "update") {
