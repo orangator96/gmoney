@@ -53,7 +53,7 @@ export interface CategoryExample {
   count: number;
 }
 
-/** Each payee's default category, from the person's own approved rows, the most used first. */
+/** Each payee's default category, from the rows the person approved or categorized, the most used first. */
 export function categoryExamples(ledger: Ledger): CategoryExample[] {
   const db = ledger.db;
   const usual = payeeDefaults(db);

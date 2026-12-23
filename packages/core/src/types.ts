@@ -138,7 +138,7 @@ export type Command =
    * into the event log. `location` is classified by the server.
    */
   /** `manifestVersion`: the feature's current data manifest version; `consent: true` records permission for this provider at that version and consent epoch. `providerLocation` and `providerEpoch` come from the provider in users.db, which the ledger can't see. */
-  | { type: "setAiFeature"; feature: string; version?: number; enabled?: boolean; providerId?: string | null; model?: string | null; options?: unknown; consent?: boolean; /** `categorize` only: with no provider and no model of its own, it uses Ask Glen's */ follow?: boolean; manifestVersion?: number; providerLocation?: "network" | "cloud"; providerEpoch?: number }
+  | { type: "setAiFeature"; feature: string; version?: number; enabled?: boolean; providerId?: string | null; model?: string | null; options?: unknown; consent?: boolean; /** `categorize` only: with no provider and no model of its own, it uses Ask Glen's */ follow?: boolean; /** the Ask Glen provider the caller looked at, whose location and epoch these are */ followed?: string; manifestVersion?: number; providerLocation?: "network" | "cloud"; providerEpoch?: number }
   | { type: "setAiSetting"; key: string; value: string }
   /**
    * Assistant proposals (proposals.ts). `proposeSuggestions` is internal: only the MCP tools and in-app features reach

@@ -46,6 +46,10 @@ export function applyAiCommand(ledger: Ledger, cmd: AiCommand): unknown {
       // With no provider and model of its own, `follow` means Ask Glen's, and consent is for that one.
       const follows = cmd.follow === true && !next.provider_id && !next.model;
       const uses = follows ? q.get(db, "SELECT provider_id, model FROM ai_features WHERE feature = 'ask'") : next;
+      // The caller checked one provider before this ran. If Ask Glen has moved since, nothing is stored for the new one.
+      if (follows && (cmd.consent || next.enabled) && uses?.provider_id && cmd.followed !== uses.provider_id) {
+        throw new CommandError("Ask Glen's model changed since you were asked. Check it and allow again.", "consent_stale");
+      }
       if (cmd.consent && uses?.provider_id) {
         next.consent_provider_id = uses.provider_id;
         next.consent_manifest_version = cmd.manifestVersion ?? null;

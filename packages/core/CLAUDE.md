@@ -292,7 +292,8 @@ a first run over waiting rows is large. Anything that lists open suggestions has
   restart it. Don't copy through a household's live connection, which may be closed under it.
 - Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
   throws `restoring`. Anything cached around that ledger must be dropped afterwards.
-- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+- The restored copy is sanitized before the swap (`sanitize`). A feature that follows Ask Glen is compared by the provider
+  it resolves to, not its own empty one. A new table or column that holds a credential, a link or a
   permission to share needs its rule there.
 - The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
   file must never meet the new one.

@@ -27,7 +27,12 @@ let answers: (content: any) => string;
 let status = 200;
 let gate: Promise<void> | null = null;
 
-const lookup = async (h: string) => (h === "ollama" ? ["172.18.0.2"] : ["8.8.8.8"]);
+/** While set, address lookups wait for it. */
+let held: Promise<void> | null = null;
+const lookup = async (h: string) => {
+  if (held) await held;
+  return h === "ollama" ? ["172.18.0.2"] : ["8.8.8.8"];
+};
 const fetchStub = async (url: string, init?: RequestInit) => {
   if (url.endsWith("/chat/completions")) {
     const body = JSON.parse(init!.body as string);
@@ -87,6 +92,7 @@ beforeEach(async () => {
   answers = all("Dining Out");
   status = 200;
   gate = null;
+  held = null;
   api = createApi(L, Secrets.ephemeral(), { refreshWaiting: false, fetch: fetchStub as any, lookup, ai: { providers: store, householdId: "home" }, guesses: { delayMs: 5, sleep: async () => {} } });
   acct = (L.execute({ type: "createAccount", name: "Checking", last4: "1234" }).result as any).id;
   local = addProvider("Ollama", "http://ollama:11434/v1", "network");
@@ -139,6 +145,25 @@ describe("following Ask Glen", () => {
     await settle();
     expect(asked).toHaveLength(1);
     expect(row("CORNER CAFE").category_id).toBe(cat("Dining Out"));
+  });
+});
+
+describe("permission while Ask Glen moves", () => {
+  it("stores nothing when Ask Glen's provider changes while the request is being checked", async () => {
+    await useForAsk(local);
+    await switchOn();
+    await useForAsk(cloud);
+    const epoch = (await guessing()).uses.consentEpoch;
+    const other = addProvider("Cloud 2", "https://other.example.com/v1", "cloud");
+    let open!: () => void;
+    held = new Promise((r) => (open = r));
+    const allow = send("POST", "/ai/features/categorize", { consent: true, follow: true, consentProviderId: cloud, consentEpoch: epoch });
+    await new Promise((r) => setTimeout(r, 10));
+    const row = L.db.prepare("SELECT version FROM ai_features WHERE feature = 'ask'").get()!;
+    L.execute({ type: "setAiFeature", feature: "ask", version: row.version as number, providerId: other, enabled: false });
+    open();
+    expect(await allow).toMatchObject({ status: 409, body: { code: "consent_stale" } });
+    expect(q.get(L.db, "SELECT consent_provider_id AS p FROM ai_features WHERE feature = 'categorize'")!.p).toBeNull();
   });
 });
 
@@ -296,6 +321,22 @@ describe("guessing", () => {
     expect(asked.length).toBeGreaterThan(1);
   });
 
+  it("ends at a used-up limit, and an approval starts no job", async () => {
+    const p = store.get(local)!;
+    store.update("ann", local, { name: p.name as string, adapter: "openai", baseUrl: p.base_url as string, location: "network", key: "keep", models: ["tiny"], limits: { callsPerDay: 1 } } as any);
+    bring(tx("CORNER CAFE"));
+    await settle();
+    bring(tx("NOODLE BAR"));
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect((await guessing()).guesses.line).toMatch(/call limit/);
+    store.update("ann", local, { name: p.name as string, adapter: "openai", baseUrl: p.base_url as string, location: "network", key: "keep", models: ["tiny"], limits: null } as any);
+    const t = row("CORNER CAFE");
+    L.execute({ type: "approve", id: t.id, version: t.version });
+    await settle();
+    expect(asked).toHaveLength(1);
+  });
+
   it("leaves pending and typed rows alone", async () => {
     bring({ ...tx("PENDING SHOP"), pending: true });
     L.execute({ type: "addTransaction", accountId: acct, date: "2026-11-05", amount: -100, payee: "Typed" } as any);
@@ -322,6 +363,12 @@ describe("the files that leave", () => {
     const F = openDbRaw(file);
     expect(q.get(F, "SELECT COUNT(*) AS n FROM ai_asked")!.n).toBe(0);
     F.close();
+
+    const cabin = new Households(mkdtempSync(join(tmpdir(), "households-clone-")));
+    cabin.ledger("home").execute({ type: "setAiFeature", feature: "categorize", follow: true });
+    const copy = cabin.clone("home", "Clone");
+    expect(q.all(cabin.ledger(copy.id).db, "SELECT enabled FROM ai_features").every((f) => !f.enabled)).toBe(true);
+    expect(q.get(cabin.ledger(copy.id).db, "SELECT COUNT(*) AS n FROM ai_asked")!.n).toBe(0);
 
     const H = new Households(mkdtempSync(join(tmpdir(), "households-guess-")));
     const opened = H.openFile(file, "Copy");

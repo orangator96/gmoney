@@ -194,6 +194,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   });
   /** Removes a household and everything users.db knows about it. */
   const drop = (id: string) => {
+    apis.get(id)?.stopJobs();
     households.remove(id);
     users.forgetHousehold(id);
     apis.delete(id);
@@ -424,6 +425,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     let restored = false;
     try {
       // Takes the household offline before it first waits, so no sync or change can start after the check above.
+      api?.stopJobs();
       await backups.restore(c.req.param("id"), id);
       restored = true;
     } finally {

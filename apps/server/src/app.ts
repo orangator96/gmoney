@@ -117,7 +117,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.onError((err, c) => {
     if (err instanceof ConflictError) return c.json({ error: err.message, code: err.code, current: err.current }, 409);
     if (err instanceof UndoConflictError) return c.json({ error: err.message, code: err.code, changed: err.changed }, 409);
-    if (err instanceof CommandError) return c.json({ error: err.message, code: err.code }, err.code === "not_found" ? 404 : err.code === "already_undone" || err.code === "not_yours" ? 409 : 400);
+    if (err instanceof CommandError) return c.json({ error: err.message, code: err.code }, err.code === "not_found" ? 404 : err.code === "already_undone" || err.code === "not_yours" || err.code === "consent_stale" ? 409 : 400);
     if (err instanceof AiError) return c.json({ error: err.message, code: err.code }, err.code === "refused" ? 400 : err.code === "provider_unavailable" ? 409 : 502);
     if (err instanceof SimplefinError) return c.json({ error: err.message, code: "simplefin" }, 502);
     if (err instanceof BundleError) return c.json({ error: err.message, code: "bundle" }, 500);
@@ -531,6 +531,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     /** A bank is being synced or connected, or the database is being copied, so its file mustn't be replaced now. */
     busy: () => syncing.size > 0 || connecting > 0 || exporting > 0,
     /** Closes every live stream, before this API is dropped. */
+    /** Ends background work for good, before this household's database is closed or removed. */
+    stopJobs: () => guesses.dispose(),
     async end(restored: boolean) {
       guesses.dispose();
       await Promise.all([...streams].map((close) => close(restored)));

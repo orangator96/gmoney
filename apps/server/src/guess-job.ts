@@ -30,10 +30,12 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: { ac: AbortController; done: number; total: number } | null = null;
   let again = false;
+  let gone = false;
   let line: string | null = null;
   let seen = ledger.latestSeq();
 
   const poke = () => {
+    if (gone) return;
     if (running) {
       again = true;
       return;
@@ -80,7 +82,7 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
         await limits.space();
         const answer = await limits.run(() => runner.call("categorize", { ...request, signal }));
         // Stopped, or switched off or disallowed while the model was thinking: nothing is written.
-        if (signal.aborted || (await runner.ready("categorize")).state !== "ready") break;
+        if (signal.aborted || (await runner.ready("categorize")).state !== "ready" || signal.aborted) break;
         const guesses = readGuesses(answer.text, batch.length, categoryIds);
         const items: ProposalItem[] = batch.flatMap((q, i) => (guesses[i] ? q.ids.map((transactionId) => ({ kind: "category" as const, transactionId, categoryId: guesses[i]! })) : []));
         for (let i = 0; i < items.length; i += PROPOSAL_LIMITS.itemsPerCall) {
@@ -117,6 +119,7 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
     state: (): GuessState => ({ running: running && !running.ac.signal.aborted ? { done: running.done, total: running.total } : null, line }),
     /** Before the household's API is dropped. */
     dispose() {
+      gone = true;
       off();
       stop();
     },

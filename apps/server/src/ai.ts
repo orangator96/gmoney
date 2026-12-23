@@ -262,7 +262,7 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     const before = await runner.ready(def.id);
     const r = run(c, {
       type: "setAiFeature", feature: def.id, version: current ? Number(b.version ?? current.version) : undefined,
-      enabled: b.enabled, providerId, model, options: b.options, consent: b.consent === true, follow: follows && (follow || b.consent === true || !!current), manifestVersion: def.manifestVersion,
+      enabled: b.enabled, providerId, model, options: b.options, consent: b.consent === true, follow: follows && (follow || b.consent === true || !!current), followed: follows ? p?.id : undefined, manifestVersion: def.manifestVersion,
       providerLocation: p?.location, providerEpoch: p?.consent_epoch,
     });
     // Switching on, permission and a change of model each start a job; so does Ask Glen's change, when followed.
