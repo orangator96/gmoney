@@ -42,6 +42,17 @@ function renameChain(changes: PayeeChange[], last: PayeeChange): string[] {
   return actions;
 }
 
+/** The payee itself, or the one it was merged into since; null when neither is there. */
+function livePayee(ledger: Ledger, id: string): string | null {
+  const db = ledger.db;
+  for (let at: string | undefined = id, i = 0; at && i < 50; i++) {
+    if (q.get(db, "SELECT 1 AS x FROM payees WHERE id = ?", at)) return at;
+    const merged: Row | undefined = q.get(db, "SELECT data FROM events WHERE entity_id = ? AND type = 'payee.merged' ORDER BY seq DESC LIMIT 1", at);
+    at = merged ? (JSON.parse(merged.data).into_id as string) : undefined;
+  }
+  return null;
+}
+
 /** The first of these actions' guesses on a row that changed the column: what it held before the rename. */
 function before(events: Row[], column: string): Row | undefined {
   return events.map((e) => JSON.parse(e.data)).find((d) => column in d.after)?.undo.before;
@@ -76,7 +87,7 @@ export function findChangeBack(ledger: Ledger, t: Row, key: string, aliasPayeeId
       if (!rename) continue;
       const actions = renameChain(changes, rename);
       const earlier = before(movedBy(ledger, actions).get(t.id) ?? [], "payee_id")?.payee_id;
-      return earlier === payeeId ? { sourceId: set.entity_id, actions } : null;
+      return earlier && livePayee(ledger, earlier) === payeeId ? { sourceId: set.entity_id, actions } : null;
     }
     return null;
   }
@@ -103,7 +114,7 @@ export function findChangeBack(ledger: Ledger, t: Row, key: string, aliasPayeeId
  * guess unless a person set one since. An assistant's guess comes back with its proposal open. Approved rows never
  * change. `renamedId` is the row being typed into: it has its name already and only its guess goes back.
  */
-export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, changed: (id: string, payeeMoved: boolean) => void) {
+export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, usualId: string, changed: (id: string, payeeMoved: boolean) => void) {
   const db = ledger.db;
   const source = back.sourceId ? q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", back.sourceId) : undefined;
   for (const [id, events] of movedBy(ledger, back.actions)) {
@@ -113,7 +124,7 @@ export function putBack(ledger: Ledger, back: ChangeBack, renamedId: string, cha
     const patch: Row = {};
     if (id !== renamedId) {
       if (payeeChosenByUser(ledger, id) || t.payee_id !== source?.payee_id) continue;
-      patch.payee_id = earlierPayee;
+      patch.payee_id = livePayee(ledger, earlierPayee) ?? usualId;
     }
     const guess = before(events, "category_id");
     const guessOnly = t.category_source !== "user" && t.category_source !== "system" && !t.transfer_peer_id && !isTracking(db, t.account_id) && !q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", id) && !hasOrderSuggestion(db, id);

@@ -207,7 +207,9 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
-    if (!named) {
+    // Picking a category refreshes the payee's other rows' categories; on a split description it must not rename them
+    // (it follows bulk changes, which rename only their own rows).
+    if (!named && !(opts.onlyPayeeId && alias?.split)) {
       const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;

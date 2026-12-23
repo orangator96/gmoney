@@ -124,7 +124,10 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
     const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
     const flag = () => changed.add(changedId(u, cur));
 
-    if (u.op === "update") {
+    // An alias write from before split_at existed doesn't say what it left there: a split since then is a change.
+    const written: Row = (u.op === "insert" ? u.row : e.data.after) ?? {};
+    if (u.table === "payee_aliases" && u.op !== "delete" && cur?.split_at && !("split_at" in written)) flag();
+    else if (u.op === "update") {
       const after: Row = e.data.after ?? {};
       if (!cur) flag();
       // (A category or payee merge also moves rows that were already deleted; those can be put back.)

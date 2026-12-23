@@ -47,11 +47,11 @@ export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: numbe
   };
   if (key) {
     // Learn the rename: this cleaned bank description now means this payee. A split one keeps its usual payee.
-    if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId }, "payee.alias_learned", {}, { pk: "key" });
+    if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
     else if (back) {
-      putBack(ledger, back, t.id, changed);
+      putBack(ledger, back, t.id, payeeId, changed);
       ledger.updateRow("payee_aliases", key, { payee_id: payeeId, split_at: ledger.now() }, "payee.alias_learned", { pk: "key" });
-    } else if (!alias.split_at && alias.payee_id !== payeeId) ledger.updateRow("payee_aliases", key, { payee_id: payeeId }, "payee.alias_learned", { pk: "key" });
+    } else if (!alias.split_at && alias.payee_id !== payeeId) ledger.updateRow("payee_aliases", key, { payee_id: payeeId, split_at: null }, "payee.alias_learned", { pk: "key" });
     // The name each of the other rows waiting for review with this description now reads as.
     reguessWaiting(ledger, { onlyKey: key, skipId: t.id, changed });
   }

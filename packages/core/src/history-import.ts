@@ -760,7 +760,7 @@ function learnNames(w: Writer) {
   for (const [key, e] of seen) {
     if (!key || e.rows < 2 || e.names.size !== 1 || q.get(db, "SELECT 1 AS x FROM payee_aliases WHERE key = ?", key)) continue;
     const [id] = e.names;
-    w.ledger.insertRow("payee_aliases", { key, payee_id: id }, "payee.alias_learned", { payee_id: id }, { pk: "key" });
+    w.ledger.insertRow("payee_aliases", { key, payee_id: id, split_at: null }, "payee.alias_learned", { payee_id: id }, { pk: "key" });
   }
 }
 

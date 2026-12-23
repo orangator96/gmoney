@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ConflictError, Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
+import { reguessTransaction } from "../src/import-categories.ts";
 import { pickPayee, trustedSamples, type Sample } from "../src/payee-split.ts";
 
 // ---------- the chooser, on made-up histories ----------
@@ -67,7 +68,7 @@ describe("the chooser", () => {
 
 // ---------- in the ledger ----------
 
-const DESC = "CEDAR WORKS ACH DEPOSIT";
+const DESC = "CEDAR WORKS";
 const PAY = "Cedar Works";
 const EXPENSES = "Cedar Works expenses";
 let L: Ledger;
@@ -82,7 +83,7 @@ const on = (date: string) => rows().find((t) => t.date === date)!;
 const payees = () => Object.fromEntries(rows().map((t) => [t.date, t.payee]));
 const name = (date: string, payee: string) => run({ type: "setPayee", id: on(date).id, version: on(date).version, payee }).result as { followed: number; split: boolean; alsoUpdated: number };
 const approve = (date: string) => run({ type: "approve", id: on(date).id, version: on(date).version });
-const alias = () => q.get(L.db, "SELECT p.name, a.split_at FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", "CEDAR WORKS ACH DEPOSIT");
+const alias = () => q.get(L.db, "SELECT p.name, a.split_at FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", DESC);
 const snapshot = () => ({
   rows: rows().map((t) => [t.id, t.payee, t.category_id, t.category_source, t.approved]),
   alias: q.all(L.db, "SELECT * FROM payee_aliases"),
@@ -235,6 +236,151 @@ describe("a split description", () => {
     run({ type: "applyChanges", changes: [{ id: t.id, payee: { from: t.payee, to: "Payroll" } }] });
     expect(alias()).toEqual(before);
     expect(on("2026-10-23").payee).toBe(EXPENSES);
+  });
+});
+
+describe("categories when rows go back", () => {
+  let cats: Record<string, string>;
+  const category = (c: string) => (run({ type: "createCategory", parentId: null, name: c }).result as any).id as string;
+  const row = (date: string) => q.get(L.db, "SELECT category_id, category_source, payee_id FROM transactions WHERE id = ?", on(date).id)!;
+  const open = (date: string) => q.all(L.db, "SELECT category_id FROM proposals WHERE transaction_id = ? AND status = 'open'", on(date).id);
+
+  beforeEach(() => {
+    for (const d of PAYDAYS) approve(d);
+    cats = { fun: category("Fun money"), dining: category("Eating out"), home: category("Home things") };
+    acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
+    run({ type: "addTransaction", accountId: acct, date: "2026-09-01", amount: -100, payee: EXPENSES, categoryId: cats.fun });
+    sync(tx("2026-11-02", -500), tx("2026-11-03", -600), tx("2026-11-04", -700), tx("2026-11-05", -800), tx("2026-11-06", -900));
+    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Claude", model: "m", aiCallId: null }, items: [{ kind: "category", transactionId: on("2026-11-02").id, categoryId: cats.dining }] } as Command);
+    name("2026-11-05", EXPENSES);
+    // Named by hand since, by a bulk change, which leaves the other rows alone.
+    const bonus = on("2026-11-04");
+    run({ type: "applyChanges", changes: [{ id: bonus.id, payee: { from: bonus.payee, to: "Bonus" } }] } as Command);
+  });
+
+  it("puts guesses back and reopens the assistant's", () => {
+    expect(row("2026-11-02")).toMatchObject({ category_id: cats.fun });
+    expect(open("2026-11-02")).toEqual([]);
+    expect(name("2026-11-06", PAY)).toMatchObject({ split: true });
+    expect(row("2026-11-02")).toMatchObject({ category_id: cats.dining, category_source: "model" });
+    expect(on("2026-11-02").payee).toBe(PAY);
+    expect(open("2026-11-02")).toEqual([{ category_id: cats.dining }]);
+    expect(row("2026-11-03")).toMatchObject({ category_id: null });
+    expect(on("2026-11-04").payee).toBe("Bonus");
+  });
+
+  it("keeps a category a person set since", () => {
+    run({ type: "categorize", id: on("2026-11-03").id, version: on("2026-11-03").version, categoryId: cats.home });
+    // Named by hand since, with the same name the rename gave it.
+    name("2026-11-02", EXPENSES);
+    name("2026-11-06", PAY);
+    expect(on("2026-11-02").payee).toBe(EXPENSES);
+    expect(row("2026-11-03")).toMatchObject({ category_id: cats.home, category_source: "user" });
+    expect(on("2026-11-03").payee).toBe(PAY);
+  });
+
+  it("undoes and redoes all of it", () => {
+    const state = () => ({ ...snapshot(), proposals: q.all(L.db, "SELECT id, status FROM proposals ORDER BY id") });
+    const before = state();
+    const res = run({ type: "setPayee", id: on("2026-11-06").id, version: on("2026-11-06").version, payee: PAY });
+    const after = state();
+    const undo = run({ type: "undoAction", actionId: res.actionId });
+    expect(state()).toEqual(before);
+    run({ type: "undoAction", actionId: undo.actionId });
+    expect(state()).toEqual(after);
+  });
+});
+
+describe("what a split leaves alone", () => {
+  let other: string;
+  beforeEach(() => {
+    for (const d of PAYDAYS) approve(d);
+    name("2026-10-23", EXPENSES);
+    sync(tx("2026-10-30", 241200));
+    name("2026-10-30", PAY);
+    other = acct;
+  });
+
+  it("follows a second odd row to the waiting ones like it", () => {
+    sync(tx("2026-11-05", 7525), tx("2026-11-06", 7600));
+    expect(on("2026-11-06").payee).toBe(PAY);
+    expect(name("2026-11-05", EXPENSES).followed).toBe(1);
+    expect(on("2026-11-06").payee).toBe(EXPENSES);
+  });
+
+  it("keeps the usual payee's category history off the other payee's rows", () => {
+    const fun = (run({ type: "createCategory", parentId: null, name: "Fun money" }).result as any).id;
+    acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
+    for (const d of ["2026-09-01", "2026-09-02"]) run({ type: "addTransaction", accountId: acct, date: d, amount: -100, payee: PAY, categoryId: fun });
+    sync(tx("2026-11-20", -500));
+    name("2026-11-20", EXPENSES);
+    q.run(L.db, "UPDATE transactions SET category_id = NULL, category_source = NULL WHERE id = ?", on("2026-11-20").id);
+    L.refreshWaiting();
+    expect(on("2026-11-20").category_id).toBeNull();
+    reguessTransaction(L, q.get(L.db, "SELECT * FROM transactions WHERE id = ?", on("2026-11-20").id)!);
+    expect(on("2026-11-20")).toMatchObject({ category_id: null, payee: EXPENSES });
+    expect(other).not.toBe(acct);
+  });
+
+  it("isn't renamed by the category refresh that follows a pick", () => {
+    sync(tx("2026-11-05", 7525), tx("2026-11-09", 7600));
+    name("2026-11-05", EXPENSES);
+    q.run(L.db, "UPDATE transactions SET payee_id = (SELECT id FROM payees WHERE name = ?) WHERE id = ?", PAY, on("2026-11-09").id);
+    L.reguessPayees([q.get(L.db, "SELECT id FROM payees WHERE name = ?", PAY)!.id as string]);
+    expect(on("2026-11-09").payee).toBe(PAY);
+  });
+});
+
+it("counts in followed only the rows whose payee moved", () => {
+  for (const d of [...PAYDAYS, "2026-10-23"]) approve(d);
+  const fun = (run({ type: "createCategory", parentId: null, name: "Fun money" }).result as any).id;
+  acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
+  run({ type: "addTransaction", accountId: acct, date: "2026-09-01", amount: -100, payee: EXPENSES, categoryId: fun });
+  sync(tx("2026-11-02", -500), tx("2026-11-03", -600));
+  name("2026-11-02", "Bonus");
+  expect(name("2026-11-03", EXPENSES)).toMatchObject({ followed: 0, alsoUpdated: 1 });
+});
+
+it("changes back to the payee the earlier name was merged into", () => {
+  const id = (n: string) => q.get(L.db, "SELECT id, version FROM payees WHERE name = ?", n)!;
+  approve("2026-09-04");
+  sync(tx("2026-10-30", 241200));
+  name("2026-10-23", EXPENSES);
+  const from = id(PAY);
+  run({ type: "addTransaction", accountId: acct, date: "2026-09-01", amount: 100, payee: "Cedar Works Inc", categoryId: null });
+  run({ type: "mergePayees", id: from.id as string, version: from.version as number, intoId: id("Cedar Works Inc").id as string } as Command);
+  sync(tx("2026-11-13", 241200));
+  expect(name("2026-11-13", "Cedar Works Inc")).toMatchObject({ split: true });
+});
+
+describe("undoing an older rename after a split", () => {
+  const conflict = (actionId: string) => expect(() => run({ type: "undoAction", actionId })).toThrow(/changed/i);
+  const split = () => {
+    for (const d of PAYDAYS) approve(d);
+    sync(tx("2026-10-30", 241200));
+    name("2026-10-23", EXPENSES);
+    name("2026-10-30", PAY);
+  };
+
+  it.each([
+    ["created the alias", []],
+    ["changed an existing one", ["Old Co"]],
+  ])("is refused when it %s", (_, first) => {
+    q.run(L.db, "DELETE FROM payee_aliases");
+    for (const n of first) name("2026-09-18", n);
+    const older = run({ type: "setPayee", id: on("2026-09-04").id, version: on("2026-09-04").version, payee: PAY });
+    split();
+    const before = q.all(L.db, "SELECT * FROM payee_aliases");
+    conflict(older.actionId);
+    expect(q.all(L.db, "SELECT * FROM payee_aliases")).toEqual(before);
+  });
+
+  it("is refused for a rename recorded before split_at existed", () => {
+    q.run(L.db, "DELETE FROM payee_aliases");
+    const older = run({ type: "setPayee", id: on("2026-09-04").id, version: on("2026-09-04").version, payee: PAY });
+    q.run(L.db, "UPDATE events SET data = json_remove(data, '$.undo.row.split_at', '$.after.split_at') WHERE type = 'payee.alias_learned'");
+    split();
+    conflict(older.actionId);
   });
 });
 

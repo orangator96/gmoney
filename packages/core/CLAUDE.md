@@ -135,6 +135,8 @@ interface change.
   category history is used.
 - A description splits when a person changes back a row that a rename moved, or one that arrived under the learned name. It is
   part of that `setPayee`, so one Undo takes it back. A bulk change never splits.
+- Every write to an alias records `split_at`, even when null: that is how undo refuses to reverse a rename made before a split.
+  `reguessPayees` (the refresh after a category pick) never renames on a split description.
 - The test's histories are the spec's table. Change the chooser's arithmetic only with that table in hand.
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only

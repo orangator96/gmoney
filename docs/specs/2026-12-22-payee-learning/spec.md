@@ -24,7 +24,7 @@ the same.
 
 1. **Renaming a row** works as today: the other rows waiting for review with the same cleaned description follow, except those a person named, and the description
    now means the new payee. Approved rows don't change.
-2. **Changing a followed row back** to the name it had before splits the description: it has a usual payee (the typed one) and more
+2. **Changing a followed row back** to the name it had before the rename splits the description: it has a usual payee (the typed one) and more
    than one name. The row renamed first is the odd one and keeps its name. The other waiting rows go back, and approved rows never change.
 3. **So does changing back a row that arrived under the new name.** With every earlier row approved there is nothing to follow, so
    this also counts when the row got its name on import from the learned description, no person has named it, and the typed name is one
@@ -59,6 +59,8 @@ One migration: `payee_aliases.split_at TEXT` (null: one payee). `payee_id` of a 
     earlier one unless a person set it since. If the earlier one was an assistant's (`model`), the proposal that one of these actions
     superseded opens again (`proposal.reopened`), or the guess is none.
   - Then the alias gets the typed payee and `split_at`, and the waiting rows are re-guessed, which may refresh their category guesses.
+  - An earlier payee merged away since is read as the payee it was merged into, or failing that the typed one.
+  - Every alias write records `split_at`, so undoing an older rename is refused once the description has split.
   - Rows put back get the event `transaction.payee_restored`, and the history line "Payee put back to X".
 - `applyChanges` (Ask Glen's bulk changes) from now on renames only the rows in its list: it learns the description only when no
   row outside the list has it with another payee (`learn: false` otherwise, as it already does for mixed names). It never splits a
@@ -142,12 +144,14 @@ Only the toast's words change; there is no new button, line, dialog or mark in t
 5. The generators and seeds of the trial run through the real chooser in `packages/core/test/payee-split.test.ts`, both columns:
    within 5 points of the table for the others found, no usual row misnamed in the first four and the last, no more than 5% in the fifth.
 6. A name the chooser gave isn't evidence until reviewed, and a row is never evidence about itself. A waiting row named by hand keeps its
-   payee and its own category history through `reguessWaiting` and `reguessTransaction`.
+   payee through `reguessWaiting` and `reguessTransaction`, and on a split description its own category history.
 7. After a second odd row is renamed, waiting rows like it follow; approved rows and rows named by hand don't.
 8. The two payees keep separate category histories.
 9. Undo and redo of `setPayee` (with and without the split) restore every row and the alias exactly. A stale version gives 409 and
    writes nothing.
-10. A bulk change renames no row outside its list, and leaves the alias of a split description alone.
+10. A bulk change renames no row outside its list, and leaves the alias of a split description alone. Nor does the category
+    refresh that follows it rename rows of a split description. Rows a bulk change swept along with its first rename count as
+    followed, so changing one of those back puts the others back.
 11. An import with no split description runs no extra scan. The scorecard stays as on `main` at `--every 1/2/3/5`.
 12. The debug bundle, export, backup and migration tests cover the new column.
 13. The screen matches the board at 1440 and 390px, light and dark, and works by keyboard alone.
