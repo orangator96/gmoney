@@ -18,7 +18,7 @@ export type Route =
   /** `id`: the payee or category to show, on those two sections. */
   | { kind: "settings"; section: SettingsSection; id?: string }
   /** The In and out report. Its settings are its query, so a report can be linked, reloaded and gone back to. */
-  | { kind: "report"; settings: ReportSettings };
+  | { kind: "report"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" };
 
 const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"];
 const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
@@ -34,6 +34,8 @@ export function reportParams(s: ReportSettings): URLSearchParams {
   if (s.accounts && s.accounts !== "on-budget") qs.set("accounts", Array.isArray(s.accounts) ? s.accounts.join(",") : s.accounts);
   if (s.by && s.by !== "auto") qs.set("by", s.by);
   if (s.categoryId) qs.set("category", s.categoryId);
+  if (s.payees) qs.set("payees", "1");
+  if (s.chart) qs.set("chart", s.chart);
   return qs;
 }
 
@@ -58,6 +60,8 @@ function parseReport(search: string): ReportSettings {
   if (by) out.by = by;
   const category = qs.get("category");
   if (category && category.length <= 100) out.categoryId = category;
+  if (qs.get("payees") === "1") out.payees = true;
+  if (qs.get("chart") === "spending") out.chart = "spending";
   return out;
 }
 
@@ -72,7 +76,9 @@ export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
   if (r.kind === "report") {
     // Commas and dots stay readable.
-    const query = reportParams(r.settings).toString().replace(/%2C/g, ",");
+    const params = reportParams(r.settings);
+    if (r.view) params.set("view", r.view);
+    const query = params.toString().replace(/%2C/g, ",");
     return query ? `${REPORT_PATH}?${query}` : REPORT_PATH;
   }
   if (r.kind === "settings") {
@@ -88,7 +94,10 @@ export function formatRoute(r: Route): string {
 export function parseRoute(address: string): Route {
   const [pathname = "", search = ""] = address.split("?");
   const [first, second, third] = pathname.split("/").filter(Boolean);
-  if (first === "reports") return { kind: "report", settings: parseReport(search) };
+  if (first === "reports") {
+    const settings = parseReport(search);
+    return new URLSearchParams(search).get("view") === "ring" ? { kind: "report", settings, view: "ring" } : { kind: "report", settings };
+  }
   const tabOr = (t: string | undefined, accountId?: string) => TABS.find((x) => x === t) ?? defaultTab(accountId);
   if (first === "transactions") return { kind: "transactions", tab: tabOr(second) };
   if (first === "accounts" && second) {
@@ -133,9 +142,15 @@ const here = () => location.pathname + (location.pathname.startsWith("/reports")
 function write(route: Route, replace: boolean) {
   const path = formatRoute(route);
   const query = route.kind === "report" || location.pathname.startsWith("/reports") ? "" : location.search;
-  if (replace) history.replaceState(null, "", path + query + location.hash);
-  else if (path !== here()) history.pushState(null, "", path);
+  // A new entry remembers the address it was reached from, which a correction of it keeps.
+  if (replace) history.replaceState(history.state, "", path + query + location.hash);
+  else if (path !== here()) history.pushState({ from: here() }, "", path);
 }
+
+/**
+ * Whether the entry before this one is that page, so that leaving for it should go Back rather than add to the history.
+ */
+export const cameFrom = (route: Route): boolean => (history.state as { from?: string } | null)?.from === formatRoute(route);
 
 /** A move from somewhere too deep to be handed `navigate`: the same history entry, then the app reads the address. */
 export function go(route: Route) {

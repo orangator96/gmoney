@@ -30,6 +30,11 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   tile under one of Glen's answers: it loads its own numbers, names the preset while that still means the days asked
   about and shows those days after, and pins the preset. A report about one category (`categoryId`) is named for it,
   draws money out alone, and every list behind its numbers is filtered to it.
+  The page asks for `detail`. `ring.ts` is what the ring draws (slices, percentages, the payees around them, months
+  counted) as plain functions, and `Ring.tsx` draws it, small beside the bars or large (`view=ring`). What is pointed at
+  lives in `InAndOut`, since the chart and the table show it too. Going inside a category and opening the large ring add a
+  history entry; `WayBack`, Escape and the ring's middle go Back when `cameFrom` says the entry before is that page, and
+  replace otherwise. The six slice colors (`--slice-1`…) are for slices only.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's

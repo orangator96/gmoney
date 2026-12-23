@@ -322,6 +322,10 @@ export interface ReportSettings {
   by?: ReportBy;
   /** The report for this category and those under it. */
   categoryId?: string;
+  /** Payees around the ring, and as Money flow's last column. */
+  payees?: boolean;
+  /** Stacked spending bars in place of money in and out. */
+  chart?: "spending";
 }
 export type TileVisual = "bars" | "over-time" | "running-total";
 export type TileWidth = "quarter" | "half" | "full";
@@ -346,7 +350,11 @@ export interface ReportLine {
   parentId: string | null;
   amounts: number[];
   total: number;
-  own?: { amounts: number[]; total: number };
+  own?: { amounts: number[]; total: number; periods?: number[] };
+  /** With `detail`: its amount in each interval drawn. */
+  periods?: number[];
+  /** With `detail`, on a category: its own rows by payee. */
+  payees?: ReportLine[];
 }
 export interface ReportSide {
   total: number;
@@ -354,6 +362,8 @@ export interface ReportSide {
   uncategorized: ReportLine | null;
   categories: ReportLine[];
   tracking: ReportLine[];
+  /** With `detail`: the categorized money of accounts on budget by payee. */
+  payees?: ReportLine[];
 }
 export interface ReportPeriod extends DayRange {
   in: number;
@@ -375,6 +385,8 @@ export interface MoneyReport extends DayRange {
   counted: number;
   unapproved: number;
   leftOut: { count: number; amount: number };
+  /** With `detail` and a category chosen: the whole report's money in and out. */
+  whole?: { in: number; out: number };
   before?: (DayRange & { periods: ReportPeriod[] }) | null;
 }
 
@@ -1122,11 +1134,12 @@ export const api = {
     return call<TxPage>(`/transactions?${qs}`);
   },
   /** Money in and out. `today` is the person's local day, which the date presets count from. */
-  inAndOut: (settings: ReportSettings, today: string, before = false) => {
+  inAndOut: (settings: ReportSettings, today: string, before = false, detail = false) => {
     const qs = reportParams(settings);
     qs.set("today", today);
     // Asks for the running total: the period before comes too, and many more points are allowed.
     if (before) qs.set("before", "1");
+    if (detail) qs.set("detail", "1");
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
   reportSettings: () => call<SavedReports>("/reports/settings"),

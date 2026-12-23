@@ -62,6 +62,10 @@ interface change.
   may use it, or the file couldn't be opened elsewhere.
 - `report-dates.ts` is the only place that turns presets, intervals and limits into days. An interval is one entry in
   `INTERVALS`.
+- `moneyReport`'s `detail` adds `payees` on each side (categorized money of accounts on budget, so payees + uncategorized
+  + tracking = the side's total), `payees` on each category line for its own rows only (add those under it to get its
+  total), `periods` (an amount per interval drawn) on every line, and `whole` beside a chosen category. The rows without a
+  payee are `payeeIds: ["none"]` in a query.
 
 **The bank's balances** (`bank-balances.ts`)
 - `bank_balances` keeps one row for every time a bank or file reported a balance; `accounts.bank_balance` is only the

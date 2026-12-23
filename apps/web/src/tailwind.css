@@ -25,6 +25,13 @@
   --color-warning: var(--warn);
   --color-success: var(--pos);
   --color-spend: var(--spend);
+  --color-slice-1: var(--slice-1);
+  --color-slice-2: var(--slice-2);
+  --color-slice-3: var(--slice-3);
+  --color-slice-4: var(--slice-4);
+  --color-slice-5: var(--slice-5);
+  --color-slice-6: var(--slice-6);
+  --color-slice-other: var(--slice-other);
   --color-hero: var(--hero);
   --color-hero-foreground: var(--hero-ink);
   --color-hero-label: var(--hero-label);

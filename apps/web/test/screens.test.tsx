@@ -1606,15 +1606,46 @@ describe("report tiles on Today", () => {
     await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
   });
 
-  it("lists only the chosen category's rows behind each number of its report, and lets the category go", async () => {
-    report = { ...REPORT, categoryId: "milk", out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) };
+  it("lists only the chosen category's rows behind each number inside it, and goes back out", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }] };
+    const green = { ...line("p1", "Green Valley", 5162), periods: [5162] };
+    report = { ...REPORT, categoryId: "milk", out: { ...side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]), payees: [green] } };
     history.replaceState(null, "", "/reports/in-and-out?category=milk");
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Food: $51.62" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Green Valley: $51.62" }));
     await waitFor(() => expect(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)).toContain("category=milk&"));
+    expect(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)).toContain("payee=p1");
     history.replaceState(null, "", "/reports/in-and-out?category=milk");
     fireEvent.popState(window);
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the category filter" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Food" }))[0]!);
+    await waitFor(() => expect(location.search).toBe("?category=food"));
+  });
+
+  it("goes inside a category from the ring and steps back out by the button, Escape and Back", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }] };
+    report = { ...REPORT, out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) };
+    history.replaceState(null, "", "/reports/in-and-out");
+    render(<App />);
+    const food = await screen.findByRole("button", { name: "Food, $51.62, 100%" });
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(food);
+    expect(location.search).toBe("?category=food");
+    fireEvent.click(await screen.findByRole("button", { name: "Milk, $51.62, 100%" }));
+    expect(location.search).toBe("?category=milk");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(location.search).toBe("?category=food"));
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
+    await waitFor(() => expect(location.search).toBe(""));
+  });
+
+  it("steps out of a category opened from a link, and drops one that was deleted", async () => {
+    state = { ...full, categories: [category("food", "Food")] };
+    history.replaceState(null, "", "/reports/in-and-out?category=food");
+    render(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
+    await waitFor(() => expect(location.search).toBe(""));
+    history.replaceState(null, "", "/reports/in-and-out?category=gone");
+    fireEvent.popState(window);
     await waitFor(() => expect(location.search).toBe(""));
   });
 
@@ -1769,7 +1800,7 @@ describe("the In and out report", () => {
     history.replaceState(null, "", "/reports/in-and-out?dates=last-month&by=day");
     render(<App />);
     await screen.findByRole("table", { name: "By category" });
-    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}$/);
+    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}&detail=1$/);
     fireEvent.click(screen.getByRole("button", { name: /^Last month/ }));
     const dates = within(screen.getByRole("dialog", { name: "Dates" }));
     fireEvent.click(dates.getByRole("button", { name: "All" }));
@@ -1781,7 +1812,7 @@ describe("the In and out report", () => {
   const openReport = async (query = "") => {
     history.replaceState(null, "", `/reports/in-and-out${query}`);
     render(<App />);
-    await screen.findByRole("heading", { name: "In and out" });
+    await screen.findByRole("heading", { name: /^(In and out|Reports)$/ });
   };
 
   it.each<[string, Record<string, string>]>([

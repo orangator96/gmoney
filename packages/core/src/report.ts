@@ -107,6 +107,10 @@ export interface ReportSettings {
   by?: ReportBy;
   /** The report for this category and those under it. */
   categoryId?: string;
+  /** How screens draw it: payees around the ring and as Money flow's last column. The numbers are the same. */
+  payees?: boolean;
+  /** How screens draw In and out: stacked spending bars in place of the pairs. The numbers are the same. */
+  chart?: "spending";
 }
 
 const bad = (message: string) => new CommandError(message, "bad_query");
@@ -123,7 +127,7 @@ export function reportDay(value: unknown, name: string): string {
   return value;
 }
 
-/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`. */
+/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`, `payees=1`, `chart=spending`. */
 export function parseReportSettings(raw: Record<string, string | undefined>): ReportSettings {
   const out: ReportSettings = {};
   if (raw.dates) {
@@ -149,6 +153,14 @@ export function parseReportSettings(raw: Record<string, string | undefined>): Re
     out.by = raw.by as ReportBy;
   }
   if (raw.category) out.categoryId = raw.category;
+  if (raw.payees) {
+    if (raw.payees !== "1") throw bad("payees must be 1");
+    out.payees = true;
+  }
+  if (raw.chart) {
+    if (raw.chart !== "spending") throw bad("chart must be spending");
+    out.chart = "spending";
+  }
   return out;
 }
 
@@ -162,7 +174,11 @@ export interface ReportLine {
   amounts: number[];
   total: number;
   /** Its own rows alone, when it has categories under it in this report ("Food, other"). */
-  own?: { amounts: number[]; total: number };
+  own?: { amounts: number[]; total: number; periods?: number[] };
+  /** With `detail`: its amount in each interval drawn (`periods` of the report). */
+  periods?: number[];
+  /** With `detail`, on a category: its own rows by payee, not those of categories under it. */
+  payees?: ReportLine[];
 }
 
 export interface ReportSide {
@@ -173,6 +189,11 @@ export interface ReportSide {
   categories: ReportLine[];
   /** One line for each tracking account. */
   tracking: ReportLine[];
+  /**
+   * With `detail`: the categorized money of accounts on budget by payee (the id is null for none), largest first, so
+   * payees + uncategorized + tracking = total.
+   */
+  payees?: ReportLine[];
 }
 
 export interface ReportPeriod extends DayRange {
@@ -203,6 +224,8 @@ export interface MoneyReport {
   unapproved: number;
   /** Possible transfers left out: rows, and their amounts added without signs. */
   leftOut: { count: number; amount: number };
+  /** With `detail` and a category chosen: the whole report's money in and out, all categories. */
+  whole?: { in: number; out: number };
   /** The period before, when asked for; null for all time. */
   before?: (DayRange & { periods: ReportPeriod[] }) | null;
 }
@@ -223,10 +246,15 @@ function accountsFor(db: Db, wanted: ReportAccounts): { accounts: ReportAccounts
 /** The walk over a report's accounts and days, with only the parts in its category. */
 function reportRows(db: Db, accountIds: string[], range: Partial<DayRange>, category: Set<string> | null): ReportRow[] {
   const rows = walkRows(db, { accountIds, dateFrom: range.from, dateTo: range.to }, accountIds.length ? [] : ["0"]);
+  const counted = rows.filter((r) => r.kind !== "transfer");
+  return category ? inCategory(counted, category) : counted;
+}
+
+/** The rows with a part in these categories, each with those parts alone. */
+function inCategory(rows: ReportRow[], category: Set<string>): ReportRow[] {
   const out: ReportRow[] = [];
   for (const r of rows) {
-    if (r.kind === "transfer") continue;
-    const parts = category ? r.parts.filter((p) => p.categoryId !== null && category.has(p.categoryId)) : r.parts;
+    const parts = r.parts.filter((p) => p.categoryId !== null && category.has(p.categoryId));
     if (parts.length) out.push({ ...r, parts });
   }
   return out;
@@ -259,8 +287,16 @@ function indexOf(ranges: DayRange[], day: string): number {
   return lo;
 }
 
-/** `today` is the person's local day. `before` asks for the running total, with the period before it. */
-export function moneyReport(db: Db, settings: ReportSettings, opts: { today: string; before?: boolean }): MoneyReport {
+/** What a line has added up so far; the interval amounts are only kept with `detail`. */
+type Sum = { amounts: number[]; total: number; periods?: number[] };
+type Line = ReportLine & Sum;
+type CategoryLine = Line & { own: Sum; below: boolean; byPayee: Map<string | null, Line> };
+
+/**
+ * `today` is the person's local day. `before` asks for the running total, with the period before it. `detail` adds what
+ * the charts that go inside a category draw: payees, each line's amount per interval, and the whole report's totals.
+ */
+export function moneyReport(db: Db, settings: ReportSettings, opts: { today: string; before?: boolean; detail?: boolean }): MoneyReport {
   const { accounts, accountIds } = accountsFor(db, settings.accounts ?? "on-budget");
   const dates = settings.dates ?? "this-month";
   let category: Set<string> | null = null;
@@ -276,18 +312,29 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
   const by = settings.by ?? "auto";
   const { interval, intervals } = chooseInterval(range, by, !!opts.before);
   const columns = tableColumns(range);
-  const rows = reportRows(db, accountIds, range, category);
+  // The whole report's totals are beside a chosen category's, so the walk is then over every category.
+  const every = reportRows(db, accountIds, range, opts.detail && category ? null : category);
+  const rows = opts.detail && category ? inCategory(every, category) : every;
+  const drawn = intervalsIn(range, interval);
 
   const zero = () => columns.map(() => 0);
   const tree = listCategories(db);
-  const parentOf = new Map(tree.map((c) => [c.id, c.parent_id]));
+  const nodes = new Map(tree.map((c) => [c.id, c]));
   const sides = { in: newSide(), out: newSide() };
   function newSide() {
-    return { amounts: zero(), uncategorized: null as ReportLine | null, categories: new Map<string, ReportLine & { own: { amounts: number[]; total: number }; below: boolean }>(), tracking: new Map<string, ReportLine>() };
+    return { amounts: zero(), uncategorized: null as Line | null, categories: new Map<string, CategoryLine>(), tracking: new Map<string, Line>(), payees: new Map<string | null, Line>() };
   }
-  const add = (line: { amounts: number[]; total: number }, column: number, cents: number) => {
+  const sum = (): Sum => ({ amounts: zero(), total: 0, ...(opts.detail ? { periods: drawn.map(() => 0) } : {}) });
+  const newLine = (id: string | null, name: string, parentId: string | null = null): Line => ({ id, name, parentId, ...sum() });
+  const add = (line: Sum, column: number, period: number, cents: number) => {
     line.amounts[column]! += cents;
     line.total += cents;
+    if (line.periods) line.periods[period]! += cents;
+  };
+  const payeeLine = (map: Map<string | null, Line>, r: ReportRow) => {
+    let line = map.get(r.payeeId);
+    if (!line) map.set(r.payeeId, (line = newLine(r.payeeId, r.payee ?? "No payee")));
+    return line;
   };
   let counted = 0;
   let unapproved = 0;
@@ -295,45 +342,50 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
   for (const r of rows) {
     if (r.kind === "leftOut") {
       leftOut.count++;
-      leftOut.amount += Math.abs(r.parts.reduce((sum, p) => sum + p.amount, 0));
+      leftOut.amount += Math.abs(r.parts.reduce((total, p) => total + p.amount, 0));
       continue;
     }
     counted++;
     if (!r.approved && !r.tracking) unapproved++;
     const column = indexOf(columns, r.date);
+    const period = opts.detail ? indexOf(drawn, r.date) : 0;
     for (const p of r.parts) {
       const side = sides[p.side];
       const cents = p.side === "in" ? p.amount : -p.amount;
       side.amounts[column]! += cents;
       if (r.tracking) {
         let line = side.tracking.get(r.accountId);
-        if (!line) side.tracking.set(r.accountId, (line = { id: r.accountId, name: r.account, parentId: null, amounts: zero(), total: 0 }));
-        add(line, column, cents);
-      } else if (p.categoryId === null || !parentOf.has(p.categoryId)) {
-        side.uncategorized ??= { id: null, name: "Uncategorized", parentId: null, amounts: zero(), total: 0 };
-        add(side.uncategorized, column, cents);
+        if (!line) side.tracking.set(r.accountId, (line = newLine(r.accountId, r.account)));
+        add(line, column, period, cents);
+      } else if (p.categoryId === null || !nodes.has(p.categoryId)) {
+        side.uncategorized ??= newLine(null, "Uncategorized");
+        add(side.uncategorized, column, period, cents);
       } else {
+        if (opts.detail) add(payeeLine(side.payees, r), column, period, cents);
         // Money out rolls up into each category above; money in has only Ready to Assign, which stands alone.
-        for (let id: string | null = p.categoryId, depth = 0; id && depth < 50; id = p.side === "out" ? (parentOf.get(id) ?? null) : null, depth++) {
+        for (let id: string | null = p.categoryId, depth = 0; id && depth < 50; id = p.side === "out" ? (nodes.get(id)?.parent_id ?? null) : null, depth++) {
           let line = side.categories.get(id);
           if (!line) {
-            const node = tree.find((c) => c.id === id)!;
-            side.categories.set(id, (line = { id, name: node.name, parentId: p.side === "out" ? node.parent_id : null, amounts: zero(), total: 0, own: { amounts: zero(), total: 0 }, below: false }));
+            const node = nodes.get(id)!;
+            side.categories.set(id, (line = { ...newLine(id, node.name, p.side === "out" ? node.parent_id : null), own: sum(), below: false, byPayee: new Map() }));
           }
-          add(line, column, cents);
-          if (id === p.categoryId) add(line.own, column, cents);
-          else line.below = true;
+          add(line, column, period, cents);
+          if (id === p.categoryId) {
+            add(line.own, column, period, cents);
+            if (opts.detail) add(payeeLine(line.byPayee, r), column, period, cents);
+          } else line.below = true;
         }
       }
     }
   }
+  const largestFirst = (lines: Map<string | null, Line>) => [...lines.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   const finish = (s: ReturnType<typeof newSide>): ReportSide => {
     const categories: ReportLine[] = [];
     for (const c of tree) {
       const line = s.categories.get(c.id);
       if (!line) continue;
-      const { own, below, ...rest } = line;
-      categories.push(below ? { ...rest, own } : rest);
+      const { own, below, byPayee, ...rest } = line;
+      categories.push({ ...rest, ...(below ? { own } : {}), ...(opts.detail ? { payees: largestFirst(byPayee) } : {}) });
     }
     const order = new Map(accountIds.map((id, i) => [id, i]));
     return {
@@ -342,6 +394,7 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
       uncategorized: s.uncategorized,
       categories,
       tracking: [...s.tracking.values()].sort((a, b) => order.get(a.id!)! - order.get(b.id!)!),
+      ...(opts.detail ? { payees: largestFirst(s.payees) } : {}),
     };
   };
   const inSide = finish(sides.in);
@@ -356,7 +409,7 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
     interval,
     intervals,
     totals: { in: inSide.total, out: outSide.total, net: inSide.total - outSide.total },
-    periods: addPeriods(intervalsIn(range, interval), rows),
+    periods: addPeriods(drawn, rows),
     columns,
     in: inSide,
     out: outSide,
@@ -364,6 +417,10 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
     unapproved,
     leftOut,
   };
+  if (opts.detail && category) {
+    const [whole] = addPeriods([range], every);
+    out.whole = { in: whole!.in, out: whole!.out };
+  }
   if (opts.before) {
     const earlier = periodBefore(dates, range);
     out.before = earlier && { ...earlier, periods: addPeriods(intervalsIn(earlier, interval), reportRows(db, accountIds, earlier, category)) };
