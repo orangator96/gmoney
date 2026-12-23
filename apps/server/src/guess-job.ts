@@ -83,7 +83,7 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
         const answer = await limits.run(() => runner.call("categorize", { ...request, signal }));
         // Stopped, or switched off or disallowed while the model was thinking: nothing is written.
         if (signal.aborted || (await runner.ready("categorize")).state !== "ready" || signal.aborted) break;
-        const guesses = readGuesses(answer.text, batch.length, categoryIds);
+        const guesses = readGuesses(answer.text, batch.length, categoryIds) ?? [];
         const items: ProposalItem[] = batch.flatMap((q, i) => (guesses[i] ? q.ids.map((transactionId) => ({ kind: "category" as const, transactionId, categoryId: guesses[i]! })) : []));
         for (let i = 0; i < items.length; i += PROPOSAL_LIMITS.itemsPerCall) {
           ledger.execute({ type: "proposeSuggestions", origin: { kind: "feature", name: GUESSER, model: answer.model, aiCallId: answer.callId }, items: items.slice(i, i + PROPOSAL_LIMITS.itemsPerCall) }, "system");

@@ -4,8 +4,8 @@ import { basename, join, resolve } from "node:path";
 import { BUILD, Households, findLookalikeByName, MigrationGuardError, ProviderStore, listAiCalls, listAiFeatures, proposer } from "@gmoney/core";
 import { createMcpServer } from "@gmoney/mcp";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { AiRunner, FEATURES } from "@gmoney/ai";
-import { MODEL_CLASSES, categorizeRows, householdCategorizeRows, rateModel, replayCategorize, runBenchmark, runSuite, SHIPPED_BENCHMARKS, type ModelClass } from "@gmoney/eval/ai";
+import { AiRunner, FEATURES, classify } from "@gmoney/ai";
+import { MODEL_CLASSES, categorizeRows, householdCategorizeRows, rateModel, replayCategorize, runBenchmark, runSuite, withoutModel, SHIPPED_BENCHMARKS, type ModelClass } from "@gmoney/eval/ai";
 import { resetOwner } from "./reset-owner.ts";
 import { openFromEnv, openUsersFromEnv, snapshotWriter } from "@gmoney/core/config";
 import { FileImports, makeDebugBundle, scrubFile, type Choices } from "@gmoney/fileimport";
@@ -52,6 +52,10 @@ AI assistants
                                                   compare payee history with history plus the local guess from
                                                   similar rows, on made-up rows (builtin) or your own approved
                                                   rows (history); no provider, nothing leaves this machine
+  ai eval --feature categorize --provider NAME [--model M] [--source builtin|history] [--allow-cloud]
+                                                  test a model's category guesses on made-up rows, or on your
+                                                  own approved rows (history), which a cloud provider only gets
+                                                  with --allow-cloud
   ai benchmark --providers A,B --class small|medium|large|fast-cloud|frontier-cloud [--model M]
                                                   run the built-in test on each provider and write
                                                   packages/eval/ai-benchmarks.json and
@@ -312,7 +316,7 @@ async function main() {
       const store = new ProviderStore(users.db);
       store.moveFromHouseholds(households, secrets, users.owner()?.id);
       const ownerName = (id: unknown) => (id ? users.byId(id as string)?.name : undefined) ?? "nobody";
-      if (sub === "eval" && opt("feature") === "categorize") {
+      if (sub === "eval" && opt("feature") === "categorize" && !opt("provider")) {
         // No provider: the built-in local guess, replayed in memory. Nothing is stored or sent anywhere.
         const source = opt("source", "builtin");
         if (source !== "builtin" && source !== "history") throw new Error("Give --source builtin or history.");
@@ -333,13 +337,29 @@ async function main() {
           if (!p) throw new Error(`Give --provider with the name of a saved provider (${runner.listProviders().map((x) => x.name).join(", ") || "none saved"}).`);
           const model = opt("model") ?? (p.models as string[] | null)?.[0];
           if (!model) throw new Error("Give --model; this provider has none saved.");
+          const feature = opt("feature", "ask")!;
+          const source = opt("source", "builtin");
+          if (source !== "builtin" && source !== "history") throw new Error("Give --source builtin or history.");
+          if (source === "history" && feature !== "categorize") throw new Error("Only category guesses can be tested on your own transactions.");
+          // Sending your own rows to a cloud service takes a yes for each run here, whatever the app was told.
+          let allowed: { providerId: string; epoch: number } | undefined;
+          if (source === "history" && (await classify(p.base_url as string)) === "cloud") {
+            if (!has("allow-cloud")) throw new Error(`This sends your transactions (bank descriptions, payees and amounts, with category names) to ${p.name}. Add --allow-cloud to allow it for this run.`);
+            const fresh = store.get(p.id as string)!;
+            if (fresh.location !== "cloud") store.refreshLocation(p.id as string, "cloud");
+            allowed = { providerId: p.id as string, epoch: store.get(p.id as string)!.consent_epoch as number };
+          }
           const run = await runSuite({
-            ledger, runner, feature: opt("feature", "ask")!, providerId: p.id as string, model, source: opt("source", "builtin") as "builtin", version: BUILD.commit,
+            ledger, runner, feature, providerId: p.id as string, model, source, allowed, version: BUILD.commit,
             onProgress: (d, t) => process.stderr.write(`\r  ${d}/${t} questions`),
           });
           const m = run.metrics;
           process.stderr.write("\n");
-          console.log(`${model} on ${p.name}: ${m.passed}/${m.cases} right (${pct(m.accuracy)}), confidently wrong ${pct(m.confidentWrong)}, invalid ${pct(m.invalid)}`);
+          console.log(`${model} on ${p.name}: ${m.passed}/${m.cases} right (${pct(m.accuracy)}), ${feature === "categorize" ? `wrong ${pct(m.confidentWrong)}, no guess ${pct(m.noGuess ?? 0)}` : `confidently wrong ${pct(m.confidentWrong)}`}, invalid ${pct(m.invalid)}`);
+          if (feature === "categorize") {
+            const w = withoutModel(source, ledger)!;
+            console.log(`  without a model, on the same rows: right ${pct(w.accuracy)}, wrong ${pct(w.wrong)}, no guess ${pct(w.noGuess)}`);
+          }
           console.log(`  speed: median ${(m.p50Ms / 1000).toFixed(1)} s, slow end ${(m.p95Ms / 1000).toFixed(1)} s; tokens per question ${m.tokensIn} in, ${m.tokensOut} out; cost per 100 ${m.costPer100 == null ? "unpriced" : `$${m.costPer100.toFixed(2)}`}`);
           const r = rateModel(ledger, run.feature, p.id as string, model, SHIPPED_BENCHMARKS);
           console.log(`  rating: ${r.rating.replace("_", " ")}. ${r.why}`);

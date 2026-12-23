@@ -254,6 +254,8 @@ function scrubDatabase(db: InstanceType<typeof import("node:sqlite").DatabaseSyn
         update.run(...(values as any[]), r._rowid);
       }
     }
+    // A test on the person's own rows says which of their transactions went which way; the run's figures are enough.
+    db.exec("DELETE FROM ai_eval_results WHERE run_id IN (SELECT id FROM ai_eval_runs WHERE source = 'history')");
     fixSplits(db);
     refingerprint(db);
     db.exec("COMMIT");

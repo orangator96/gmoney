@@ -49,6 +49,15 @@ export interface TestResult {
   model?: string;
 }
 
+/** A test of a model: on made-up data, or on the person's own rows (category guesses only). */
+export interface EvalCall {
+  providerId: string;
+  model: string;
+  data: Ledger;
+  /** The person's yes for this one run to send their rows to this provider, as it was when they were asked. Not stored. */
+  allowed?: { providerId: string; epoch: number };
+}
+
 export type Readiness =
   | { state: "ready"; providerId: string; model: string }
   | { state: "off" | "no_model" | "provider_unavailable" }
@@ -143,12 +152,14 @@ export class AiRunner {
    * works on any saved provider and model (the point is to find out before switching on). Limits still apply and the
    * call is logged as feature "eval:<id>".
    */
-  async call(featureId: string, req: FeatureRequest, opts: { eval?: { providerId: string; model: string; data: Ledger } } = {}): Promise<RunResult> {
+  async call(featureId: string, req: FeatureRequest, opts: { eval?: EvalCall } = {}): Promise<RunResult> {
     const def = featureDef(featureId);
     if (!def) throw new AiError("Unknown feature.", "refused");
     const started = this.now();
     const id = randomUUID();
-    if (opts.eval && !synthetic.has(opts.eval.data)) throw new AiError("Built-in tests only run on the made-up household.", "refused");
+    // Only category guesses has a test on the person's own rows.
+    const real = !!opts.eval && !synthetic.has(opts.eval.data);
+    if (real && featureId !== "categorize") throw new AiError("Built-in tests only run on the made-up household.", "refused");
     const logFeature = opts.eval ? `eval:${featureId}` : featureId;
     const refuse = (message: string, row: { provider_id?: string | null; model?: string | null; location?: string | null } = {}, code: "refused" | "provider_unavailable" = "refused"): never => {
       logAiCall(this.ledger, {
@@ -159,7 +170,8 @@ export class AiRunner {
       throw new AiError(message, code);
     };
 
-    if (!def.available) refuse(`${def.name} isn't available yet.`);
+    // A test may run before a feature can be switched on: it finds out how a model does.
+    if (!def.available && !opts.eval) refuse(`${def.name} isn't available yet.`);
     const extra = req.dataClasses.filter((c) => !def.dataClasses.includes(c) || !(c in DATA_CLASSES));
     if (extra.length) refuse(`This request carries data the feature hasn't declared (${extra.join(", ")}).`);
     const row = opts.eval ? undefined : listAiFeatures(this.ledger).find((r) => r.feature === featureId);
@@ -179,8 +191,13 @@ export class AiRunner {
       p!.consent_epoch = (this.providers.get(p!.id)?.consent_epoch as number) ?? p!.consent_epoch;
     }
     const where = { provider_id: p!.id as string, model: f!.model as string, location };
-    if (location === "cloud" && !opts.eval && !consented(f!, p!, def.manifestVersion)) {
-      refuse("This sends data to a cloud service and you haven't allowed that for this feature.", where);
+    // Real data needs the feature's permission, or a yes for this run; made-up data needs neither.
+    if (location === "cloud" && (!opts.eval || real)) {
+      const kept = real ? listAiFeatures(this.ledger).find((r) => r.feature === featureId) : f;
+      const once = opts.eval?.allowed;
+      if (!(kept && consented(kept, p!, def.manifestVersion)) && !(once && once.providerId === p!.id && once.epoch === p!.consent_epoch)) {
+        refuse("This sends data to a cloud service and you haven't allowed that for this feature.", where);
+      }
     }
     const limits = (p!.limits ?? {}) as { callsPerDay?: number; tokensPerMonth?: number };
     const use = this.providers.usage(p!.id, started);

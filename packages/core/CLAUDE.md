@@ -19,11 +19,14 @@ interface change.
   results (`ai.ts`).
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
   its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
-  similar model is built without it (never cached).
+  similar model is built without it (never cached). The model's line says `no_guess` for a row the job asked about
+  (`ai_asked`) and `not_asked` otherwise.
 - **For a model that guesses categories** (`rows-for-model.ts`): `rowsForModel` (waiting rows a suggestion would be taken
   for, by the same checks as `proposeOne` in `takesCategorySuggestion`, without pending and hand-entered ones),
   `categoryExamples`, `featureSuggestionRoom`, and `recordAsked`, which writes the `ai_asked` log directly, outside undo.
-  `Ledger.wroteSince` answers whether events of given types came after a point.
+  `Ledger.wroteSince` answers whether events of given types came after a point. `guessTestRows` picks the rows a model is
+  tested on, `modelRows` gives any rows as a model is asked about them, and `similarGuessesWithoutPayee` (`similar.ts`) is the
+  comparison, with each row's payee left out of what is learned.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.

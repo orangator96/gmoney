@@ -68,8 +68,8 @@ export interface BenchmarkOptions {
 export async function runBenchmark(o: BenchmarkOptions): Promise<BenchmarkFile> {
   if (!MODEL_CLASSES.includes(o.klass)) throw new Error(`The class must be one of ${MODEL_CLASSES.join(", ")}.`);
   const file = readBenchmarks(o.jsonPath);
-  const feature = o.feature ?? "ask";
-  for (const name of o.providers) {
+  const features = o.feature ? [o.feature] : ["ask", "categorize"];
+  for (const [name, feature] of o.providers.flatMap((n) => features.map((f) => [n, f] as const))) {
     const p = o.runner.findProvider(name);
     if (!p) throw new Error(`There's no saved provider called ${name}.`);
     const model = o.model ?? (p.models as string[] | null)?.[0];
@@ -78,7 +78,7 @@ export async function runBenchmark(o: BenchmarkOptions): Promise<BenchmarkFile> 
     const m = run.metrics;
     const row: BenchmarkResult = {
       class: o.klass, provider: p.name as string, model, feature, date: (o.now ?? (() => new Date()))().toISOString(), gmoneyVersion: o.version, suite: `${feature}-builtin-v1`,
-      metrics: { accuracy: m.accuracy, confidentWrong: m.confidentWrong, invalid: m.invalid, p50Ms: m.p50Ms, p95Ms: m.p95Ms, tokensIn: m.tokensIn, tokensOut: m.tokensOut, costPer100: m.costPer100 },
+      metrics: { accuracy: m.accuracy, confidentWrong: m.confidentWrong, invalid: m.invalid, p50Ms: m.p50Ms, p95Ms: m.p95Ms, tokensIn: m.tokensIn, tokensOut: m.tokensOut, costPer100: m.costPer100, noGuess: m.noGuess, msPer100: m.msPer100 },
     };
     file.results = [...file.results.filter((r) => !(r.class === row.class && r.model === row.model && r.feature === row.feature)), row];
   }

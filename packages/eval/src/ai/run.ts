@@ -3,6 +3,7 @@ import { addEvalResult, discardEvalRun, finishEvalRun, startEvalRun, type Ledger
 import { AiError, ask, RateLimits, classify, type AiRunner, type Lookup } from "@gmoney/ai";
 import { buildSynthetic } from "./household.ts";
 import { askCases, grade, type Case } from "./suite.ts";
+import { runGuessSuite } from "./run-guesses.ts";
 
 export interface EvalMetrics {
   cases: number;
@@ -22,6 +23,10 @@ export interface EvalMetrics {
   tokensOut: number;
   /** Estimated dollars for a hundred questions, from the provider's prices; null without prices. */
   costPer100: number | null;
+  /** Category guesses only: no answer, per case (not invalid). `confidentWrong` holds the wrong guesses. */
+  noGuess?: number;
+  /** Category guesses only: the whole run's time, scaled to a hundred rows. */
+  msPer100?: number;
 }
 
 export interface EvalRun {
@@ -29,7 +34,7 @@ export interface EvalRun {
   feature: string;
   providerId: string;
   model: string;
-  source: "builtin";
+  source: "builtin" | "history";
   metrics: EvalMetrics;
 }
 
@@ -54,16 +59,19 @@ export interface RunSuiteOptions {
   /** Tests: a smaller suite. */
   limit?: number;
   now?: () => Date;
+  /** Category guesses on the person's own rows: a yes for this run alone, for a cloud provider not allowed yet. */
+  allowed?: { providerId: string; epoch: number };
 }
 
-const percentile = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0);
-const FATAL = new Set(["unreachable", "bad_key", "unknown_model", "refused", "rate_limited"]);
+export const percentile = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0);
+export const FATAL = new Set(["unreachable", "bad_key", "unknown_model", "refused", "rate_limited"]);
 /**
  * Runs a feature's built-in question suite against one provider and model, stores the run and every result in the
  * household's database, and returns the metrics. Built-in means made-up data only, so it is safe on any provider;
  * the user's own history as a source isn't built yet. A model that can't be reached stops the run with its message.
  */
 export async function runSuite(o: RunSuiteOptions): Promise<EvalRun> {
+  if (o.feature === "categorize") return runGuessSuite(o);
   if (o.feature !== "ask") throw new AiError(`There's no built-in test for ${o.feature} yet.`, "refused");
   if ((o.source ?? "builtin") !== "builtin") throw new AiError("Only the built-in test is available so far.", "refused");
   const provider = o.runner.provider(o.providerId);

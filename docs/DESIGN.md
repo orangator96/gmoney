@@ -37,7 +37,9 @@ transactions, in the spirit of YNAB, and grows into net worth, investments, and 
   the winning category sharing a description word or the payee) or below a 0.8 posterior, so a new merchant with
   nothing like it stays uncategorized. Only after this does an LLM (Ask Glen's suggest tools) see a row. It shows as
   Glen's guess (gold ✦) with the reason "like N similar rows you approved"; the count is kept in the event data
-  (`similar_count`). `gmoney ai eval --feature categorize` compares it with payee history, with no provider.
+  (`similar_count`). `gmoney ai eval --feature categorize` compares it with payee history, with no provider. With `--provider` it tests a
+  model's guesses: on made-up rows, or on the person's own with that run's permission, always beside what the similar-rows
+  guess does with the same payee left out.
 - **Where gmoney goes further:** the bank's original data is always visible next to the user's cleaned-up version;
   overspending and underfunding are reported rather than hidden; when an account doesn't reconcile, a helper finds why.
 - **Your money, your way.** Choice at every level: where it runs (server, desktop, phone), how exposed it is, how it

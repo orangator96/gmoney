@@ -11,7 +11,7 @@ export interface BenchmarkResult {
   date: string;
   gmoneyVersion: string;
   suite: string;
-  metrics: { accuracy: number; confidentWrong: number; invalid: number; p50Ms: number; p95Ms: number; tokensIn: number; tokensOut: number; costPer100: number | null };
+  metrics: { accuracy: number; confidentWrong: number; invalid: number; p50Ms: number; p95Ms: number; tokensIn: number; tokensOut: number; costPer100: number | null; noGuess?: number; msPer100?: number };
 }
 
 export interface BenchmarkFile {
@@ -23,11 +23,17 @@ export type ModelClass = "small" | "medium" | "large" | "fast-cloud" | "frontier
 export const MODEL_CLASSES: ModelClass[] = ["small", "medium", "large", "fast-cloud", "frontier-cloud"];
 
 /** Per feature: the accuracy for Good, and for Okay. Below Okay is Not recommended. One table, so a threshold moves in one place. */
-export const THRESHOLDS: Record<string, { good: number; okay: number }> = {
+export const THRESHOLDS: Record<string, { good: number; okay: number; /** the most wrong answers a Good may give */ goodWrong?: number }> = {
   ask: { good: 0.85, okay: 0.65 },
+  categorize: { good: 0.75, okay: 0.55, goodWrong: 0.15 },
 };
 
 const WHY: Record<string, Record<Exclude<Rating, "unrated">, string>> = {
+  categorize: {
+    good: "Guesses most categories and is seldom wrong.",
+    okay: "Helps, but check its guesses.",
+    not_recommended: "It gets too few categories right to save you work.",
+  },
   ask: {
     good: "Answers most questions correctly in the built-in test.",
     okay: "Works, but misses some questions, so check numbers that matter.",
@@ -60,9 +66,11 @@ export function classOfModel(model: string): ModelClass | null {
   return b < 6 ? "small" : b < 25 ? "medium" : "large";
 }
 
-function rate(feature: string, accuracy: number, source: RatingSource, date: string | null): ModelRating {
-  const t = THRESHOLDS[feature] ?? { good: 0.85, okay: 0.65 };
-  const rating: Exclude<Rating, "unrated"> = accuracy >= t.good ? "good" : accuracy >= t.okay ? "okay" : "not_recommended";
+function rate(feature: string, m: { accuracy: number; confidentWrong?: number }, source: RatingSource, date: string | null): ModelRating {
+  const t = THRESHOLDS[feature] ?? THRESHOLDS.ask!;
+  const accuracy = m.accuracy;
+  const fewWrong = t.goodWrong == null || (m.confidentWrong ?? 0) <= t.goodWrong;
+  const rating: Exclude<Rating, "unrated"> = accuracy >= t.good && fewWrong ? "good" : accuracy >= t.okay ? "okay" : "not_recommended";
   const reasons = WHY[feature] ?? WHY.ask;
   const pct = Math.round(accuracy * 100);
   const lead = source === "your_run" ? `Your test: ${pct}% right. ` : source === "benchmark_model" ? `Benchmark for this model: ${pct}% right. ` : `Benchmark for models this size: ${pct}% right. `;
@@ -75,13 +83,15 @@ function rate(feature: string, accuracy: number, source: RatingSource, date: str
  */
 export function rateModel(ledger: Ledger, feature: string, providerId: string | null, model: string | null, benchmarks: BenchmarkFile | null): ModelRating {
   if (!model) return UNRATED;
-  const mine = listEvalRuns(ledger, { feature, limit: 200 }).find((r) => r.model === model && (!providerId || r.provider_id === providerId) && r.metrics && typeof (r.metrics as any).accuracy === "number");
-  if (mine) return rate(feature, (mine.metrics as any).accuracy, "your_run", mine.finished_at as string | null);
+  const runs = listEvalRuns(ledger, { feature, limit: 200 }).filter((r) => r.model === model && (!providerId || r.provider_id === providerId) && r.metrics && typeof (r.metrics as any).accuracy === "number");
+  // A run on the person's own rows says more than one on made-up ones.
+  const mine = runs.find((r) => r.source === "history") ?? runs[0];
+  if (mine) return rate(feature, mine.metrics as any, "your_run", mine.finished_at as string | null);
   const list = (benchmarks?.results ?? []).filter((b) => b.feature === feature);
   const exact = list.filter((b) => b.model === model).sort((a, b) => b.date.localeCompare(a.date))[0];
-  if (exact) return rate(feature, exact.metrics.accuracy, "benchmark_model", exact.date);
+  if (exact) return rate(feature, exact.metrics, "benchmark_model", exact.date);
   const cls = classOfModel(model);
   const inClass = cls ? list.filter((b) => b.class === cls).sort((a, b) => b.date.localeCompare(a.date)) : [];
-  if (inClass.length) return rate(feature, inClass[0].metrics.accuracy, "benchmark_class", inClass[0].date);
+  if (inClass.length) return rate(feature, inClass[0]!.metrics, "benchmark_class", inClass[0]!.date);
   return UNRATED;
 }

@@ -77,6 +77,10 @@ background. It starts a moment after imported rows (found in the event log, so a
 `poke`: the end of a sync, switching on, permission, and a change of model. A new way to sync calls `poke`. An edit or an
 approval never starts one. `DELETE /api/ai/features/categorize/job` stops it; `GET /api/ai` carries its progress.
 Allowing a follower sends `consentProviderId` and `consentEpoch`, and gets 409 `consent_stale` if Ask Glen moved since.
+`POST /api/ai/evals` takes `source`: `builtin`, or `history` for category guesses, which for a cloud provider not allowed
+yet needs the same two fields as this run's yes (409 `consent_required`, `consent_stale`). `GET /api/ai/evals?feature=categorize`
+also gives the rows a history test would have and the without-a-model figures; a run's `GET` lists its misses in words.
+`POST /api/transactions/:id/ask-guess` (member) asks about one row, changes nothing and records only the call.
 
 **`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.

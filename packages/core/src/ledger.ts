@@ -23,7 +23,7 @@ import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
-import { rowsForModel, type ModelRow, type RowsForModel } from "./rows-for-model.ts";
+import { modelRows, rowsForModel, type ModelRow, type RowsForModel } from "./rows-for-model.ts";
 import { showPayee } from "./payee-hidden.ts";
 import { payeeList, type Payee } from "./payee-list.ts";
 import { listLookalikes, type LookalikePair } from "./lookalike.ts";
@@ -649,6 +649,11 @@ export class Ledger {
     const args = accountId ? [accountId] : [];
     const n = (cond: string) => (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND ${cond}${acct}`, ...args) as Row).n as number;
     return { review: n(TO_REVIEW), uncategorized: n(UNCATEGORIZED) };
+  }
+
+  /** These rows as a model would be asked about them; deleted and unknown ids are left out. Read only. */
+  modelRows(ids: string[]): ModelRow[] {
+    return modelRows(this, ids);
   }
 
   /** Rows waiting for review with no category that a model could guess (rows-for-model.ts). Read only. */

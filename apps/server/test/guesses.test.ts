@@ -399,6 +399,90 @@ describe("the files that leave", () => {
   });
 });
 
+describe("testing a model on your own rows, and asking about one row", () => {
+  /** Twenty payees with one approved row each, so a test on your own rows can run. */
+  const fill = () => {
+    const card = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" }).result as any).id;
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) ids.push((L.execute({ type: "addTransaction", accountId: card, date: "2026-05-01", amount: -1000 - i, payee: `Shop ${String.fromCharCode(65 + i)}`, categoryId: cat("Groceries") }).result as any).id);
+    return ids;
+  };
+  /** Starts a test and waits for its stream to end. */
+  const test = async (body: object) => {
+    const r = await api.api.request("/ai/evals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ feature: "categorize", model: "tiny", source: "history", ...body }) }, { userId: "ann" });
+    const text = await r.text();
+    return { status: r.status, text, body: r.status === 200 ? null : JSON.parse(text) };
+  };
+  const epoch = () => store.get(cloud)!.consent_epoch;
+
+  it("asks for one run's yes on a cloud provider, shows the misses, and drops them from a bundle", async () => {
+    const ids = fill();
+    const few = (await send("GET", "/ai/evals?feature=categorize")).body;
+    expect(few.history).toEqual({ rows: 20, need: 20 });
+    expect(few.withoutModel.builtin.cases).toBe(60);
+
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    expect((await test({ providerId: cloud, consentProviderId: cloud, consentEpoch: epoch()! + 1 })).body.code).toBe("consent_stale");
+    expect(asked).toHaveLength(0);
+    const ran = await test({ providerId: cloud, consentProviderId: cloud, consentEpoch: epoch() });
+    expect(ran.text).toContain("event: done");
+    expect(asked.length).toBe(1);
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    expect((await guessing()).consented).toBe(false);
+
+    // Every answer was "Dining Out", and every right answer "Groceries".
+    const { runs } = (await send("GET", "/ai/evals?feature=categorize")).body;
+    expect(runs[0]).toMatchObject({ source: "history", metrics: { passed: 0, confidentWrong: 1 } });
+    const first = (await send("GET", `/ai/evals/${runs[0].id}`)).body;
+    expect(first.misses).toHaveLength(20);
+    expect(first.misses[0]).toMatchObject({ guess: "Everyday › Dining Out", right: "Everyday › Groceries" });
+
+    const gone = L.listTransactions({}).find((t) => t.id === ids[0])!;
+    L.execute({ type: "deleteManualTransaction", id: gone.id, version: gone.version });
+    const after = (await send("GET", `/ai/evals/${runs[0].id}`)).body;
+    expect(after.results).toHaveLength(19);
+    expect(after.misses).toHaveLength(19);
+
+    const bundle = join(dir, "bundle.db");
+    writeFileSync(bundle, gunzipSync(makeDebugBundle(L, { seed: "s" }).bytes));
+    const B = openDbRaw(bundle);
+    expect(q.get(B, "SELECT COUNT(*) AS n FROM ai_eval_runs")!.n).toBe(1);
+    expect(q.get(B, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(0);
+    B.close();
+    // The household's own database is untouched by making one.
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(20);
+    const file = join(dir, "file.db");
+    await writeGmoneyFile(join(dir, "ledger.db"), file);
+    const F = openDbRaw(file);
+    expect(q.get(F, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(0);
+    F.close();
+  });
+
+  it("answers for one row, leaving its payee out of the examples and changing nothing", async () => {
+    fill();
+    await useForAsk(local);
+    bring(tx("CORNER CAFE"));
+    const id = row("CORNER CAFE").id;
+    expect((await send("POST", `/transactions/${id}/ask-guess`)).status).toBe(400);
+    expect(asked).toHaveLength(0);
+    await switchOn();
+    await settle();
+    asked = [];
+    const before = L.latestSeq();
+    const payee = row("CORNER CAFE").payee;
+    const r = await send("POST", `/transactions/${id}/ask-guess`);
+    expect(r.body).toEqual({ categoryId: cat("Dining Out"), model: "tiny" });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.content.questions).toHaveLength(1);
+    expect(asked[0]!.content.examples.map((e: any) => e.payee)).not.toContain(payee);
+    expect(L.latestSeq()).toBe(before);
+    expect(listAiCalls(L).some((c) => c.feature === "categorize")).toBe(true);
+    answers = () => "no idea";
+    expect((await send("POST", `/transactions/${id}/ask-guess`)).status).toBe(502);
+    expect((await send("POST", "/transactions/nope/ask-guess")).status).toBe(404);
+  });
+});
+
 describe("a household that goes away while its guesses are being made", () => {
   /** A model on this machine that never answers, and notes when a request is given up on. */
   const silentModel = async () => {
