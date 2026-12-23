@@ -10,6 +10,7 @@
   | `TransactionList.tsx` | the table, its column widths and filters, and `useRowWindow` (only visible rows are drawn) |
   | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
+  | `StoreOrder.tsx`, `OrderSection.tsx` | what a row, its split guess and the details panel say about a store order |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
   | `Guesses.tsx` | "Compare guesses" in the details panel: closed until asked for, keyed by the row so another row starts closed |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
@@ -24,6 +25,9 @@
   people only tabbed past.
 - In the category picker Tab completes the highlighted category's path, so a subcategory's name can be typed straight after it, and
   a second Tab picks and moves to the next row. Enter stays the one-key pick.
+- A suggestion from a store order has its own box mark. A split with a part that has no category has a plain box, names
+  that part first, and approving opens the editor. The editor keeps each part's item names as its memo.
+- The details panel fetches again when a row's `store_order` changes: taking an order off may leave the row's version alone.
 - Guesses are shown with where they came from: ↺ last time, § a rule, ↧ imported, gold ✦ Glen (a model or similar rows). There is no separate suggestions
   screen; they wait in To review.
 - Under 1280px the add row becomes a small form: narrower than that, its fields are too small to read. Opening it closes the

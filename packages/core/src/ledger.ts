@@ -315,7 +315,8 @@ export class Ledger {
 
   // ---------- accounts, payees, categories ----------
 
-  listAccounts() {
+  /** Open accounts; `closed` brings the closed ones too. */
+  listAccounts({ closed = false }: { closed?: boolean } = {}) {
     return q.all(
       this.db,
       `SELECT a.*,
@@ -327,7 +328,7 @@ export class Ledger {
         (SELECT MAX(d.last_sync_at) FROM source_accounts s JOIN data_sources d ON d.id = s.data_source_id WHERE s.account_id = a.id) AS last_sync_at,
         EXISTS (SELECT 1 FROM source_accounts s JOIN data_sources d ON d.id = s.data_source_id WHERE s.account_id = a.id AND d.last_error IS NOT NULL) AS sync_failed,
         EXISTS (SELECT 1 FROM import_profiles p WHERE p.account_id = a.id) AS has_files
-       FROM accounts a WHERE a.closed = 0 ORDER BY a.sort_order IS NULL, a.sort_order, a.name COLLATE NOCASE`,
+       FROM accounts a ${closed ? "" : "WHERE a.closed = 0"} ORDER BY a.sort_order IS NULL, a.sort_order, a.name COLLATE NOCASE`,
     );
   }
 

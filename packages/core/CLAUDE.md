@@ -80,7 +80,8 @@ interface change.
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`)
 - `planHistory` (writes nothing) and `importHistory` take whole histories (`HistoryInput`); they know nothing about any
   one app. `historyAccounts(origin)` says which account each name went to before. One batch, source `history:<origin>`;
-  each account's records use `history:<origin>:<accountId>`.
+  each account's records use `history:<origin>:<accountId>`. Readers also use `listAccounts({ closed: true })` and
+  `importCategoryMap(db, key)`.
 - A `history:` record is not a bank's (`history-records.ts`). Anything that asks "is this row from a bank?" counts
   bank records only: a row with just history is still hand-entered, a bank's copy never renames or recategorizes a row
   with history, `unmatch` refuses its record, and merging it into a bank row changes none of the bank's fields.

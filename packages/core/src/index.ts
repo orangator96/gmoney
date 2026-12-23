@@ -18,7 +18,7 @@ export type { Migration } from "./migrations.ts";
 export { MIGRATIONS } from "./migrations.ts";
 export { transactionWhere, normalizeTransactionQuery, parseAmountSearch, encodeCursor, decodeCursor, APPROVABLE, TRACKING_NO_CATEGORY } from "./txquery.ts";
 export { CATEGORY_SCHEMES, ENVELOPE_STARTER, categoryScheme, flattenScheme, type CategoryScheme, type SchemeNode } from "./category-schemes.ts";
-export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, CATEGORY_REFS, READY_TO_ASSIGN, type CategoryNode } from "./categories.ts";
+export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, CATEGORY_REFS, READY_TO_ASSIGN, MAX_NAME, type CategoryNode } from "./categories.ts";
 export { summarize, type Summary, type SummaryGroup, type SummaryGroupBy } from "./summary.ts";
 export { accountBalanceSeries, SERIES_MAX_DAYS, SERIES_MAX_MONTHS, type BalanceGranularity, type BalancePoint, type BalanceSeries } from "./balances.ts";
 export { listAiFeatures, listAiSettings, aiSetting, logAiCall, pruneAiCalls, listAiCalls, getAiCall, aiUsage, startEvalRun, addEvalResult, finishEvalRun, discardEvalRun, listEvalRuns, listEvalResults, type AiCallRow, type EvalRunRow, type EvalResultRow } from "./ai.ts";
@@ -30,7 +30,7 @@ export { SimilarModel, SIMILAR, featuresOf, similarModel, similarBuilds, type Si
 export { categorize, payeeDefault, defaultOf, type CategoryGuess } from "./categorize.ts";
 export { compareGuesses, type GuessWay, type WayResult } from "./compare-guesses.ts";
 export { trainingRows } from "./training.ts";
-export { reguessImported, listImportCategories, type ImportCategorySetting, type ImportCategoryItem } from "./import-categories.ts";
+export { reguessImported, listImportCategories, importCategoryMap, type ImportCategorySetting, type ImportCategoryItem } from "./import-categories.ts";
 export { importedHint, importedCategory, type ImportHint } from "./import-hints.ts";
 export { LOCAL_AI, LOCAL_AI_KEYS, localAiOn, type LocalAiKey } from "./local-ai.ts";
 export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike, findLookalikeByName, proposeLookalike, type Lookalike, type LookalikeKind } from "./lookalike.ts";

@@ -25,7 +25,12 @@ const tx = (id: string, payee: string, amount: number): Tx => ({
   is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [],
 });
 
-const rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
+const BANK_ROWS = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
+let rows = BANK_ROWS;
+/** Open suggestions, and the order behind the first row. */
+let proposals: unknown[];
+let order: unknown;
+let orderHistory: unknown[] = [];
 const full: State = {
   seq: 1,
   accounts: [account("chk", "Everyday Checking"), account("ira", "Retirement Fund", { type: "investment", on_budget: 0, unapproved: 0 })],
@@ -61,8 +66,10 @@ let asked: string[];
 function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
-  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: [] };
-  if (path === "/review") return { suggestions: [], unapproved: 2, proposals: [] };
+  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
+  if (path === "/retail/import") return { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
+  if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, toReview: 1 };
+  if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
   if (path === "/transactions/facets") return { options: [{ value: "chk", label: "Everyday Checking", n: 2 }] };
   if (path === "/transactions/counts") return { review: 2, uncategorized: 0 };
   if (path === "/households") return { current: "home", households: [{ id: "home", name: "Home", role, autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] };
@@ -72,6 +79,7 @@ function answer(path: string): unknown {
   if (path === "/categories") return state.categories;
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
+  if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
   if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
   if (path === "/import/profiles") return [];
   if (path === "/import/categories") return [];
@@ -92,6 +100,9 @@ beforeEach(() => {
   state = full;
   news = [];
   batches = [];
+  rows = BANK_ROWS;
+  proposals = [];
+  order = null;
   role = "owner";
   unanswered = [];
   complaints = [];
@@ -945,5 +956,91 @@ describe("downloading a list", () => {
     fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
     await screen.findByText("Corner Grocer");
     expect(screen.queryByRole("button", { name: "Download these transactions (CSV)" })).toBeNull();
+  });
+});
+
+describe("store orders", () => {
+  const part = (categoryId: string | null, categoryPath: string | null, amount: number, memo: string) => ({ categoryId, categoryPath, amount, memo });
+  const suggested = () => {
+    orderHistory = [];
+    rows = [{ ...BANK_ROWS[0], category_id: null, category: null, category_source: null, store_order: { suggested: true, items: ["Dish soap", "Lamp"] } }, BANK_ROWS[1]];
+    proposals = [{ id: "p1", version: 1, kind: "split", transactionId: "t1", categoryPath: null, parts: [part("food", "Groceries", -1000, "Dish soap"), part(null, null, -3512, "Lamp")], reason: null, payee: null, otherPayee: null, origin: { kind: "order", name: "Amazon", model: null }, stale: null }];
+    order = { chargeId: "c1", version: 2, state: "suggested", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [{ name: "Dish soap", quantity: 1, amount: 900 }], otherCharges: [{ transactionId: "t9", date: "2026-03-10", amount: -1176, items: [{ name: "Phone stand", quantity: 2, amount: 1099 }] }] }] };
+  };
+  const list = async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+    await screen.findByText("Corner Grocer");
+  };
+
+  it("names the items on the row, puts the unfilled part first, and fills the split in before approving", async () => {
+    suggested();
+    await list();
+    expect(await screen.findByText("Dish soap · Lamp")).toBeTruthy();
+    expect(screen.getByText("Uncategorized · Groceries")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    expect(commands).toEqual([]);
+    expect(screen.getByRole("button", { name: "+ Add" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save split" }));
+    await vi.waitFor(() => expect(commands).toHaveLength(1));
+    expect(commands[0]).toMatchObject({ type: "split", id: "t1", splits: [{ categoryId: "food", amount: -1000, memo: "Dish soap" }, { categoryId: null, amount: -3512, memo: "Lamp" }] });
+  });
+
+  it("shows the order in the details, and takes it off", async () => {
+    suggested();
+    await list();
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    const section = within(await screen.findByRole("region", { name: "Order" }));
+    expect(section.getByRole("link", { name: "112-1" }).getAttribute("href")).toBe("https://example.test/112-1");
+    expect(section.getByText("2 × Phone stand")).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "Not this order" }));
+    await vi.waitFor(() => expect(commands).toEqual([{ type: "dismissOrderMatch", chargeId: "c1", version: 2 }]));
+  });
+
+  it("offers no way to take an order off to someone who can only look", async () => {
+    suggested();
+    role = "view-only";
+    await list();
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    expect(await screen.findByRole("region", { name: "Order" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Not this order" })).toBeNull();
+  });
+
+  it("marks an order's single category with the box, and tells its history as the order's", async () => {
+    suggested();
+    rows = [{ ...rows[0], category_id: "food", category: "Groceries", category_source: "model" }, BANK_ROWS[1]];
+    proposals = [{ ...(proposals[0] as object), kind: "category", parts: null, categoryPath: "Groceries" }];
+    await list();
+    expect(await screen.findByRole("img", { name: /From your order/ })).toBeTruthy();
+    const origin = { name: "Amazon order" };
+    orderHistory = [
+      { seq: 1, by: "gmoney", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_matched", orders: ["112-1"] },
+      { seq: 2, by: "gmoney", via: null, at: "2026-03-09T12:00:01Z", who: null, kind: "proposed", proposal: "category", origin },
+    ];
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    expect(await screen.findByText("Matched to Amazon order 112-1")).toBeTruthy();
+    expect(screen.getByText("Category from your Amazon order")).toBeTruthy();
+  });
+
+  it("leaves Glen's mark on Glen's guess when the order has no category to offer", async () => {
+    suggested();
+    rows = [{ ...rows[0], category_id: "food", category: "Groceries", category_source: "model" }, BANK_ROWS[1]];
+    proposals = [];
+    await list();
+    expect(await screen.findByRole("img", { name: /Guessed by Glen/ })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /From your order/ })).toBeNull();
+  });
+
+  it("previews order files, then imports them with a way back", async () => {
+    await open();
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [new File(["x"], "orders.csv"), new File(["y"], "items.csv")] } });
+    const dialog = within(await screen.findByRole("dialog", { name: "Import Amazon orders" }));
+    expect(dialog.getByText("Lamp, Ruler and 1 more")).toBeTruthy();
+    expect(asked.filter((u) => u.startsWith("/api/retail/import?")).map((u) => u.includes("add=up"))).toEqual([false, true]);
+    fireEvent.click(dialog.getByRole("button", { name: "Import 3 orders" }));
+    expect(await screen.findByText("Imported 3 orders · 1 charge to review")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.waitFor(() => expect(asked).toContain("/api/batches/b9/undo"));
   });
 });
