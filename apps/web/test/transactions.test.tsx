@@ -417,6 +417,42 @@ it("tabs through the add row as it reads, with Memo after the category, and save
   expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
 });
 
+it("adds money out unless In is picked, and typing + or - in the amount flips it", async () => {
+  // Wide enough for the add row, as above.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+  await open();
+  press("n");
+  const amount = () => screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+  const way = () => screen.getByRole("radio", { checked: true }).textContent;
+  const type = (value: string) => fireEvent.change(amount(), { target: { value } });
+  expect(way()).toBe("Out");
+  type("+");
+  expect([way(), amount().value]).toEqual(["In", ""]);
+  type("24-");
+  expect([way(), amount().value]).toEqual(["Out", "24"]);
+  type("+24");
+  expect([way(), amount().value]).toEqual(["In", "24"]);
+  // What a save answers with: the list keeps that row in view.
+  commandResult = tx("new", "Night Market", -100);
+  fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Save, add another/ }));
+  await sent({ type: "addTransaction", amount: 2400 });
+  await vi.waitFor(() => expect([way(), amount().value]).toEqual(["Out", ""]));
+});
+
+it("puts Add with the tabs above the list, and marks every row's bank state", async () => {
+  rows = [
+    tx("t1", "Corner Grocer", -100),
+    tx("t2", "Riverside Coffee", -200, { cleared: "uncleared" }),
+    tx("t3", "Night Market", -300, { pending: true, cleared: "uncleared" }),
+  ];
+  await open();
+  const tools = screen.getByRole("tablist").parentElement!;
+  expect(within(tools).getByRole("button", { name: "Add transaction" })).toBeTruthy();
+  const mark = (name: string) => screen.getByText(name).closest("tr")!.querySelector(".bank-mark")!.textContent;
+  expect([mark("Corner Grocer"), mark("Riverside Coffee"), mark("Night Market")]).toEqual(["C", "C", "P"]);
+});
+
 /** Long enough for a second command to follow the first. */
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const uncategorized = (id: string, payee: string) => tx(id, payee, -900, { category_id: null, category: null, category_source: null });

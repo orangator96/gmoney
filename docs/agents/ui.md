@@ -23,7 +23,7 @@ The boards have plain inline styles. Copy their sizes and layout, never their he
 | --- | --- |
 | 20/28px bold | The page's title, and the name and amount at the top of a details panel. Add `--text-xl: 20px` with a 28px line |
 | 14/20px | Everything else. Semibold for a payee waiting for review and for primary buttons, medium for one that's done |
-| 12/16px | The bank's description, table headers and field labels (semibold), counts and keys. Nothing smaller, except the glyph inside a 16px `SourceMark` |
+| 12/16px | The bank's description, table headers and field labels (semibold), counts and keys. Nothing smaller, except the glyph inside a 16px `SourceMark` and the 11px letter of the 18px `BankMark` |
 
 Inputs are 16px on a phone, or iOS zooms in. Dates are mm/dd/yyyy; dates and amounts use tabular figures. Headers are in sentence case.
 Today's approved board (`TodayInvestments`) is larger on purpose: a 32px heading and 40px figures in Nunito (`font-display`), uppercase 13px
@@ -42,7 +42,7 @@ help once go in a `title`.
 | Selected row, add row | `sidebar-accent` |
 | Money out, money in, pending money | `destructive`, `success`, `muted-foreground` |
 | Pending, a warning | `warning` on `--warn-soft` (add it as `warning-soft`) |
-| Outline of a field, a guess or a bank word | new `input`: `--field: #b9ae93`, dark `#6a6b60` |
+| Outline of a field or a guess | new `input`: `--field: #b9ae93`, dark `#6a6b60` |
 
 Dark mode follows from the variables: never write a `dark:` class or a hex color in a component. Color is never the only sign: money out also has a minus.
 
@@ -60,7 +60,8 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 | Two to four views of the same list | `Tabs`: a 32px bordered strip, the chosen one filled with `primary` |
 | Text, date or amount | `Input`, `Textarea`, `Select` (the native one) |
 | A count in the sidebar | `Badge` |
-| A state in words (Pending, Uncleared) | `StatusWord`: 12px semibold, 6px corners, outlined, or filled when pending |
+| A state in words (Closed, Used) | `StatusWord`: 12px semibold, 6px corners, outlined, or filled for a warning |
+| Where the bank is with a row | `BankMark` (`transactions/ClearedMark.tsx`): a letter in an 18px circle, with its word where no "Bank" heading is |
 | A boxed part of a page | `Card` |
 | A keyboard key | `Kbd` |
 | A label with its value | `Field`: an 88px label, then the value, both left-aligned. Stacked with the label on top in a phone form |
@@ -80,7 +81,8 @@ The category picker and the column filters keep their own code and get this page
   Say what changed, not what to do about it: "Bank changed the amount from −$45.12 to −$46.00", then Approve.
 - **Settings** is a column of blocks, at most 880px: a 14px semibold heading with its actions at the right over one bordered box of rows
   (`src/settings/Block.tsx`). No card inside a card, and no paragraph under a heading: that goes in its `title`.
-- **Page header:** title and count at the left; search and the one main button at the right. Tabs go below, with the list's own tools at the right end.
+- **Page header:** title and count at the left; search at the right. Tabs go below, with the list's own tools at the right end and, last,
+  the list's main button (Add), so it sits next to what it adds to. A page with no list keeps its main button in the header.
 - **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (once the register has
   one), row height and shortcuts controls, in the same places. Comfortable and compact rows are switched by one component,
   the pair of icon buttons at the right above the table. Reuse the register's parts; don't copy them or draw another.

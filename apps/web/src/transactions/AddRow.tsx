@@ -9,10 +9,10 @@ import { DateField } from "../DateField.tsx";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Kbd } from "../ui/kbd.tsx";
-import { StatusWord } from "../ui/status-word.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { Icon } from "../Icons.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { BankMark } from "./ClearedMark.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 
 const NEW = "\u0000new";
@@ -162,7 +162,14 @@ export function useAddFields(p: AddFieldsInput) {
     memo, setMemo,
     accountId, setAccountId,
     dir, setDir,
-    amountText, setAmountText: (v: string) => { setAmountText(v); setError(null); },
+    amountText,
+    // Typing + or - in the amount is a shortcut for the In or Out button; the sign itself stays out of the box.
+    setAmountText: (v: string) => {
+      const sign = /[+\-−]/.exec(v)?.[0];
+      if (sign) setDir(sign === "+" ? "in" : "out");
+      setAmountText(v.replace(/[+\-−]/g, ""));
+      setError(null);
+    },
     cleared, setCleared,
     tracking, category, newCat, fromPayee, categoryName, pickCategory,
     error, busy, save,
@@ -333,16 +340,16 @@ function AmountBox({ f }: { f: Fields }) {
           In
         </button>
       </div>
-      <input aria-label="Amount" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
+      <input aria-label="Amount" title="Type + for money in" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
     </div>
   );
 }
 
-function ClearedToggle({ f }: { f: Fields }) {
+function ClearedToggle({ f, labeled }: { f: Fields; labeled?: boolean }) {
   const title = f.cleared ? "Cleared: click to mark uncleared" : "Uncleared: click to mark cleared";
   return (
     <button type="button" className="cleared-btn" aria-pressed={f.cleared} aria-label={title} title={title} onClick={() => f.setCleared(!f.cleared)}>
-      <StatusWord className="bank-word">{f.cleared ? "Cleared" : "Uncleared"}</StatusWord>
+      <BankMark state={f.cleared ? "cleared" : "uncleared"} labeled={labeled} />
     </button>
   );
 }
@@ -516,7 +523,7 @@ export function AddForm(p: AddFieldsInput & { showAccount: boolean; full: boolea
           </label>
           <div className="field inline">
             <span className="label">Bank</span>
-            <ClearedToggle f={f} />
+            <ClearedToggle f={f} labeled />
           </div>
           {f.error && (
             <p className="error-text" role="alert">
