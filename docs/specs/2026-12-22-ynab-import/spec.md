@@ -263,7 +263,7 @@ service reads nothing with SQL of its own. `gmoney import` on a register prints 
 ## Server and web
 
 The routes don't change; the commit's answer gains `history`. `apps/web/src/YnabImport.tsx` is the dialog on the board, opened by `App.tsx` when a preview has `ynab`. It uses the
-components in `src/ui` (`docs/agents/ui.md`) and the category picker the import dialog already has, plus "No category".
+components in `src/ui` (`docs/agents/ui.md`) and the category picker the import dialog already has, whose empty choice reads "Uncategorized".
 
 - **Loading:** changing an account or type asks for a new preview; the numbers stay, dimmed, until it arrives. **Error:** in words above the buttons, with everything
   chosen still there. **Importing:** both buttons off, and the spinner line the file import has.

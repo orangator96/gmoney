@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { describeImport } from "../src/ImportDialog.tsx";
+import { describeImport, historyBatch } from "../src/ImportDialog.tsx";
 import { YnabImport } from "../src/YnabImport.tsx";
 import type { ImportPreview } from "../src/api.ts";
 
@@ -71,4 +71,9 @@ it("says what was added, or that there was nothing", () => {
   const r = (added: number, matched: number) => describeImport({ fileName: "r.csv", results: [], history: { batchId: "b", added, matched } });
   expect(r(8356, 1908)).toBe("Added 8,356 transactions from YNAB and matched 1,908");
   expect(r(0, 0)).toBe("Nothing new in this YNAB file");
+});
+
+it("offers Undo of the batch only when the import brought something", () => {
+  const r = (added: number, matched: number) => historyBatch({ fileName: "r.csv", results: [], history: { batchId: "b", added, matched } });
+  expect([r(1, 0), r(0, 2), r(0, 0)]).toEqual(["b", "b", null]);
 });

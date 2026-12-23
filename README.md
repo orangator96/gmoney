@@ -366,7 +366,7 @@ Then export your plan from YNAB's website and drop the file that ends in "Regist
 gmoney shows which account and category each of YNAB's names goes to, and what it would add. Rows you already have aren't
 doubled, older ones arrive approved with your YNAB categories, and account totals stay what your bank says. Transactions your
 bank doesn't have are left out unless you choose to review them. Import a newer export any time to add only what's new.
-Undo takes the whole import back.
+Undo takes the imported transactions back; accounts and categories the import made stay, empty.
 
 ### Help other people's banks work: share a scrubbed file
 

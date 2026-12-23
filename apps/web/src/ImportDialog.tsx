@@ -42,6 +42,9 @@ export function ImportWorking(p: { name: string; size: number; step: "reading" |
   );
 }
 
+/** The batch a finished history import can be undone by; null when it brought nothing. */
+export const historyBatch = (r: ImportResult) => (r.history && r.history.added + r.history.matched ? r.history.batchId : null);
+
 /** One line for a finished import, for the toast. */
 export function describeImport(r: ImportResult) {
   if (r.history) {

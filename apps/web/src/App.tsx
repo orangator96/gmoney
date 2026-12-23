@@ -7,7 +7,7 @@ import { NewRowsContext, TransactionsView, type Batch } from "./transactions/ind
 import { showDate, showMoment } from "./dates.ts";
 import { Categories } from "./Categories.tsx";
 import { AiSettings } from "./AISettings.tsx";
-import { ImportDialog, ImportSettings, ImportWorking, describeImport, type ImportResult } from "./ImportDialog.tsx";
+import { ImportDialog, ImportSettings, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
 import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
 import { ImportCategoriesSettings } from "./ImportCategories.tsx";
@@ -477,7 +477,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // A history import's Undo takes back its whole batch.
   const notifyImport = useCallback(
     (r: ImportResult) => {
-      const batch = r.history && r.history.added + r.history.matched ? r.history.batchId : null;
+      const batch = historyBatch(r);
       notify(describeImport(r), "done", batch ? () => undoImport(batch) : undefined);
     },
     [notify, undoImport],
@@ -647,7 +647,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   };
   const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
-    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
+    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
         e.target.value = "";
       }} />
