@@ -28,11 +28,17 @@ form, an AI model being downloaded or tested) keeps its parts and order and take
 "Recent imports" becomes **Imports**, a data table that works like the Transactions register, reusing its parts
 (`ColumnFilter.tsx`, the density buttons in `Header.tsx`; move them to shared files rather than copy them).
 
-- Columns: When, From, New, Matched, Updated, Transfers, Dropped, then Undo or "Undone". Dropped is `pendingRemoved`.
-- From is read off the batch's `source`: "File" for `file:…`, "SimpleFIN" for a bank connection, and the order import's
-  name ("Amazon orders"). Check the values in `packages/core` and don't show an id.
-- Search (`/`), a filter on each column, comfortable (45px) and compact (32px) rows, and the shortcuts button, at the
-  right of the heading. The row height is the same saved choice as on Transactions. Shortcuts: `/` searches.
+- Columns: When, From, New, Matched, Updated, Transfers, Dropped, then Undo or "Undone". From `summary`: `created`,
+  `autoMatched`, `updatedByBank`, `transferSuggestions`, `pendingRemoved`.
+- From is read off the batch's `source`: `file:…` is "File", `simplefin:…` is "SimpleFIN", `retail:amazon` is
+  "Amazon orders". Never show an id.
+- An order import's summary is `{orders, items, refunds, skipped}`, with none of the counts above: its count cells are
+  blank and From reads "Amazon orders · 31 orders".
+- Search (`/`), comfortable (45px) and compact (32px) rows, and the shortcuts button, at the right of the heading. The
+  row height is the same saved choice as on Transactions. Shortcuts: `/` searches.
+- Two column filters: When takes the date filter, From a checklist of the values in the loaded rows. The count columns
+  have none. Share the popover, funnel button and date filter in `Filters.tsx`; the checklist takes local options, not
+  the server's transaction facets.
 - Search and filters work on the rows the server already sends (the last 20).
 - A phone shows a list: the date and time, then "SimpleFIN · 12 new · 3 matched", leaving out zeros, with Undo at 44px.
   Search and the filters are two buttons by the heading. No row-height switch, as on Transactions.
