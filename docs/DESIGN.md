@@ -522,6 +522,9 @@ choice.
 | History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
 | Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
 | Only typed rows and rows from a file can move to another account, and a file row's record moves with it | A synced row is the bank's word on whose it is; moving one would leave both accounts off for good. A file's ids are only unique within its account, so a record left behind could make the old account's own file overwrite the moved row or skip one of its own. |
+| Every report has a full page and a small summary tile, and each person pins the tiles they want to Today | Which numbers matter at a glance differs by person. A tile carries its own dates and accounts, so one report can be pinned twice, and opening it shows the same numbers (`docs/specs/2026-12-23-reports/`). |
+| Money in and out is one calculation, read by the report, its tiles, Ask Glen and later the budget | Two would disagree. Possible transfers wait outside it, because a card payment would count on top of the card's purchases; refunds lower their category instead of looking like income. |
+| A report's settings are in its address | It can be reloaded, linked and opened from a tile or an answer of Glen's the same way. |
 
 ## Decided against
 
@@ -563,3 +566,5 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 | Login, cloud hosting and deploy templates now | Deferred, not rejected: built later, in the order login, then Litestream, then deploy templates. |
 | A separate debugging agent | It needs no different permissions and no independence from the author, unlike a reviewer. A debugger is a developer following steps (`docs/agents/debugging.md`), and whoever finds the cause is usually best placed to fix it. |
 | One long-lived thread per area of the code | Its growing history costs more with every step. With clean modules, a fresh thread reads one short file and the code it's changing; small fixes are batched instead. |
+| A report's settings kept in the browser, or a tile that follows the report's last settings | A computer and a phone would show different tiles, and trying other dates on the report would change Today. Tiles are stored per person and household on the server. |
+| Red bars for money out | Green beside red can't be told apart by some people, so money out is ochre in charts. Amounts in text keep their colors and their minus. |
