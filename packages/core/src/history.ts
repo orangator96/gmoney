@@ -134,7 +134,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const payeeLine = (e: Row, payeeId: unknown, how: unknown, ruleId: unknown) => {
     const payee = names.payee(payeeId);
     if (!payee) return;
-    const h = how === "rule" || how === "alias" || how === "name" ? how : undefined;
+    const h = how === "rule" || how === "alias" || how === "name" || how === "learned" ? how : undefined;
     const pattern = h === "rule" ? names.rule(ruleId) : undefined;
     push(e, { kind: "payee_named", payee, ...(h ? { how: h } : {}), ...(pattern ? { rulePattern: pattern } : {}) });
   };
@@ -332,6 +332,15 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         if (payee) push(e, { kind: "payee_set", payee });
         break;
       }
+      case "transaction.payee_restored": {
+        const payee = names.payee(after.payee_id);
+        if (payee) push(e, { kind: "payee_restored", payee });
+        if (after.category_id) categoryLine(e, after.category_id, after.category_source, data?.rule_id, data?.similar_count);
+        break;
+      }
+      case "proposal.reopened":
+        // The guess coming back with its proposal reads as the restored row's own lines.
+        break;
       case "transaction.payee_merged": {
         const from = names.payee(data?.from_id);
         const into = names.payee(data?.into_id ?? after.payee_id);

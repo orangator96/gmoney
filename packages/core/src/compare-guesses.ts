@@ -8,6 +8,8 @@ import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
+import { PayeeLookup } from "./payee-split.ts";
+import { payeeChosenByUser } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 
 /** In the order they're tried. A model and a store order only suggest, after `categorize` has had its turn. */
@@ -41,7 +43,9 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
 
   // The payee and imported category as `reguessWaiting` works them out.
   const description = String(t.bank_description);
-  const input = { description, key: descriptionKey(description), payeeId: ledger.findPayeeByAlias(description)?.id ?? t.payee_id ?? null, amount: t.amount, accountId: t.account_id };
+  const alias = new PayeeLookup(ledger).find({ id, description, date: t.date, amount: t.amount });
+  const payeeId = alias?.split && payeeChosenByUser(ledger, id) ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
+  const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, accountId: t.account_id, onePayee: alias?.split };
   const ids = merchantIds(db, input);
   const rule = matchingRule(db, input.description, input.key);
   const hint = importedHint(db, id);
