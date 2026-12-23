@@ -50,7 +50,7 @@ Worked out from the rows, never by a model, for each top category (and Uncategor
 
 ## Core, server, Glen
 
-- `against` joins the settings of a report ([spec.md](spec.md)), left out for the others. The server's check of saved settings and tiles accepts it, so a pinned tile keeps its choice.
+- `against` joins the settings of a report ([spec.md](spec.md)), left out for the others: one of the four names, or `{ from, to }` as in `dates`; `a..b` in the address. The server's check of saved settings and tiles accepts it, so a pinned tile keeps its choice.
 - `whatChanged(db, { dates, accounts, against }, { today })` in the core, on the same walk as `moneyReport` and with its total for the same days. `GET /api/reports/what-changed`.
 - A tool `what_changed` for Glen and MCP clients, with the ranges, categories, payees and reasons, and the tile in the answer as `in_and_out` has. It answers "why did I spend more this month?". Glen repeats the reasons and doesn't add any.
   Its data classes are those of `in_and_out` and payee names.

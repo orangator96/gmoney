@@ -24,7 +24,8 @@ On In and out (inside a category and on the large ring too) and Money flow: a pl
 - **Dragging** follows the finger with a short glide. On letting go, on pause and when switching between the two, it settles on the nearest whole interval.
 - The label under the bar names the days shown: "to Aug 31", or "Aug 1–31". At the end the report is back as it was, and pressing play starts over.
 - **Steady:** while playing, the scale is that of the largest moment, and the order, colors and what is in "Other" are those of the whole range. The ring is a gray circle when nothing was spent.
-- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal. A payer below zero stays on the right as "…, returned", as in
+- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal. Those are the top categories. While an inner category or a payee is below zero in
+  what is drawn, its parent has no streams to that column, since the parent's own amount already has the refund in it; they fade out and back. A payer below zero stays on the right as "…, returned", as in
   [money-flow.md](money-flow.md).
 - In Money flow small light dots run along the streams while it plays, and stop with it.
 - Clicking a bar still shows that interval's list; the player doesn't change that. The position isn't in the address. Changing the dates ends playing.
@@ -37,5 +38,5 @@ On In and out (inside a category and on the large ring too) and Money flow: a pl
 
 1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.
 2. Settling, for both ways of playing. Which step is used: 1, 2, 10, 62 and 63 days, 3 and 4 months, a range that ends after today.
-3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment.
+3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment, and each column adds up to the one before it, with a refund in an inner category and from a payee.
 4. Changing the speed keeps the position.
