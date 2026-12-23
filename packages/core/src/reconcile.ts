@@ -4,6 +4,7 @@ import { bankBalances } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount } from "./history-records.ts";
 import { dayDiff, shift } from "./match.ts";
+import { inStartingBalance } from "./starting-balance.ts";
 import { CommandError } from "./types.ts";
 
 export interface BankCheck {
@@ -43,11 +44,19 @@ export interface ReconcileRow {
   cleared: string;
 }
 
+export interface TypedPair {
+  hand: ReconcileRow;
+  bank: ReconcileRow;
+  swapped: boolean;
+  /** Whether `useBankAmount` will take it. When not, the user compares the two and deletes or keeps the typed one. */
+  canMerge: boolean;
+}
+
 export type ReconcileCause =
   /** A row of exactly the difference that has a look-alike. */
   | { kind: "twice"; rows: [ReconcileRow, ReconcileRow] }
   /** A row typed by hand beside the bank's row of a close amount. */
-  | { kind: "typed"; hand: ReconcileRow; bank: ReconcileRow; swapped: boolean }
+  | ({ kind: "typed" } & TypedPair)
   /** Pending rows add up to what the bank has and gmoney doesn't. */
   | { kind: "pending"; rows: ReconcileRow[] }
   /** A bank change waiting on a reconciled row, or a hidden or merged row. */
@@ -67,7 +76,7 @@ export interface ReconcileReport {
   /** Posted rows not yet cleared: waiting for the bank. */
   waiting: ReconcileRow[];
   /** Hand-typed rows that look like one of the bank's, to merge (only when it agrees; otherwise they are causes). */
-  typed: { hand: ReconcileRow; bank: ReconcileRow; swapped: boolean }[];
+  typed: TypedPair[];
   /** Each day with a bank balance, oldest first, and whether gmoney matched it. */
   days: { date: string; agrees: boolean }[];
   /** The last day that matched, and the first of the unbroken run since that didn't. */
@@ -138,7 +147,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
   const fromBank = (t: Full) => banked.get(t.id) ?? (banked.set(t.id, bankRecordCount(db, t.id) > 0), banked.get(t.id)!);
   const hand = suspectsFirst(rows.filter((t) => t.manual && !t.pending && t.cleared !== "reconciled" && !fromBank(t)));
   const used = new Set<string>();
-  const typedPairs: { hand: Full; bank: Full; swapped: boolean }[] = [];
+  const typedPairs: { hand: Full; bank: Full; swapped: boolean; canMerge: boolean }[] = [];
   for (const h of hand) {
     const near = rows
       .filter((t) => !t.pending && t.cleared !== "reconciled" && !used.has(t.id) && t.amount !== h.amount && Math.sign(t.amount) === Math.sign(h.amount))
@@ -149,7 +158,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
       .sort((x, y) => Number(y.swapped) - Number(x.swapped) || x.gap - y.gap)[0];
     if (!near) continue;
     used.add(near.t.id);
-    typedPairs.push({ hand: h, bank: near.t, swapped: near.swapped });
+    typedPairs.push({ hand: h, bank: near.t, swapped: near.swapped, canMerge: !inStartingBalance(db, { id: h.id, account_id: accountId }) });
   }
 
   const waiting = posted.filter((t) => !t.starting && t.cleared === "uncleared");
@@ -173,7 +182,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
         return other ? [{ ids: [r.id, other.id], cause: { kind: "twice" as const, rows: [slim(r), slim(other)] as [ReconcileRow, ReconcileRow] } }] : [];
       }),
     );
-    add(typedPairs.filter((p) => p.hand.amount === x).map((p) => ({ ids: [p.hand.id, p.bank.id], cause: { kind: "typed" as const, hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped } })));
+    add(typedPairs.filter((p) => p.hand.amount === x).map((p) => ({ ids: [p.hand.id, p.bank.id], cause: { kind: "typed" as const, hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped, canMerge: p.canMerge } })));
     const pending = rows.filter((t) => t.pending);
     if (pending.length && pending.reduce((n, t) => n + t.amount, 0) === -x) causes.push({ kind: "pending", rows: pending.map(slim) });
     add(
@@ -209,7 +218,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     total: a.posted_balance as number,
     check,
     waiting: waiting.map(slim),
-    typed: check.agrees ? typedPairs.map((p) => ({ hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped })) : [],
+    typed: check.agrees ? typedPairs.map((p) => ({ hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped, canMerge: p.canMerge })) : [],
     days: days.slice(-DAYS_SHOWN),
     lastAgreed,
     firstOff,

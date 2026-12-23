@@ -5,7 +5,7 @@ import { matchRetail } from "./retail-match.ts";
 import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
-import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
+import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory, inStartingBalance } from "./starting-balance.ts";
 import { linkTransfer, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
@@ -621,6 +621,7 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
   requireHandEntered(db, hand);
   if (bankRecordCount(db, bank.id) === 0) throw new CommandError("The other transaction didn't come from your bank.");
   if (hand.account_id !== bank.account_id) throw new CommandError("Both transactions have to be in the same account.");
+  if (inStartingBalance(db, hand)) throw new CommandError("You typed this before the account's first import, so it's part of the starting balance. Delete it or keep it instead.");
   if (hand.transfer_peer_id) throw new CommandError("Unlink the transfer on the one you typed first.");
 
   // Approving doesn't set user_touched, but what was approved is the user's too.
@@ -651,15 +652,9 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
   for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", hand.id)) {
     ledger.updateRow("imported_records", r.id, { transaction_id: bank.id, match_kind: "accepted" }, "record.relinked");
   }
-  // Whether the bank's balance already held the typed amount when the starting balance was set can't be read from the
-  // rows. The balance says: if leaving the total as it is comes closer than moving it, the hand amount goes back into
-  // the starting balance instead of the bank's row taking its place (starting-balance.ts).
-  const account = ledger.getAccount(bank.account_id)!;
-  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", bank.account_id)!.s as number;
-  const apart = account.bank_balance != null && Math.abs(posted - (account.bank_balance as number)) < Math.abs(posted - hand.amount - (account.bank_balance as number));
   ledger.updateRow("transactions", bank.id, patch, "transaction.bank_updated");
   releaseTransaction(ledger, hand.id);
-  ledger.updateRow("transactions", hand.id, { deleted: 1 }, "transaction.merged", { extra: { into: bank.id, apart } });
+  ledger.updateRow("transactions", hand.id, { deleted: 1 }, "transaction.merged", { extra: { into: bank.id } });
   settleProposals(ledger, hand.id, { how: "gone" });
   if (patch.category_source) {
     settleProposals(ledger, bank.id, parts.length ? { how: "split", parts: parts.map((s) => ({ categoryId: s.category_id, amount: s.amount })) } : { how: "categorize", categoryId: patch.category_id });

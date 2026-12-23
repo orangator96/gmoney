@@ -55,6 +55,9 @@ describe("agreeing with the bank", () => {
 
   it("refuses to lock a total that changed since it was shown", () => {
     expect(() => run({ type: "reconcile", accountId: id, throughDate: "2026-12-02", balance: 1 })).toThrow(/changed/);
+    // The right sum of those rows, but the bank has since said something else.
+    sync([], 40000, "2026-12-03");
+    expect(() => run({ type: "reconcile", accountId: id, throughDate: "2026-12-02", balance: 50000 })).toThrow(/changed/);
     expect(rows().some((t) => t.cleared === "cleared")).toBe(true);
   });
 
@@ -173,17 +176,23 @@ describe("taking the bank's amount", () => {
   const bankRow = () => sync([row("2026-12-04", -5430, "FUEL STOP 0042")], 44570, "2026-12-04");
   const postedTotal = () => L.listAccounts()[0]!.posted_balance;
 
-  it("keeps the total right when the starting balance had counted the typed row", () => {
+  it("doesn't merge a row typed before the first import, but still shows the pair", () => {
     L = new Ledger(openDb(":memory:"));
     id = (run({ type: "createAccount", name: "Everyday Checking" }).result as { id: string }).id;
     const hand = type4530();
     sync([row("2026-12-02", -3000, "GROCER")], 50000, "2026-12-02");
     bankRow();
-    expect(check().agrees).toBe(true);
-    const { actionId } = merge(hand, -5430);
-    expect([postedTotal(), check().agrees]).toEqual([44570, true]);
-    run({ type: "undoAction", actionId: actionId! });
+    expect(report().typed).toMatchObject([{ hand: { id: hand }, canMerge: false }]);
+    expect(() => merge(hand, -5430)).toThrow(/starting balance/);
     expect(postedTotal()).toBe(44570);
+  });
+
+  it("offers the merge for a row typed after it, and the total comes out right", () => {
+    const hand = type4530();
+    bankRow();
+    expect(report().causes[0]).toMatchObject({ kind: "typed", canMerge: true });
+    merge(hand, -5430);
+    expect([postedTotal(), check().agrees]).toEqual([44570, true]);
   });
 
   it("carries the category to the bank's row and leaves its record alone", () => {
@@ -215,6 +224,45 @@ describe("taking the bank's amount", () => {
     expect(find(-5430).splits).toHaveLength(2);
   });
 
+  it("keeps what was only approved on the bank's row, and fills the rest", () => {
+    const hand = type4530({ memo: "typed" });
+    bankRow();
+    const b = find(-5430);
+    run({ type: "approve", id: b.id, version: b.version });
+    expect(find(-5430).user_touched).toBe(false);
+    merge(hand, -5430);
+    expect(find(-5430).payee).toBe(b.payee);
+  });
+
+  it("closes the question about the bank row's category once one is filled in", () => {
+    L.db.prepare("INSERT INTO categories (id, name, sort, hidden, created_at, updated_at) VALUES ('fuel', 'Fuel', 99, 0, '2026-12-01', '2026-12-01')").run();
+    const hand = type4530({ categoryId: "fuel" });
+    bankRow();
+    const b = find(-5430);
+    L.db.prepare("INSERT INTO proposals (id, kind, status, transaction_id, category_id, origin_kind, origin_name, dedupe_key, created_at, updated_at) VALUES ('p1', 'category', 'open', ?, 'fuel', 'assistant', 'Helper', 'k', '2026-12-04', '2026-12-04')").run(b.id);
+    merge(hand, -5430);
+    expect(L.db.prepare("SELECT status FROM proposals WHERE id = 'p1'").get()).toEqual({ status: "accepted" });
+  });
+
+  it("doesn't approve a bank row that still has a question", () => {
+    const hand = type4530();
+    bankRow();
+    L.db.prepare("UPDATE transactions SET needs_review = 'pending_disappeared', approved = 0 WHERE amount = -5430").run();
+    merge(hand, -5430);
+    expect(find(-5430).approved).toBe(false);
+  });
+
+  it("gives a linked transfer no category", () => {
+    L.db.prepare("INSERT INTO categories (id, name, sort, hidden, created_at, updated_at) VALUES ('fuel', 'Fuel', 99, 0, '2026-12-01', '2026-12-01')").run();
+    const hand = type4530({ categoryId: "fuel" });
+    bankRow();
+    const other = (run({ type: "createAccount", name: "Savings" }).result as { id: string }).id;
+    const b = find(-5430);
+    run({ type: "markTransfer", id: b.id, version: b.version, accountId: other });
+    merge(hand, -5430);
+    expect(find(-5430).category_id).toBeNull();
+  });
+
   it("refuses a row that changed since it was read", () => {
     const hand = type4530();
     bankRow();
@@ -233,6 +281,14 @@ describe("taking the bank's amount", () => {
     type("2026-12-03", 250, "Refund", { cleared: "cleared" });
     sync([], 50000, "2026-12-03");
     expect(kinds()).toEqual(["size"]);
+  });
+});
+
+describe("a gap while a row waits for the bank", () => {
+  it("leaves the waiting row out of what is missing", () => {
+    type("2026-12-03", -450, "Kiosk");
+    sync([], 49321, "2026-12-03");
+    expect(report().causes).toEqual([{ kind: "missing", amount: -679 }]);
   });
 });
 

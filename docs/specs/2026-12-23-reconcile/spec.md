@@ -58,8 +58,8 @@ late, and every unreconciled row is a suspect.
 With x = posted total − B, checked in this order, suspects first. Nothing is changed by looking.
 
 1. A row of exactly x that has a look-alike (same amount within 3 days): **here twice**. Action: show the two.
-2. A row entered by hand that no bank row has matched, beside a bank row of a close amount (within 5 days; swapped
-   digits, when the two differ by a multiple of 9, is one sign): **typed differently**. Action: use the bank's amount.
+2. A row entered by hand that no bank row has matched, beside a bank row of a close amount (within 5 days; two
+   swapped digits is one sign): **typed differently**. Action: use the bank's amount.
    Without swapped digits the two must also share a word of the name. A hand row left uncleared leaves no gap (the cleared total already agrees), so there it is offered next to "waiting
    for the bank"; marked cleared, the account is off by the whole hand amount, so it is a cause when x is that amount.
 3. Pending rows adding up to −x: **the bank is counting pending charges**. Nothing to do.
@@ -71,6 +71,11 @@ The difference can include rows only waiting for the bank: when nothing explains
 cleared total less B, without those rows.
 
 The panel lists what was checked and found nothing, and says nothing about what isn't built.
+
+A hand row typed before the account's first import is different: the starting balance was worked out with it, and
+whether the bank's balance then already held the purchase can't be known. Moving a starting balance on a guess is worse
+than not offering the button, so the pair is still shown ("compare the two"), the command refuses it, and the user
+deletes or keeps the typed row.
 
 **Use the bank's amount** is a new command: the hand row is merged into the bank row, which takes the user's payee,
 category, splits and memo where it has none of its own. It is one undoable action, refuses a reconciled row on either
