@@ -173,7 +173,7 @@ export function TransactionDetail(p: {
                         ? `Transfer · ${t.transfer_account}`
                         : t.splits.length
                           ? `Split into ${t.splits.length} · ${t.splits.map((x) => x.category ?? "?").join(" · ")}`
-                          : p.categories.find((c) => c.id === t.category_id)?.name ?? "Uncategorized"}
+                          : p.categories.find((c) => c.id === t.category_id)?.name ?? (t.transfer_state === "before_history" ? "Transfer" : "Uncategorized")}
                   </span>
                 )}
               </Field>
@@ -568,6 +568,10 @@ function phrase(b: HistoryBody): string {
       return `linked as a transfer${b.otherAccount ? ` with ${b.otherAccount}` : ""}`;
     case "transfer_unlinked":
       return "unlinked from its transfer";
+    case "transfer_expected":
+      return "said the other account isn't in gmoney yet";
+    case "transfer_before_history":
+      return "said the other side is older than that account's history";
     case "not_transfer":
       return "said it isn't a transfer";
     case "reconciled":
@@ -736,6 +740,10 @@ export function sentence(e: HistoryEntry): ReactNode {
       return `Linked as a transfer${e.otherAccount ? ` with ${e.otherAccount}` : ""}${e.by === "you" ? ` by ${byYou}` : ""}`;
     case "transfer_unlinked":
       return "Unlinked from its transfer";
+    case "transfer_expected":
+      return `${you} said the other account isn't in gmoney yet`;
+    case "transfer_before_history":
+      return `${you} said the other side is older than that account's history`;
     case "not_transfer":
       return e.by === "you" ? `${you} said this isn't a transfer` : "Not treated as a transfer: you said an earlier one from this payee wasn't";
     case "reconciled":

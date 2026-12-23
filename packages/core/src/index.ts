@@ -45,3 +45,4 @@ export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailO
 export { investmentActivity, activityKind, type InvestmentActivity, type ActivityKind } from "./investment-activity.ts";
 export { BULK_MAX } from "./bulk-edit.ts";
 export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";
+export type { TransferCandidate, TransferSearch } from "./transfer-search.ts";

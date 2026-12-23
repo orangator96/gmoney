@@ -1,3 +1,4 @@
+import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { q, type Db } from "./db.ts";
 import { CommandError, type FacetColumn, type TransactionList, type TransactionQuery } from "./types.ts";
 
@@ -32,12 +33,12 @@ export const TO_REVIEW = `((t.approved = 0 AND NOT ${TRACKING}) OR t.needs_revie
 export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared')
   AND COALESCE(t.needs_review, '') NOT IN ('split_mismatch', 'reconciled_changed'))`;
 
-/** No category, not split, not a transfer between accounts, not a starting balance and not in a tracking account. */
-export const UNCATEGORIZED = `(NOT ${TRACKING} AND t.category_id IS NULL AND t.transfer_peer_id IS NULL AND t.is_starting_balance = 0
+/** No category, not split, not a transfer between accounts (or one older than history), not a starting balance and not in a tracking account. */
+export const UNCATEGORIZED = `(NOT ${TRACKING} AND t.category_id IS NULL AND t.transfer_peer_id IS NULL AND t.is_starting_balance = 0 AND NOT ${BEFORE_HISTORY}
   AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id))`;
 
 /** Money moving between the user's accounts: linked pairs, and rows that look like one side of a transfer. */
-export const TRANSFERS = `(t.transfer_peer_id IS NOT NULL OR t.transfer_state IN ('awaiting', 'suggested'))`;
+export const TRANSFERS = `(t.transfer_peer_id IS NOT NULL OR t.transfer_state IN ('awaiting', 'suggested', 'expected', 'before_history'))`;
 
 /**
  * Read search text as money, by the same rule as the web's parseMoney: strip $, commas and spaces, "−" reads as "-",

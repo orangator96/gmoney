@@ -136,6 +136,7 @@ const LABELS: Record<string, string> = {
   linkTransfer: "Linked a transfer",
   markTransfer: "Marked as a transfer",
   unlinkTransfer: "Unlinked a transfer",
+  setTransferWait: "Kept a transfer waiting",
   notTransfer: "Marked as not a transfer",
   unmatch: "Split off a bank record",
   resolveConflict: "Resolved a bank change",

@@ -2,6 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { releaseTransaction } from "./retail-settle.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
+import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
 import { accountHints, descriptionKey, namesAccount } from "./payee.ts";
 import type { ImportSummary } from "./types.ts";
 import { eventStands } from "./undo.ts";
@@ -23,17 +24,17 @@ export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
 /** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
 export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable<string>, summary: ImportSummary) {
   const db = ledger.db;
-  const waiting = q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND transfer_state = 'awaiting'").map((r) => r.id as string);
+  const waiting = q.all(db, `SELECT id FROM transactions WHERE deleted = 0 AND transfer_state IN ${WAITING_SQL}`).map((r) => r.id as string);
   const ids = [...new Set([...touched, ...waiting])];
   for (const id of ids) {
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-    if (!t || t.deleted || t.transfer_peer_id || !["none", "awaiting"].includes(t.transfer_state)) continue;
+    if (!t || t.deleted || t.transfer_peer_id || (t.transfer_state !== "none" && !isWaiting(t.transfer_state))) continue;
     if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) continue;
     const cands = q.all(
       db,
       `SELECT t.*, a.last4 AS acct_last4, a.name AS acct_name FROM transactions t JOIN accounts a ON a.id = t.account_id
        WHERE t.deleted = 0 AND t.is_starting_balance = 0 AND t.account_id != ? AND t.amount = ? AND t.transfer_peer_id IS NULL
-         AND t.transfer_state IN ('none', 'awaiting') AND t.date BETWEEN ? AND ?`,
+         AND (t.transfer_state = 'none' OR t.transfer_state IN ${WAITING_SQL}) AND t.date BETWEEN ? AND ?`,
       t.account_id,
       -t.amount,
       shift(t.date, -MATCH.transferWindow),

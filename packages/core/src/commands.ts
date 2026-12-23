@@ -10,6 +10,7 @@ import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategor
 import { linkTransfer, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
+import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
 import { undoAction } from "./undo.ts";
 import { bankRecordCount, hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import { payeeAsTyped, setPayeeOn } from "./set-payee.ts";
@@ -66,7 +67,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       if (t.transfer_peer_id) throw new CommandError("Transfers between your accounts don't take a category. Unlink it first.");
       for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
       // Choosing a category for a row waiting for its other side answers that it isn't a transfer.
-      const answers = cmd.categoryId && t.transfer_state === "awaiting" ? { transfer_state: "declined" } : {};
+      const answers = cmd.categoryId && isWaiting(t.transfer_state) ? { transfer_state: "declined" } : {};
       // The splits are gone, so they can no longer fail to add up.
       const mismatch = t.needs_review === "split_mismatch" ? { needs_review: null } : {};
       ledger.updateRow(
@@ -194,14 +195,37 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "linkTransfer": {
       const a = tx(cmd.id);
       const b = tx(cmd.otherId);
+      for (const [t, version] of [[a, cmd.version], [b, cmd.otherVersion]] as const) {
+        if (version !== undefined && t.version !== version) throw new ConflictError(ledger.getTransaction(t.id));
+        if (t.is_starting_balance) throw new CommandError("A starting balance can't be a transfer.");
+        if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
+      }
       if (a.account_id === b.account_id) throw new CommandError("A transfer needs two different accounts");
       if (a.amount !== -b.amount) throw new CommandError("The two sides of a transfer must have equal and opposite amounts");
       if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked");
-      for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", a.id, b.id, a.id, b.id)) {
-        ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+      closeTransferQuestions(ledger, [a.id, b.id]);
+      for (const t of [a, b]) {
+        for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
+        if (t.needs_review === "split_mismatch") ledger.updateRow("transactions", t.id, { needs_review: null }, "transaction.marked_transfer");
       }
+      // The row the user chose a side for is theirs now, as with markTransfer.
+      ledger.updateRow("transactions", a.id, { user_touched: 1 }, "transaction.marked_transfer");
+      for (const t of [a, b]) settleProposals(ledger, t.id, { how: "categorize", categoryId: null });
       linkTransfer(ledger, a.id, b.id);
       return { linked: [a.id, b.id] };
+    }
+
+    case "setTransferWait": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (t.transfer_peer_id) throw new CommandError("This is already linked as a transfer. Unlink it first.");
+      if (!isWaiting(t.transfer_state)) throw new CommandError("This isn't waiting for its other side.");
+      if (cmd.until !== "account" && cmd.until !== "history") throw new CommandError("until must be account or history");
+      const [state, event] = cmd.until === "account" ? ["expected", "transfer.expected"] : ["before_history", "transfer.before_history"];
+      // A transfer older than history takes no category; a rule may have given it one.
+      const cleared = cmd.until === "history" && t.category_source !== "user" ? { category_id: null, category_source: null, category_confidence: null } : {};
+      ledger.updateRow("transactions", t.id, { transfer_state: state, user_touched: 1, ...cleared }, event);
+      return ledger.getTransaction(t.id);
     }
 
     case "markTransfer":
@@ -214,7 +238,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       if (t.transfer_peer_id) throw new CommandError("This is linked as a transfer. Unlink it instead.");
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
       const rows = t.payee_id
-        ? q.all(db, "SELECT * FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state = 'awaiting' AND id != ?", t.payee_id, t.account_id, t.id)
+        ? q.all(db, `SELECT * FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state IN ${WAITING_SQL} AND id != ?`, t.payee_id, t.account_id, t.id)
         : [];
       declineTransfer(ledger, t, true);
       for (const r of rows) declineTransfer(ledger, r, false);
@@ -946,6 +970,21 @@ function markTransfer(ledger: Ledger, cmd: Extract<Command, { type: "markTransfe
 /** A row gmoney added as the other side of a transfer the user marked (see markTransfer). */
 function isTransferSide(db: Db, id: string): boolean {
   return (q.get(db, "SELECT type FROM events WHERE entity_id = ? ORDER BY seq LIMIT 1", id)?.type as string | undefined) === TRANSFER_SIDE_ADDED;
+}
+
+/** Open transfer questions about these rows are answered: close them, and free the row on the other end of each. */
+function closeTransferQuestions(ledger: Ledger, ids: string[]) {
+  const db = ledger.db;
+  for (const id of ids) {
+    for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
+      ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+      const otherId = s.transaction_id === id ? s.other_transaction_id : s.transaction_id;
+      const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", otherId);
+      if (o && !ids.includes(o.id as string) && o.transfer_state === "suggested") {
+        ledger.updateRow("transactions", o.id, { transfer_state: o.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+      }
+    }
+  }
 }
 
 /** Not a transfer, on the user's word: it stops waiting, its open transfer questions close, and it never pairs. */
