@@ -12,7 +12,7 @@ import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
 import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
-import { pairTransfers, restingState } from "./transfers.ts";
+import { pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
@@ -857,13 +857,13 @@ function closeSuggestions(ctx: Ctx, txId: string) {
     const other = s.transaction_id === txId ? s.other_transaction_id : s.transaction_id;
     const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", other);
     if (s.kind === "transfer" && o && o.transfer_state === "suggested") {
-      ctx.ledger.updateRow("transactions", o.id, { transfer_state: restingState(ctx.ledger.db, o) }, "transfer.state_reset");
+      ctx.ledger.updateRow("transactions", o.id, resting(ctx.ledger.db, o), "transfer.state_reset");
     }
   }
 }
 
 function unlink(ctx: Ctx, tx: Row) {
   const peer = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", tx.transfer_peer_id);
-  if (peer) ctx.ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: restingState(ctx.ledger.db, peer) }, "transfer.unlinked");
+  if (peer) ctx.ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, ...resting(ctx.ledger.db, peer) }, "transfer.unlinked");
   ctx.ledger.updateRow("transactions", tx.id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
 }

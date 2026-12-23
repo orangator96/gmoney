@@ -108,6 +108,32 @@ describe("before history", () => {
     expect(one(chk, "ONLINE TRANSFER")).toMatchObject({ transfer_state: "before_history", category_id: null });
   });
 
+  it("a rule that reached a marked row while a pair was suggested is taken off again", () => {
+    sync(card, [tx("c1", "2026-09-01", 50000, "PAYMENT THANK YOU")]);
+    const rule = (pattern: string) => L.execute({ type: "createRule", pattern, categoryId: L.listCategories()[0].id } as any);
+    const t = cardPayment();
+    L.execute({ type: "setTransferWait", id: t.id, version: t.version, until: "history" });
+    sync(chk, [tx("k1", "2026-09-01", -50000, "WITHDRAWAL")]);
+    rule("PAYMENT THANK YOU");
+    L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+    expect(cardPayment()).toMatchObject({ transfer_state: "before_history", category_id: null });
+  });
+
+  it.each(["categorize", "split"])("an answer replaced by %s doesn't come back", (how) => {
+    sync(card, [tx("c1", "2026-09-01", 50000, "PAYMENT THANK YOU")]);
+    let t = cardPayment();
+    L.execute({ type: "setTransferWait", id: t.id, version: t.version, until: "history" });
+    t = cardPayment();
+    const [a, b] = L.listCategories();
+    if (how === "split") L.execute({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: a.id, amount: 20000 }, { categoryId: b.id, amount: 30000 }] });
+    else L.execute({ type: "categorize", id: t.id, version: t.version, categoryId: a.id });
+    t = cardPayment();
+    const other = account("Riverstone Savings", "savings");
+    L.execute({ type: "markTransfer", id: t.id, version: t.version, accountId: other });
+    L.execute({ type: "deleteAccount", id: other, version: L.listAccounts().find((x) => x.id === other)!.version, confirm: "Riverstone Savings" });
+    expect(cardPayment().transfer_state).toBe("awaiting");
+  });
+
   it("choosing a category takes it out of the transfers", () => {
     payCard();
     laterChecking();

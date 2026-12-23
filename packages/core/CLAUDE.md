@@ -237,7 +237,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - `BEFORE_HISTORY` is the rule for "older than history". The automatic case is worked out on each read and never stored
   (the row stays `awaiting`; `TransactionView.transfer_state` says `before_history`). Anything that counts waiting,
   uncategorized or spending has to use it.
-- Every place that drops a question or a link puts the row back with `restingState` (`transfers.ts`), which keeps what
+- Every place that drops a question or a link puts the row back with `resting` (`transfers.ts`), which keeps what
   the user said. Don't write `awaiting` directly.
 - A row that is `before_history` by the user's word gets no category guess. Money sent to a person (Venmo, Zelle) is
   never marked automatically.
