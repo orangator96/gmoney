@@ -631,6 +631,8 @@ export function sentence(e: HistoryEntry): ReactNode {
         `Payee set to “${e.payee}”, a name you gave this description before`
       ) : e.how === "learned" ? (
         `Payee guessed from similar rows: “${e.payee}”`
+      ) : e.how === "bank" ? (
+        `Payee named “${e.payee}” from the bank's payee`
       ) : e.how === "name" ? (
         `Payee named “${e.payee}” from the bank's description`
       ) : (

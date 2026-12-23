@@ -275,7 +275,8 @@ picker, Tab fills in the highlighted category so you can type a subcategory afte
 
 ## Payee names
 
-Cash taken from an ATM is named **ATM Withdrawal** when the bank says so, so one category covers every machine.
+A new transaction takes the bank's own payee when it says more than the description does. Cash taken from an ATM is
+named **ATM Withdrawal**, so one category covers every machine.
 
 Renaming a payee teaches gmoney that the bank's description means that name, and renames the other rows waiting for review
 with it. When one description covers two payees (wages and repaid expenses from one employer, say), change one of the

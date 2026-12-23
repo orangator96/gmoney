@@ -1,5 +1,5 @@
 import { q } from "./db.ts";
-import { reguessWaiting } from "./categorize.ts";
+import { bankPayeeOf, learnBankPayee, reguessWaiting } from "./categorize.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { CommandError, ConflictError } from "./types.ts";
@@ -20,7 +20,11 @@ export function mergePayees(ledger: Ledger, cmd: { id: string; version: number; 
 
   // Rows, deleted ones too (they still point at the payee).
   const keys = new Set<string>();
-  for (const t of q.all(db, "SELECT id, bank_description FROM transactions WHERE payee_id = ?", from.id)) {
+  // Set when a moved row has the name because the bank gave it.
+  let stated: string | null = null;
+  for (const t of q.all(db, "SELECT id, bank_description, amount FROM transactions WHERE payee_id = ?", from.id)) {
+    const name: string | null = stated ? null : bankPayeeOf(db, t.id, t.amount);
+    if (name?.toUpperCase() === String(from.name).toUpperCase()) stated = name;
     ledger.updateRow("transactions", t.id, { payee_id: into.id }, "transaction.payee_merged", { extra: { from_id: from.id, into_id: into.id } });
     if (t.bank_description) keys.add(descriptionKey(t.bank_description));
   }
@@ -48,6 +52,8 @@ export function mergePayees(ledger: Ledger, cmd: { id: string; version: number; 
   }
 
   ledger.deleteRow("payees", from.id, "payee.merged", { extra: { into_id: into.id } });
+
+  if (stated) learnBankPayee(ledger, stated, into.id);
 
   // Rows waiting for review pick up the target's default category.
   for (const key of keys) reguessWaiting(ledger, { onlyKey: key });

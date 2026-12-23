@@ -216,12 +216,15 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    (no model) names each new row from the amount, the schedule, the raw words and the direction of money, only when it is
    sure, and learns only from names a person set or approved (`packages/core/src/payee-split.ts`,
    `docs/specs/2026-12-22-payee-learning/`). Nothing is approved.
-9. Cash from an ATM is one payee, "ATM Withdrawal", so a category learned at one machine applies at all of them. A bank
-   often describes such a row with only a terminal number and a town, and says what it was in another field (SimpleFIN's
-   payee or memo, OFX's TRNTYPE), or in words at the start of the description. Money in, fees and rebates don't count.
-   Waiting rows imported earlier are renamed after the next import, outside its batch (so undoing that import can't strip
-   the category from a row approved since), not by a migration. A CSV's extra columns aren't read, only its description.
-   Merging "ATM Withdrawal" into another payee moves the rows there are; the next withdrawal is "ATM Withdrawal" again.
+9. A new row's payee comes from the bank's own payee field (SimpleFIN's) when that says more than the description, which
+   for some banks is only a terminal number and a town. Each row is judged by what it holds, with no list of banks. A
+   person's rename of the description and a rule win. A rename also teaches the bank's payee (a `bank:` key in
+   `payee_aliases`), so other descriptions follow. Cash from an ATM is one payee, "ATM Withdrawal", however it is said
+   (payee, memo, OFX's TRNTYPE or the description); money in, fees and rebates don't count. ATM rows still waiting are
+   renamed after the next import, outside its batch (so undoing that import can't strip the category from a row approved
+   since). Other rows stored earlier keep their names: a bad name on thousands of rows would be hard to reverse, so that
+   waits for a count on real data. A CSV's extra columns aren't read, only its description.
+   A name read from a description stops where a spelled-out ACH entry's labels begin.
 
 
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`; YNAB first) is its own path, not
