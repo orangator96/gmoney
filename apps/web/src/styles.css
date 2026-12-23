@@ -717,6 +717,9 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
   .picker li:not(.group):not(.none), .cat-options li:not(.none) { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
   .popover .pop-actions button, .popover .presets button, .popover .option, .popover .radio, .filter-chips button,
   .rule-idea button, .ask-foot button, .split button, .split button:not(.link), .split input { min-height: 44px; }
+  /* The two that are only an × are as wide as they are tall, with the glyph in the middle. */
+  .filter-chip button, .rule-idea button.icon { display: inline-flex; min-width: 44px; align-items: center; justify-content: center; }
+  .filter-chip { padding-block: 0; }
   /* Keyboard keys mean nothing without a keyboard. */
   .picker-keys { display: none; }
 }
