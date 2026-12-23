@@ -233,7 +233,9 @@ export function ynabDecimal(cells: (string | undefined)[]): Decimal {
   const bare = cells.map((c) => bareAmount(c ?? "")).filter(Boolean);
   const found = detectDecimal(bare);
   // A currency without decimals ("1.000") shows only its thousands mark.
-  return found === "." && !bare.some((v) => /\.\d{1,2}\D*$/.test(v)) && bare.some((v) => /\.\d{3}\D*$/.test(v)) ? "," : found;
+  // "0.000" can't be thousands: that is a currency with three decimals.
+  const dotted = bare.some((v) => /\.\d{1,2}\D*$/.test(v) || /(^|\D)0\.\d{3}\D*$/.test(v));
+  return found === "." && !dotted && bare.some((v) => /\.\d{3}\D*$/.test(v)) ? "," : found;
 }
 
 /** An amount with whatever currency sign or code the plan uses. An empty cell is zero; unreadable is null. */

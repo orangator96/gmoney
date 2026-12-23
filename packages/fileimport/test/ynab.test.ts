@@ -172,6 +172,11 @@ describe("what a review found", () => {
     expect(parseYnab(eur(out))!.accounts[0].rows[0].amount).toBe(cents);
   });
 
+  it.each([["1.250 KD", "0.000 KD", -125], ["KD12.500", "KD0.000", -1250]])("reads three decimals after a dot as decimals: %s", (out, zero, cents) => {
+    const text = ["Account\tDate\tPayee\tCategory Group/Category\tOutflow\tInflow", `Girokonto\t25.03.2024\tKiosk\t\t${out}\t${zero}`].join("\n");
+    expect(parseYnab(text)!.accounts[0].rows[0].amount).toBe(cents);
+  });
+
   it("scrubs such amounts so they still read", () => {
     const out = scrubFile(new TextEncoder().encode(eur("1 234,56kr")), "Register.tsv", { seed: "s" }).text;
     const cents = -parseYnab(out)!.accounts[0].rows[0].amount;

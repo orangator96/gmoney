@@ -37,7 +37,7 @@ except that it had no hidden categories and no transfer inside a split, so those
 | The opening balance has the payee `Starting Balance` | No opening balance is set |
 | Hidden categories sit in the group `Hidden Categories` | They come in as ordinary categories |
 
-Dates follow the plan's setting and amounts carry its currency symbol. `dateFormatsFor`, `parseAmount` and `detectDecimal` already read
+Dates follow the plan's setting and amounts carry its currency symbol. `dateFormatsFor`, `parseAmount` and `ynabDecimal` (`detectDecimal` with the currency sign taken off first) already read
 both. The amount is inflow minus outflow. Years of dates leave one format; if two still fit, the preview asks.
 
 ## Decisions
