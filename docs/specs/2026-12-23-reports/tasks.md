@@ -7,7 +7,7 @@ Spec: [spec.md](spec.md). Five pull requests, in this order; each is useful by i
 Useful alone: Glen's and MCP's totals stop counting card payments that wait for their other side.
 
 - [ ] `report.ts`: the counted rows, `moneyReport`, the list of intervals and presets
-- [ ] `summarize` on the same walk; the `counted` filter
+- [ ] `summarize` on the same walk; the `counted` and `exactCategory` filters; `activityKind` as a SQLite function
 - [ ] `GET /api/reports/in-and-out`; the summary tools' descriptions
 - [ ] Tests 1 to 4
 - [ ] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`, `packages/mcp/CLAUDE.md`, `docs/DESIGN.md`
@@ -36,7 +36,7 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 ## 5. Ask Glen (MCP, AI, web; Opus review)
 
-- [ ] `in_and_out` in place of `net_change`; `categoryId` and its chip on the report
+- [ ] `in_and_out` in place of `net_change` everywhere it's named (Glen's prompt, `AskGlen.tsx`, `README.md`, the server's, MCP's and the eval's tests); `categoryId` and its chip on the report
 - [ ] Tiles in answers, with Pin to Today
 - [ ] Test 7; the Ask Glen eval before and after
 - [ ] `packages/mcp/CLAUDE.md`, `packages/ai/CLAUDE.md`, `help.ts`, `docs/DESIGN.md`
