@@ -67,6 +67,9 @@ transfer (Merge would pass the link on and clear the kept row's category).
 `acceptSuggestion` also starts refusing a *duplicate* question between two accounts, whatever raised it. Transfer questions are always between two accounts
 and stay as they are. What the user does to a row after the question is asked is handled as for an import's question today.
 
+The dropped row can still become a linked transfer before Merge is pressed: `pairTransfers` also tries every waiting row, whatever it is given. So when the kept row is approved, split or has a
+category the user chose, `acceptSuggestion` no longer passes the link on; the other side goes back with `resting`. This holds for an import's duplicate questions too.
+
 ### Why the records move too
 
 The file belongs to the other account, so its ids and fingerprints do as well. Importing that file, or a later one, into the right account
@@ -112,7 +115,11 @@ The ordinary undo of the action, then both starting balances are recomputed in i
 Version and field conflicts are caught as usual. Check these before writing: `undoAction` doesn't turn a constraint error on an update into a refusal.
 
 **There is no Redo of a move.** Between the undo and a redo the file may have been imported into the right account, or a starting balance worked out with the row, and a redo replays
-the change without a move's checks. `undoAction` refuses to undo the undo of a move ("Move them again instead"), and the web app doesn't offer it. Moving again runs every check.
+the change without a move's checks. `undoAction` refuses to undo the undo of a move ("Move them again instead"), and undoing a move empties
+the web app's redo list. Moving again runs every check.
+
+Redo of any other action is refused when a transaction it changes is now in another account than when the action first ran. Otherwise reconciling a moved row, undoing both and redoing
+the reconcile would mark it reconciled in the old account.
 
 Undoing an older action must not reach across a move either: `undoAction` refuses a reversal that would leave two rows of one account linked as a transfer.
 
