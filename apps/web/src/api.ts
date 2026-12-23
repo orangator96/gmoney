@@ -412,6 +412,7 @@ export interface OrderListing {
   receipt: boolean;
   date: string;
   total: number | null;
+  tax: number | null;
   status: "open" | "matched" | "ignored" | "cancelled";
   items: OrderItem[];
   charges: OrderCharge[];
@@ -435,6 +436,7 @@ export interface TransactionOrder {
     url: string | null;
     receipt: boolean;
     date: string;
+    tax: number | null;
     items: OrderItem[];
     /** `items` are the whole order's: which of them this charge paid for isn't known */
     partial: boolean;

@@ -11,7 +11,7 @@ const WAYS: Record<GuessWay, { name: string; mark: string }> = {
   imported: { name: "From the file", mark: "imported" },
   similar: { name: "Similar rows", mark: "similar" },
   model: { name: "Glen", mark: "model" },
-  order: { name: "Amazon order", mark: "order" },
+  order: { name: "Store order", mark: "order" },
 };
 
 const NO_PICK: Record<NonNullable<WayResult["why"]>, string> = {
