@@ -27,8 +27,8 @@ account paid.
   (an order import that changes the order, undoing one, a row that goes away or becomes a transfer, a rival accepted). A
   row that becomes undecided turns its candidate into a suggestion at the next run, and the other way round.
 - **Attach** is the command `attachOrder { chargeId, version }`. It makes the charge `accepted`. The transaction is not
-  written: category, splits, approval, memo and version stay. Refused with a 409 when the charge is gone or changed, the
-  row's amount no longer equals the charge's, or an accepted charge already pays for the same thing (`rivals`).
+  written: category, splits, approval, memo and version stay. Refused with a 404 when the charge is no longer
+  offered (as `dismissOrderMatch` does), and with a 409 when it changed, the row's amount no longer equals the charge's, or an accepted charge already pays for the same thing (`rivals`).
 - Attaching teaches the products the row's category, as approving a suggested match does: only for a purchase that is approved, has a
   category and isn't split. Undo, and "Not this order" later, take that back.
 - **Not this one** is the existing `dismissOrderMatch`, which now also takes a candidate. The pair is remembered and never
