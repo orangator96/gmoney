@@ -186,6 +186,8 @@ describe("restoring a household", () => {
     const made = await backups.make();
     addAccount(households.ledger("home"), "After");
     households.hold(other.id)();
+    const usersFiles = () => ["users.db", "users.db-wal"].map((f) => (existsSync(join(data, f)) ? readFileSync(join(data, f)) : null));
+    const usersBefore = usersFiles();
     const untouched = [readFileSync(join(data, other.file)), readFileSync(join(data, "households.json"))];
     const usersRows = () => q.all(users.db, "SELECT * FROM known_households");
     const before = usersRows();
@@ -195,6 +197,7 @@ describe("restoring a household", () => {
     expect(readFileSync(join(data, other.file))).toEqual(untouched[0]);
     expect(readFileSync(join(data, "households.json"))).toEqual(untouched[1]);
     expect(usersRows()).toEqual(before);
+    expect(usersFiles()).toEqual(usersBefore);
     const restoreBackup = (await backups.list()).find((b) => b.kind === "restore")!;
     now = new Date(now.getTime() + 60_000);
     await backups.restore(restoreBackup.id, "home");
@@ -262,6 +265,52 @@ describe("restoring a household", () => {
     now = new Date(now.getTime() + 60_000);
     await backups.restore(made.id, "home");
     expect(names(households.ledger("home"))).toEqual(["Before"]);
+  });
+
+  it("refuses a backup with a flipped bit, even far from the end", async () => {
+    addAccount(households.ledger("home"), "Before");
+    const other = households.create("Big");
+    const big = households.ledger(other.id);
+    big.db.exec("CREATE TABLE filler (x BLOB)");
+    big.db.prepare("INSERT INTO filler VALUES (randomblob(2000000))").run();
+    const made = await make().make();
+    addAccount(households.ledger("home"), "After");
+    const path = (await make().file(made.id)).path;
+    const bytes = readFileSync(path);
+    bytes[bytes.length - 100_000]! ^= 1; // in the other household's random bytes: only the checksum can tell
+    writeFileSync(path, bytes);
+    now = new Date(now.getTime() + 60_000);
+    await expect(make().restore(made.id, "home")).rejects.toThrow(/damaged/);
+    expect(names(households.ledger("home"))).toEqual(["After", "Before"]);
+  });
+
+  it("sets aside a stray -wal left beside a missing file", async () => {
+    addAccount(households.ledger("home"), "Before");
+    const backups = make();
+    const made = await backups.make();
+    addAccount(households.ledger("home"), "After");
+    const wal = readFileSync(join(data, "ledger.db-wal"));
+    households.hold("home")();
+    rmSync(join(data, "ledger.db"));
+    writeFileSync(join(data, "ledger.db-wal"), wal);
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, "home");
+    expect(names(households.ledger("home"))).toEqual(["Before"]);
+    expect(existsSync(join(data, "ledger.db-wal.orphan"))).toBe(true);
+  });
+
+  it("keeps today's AI switches and retention, and drops AI text kept longer", async () => {
+    const L = households.ledger("home");
+    q.run(L.db, "INSERT INTO ai_calls (id, feature, location, started_at, status, request_body, body_expires_at) VALUES ('c', 'ask', 'cloud', '2026-03-01T00:00:00.000Z', 'ok', 'secret text', '2026-04-01T00:00:00.000Z')");
+    const backups = make();
+    const made = await backups.make();
+    const today = households.ledger("home").db;
+    q.run(today, "INSERT INTO ai_settings (key, value) VALUES ('similar_guess', 'off'), ('log_retention_days', '0')");
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, "home");
+    const db = households.ledger("home").db;
+    expect(Object.fromEntries(q.all(db, "SELECT key, value FROM ai_settings").map((r) => [r.key, r.value]))).toEqual({ similar_guess: "off", log_retention_days: "0" });
+    expect(q.all(db, "SELECT request_body, body_expires_at FROM ai_calls")).toEqual([{ request_body: null, body_expires_at: null }]);
   });
 
   it("changes nothing when the backup is from a newer version", async () => {

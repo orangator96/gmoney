@@ -152,6 +152,9 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   file must never meet the new one.
 - A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
   makes the household.
+- Unpacking reads the archive to its end: gzip's checksum is what catches a flipped bit, which `quick_check` doesn't.
+- Known limit: the backup made before a restore covers every household, so one damaged or missing household file blocks all
+  restores (and scheduled backups). The README has the by-hand way for one household.
 - Errors stored for the screen (`lastError`) never name a household or a path.
 
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)

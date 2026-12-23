@@ -376,6 +376,8 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     const b = await body(c);
     // The dialog named a household: if another tab has switched since, don't restore the wrong one.
     if (b.household !== id) return c.json({ error: "You've switched households since this page loaded. Reload and try again.", code: "stale" }, 409);
+    // Refused here, before anything is touched: from the restore call below, the household is offline and its API goes.
+    if (backups.running) return c.json({ error: "A backup or restore is already running. Try again when it's done.", code: "busy" }, 409);
     const api = apis.get(id);
     if (api?.busy()) return c.json({ error: "This household is syncing with the bank. Try again when it's done.", code: "busy" }, 409);
     let restored = false;

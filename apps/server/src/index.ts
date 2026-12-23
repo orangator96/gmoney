@@ -9,6 +9,7 @@ import { Claim } from "./auth/claim.ts";
 import { createLimits } from "./auth/ratelimit.ts";
 import { checkDefaultHousehold, createHouseholdApp } from "./households.ts";
 import { mcpEnabled, mcpRoute, mcpToken } from "./mcp.ts";
+import { hourlyRun } from "./schedule.ts";
 
 const { secrets, dataDir, households } = openHouseholdsFromEnv();
 console.log(`gmoney ${BUILD.channel} build ${BUILD.commit}`);
@@ -86,10 +87,7 @@ if (existsSync(webDist)) {
 // (default 6). The backup goes first, so there is always a copy from before the day's bank rows.
 const syncHour = Number(process.env.SYNC_HOUR ?? 6);
 const tick = async () => {
-  if (new Date().getHours() < syncHour) return;
-  await backups?.runDue(syncHour);
-  if (process.env.AUTO_SYNC === "0") return;
-  const results = await syncDue();
+  const results = await hourlyRun({ syncHour, autoSync: process.env.AUTO_SYNC !== "0", backup: async () => backups?.runDue(syncHour), sync: syncDue });
   for (const r of results) console.log(`[sync] ${r.household} ${r.id}: ${"error" in r ? `failed: ${r.error}` : `${r.summary?.created ?? 0} new, ${r.summary?.autoMatched ?? 0} matched`}`);
 };
 setInterval(tick, 60 * 60 * 1000);

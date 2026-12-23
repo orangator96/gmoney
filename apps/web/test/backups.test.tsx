@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupsSettings } from "../src/Backups.tsx";
-import { subscribe, type Backups } from "../src/api.ts";
+import { subscribe, type Backups, type State } from "../src/api.ts";
+import { UserContext } from "../src/auth.ts";
+import { Today } from "../src/Today.tsx";
 
 const row = (id: string, extra: Partial<Backups["backups"][number]> = {}) => ({ id, at: "2026-03-10T06:00:00", kind: "daily" as const, canRestore: true, downloadedAt: null, deleted: false, ...extra });
 const server = { every: "day" as const, keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null };
@@ -77,6 +79,27 @@ describe("the Backups settings", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     expect(screen.getByText(/everyone's sign-in and the bank links.*GMONEY_SECRET_KEY/)).toBeTruthy();
+  });
+});
+
+describe("Today", () => {
+  const state: State = { seq: 1, accounts: [], closedAccounts: [], categories: [], sources: [], fileAccounts: [], reviewCounts: {} };
+  const today = (serverOwner: boolean) =>
+    render(
+      <UserContext.Provider value={{ id: "u", name: "Alex", serverOwner } as any}>
+        <Today state={state} news={[]} review={() => {}} openAccount={() => {}} settings={() => {}} pickFile={() => {}} openBackups={() => {}} />
+      </UserContext.Provider>,
+    );
+
+  it("tells whoever runs the server that the last backup failed", async () => {
+    data = { backups: [], server: { ...server, lastError: { at: "2026-03-10T06:00:00", message: "the disk is full" } } };
+    today(true);
+    expect(await screen.findByRole("button", { name: "The last backup failed." })).toBeTruthy();
+    cleanup();
+    calls = [];
+    today(false);
+    expect(screen.queryByText("The last backup failed.")).toBeNull();
+    expect(calls).toEqual([]);
   });
 });
 

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { addMember } from "./helpers/members.ts";
 import { signedInApp } from "./helpers/auth.ts";
+import { createLimits } from "../src/auth/ratelimit.ts";
+import { mcpRoute } from "../src/mcp.ts";
 
 const json = async (r: Response | Promise<Response>) => (await r).json() as Promise<any>;
 const post = (body: unknown = {}) => ({ method: "POST", body: JSON.stringify(body) });
@@ -93,6 +95,40 @@ describe("backup routes", () => {
     expect(rest).toContain("event: restored");
     const state = await json(h.req("/state"));
     expect(state.accounts.map((a: any) => a.name)).toEqual(["Before"]);
+  });
+
+  it("refuses a restore while the bank is being connected or synced", async () => {
+    const { h, id } = await setup();
+    let answer!: (r: Response) => void;
+    const asked = vi.fn(() => new Promise<Response>((r) => (answer = r)));
+    vi.stubGlobal("fetch", asked);
+    try {
+      const connecting = h.req("/sources/simplefin", post({ setupToken: Buffer.from("https://bridge.example/claim/x").toString("base64") }));
+      await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+      const res = await h.req(`/backups/${id}/restore`, post({ household: "home" }));
+      expect(res.status).toBe(409);
+      expect((await json(res)).code).toBe("busy");
+      answer(new Response("no", { status: 403 }));
+      await connecting;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect((await h.req(`/backups/${id}/restore`, post({ household: "home" }))).status).toBe(200);
+  });
+
+  it("answers an assistant 503 while the household is being restored", async () => {
+    const { h } = await setup();
+    const { token } = h.users.createToken(h.owner.id, { name: "a", scope: "read", householdId: null, expiresInDays: null });
+    vi.stubEnv("GMONEY_MCP", "1");
+    const release = h.households.hold("home");
+    try {
+      const res = await mcpRoute(h.households, h.users, createLimits()).request("/", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      expect(res.status).toBe(503);
+      expect((await json(res)).code).toBe("restoring");
+    } finally {
+      release();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("answers 503 for a household while it is being restored, and leaves the others alone", async () => {

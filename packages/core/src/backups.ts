@@ -457,8 +457,13 @@ export class Backups {
       // A -wal left behind means something else has the file open: its pages must never meet the new file.
       if (existsSync(`${path}-wal`)) throw new BackupError("Something else has this household open (the gmoney command, perhaps), so nothing was changed.", "failed");
     }
-    step("checkpointed");
     const had = existsSync(path);
+    if (!had) {
+      // The database is gone but a stopped process left its -wal: opened beside the new file, its old pages would be
+      // written into it. Set aside, not deleted.
+      for (const ext of ["-wal", "-shm"]) if (existsSync(path + ext)) renameSync(path + ext, `${path}${ext}.orphan`);
+    }
+    step("checkpointed");
     removeDatabase(before);
     if (had) linkSync(path, before);
     let renamed = false;
@@ -497,11 +502,13 @@ export class Backups {
 function sanitize(db: Db, current: string) {
   let features = new Map<string, Row>();
   let sources = new Map<string, Row>();
+  let settings: Row[] | undefined;
   if (existsSync(current)) {
     const now = openDbRaw(current);
     try {
       features = new Map(q.all(now, "SELECT * FROM ai_features").map((f) => [f.feature as string, f]));
       sources = new Map(q.all(now, "SELECT * FROM data_sources").map((s) => [s.id as string, s]));
+      settings = q.all(now, "SELECT key, value FROM ai_settings");
     } catch (e) {
       // A database too old to have these tables, or unreadable: nothing in it counts, so everything goes off.
       console.warn("[backups] couldn't read the household as it is now, so its AI features and bank links are dropped:", (e as Error).message);
@@ -517,6 +524,8 @@ function sanitize(db: Db, current: string) {
       if (same) q.run(db, "UPDATE ai_features SET model = ?, options = ? WHERE feature = ?", now!.model, now!.options, f.feature);
       else q.run(db, "UPDATE ai_features SET enabled = 0, consent_provider_id = NULL, consent_provider_epoch = NULL, consent_manifest_version = NULL, consented_at = NULL WHERE feature = ?", f.feature);
     }
+    // Today's switches and retention, so nothing turned off comes back on.
+    if (settings) applySettings(db, settings);
     // Left from before models moved to users.db; a restart would move them there again.
     db.exec("DELETE FROM ai_providers");
     for (const s of q.all(db, "SELECT id, kind FROM data_sources")) {
@@ -531,6 +540,18 @@ function sanitize(db: Db, current: string) {
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
+  }
+}
+
+function applySettings(db: Db, settings: Row[]) {
+  db.exec("DELETE FROM ai_settings");
+  for (const s of settings) q.run(db, "INSERT INTO ai_settings (key, value) VALUES (?, ?)", s.key, s.value);
+  // Kept AI request and response text lives no longer than today's retention allows (30 days unless set).
+  const days = Number(settings.find((s) => s.key === "log_retention_days")?.value ?? 30);
+  for (const call of q.all(db, "SELECT id, started_at, body_expires_at FROM ai_calls WHERE request_body IS NOT NULL OR response_body IS NOT NULL")) {
+    const latest = days > 0 ? new Date(Date.parse(call.started_at as string) + Math.min(days, 365) * 86_400_000).toISOString() : null;
+    if (!latest) q.run(db, "UPDATE ai_calls SET request_body = NULL, response_body = NULL, body_expires_at = NULL WHERE id = ?", call.id);
+    else if (!call.body_expires_at || (call.body_expires_at as string) > latest) q.run(db, "UPDATE ai_calls SET body_expires_at = ? WHERE id = ?", latest, call.id);
   }
 }
 
@@ -582,16 +603,20 @@ async function writeArchive(to: string, manifest: BackupManifest, entries: { nam
   await Promise.all([written, fill().catch((e) => (pack.destroy(e), Promise.reject(e)))]);
 }
 
-/** Runs `visit` on each entry until it returns true. Entries it doesn't consume are skipped. */
-async function walk(path: string, visit: (name: string, entry: AsyncIterable<Buffer> & NodeJS.ReadableStream) => Promise<boolean>) {
+/**
+ * Runs `visit` on each entry. Entries it doesn't consume (it returned false) are skipped. It stops at the first one it
+ * returns true for, unless `toEnd`: only reading to the end checks the archive's checksum.
+ */
+async function walk(path: string, visit: (name: string, entry: AsyncIterable<Buffer> & NodeJS.ReadableStream) => Promise<boolean>, toEnd = false) {
   const extract = tar.extract();
   const source = createReadStream(path);
   const gunzip = createGunzip();
   const read = pipeline(source, gunzip, extract).catch((e) => e as Error);
   try {
     for await (const entry of extract) {
-      if (await visit(entry.header.name, entry as any)) return;
-      entry.resume();
+      if (await visit(entry.header.name, entry as any)) {
+        if (!toEnd) return;
+      } else entry.resume();
     }
     const failed = await read;
     if (failed) throw failed;
@@ -620,18 +645,28 @@ async function readManifest(path: string): Promise<BackupManifest> {
   return found;
 }
 
-/** Writes one file of the archive to `to`. The name only selects an entry: it's never used as a path. */
+/**
+ * Writes one file of the archive to `to`. The name only selects an entry: it's never used as a path. The whole archive
+ * is read, so a damaged one is refused by its checksum: a changed value inside a row would pass quick_check.
+ */
 async function unpack(archive: string, name: string, to: string) {
   let found = false;
+  const damaged = () => new BackupError("That backup is damaged, so nothing was changed.", "failed");
   try {
-    await walk(archive, async (entryName, entry) => {
-      if (entryName !== name) return false;
-      await pipeline(entry, createWriteStream(to, { mode: 0o600 }));
-      found = true;
-      return true;
-    });
-  } catch {
-    found = false;
+    await walk(
+      archive,
+      async (entryName, entry) => {
+        if (entryName !== name || found) return false;
+        await pipeline(entry, createWriteStream(to, { mode: 0o600 }));
+        found = true;
+        return true;
+      },
+      true,
+    );
+  } catch (e) {
+    // A full disk or a folder that can't be written isn't the backup's fault, and mustn't get a good one deleted.
+    if (/^E[A-Z]+$/.test((e as { code?: string }).code ?? "")) throw new BackupError(`Nothing was changed: ${reason(e)}.`, "failed");
+    throw damaged();
   }
-  if (!found) throw new BackupError("That backup is damaged, so nothing was changed.", "failed");
+  if (!found) throw damaged();
 }
