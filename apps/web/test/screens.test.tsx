@@ -1007,10 +1007,56 @@ describe("store orders", () => {
     expect(screen.getByText("Uncategorized · Groceries")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
     expect(commands).toEqual([]);
-    expect(screen.getByRole("button", { name: "+ Add" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "+ Add" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save split" }));
     await vi.waitFor(() => expect(commands).toHaveLength(1));
     expect(commands[0]).toMatchObject({ type: "split", id: "t1", splits: [{ categoryId: "food", amount: -1000, memo: "Dish soap" }, { categoryId: null, amount: -3512, memo: "Lamp" }] });
+  });
+
+  const item = (itemId: string, name: string, amount: number, categoryId: string | null) => ({ itemId, name, quantity: 1, amount, categoryId });
+  const byItem = () => {
+    suggested();
+    order = { ...(order as object), byItem: [item("i1", "Dish soap", -3000, "food"), item("i2", "Lamp", -1012, null), item("i3", "Sponges", -500, "food")] };
+  };
+
+  it("files a suggested order item by item, with what has no category first", async () => {
+    byItem();
+    await list();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve Corner Grocer" }));
+    const save = await screen.findByRole("button", { name: "Save split" });
+    expect(screen.getAllByRole("button", { name: /^Category of/ }).map((b) => b.getAttribute("aria-label")!.split(":")[0])).toEqual(["Category of Lamp", "Category of Dish soap", "Category of Sponges"]);
+    const totals = () => screen.getByRole("group", { name: "Totals" }).textContent;
+    expect(totals()).toBe("Groceries $35.00Uncategorized $10.12");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Category of Lamp: Uncategorized" }));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "Groceries" }));
+    expect(totals()).toBe("Groceries $45.12");
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(commands).toHaveLength(1));
+    expect(commands[0]).toMatchObject({ type: "splitByItem", id: "t1", chargeId: "c1", chargeVersion: 2, items: [{ itemId: "i2", categoryId: "food" }, { itemId: "i1", categoryId: "food" }, { itemId: "i3", categoryId: "food" }] });
+  });
+
+  it("can be split by amount instead", async () => {
+    byItem();
+    await list();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve Corner Grocer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Split by amount" }));
+    expect(screen.getByRole("button", { name: "+ Add" })).toBeTruthy();
+  });
+
+  it("heads a receipt by its date, with the first items and its tax", async () => {
+    suggested();
+    const items = ["Apples", "Bread", "Cheese", "Dates", "Eggs", "Flour", "Grapes"].map((name) => ({ name, quantity: 1, amount: 100 }));
+    order = { chargeId: "c1", version: 1, state: "suggested", orders: [{ id: "o1", retailer: "costco", orderRef: "W0000", url: null, receipt: true, date: "2026-03-07", tax: 56, items, partial: false, otherCharges: [] }] };
+    await list();
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    const section = within(await screen.findByRole("region", { name: "Order" }));
+    expect(section.getByRole("heading", { name: "Receipt 03/07/2026" })).toBeTruthy();
+    expect(section.queryByText("W0000")).toBeNull();
+    expect(section.getByText("$0.56")).toBeTruthy();
+    expect(section.queryByText("Grapes")).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: "Show all 7" }));
+    expect(section.getByText("Grapes")).toBeTruthy();
   });
 
   it("shows the order in the details, and takes it off", async () => {
