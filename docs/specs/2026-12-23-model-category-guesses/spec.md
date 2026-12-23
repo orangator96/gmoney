@@ -51,13 +51,13 @@ Descriptions and payees are text from outside. They go in as data, no tools are 
 
 ### When
 
-Four things start a job: the end of a sync, imported rows, switching on, and a change of model (Ask Glen's too, when followed). It starts five seconds after the last
+Five things start a job: the end of a sync, imported rows, switching on, giving permission (Allow on a paused row), and a change of model (Ask Glen's too, when followed). It starts five seconds after the last
 of these, never inside the request, one per household at a time. Imported rows are recognized in the event log: on `ledger.onCommit` the server
 looks at the events since the last one it saw for `transaction.imported`, `transaction.reimported` or `transaction.restored`, so a new way to import needs no call of its own. Any other
 commit (an edit, an approval, the job's own writes) starts nothing.
 
 - **Switching on covers the rows already waiting**; the consent dialog says how many.
-- The row shows "Guessing 140 of 412" with Stop, which ends this job; the next of the four starts a new one.
+- The row shows "Guessing 140 of 412" with Stop, which ends this job; the next of the five starts a new one.
 - Every row is checked again when its answer is written: one the person changed meanwhile is skipped by `proposeOne`.
 - An unreachable provider, a refused call or a used-up limit ends the job and shows one line on the row. The next sync tries again, never an edit. A rate limit is waited out as in
   `runSuite`; move that wait to one shared helper.
@@ -139,7 +139,7 @@ Automatic choice of model per request (in the backlog), order items, payee names
 4. One question for rows with one key; the answer lands on each; a refund and a purchase are asked apart, and so are two payees that share a description. Over 50 rows for one answer all get it. With no room left, nothing is sent.
 5. None, an unknown number, broken JSON, a missing question: no guess, and the others in the batch still count.
 6. A row edited while the model thinks keeps the edit. Undo of a guess works. An asked row isn't asked again by the same model, and is by another.
-7. An import in one go makes one job. An edit or approval starts none, also after Stop or a failure. Stop, a failure and a used-up limit each end it, and the next sync starts again.
+7. An import in one go makes one job. An edit or approval starts none, also after Stop or a failure. Allow on a paused row starts one. Stop, a failure and a used-up limit each end it, and the next sync starts again.
 8. A test on your own rows: refused without consent, one run's yes doesn't allow a second, the payee is never in its own examples, hidden categories and unapproved rows are left out, nothing in the ledger changes.
 9. Rating limits at their edges, and your own run before the made-up one.
 10. Export, backup, clone and bundle with the new table and the results of a test on your own rows.
