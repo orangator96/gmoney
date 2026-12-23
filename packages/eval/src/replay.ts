@@ -1,9 +1,9 @@
 import { Ledger, Secrets, importRetailOrders, openDb } from "@gmoney/core";
-import { addDays, type Scenario } from "@gmoney/corpus";
+import { addDays, rowVisibleOn, type Scenario } from "@gmoney/corpus";
 import { createMockSimplefin } from "@gmoney/mock-simplefin";
 import { connectSimplefin, syncSimplefin, type FetchLike } from "@gmoney/simplefin";
 import { asPasted, listedEntries, type PasteMode } from "./paste.ts";
-import { score, truthMap, type Score } from "./score.ts";
+import { score, sourceAccounts, truthMap, type Score } from "./score.ts";
 
 export interface ReplayOptions {
   /** sync every N days (1 = daily) */
@@ -14,6 +14,8 @@ export interface ReplayOptions {
   tailDays?: number;
   /** the store orders arrive as pasted pages instead of the export */
   paste?: PasteMode;
+  /** also import a file per account every 14 days, its rows dated by the day of purchase */
+  files?: boolean;
 }
 
 export interface ReplayResult {
@@ -38,7 +40,11 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
   const orderFiles = [...(scenario.orderFiles ?? [])];
   const known = [] as Parameters<typeof asPasted>[0];
   for (let day = scenario.startDate, i = 0; day <= last; day = addDays(day, 1), i++) {
-    if (i % every !== 0 && day !== last) continue;
+    const fileDue = !!opts.files && ((i > 0 && i % 14 === 0) || day === last);
+    if (i % every !== 0 && day !== last) {
+      if (fileDue) importFiles(ledger, scenario, day);
+      continue;
+    }
     mock.setDay(scenario.name, day);
     await syncSimplefin(ledger, secrets, dsId, { today: day, fetch: fetchImpl, startDate: i === 0 ? scenario.startDate : undefined });
     syncs++;
@@ -51,9 +57,21 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
     }
     // The list of payments is copied again each day, so it overlaps what was already pasted.
     if (opts.paste === "listed") importRetailOrders(ledger, { retailer: "amazon", orders: [], refunds: [], entries: listedEntries(scenario, known, day) });
+    if (fileDue) importFiles(ledger, scenario, day);
     if (opts.oracleUser) actLikeUser(ledger, scenario);
   }
   return { scenario: scenario.name, ledger, score: score(ledger, scenario, last, { pasted: !!opts.paste }), syncs };
+}
+
+/** A file export per account: the posted rows of the last 30 days, without ids, dated when they were bought. */
+function importFiles(ledger: Ledger, scenario: Scenario, day: string) {
+  const bought = new Map(scenario.truth.map((t) => [t.id, t.purchaseDate]));
+  for (const a of sourceAccounts(ledger)) {
+    const transactions = scenario.rows
+      .filter((r) => r.accountId === a.external_account_id && !r.pending && rowVisibleOn(r, day) && bought.get(r.truthId)! >= addDays(day, -30))
+      .map((r) => ({ externalId: null, date: bought.get(r.truthId)!, amount: r.amount, description: r.description, pending: false, raw: { truth: r.truthId } }));
+    if (transactions.length) ledger.importBatch({ source: `file:csv:${a.account_id}`, accounts: [{ accountId: a.account_id, transactions }] });
+  }
 }
 
 /** Accept suggestions that are right according to the truth, reject the rest. */
