@@ -24,7 +24,7 @@ export interface WayResult {
   confidence?: number;
   similarCount?: number;
   /** why there's no pick */
-  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
+  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion" | "not_asked" | "no_guess";
   /** what stopped similar */
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
@@ -63,7 +63,7 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   add("history", picked(merchantHistory(db, input, ids, id)?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
   add("similar", similarAnswer(ledger, id, similarInput(input, ids)));
-  add("model", picked(suggestion(db, id, "!="), "no_suggestion"));
+  add("model", picked(suggestion(db, id, "!="), wasAsked(db, id) ? "no_guess" : "not_asked"));
   addIfAny("order", picked(suggestion(db, id, "="), "no_suggestion"));
   return out;
 }
@@ -75,6 +75,11 @@ function similarAnswer(ledger: Ledger, id: string, input: SimilarInput): Answer 
   if (e.stopped === "no_match") return { categoryId: null, why: "no_match" };
   const { stopped, ...detail } = e;
   return { categoryId: null, why: stopped, detail };
+}
+
+/** Whether a model was asked about this row by the category guess job. A one-off Ask isn't kept. */
+function wasAsked(db: Db, txId: string): boolean {
+  return !!q.get(db, "SELECT 1 FROM ai_asked WHERE transaction_id = ? AND feature = 'categorize'", txId);
 }
 
 /** The category of the row's newest suggestion from a store order ("=") or from anyone else ("!="), whatever became of it. */

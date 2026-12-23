@@ -3,7 +3,7 @@ export * from "./features.ts";
 export * from "./location.ts";
 export * from "./adapters/index.ts";
 export { scrubText, scrubDeep } from "./scrub.ts";
-export { AiRunner, markSynthetic, consented, type FeatureRequest, type Readiness, type RunnerOptions, type RunResult, type TestResult } from "./runner.ts";
+export { AiRunner, markSynthetic, consented, type EvalCall, type FeatureRequest, type Readiness, type RunnerOptions, type RunResult, type TestResult } from "./runner.ts";
 export * from "./following.ts";
 export * from "./categorize.ts";
 export { RateLimits } from "./rate-limit.ts";

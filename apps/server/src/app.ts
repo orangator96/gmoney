@@ -112,7 +112,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   }
   // Without the household app around it (tests, a bare ledger API) models live in a private in-memory store.
   const aiOpts = opts.ai ?? { providers: new ProviderStore(Users.memory().db), householdId: "home" };
-  const { ai, guesses } = createAiRoutes(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, guesses: opts.guesses, ...aiOpts });
+  const { ai, guesses, askGuess } = createAiRoutes(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, guesses: opts.guesses, ...aiOpts });
   api.route("/ai", ai);
 
   api.onError((err, c) => {
@@ -252,6 +252,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const guesses = ledger.compareGuesses(c.req.param("id"));
     return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
   });
+  api.post("/transactions/:id/ask-guess", askGuess);
   // The report's settings as its address holds them, the person's local `today`, and `before=1` for the running total.
   api.get("/reports/in-and-out", (c) => {
     const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category") });

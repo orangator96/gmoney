@@ -14,10 +14,10 @@ Not reachable from the screen yet: the feature stays `available: false` until st
 
 ## 2. Testing models (eval, ai, server, CLI; Opus review)
 
-- [ ] The made-up rows, your own rows, Without a model, metrics and ratings
-- [ ] Consent for one run in `AiRunner`; results without text; `gmoney ai eval --source history` with a model, and the benchmark
-- [ ] The routes: start with a source, results with their misses, Ask for one row
-- [ ] Tests 8 to 10; `packages/eval/CLAUDE.md`
+- [x] The made-up rows, your own rows, Without a model, metrics and ratings
+- [x] Consent for one run in `AiRunner`; results without text; `gmoney ai eval --source history` with a model, and the benchmark
+- [x] The routes: start with a source, results with their misses, Ask for one row
+- [x] Tests 8 to 10; `packages/eval/CLAUDE.md`
 
 ## 3. The screen (web; Sonnet review)
 

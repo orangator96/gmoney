@@ -123,7 +123,7 @@ export interface WayResult {
   used: boolean;
   confidence?: number;
   similarCount?: number;
-  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
+  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion" | "not_asked" | "no_guess";
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
 

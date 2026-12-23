@@ -61,7 +61,7 @@ const words = (s: string) => s.toUpperCase().match(/\p{L}{3,}/gu) ?? [];
  * The request for up to `GUESS_BATCH` questions. Categories and examples get short numbers, never ids from the
  * database; `categoryIds[n - 1]` is the category numbered n.
  */
-export function guessRequest(ledger: Ledger, questions: GuessQuestion[]): { request: FeatureRequest; categoryIds: string[] } {
+export function guessRequest(ledger: Ledger, questions: Pick<GuessQuestion, "description" | "payee" | "amount">[], opts: { /** payees whose examples are left out, when the request is testing them */ leaveOut?: (string | null)[] } = {}): { request: FeatureRequest; categoryIds: string[] } {
   const paths = categoryPaths(ledger.db);
   const categoryIds = ledger
     .listCategories()
@@ -69,7 +69,8 @@ export function guessRequest(ledger: Ledger, questions: GuessQuestion[]): { requ
     .filter((id) => categoryVisible(ledger.db, id));
   const number = new Map(categoryIds.map((id, i) => [id, i + 1]));
   const asked = new Set(questions.flatMap((q) => words(`${q.description} ${q.payee ?? ""}`)));
-  const all = categoryExamples(ledger).filter((e) => number.has(e.categoryId));
+  const left = new Set((opts.leaveOut ?? []).map((n) => n?.toLowerCase()));
+  const all = categoryExamples(ledger).filter((e) => number.has(e.categoryId) && !left.has(e.payee.toLowerCase()));
   const shares = all.filter((e) => words(e.payee).some((w) => asked.has(w)));
   const examples = [...new Set([...shares, ...all])].slice(0, GUESS_EXAMPLES);
   const content = JSON.stringify({
@@ -83,17 +84,20 @@ export function guessRequest(ledger: Ledger, questions: GuessQuestion[]): { requ
   };
 }
 
-/** The category for each question, or null: for none, an unknown number, a missing answer or text that isn't the JSON asked for. */
-export function readGuesses(text: string, questions: number, categoryIds: string[]): (string | null)[] {
+/**
+ * The category for each question, or null for none, an unknown number or a missing answer. Null in all when the text
+ * isn't the JSON asked for.
+ */
+export function readGuesses(text: string, questions: number, categoryIds: string[]): (string | null)[] | null {
   const out: (string | null)[] = Array(questions).fill(null);
   let answers: unknown;
   try {
     // Some models wrap the JSON in words or a code fence.
     answers = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)).answers;
   } catch {
-    return out;
+    return null;
   }
-  if (!Array.isArray(answers)) return out;
+  if (!Array.isArray(answers)) return null;
   for (const a of answers) {
     const i = Number(a?.q) - 1;
     if (Number.isInteger(i) && i >= 0 && i < questions) out[i] = categoryIds[Number(a?.category) - 1] ?? null;

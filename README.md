@@ -764,6 +764,7 @@ pnpm gmoney households
 pnpm gmoney ai                        model providers (never keys), features, the last 20 AI calls
 pnpm gmoney ai eval --feature ask --provider NAME [--model M]
 pnpm gmoney ai eval --feature categorize [--source builtin|history]
+pnpm gmoney ai eval --feature categorize --provider NAME [--model M] [--source builtin|history] [--allow-cloud]
 pnpm gmoney ai benchmark --providers A,B --class small|medium|large|fast-cloud|frontier-cloud [--model M]
 pnpm gmoney users
 pnpm gmoney users reset-owner
@@ -776,7 +777,9 @@ pnpm gmoney mcp --suggest             the same, plus tools that leave suggestion
 
 The local category guess needs no model: when a row's payee has no history, gmoney guesses from similar rows you approved
 (shown as Glen's gold ✦ guess). `pnpm gmoney ai eval --feature categorize` replays made-up rows (or your own with
-`--source history`, read-only and never leaving the machine) and compares it with payee history alone.
+`--source history`, read-only and never leaving the machine) and compares it with payee history alone. With
+`--provider` it tests a model's category guesses instead; on your own rows that sends them to the model, so a cloud
+provider also needs `--allow-cloud`.
 
 ### Ask Glen
 
