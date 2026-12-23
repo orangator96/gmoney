@@ -469,6 +469,11 @@ describe("testing a model on your own rows, and asking about one row", () => {
     expect((await test({ providerId: cloud })).text).toContain("event: done");
     await send("PATCH", `/ai/providers/${cloud}`, { baseUrl: "https://other.example.com/v1" });
     expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    // Ask on a row says it needs allowing, not switching on.
+    bring(tx("CORNER CAFE"));
+    const asking = await send("POST", `/transactions/${row("CORNER CAFE").id}/ask-guess`);
+    expect(asking.status).toBe(400);
+    expect(asking.body.error).toBe("Allow category guesses to send data to Cloud in Settings, then AI, first.");
   });
 
   it("answers for one row, leaving its payee out of the examples and changing nothing", async () => {
