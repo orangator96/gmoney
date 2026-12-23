@@ -1,3 +1,4 @@
+import { isWaiting } from "./transfer-wait.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import { categoryPaths, categoryVisible } from "./categories.ts";
@@ -56,7 +57,7 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (t.approved) return skip("already_approved", "The user already approved this transaction.");
   if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
   if (t.is_starting_balance) return skip("starting_balance", "A starting balance isn't categorized by suggestion.");
-  if (t.transfer_peer_id || t.transfer_like || t.transfer_state === "awaiting" || t.transfer_state === "suggested") {
+  if (t.transfer_peer_id || t.transfer_like || isWaiting(t.transfer_state) || t.transfer_state === "suggested") {
     return skip("transfer", "This looks like a transfer between accounts; only the user's rules categorize those.");
   }
   if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is already split.");

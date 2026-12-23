@@ -4,3 +4,4 @@ export { NewRowsContext } from "./newRows.ts";
 export type { Batch, Run } from "./types.ts";
 export { sentence, TransactionDetail } from "./TransactionDetail.tsx";
 export { Guesses } from "./Guesses.tsx";
+export { FindTransfer } from "./FindTransfer.tsx";

@@ -373,6 +373,12 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transfer.unlinked":
         if (e.entity === "transactions") push(e, { kind: "transfer_unlinked" });
         break;
+      case "transfer.expected":
+        push(e, { kind: "transfer_expected" });
+        break;
+      case "transfer.before_history":
+        push(e, { kind: "transfer_before_history" });
+        break;
       case "transfer.declined":
         push(e, { kind: "not_transfer" });
         break;

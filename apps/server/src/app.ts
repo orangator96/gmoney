@@ -226,6 +226,15 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     });
     return c.json({ ...d, history });
   });
+  // Rows that could be the other side of a transfer, for the user to pick from. It changes nothing.
+  api.get("/transactions/:id/transfer-candidates", (c) => {
+    const number = (name: string, most: number, otherwise: number) => {
+      const n = Number(c.req.query(name) ?? otherwise);
+      return Number.isInteger(n) && n >= 0 && n <= most ? n : otherwise;
+    };
+    const search = { days: number("days", 400, 7), within: number("within", 100_000_00, 2500), accountId: c.req.query("account") || undefined };
+    return c.json({ candidates: ledger.transferCandidates(c.req.param("id"), search) });
+  });
   // What each way of guessing would pick for the row, for testing the guessers. It changes nothing.
   api.get("/transactions/:id/guesses", (c) => {
     const guesses = ledger.compareGuesses(c.req.param("id"));

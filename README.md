@@ -944,7 +944,10 @@ Key design points (see the design doc for the full reasoning):
 3. **Uncertain matches become suggestions.** When a suggested pending row then disappears in the same sync, the two are merged.
 4. **Transfers** need equal and opposite amounts in two accounts within 7 days, scored up for transfer wording, account numbers
    in the description and closeness in time. After you confirm a pattern once, the same pattern links automatically, including
-   suggestions already waiting.
+   suggestions already waiting. A row still waiting has **Find it**, which lists likely other sides (only an equal amount
+   can be linked) and lets you say the other account isn't in gmoney yet or the other side is older than its history. A
+   card payment or transfer older than every account it could pair with is marked "before history" on its own: no category,
+   no waiting, and it still pairs if that history is imported later.
 5. **Starting balances** make the ledger balance equal the bank's. Rows that arrive later and are older than the starting balance
    adjust it, so nothing is counted twice.
 

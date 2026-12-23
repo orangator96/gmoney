@@ -78,6 +78,9 @@ export function LookalikeQuestion({ proposal, run }: { proposal: ReviewProposal;
   );
 }
 
+/** A transfer whose other side hasn't turned up. */
+const waiting = (t: Tx) => !t.transfer_peer_id && ["awaiting", "expected", "before_history"].includes(t.transfer_state);
+
 /** A note that asks nothing: what it says, and what it means (in the title). */
 export interface Note {
   label: string;
@@ -101,15 +104,24 @@ export function rowNotes(t: Tx, asked: boolean, pointedAt: Suggestion | undefine
   return notes;
 }
 
-/** Notes, and "Transfer? waiting" with the answer that stops the waiting. */
-export function RowNotes({ t, notes, run }: { t: Tx; notes: Note[]; run: Run }) {
+/** Notes, and "Transfer? waiting" with the ways to answer it. */
+export function RowNotes({ t, notes, run, onFind }: { t: Tx; notes: Note[]; run: Run; onFind: () => void }) {
   const canEdit = useCanEdit();
   return (
     <>
-      {t.transfer_state === "awaiting" && (
+      {waiting(t) && (
         <QuestionLine>
-          <span title="Reads like a transfer; it pairs on its own when the other account shows the matching amount">Transfer? waiting</span>
+          {t.transfer_state === "before_history" ? (
+            <span title="The other side is older than gmoney's history for that account; it pairs if that history is imported">Transfer, before history</span>
+          ) : (
+            <span title="Reads like a transfer; it pairs on its own when the other account shows the matching amount">Transfer? waiting</span>
+          )}
           {canEdit && (
+            <Button variant="outline" size="inline" title="Find the other side of this transfer" onClick={onFind}>
+              Find it
+            </Button>
+          )}
+          {canEdit && t.transfer_state !== "before_history" && (
             <Button
               variant="outline"
               size="inline"
@@ -142,7 +154,7 @@ export function rowAsks(p: {
   pointedAt?: Suggestion;
   lookalike?: ReviewProposal;
   run: Run;
-  h: { split: (id: string) => void };
+  h: { split: (id: string) => void; find: (t: Tx) => void };
 }): { questions: ReactNode; decision: ReactNode } {
   const { t, run, canEdit } = p;
   // Under the row: what it asks, what only needs saying, and what needs deciding because the bank changed something.
@@ -153,14 +165,14 @@ export function rowAsks(p: {
   const decision = canEdit ? decisionFor(t, run, () => p.h.split(t.id)) : null;
   const notes = rowNotes(t, !!s, s ? undefined : p.pointedAt, !!decision && !t.needs_review);
   const lookalike = canEdit && p.lookalike && !t.approved ? p.lookalike : null;
-  if (!asks && !lookalike && t.transfer_state !== "awaiting" && !notes.length) return { questions: null, decision };
+  if (!asks && !lookalike && !waiting(t) && !notes.length) return { questions: null, decision };
   return {
     decision,
     questions: (
       <>
         {asks && (s.kind === "transfer" ? <TransferQuestion s={s} other={other!} run={run} /> : <DuplicateQuestion s={s} other={other!} run={run} />)}
         {lookalike && <LookalikeQuestion proposal={lookalike} run={run} />}
-        <RowNotes t={t} notes={notes} run={run} />
+        <RowNotes t={t} notes={notes} run={run} onFind={() => p.h.find(t)} />
       </>
     ),
   };

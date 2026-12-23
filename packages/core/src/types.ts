@@ -61,7 +61,12 @@ export type Command =
   | { type: "split"; id: string; version: number; splits: { categoryId: string | null; amount: number; memo?: string }[] }
   | { type: "acceptSuggestion"; suggestionId: string }
   | { type: "rejectSuggestion"; suggestionId: string }
-  | { type: "linkTransfer"; id: string; otherId: string }
+  | { type: "linkTransfer"; id: string; otherId: string; version?: number; otherVersion?: number }
+  /**
+   * A row waiting for its other side keeps waiting on the user's word: until the other account is added to gmoney, or
+   * for good because the other side is older than that account's history (it still pairs if that history arrives).
+   */
+  | { type: "setTransferWait"; id: string; version: number; until: "account" | "history" }
   /**
    * The user says this row is a transfer with one of their accounts: it links to the matching row there (equal and
    * opposite, within a week), or gmoney adds that side by hand when there's none yet. See markTransfer in commands.ts.
@@ -360,6 +365,8 @@ export type HistoryBody =
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }
+  | { kind: "transfer_expected" }
+  | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
   | { kind: "split_off" }
   | { kind: "import_undone" }

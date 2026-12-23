@@ -21,6 +21,7 @@ export interface RowHandlers {
   check: (id: string) => void;
   picking: (id: string, on: boolean) => void;
   split: (id: string) => void;
+  find: (t: Tx) => void;
   /** Open the details panel on this row, or close it when it's already showing this row. */
   details: (id: string) => void;
   pick: (t: Tx, categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
