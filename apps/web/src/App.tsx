@@ -2,12 +2,14 @@ import { HouseholdSwitcher, HouseholdsCard } from "./Households.tsx";
 import { ApiTokensSettings } from "./ApiTokensSettings.tsx";
 import { SignInSettings } from "./SignInSettings.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews } from "./api.ts";
+import { type RetailPreview, ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews } from "./api.ts";
 import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { Categories } from "./Categories.tsx";
 import { AiSettings } from "./AISettings.tsx";
-import { ImportDialog, ImportSettings, ImportWorking, describeImport } from "./ImportDialog.tsx";
+import { ImportDialog, ImportSettings, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
+import { RetailImportDialog } from "./RetailImportDialog.tsx";
+import { YnabImport } from "./YnabImport.tsx";
 import { ImportCategoriesSettings } from "./ImportCategories.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
@@ -76,7 +78,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const newRows = useMemo(() => new Set(news.flatMap((a) => a.transactionIds)), [news]);
   const [review, setReview] = useState<Review | null>(null);
   const [counts, setCounts] = useState<{ review: number; uncategorized: number } | null>(null);
-  const [toast, setToast] = useState<{ text: string; kind: Notice; undo?: string } | null>(null);
+  const [toast, setToast] = useState<{ text: string; kind: Notice; undo?: string | (() => void) } | null>(null);
   const [live, setLive] = useState(false);
   const [gate, setGate] = useState<MigrationInfo | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
@@ -113,7 +115,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   }, []);
 
   /** A toast. With `undo` (an action id) it carries an Undo button and stays a little longer. */
-  const notify = useCallback((text: string, kind: Notice = "info", undo?: string) => {
+  /** `undo`: an action id, or for what isn't an action (an import), how to take it back. */
+  const notify = useCallback((text: string, kind: Notice = "info", undo?: string | (() => void)) => {
     setToast({ text, kind, undo });
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 8000 : 4000);
   }, []);
@@ -287,7 +290,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
         const r = await api.command(cmd, newActionId());
         await reload();
         const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
-        if (r.undoable) recordAction({ actionId: r.actionId, label: text ?? labelFor(cmd) });
+        // A rename's toast says what followed, which reads wrong after "Undid:".
+        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)) });
         if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
         return r.result;
       } catch (e) {
@@ -441,19 +445,77 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [working, setWorking] = useState<{ name: string; size: number; step: "reading" | "importing" } | null>(null);
   const [dragging, setDragging] = useState(false);
   const queue = useRef<File[]>([]);
+  const [orders, setOrders] = useState<RetailPreview | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+
+  const undoImport = useCallback(
+    async (batchId: string) => {
+      try {
+        await api.undoBatch(batchId);
+        notify("Import undone", "done");
+      } catch (e) {
+        notify((e as Error).message, "error");
+      }
+      reload();
+    },
+    [notify, reload],
+  );
+
+  /** Import the previewed order files and say what came of it. */
+  const importOrders = useCallback(
+    async (token: string) => {
+      const r = await api.commitOrders(token);
+      const n = r.added + r.updated;
+      const review = r.toReview ? ` · ${r.toReview} ${r.toReview === 1 ? "charge" : "charges"} to review` : "";
+      const batch = r.batchId;
+      const text = n ? `Imported ${n} ${n === 1 ? "order" : "orders"}${review}` : batch ? `Order details imported${review}` : "Nothing new in these orders";
+      notify(text, "done", batch ? () => undoImport(batch) : undefined);
+      await reload();
+    },
+    [notify, reload, undoImport],
+  );
+
+  // A history import's Undo takes back its whole batch.
+  const notifyImport = useCallback(
+    (r: ImportResult) => {
+      const batch = historyBatch(r);
+      notify(describeImport(r), "done", batch ? () => undoImport(batch) : undefined);
+    },
+    [notify, undoImport],
+  );
 
   const nextFile = useCallback(async () => {
     const file = queue.current.shift();
     if (!file) return;
     try {
       setWorking({ name: file.name, size: file.size, step: "reading" });
+      // A store's order files are told apart by what is in them. Ones dropped together make one import.
+      let found: RetailPreview | null = /\.(zip|csv)$/i.test(file.name) && file.name !== PASTED_TABLE_NAME ? await api.uploadOrders(file) : null;
+      if (found) {
+        const others: File[] = [];
+        for (let next = queue.current.shift(); next; next = queue.current.shift()) {
+          // One that can't be read is named and left out; the rest still go on.
+          try {
+            const more: RetailPreview | null = /\.(zip|csv)$/i.test(next.name) ? await api.uploadOrders(next, found!.token) : null;
+            if (more) found = more;
+            else others.push(next);
+          } catch (e) {
+            notify(`${next.name}: ${(e as Error).message}`, "trouble");
+          }
+        }
+        queue.current.push(...others);
+        setWorking(null);
+        // Nothing to ask about when no order is new or changed; a refund may still be.
+        if (found.added + found.updated) return setOrders(found);
+        await importOrders(found.token);
+        return nextFile();
+      }
       const preview = await api.uploadFile(file);
       if (preview.ready) {
         setWorking({ name: file.name, size: file.size, step: "importing" });
         const r = await api.commitImport(preview.token);
         setWorking(null);
-        notify(describeImport(r), "done");
+        notifyImport(r);
         await reload();
         return nextFile();
       }
@@ -464,17 +526,17 @@ export function App({ joined }: { /** The household just joined by invite, said 
       notify(`${file.name}: ${(e as Error).message}`, "trouble");
       return nextFile();
     }
-  }, [notify, reload]);
+  }, [notify, reload, importOrders, notifyImport]);
 
   const addFiles = useCallback(
     (files: FileList | File[] | null) => {
       if (!files?.length) return;
       if (!canEditRef.current) return notify("You can view this household, not change it.");
-      const idle = queue.current.length === 0 && !importing;
+      const idle = queue.current.length === 0 && !importing && !orders;
       queue.current.push(...Array.from(files));
       if (idle) nextFile();
     },
-    [importing, nextFile],
+    [importing, orders, nextFile],
   );
 
   useEffect(() => {
@@ -586,7 +648,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   };
   const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
-    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.txt,text/csv" onChange={(e) => {
+    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
         e.target.value = "";
       }} />
@@ -601,7 +663,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
           onClick={() => {
             const id = toast.undo;
             setToast(null);
-            undo(id);
+            if (typeof id === "function") id();
+            else undo(id);
           }}
         >
           Undo
@@ -747,7 +810,37 @@ export function App({ joined }: { /** The household just joined by invite, said 
           }}
         />
       )}
-      {importing && (
+      {orders && (
+        <RetailImportDialog
+          preview={orders}
+          onClose={() => {
+            setOrders(null);
+            nextFile();
+          }}
+          onImport={async () => {
+            await importOrders(orders.token);
+            setOrders(null);
+          }}
+        />
+      )}
+      {importing?.ynab && (
+        <YnabImport
+          preview={importing}
+          accounts={[...state.accounts, ...(state.closedAccounts ?? [])]}
+          categories={state.categories}
+          onClose={() => {
+            setImporting(null);
+            nextFile();
+          }}
+          onDone={async (r) => {
+            setImporting(null);
+            notifyImport(r);
+            await reload();
+            nextFile();
+          }}
+        />
+      )}
+      {importing && !importing.ynab && (
         <ImportDialog
           preview={importing}
           accounts={state.accounts}
@@ -758,7 +851,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           }}
           onDone={async (r) => {
             setImporting(null);
-            notify(describeImport(r), "done");
+            notifyImport(r);
             await reload();
             nextFile();
           }}

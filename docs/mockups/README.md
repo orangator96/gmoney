@@ -15,7 +15,7 @@ canvas without changing the files here.
 | `TransactionsNewAdd.dc.html`, `TransactionsNewAddDark.dc.html` | The same screen's review tab at full width: the add row, a question under its row, and the bar for selected rows |
 | `TransactionsNewPhone.dc.html` | The list, details and adding on a phone, light and dark |
 | `GuessCompare.dc.html` | **Built** (`docs/specs/2026-12-22-compare-guessers/`). "Compare guesses" in the details panel: what each way of guessing picks for this row and which one was used, closed and open. Its Ask button waits until Glen can guess categories |
-| `PayeeQuestion.dc.html` | **Waiting for approval** (`docs/specs/2026-12-22-payee-learning/`). Renaming one of several rows that share a bank description: the toast with "Only this one", on a phone too, and how later rows arrive |
+| `PayeeQuestion.dc.html` | **Built** (`docs/specs/2026-12-22-payee-learning/`). Renaming one of several rows that share a bank description: the toast's words, on a phone too, what changing one back does, and how later rows arrive |
 | `TransactionsRail.dc.html` | *Replaced by `TransactionsNew`.* The same with the sidebar collapsed to icons |
 | `TransactionsAdd.dc.html` | *Replaced by `TransactionsNew`.* Adding a transaction as a row in the table, editing a hand-entered row, and the cleared column |
 | `ClearedMarks.dc.html` | The Bank column: a word while uncleared or pending, blank once cleared (the word shows on hover, focus or the selected row), a lock when reconciled. Replaces the circles drawn on the other boards |
@@ -23,10 +23,10 @@ canvas without changing the files here.
 | `FindMatch.dc.html` | Finding the other side of a transfer that didn't pair on its own |
 | `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
 | `YnabImport.dc.html` | Importing history from YNAB: pairing accounts, what is added and matched, leftovers, categories, on a phone (`docs/specs/2026-12-22-ynab-import/`) |
-| `AmazonImport.dc.html` | **Approved, not built** (`docs/specs/2026-12-16-retail-orders/`). The preview of an Amazon order import, with the gift card account offer, and the message afterwards |
-| `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Approved, not built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
-| `AmazonDetails.dc.html` | **Approved, not built.** The Order section in the details panel |
-| `AmazonPhone.dc.html` | **Approved, not built.** The same three on a phone |
+| `AmazonImport.dc.html` | **Built**, but for the gift card account offer (`docs/specs/2026-12-16-retail-orders/`). The preview of an Amazon order import and the message afterwards |
+| `AmazonReview.dc.html`, `AmazonSplit.dc.html` | **Built.** Order suggestions in To review, and the split editor already filled in, with a part that has no category yet |
+| `AmazonDetails.dc.html` | **Built**, with "Not this order" under it. The Order section in the details panel |
+| `AmazonPhone.dc.html` | **Built.** The same three on a phone |
 | `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | **Approved, not built.** The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |

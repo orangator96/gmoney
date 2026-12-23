@@ -273,6 +273,13 @@ The Bank column at the right of the table says Uncleared or Pending, shows a loc
 cleared row until you point at it or select the row. Click to switch between uncleared and cleared. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row.
 
+## Payee names
+
+Renaming a payee teaches gmoney that the bank's description means that name, and renames the other rows waiting for review
+with it. When one description covers two payees (wages and repaid expenses from one employer, say), change one of the
+renamed rows back. The others go back too, and from then on gmoney picks between the two names for each new row from its
+amount, its schedule and its words, using the usual one when it isn't sure.
+
 ## Your own categories
 
 Settings → Categories is a tree you shape yourself, as deep as you like: add, rename, reorder, move under another
@@ -302,6 +309,14 @@ nothing. Deleting a row you typed in no longer asks first; it offers Undo.
 Each page has its own address, so Back, Forward, reload and bookmarks work, and the sidebar's places and the settings
 sections open in a new tab like any link. If you're signed out, you get the page you asked for after signing in. An
 address doesn't name a household: it opens in whichever one the browser has open.
+
+## Amazon orders
+
+Amazon charges your card per shipment, often for amounts that match nothing you remember. Drop your order history into
+gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
+Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
+is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+gmoney never signs in to Amazon.
 
 ## Import files from your bank
 
@@ -343,6 +358,15 @@ pnpm gmoney import-settings
 | `pnpm gmoney import <file> --new NAME` | First file from a bank: preview it and import into a new account (or `--account NAME` for an existing one) |
 | `pnpm gmoney import <file>` | Later files: imports with no questions, or explains what needs checking |
 | `pnpm gmoney import-settings` | What gmoney remembers about each kind of file |
+
+### Moving from YNAB
+
+Connect your banks, and import any bank files, before YNAB's history: bank files imported afterwards may ask about duplicates.
+Then export your plan from YNAB's website and drop the file that ends in "Register" into gmoney (unzip the export first).
+gmoney shows which account and category each of YNAB's names goes to, and what it would add. Rows you already have aren't
+doubled, older ones arrive approved with your YNAB categories, and account totals stay what your bank says. Transactions your
+bank doesn't have are left out unless you choose to review them. Import a newer export any time to add only what's new.
+Undo takes the imported transactions back; accounts and categories the import made stay, empty.
 
 ### Help other people's banks work: share a scrubbed file
 

@@ -3,7 +3,8 @@ import { useCanEdit } from "../access.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
 import { cn } from "../ui/cn.ts";
-import { SourceMark } from "./SourceMark.tsx";
+import { markOf, SourceMark } from "./SourceMark.tsx";
+import { splitGuess } from "./StoreOrder.tsx";
 import { transferAccounts } from "./transfers.ts";
 
 /** The category as a control, here and in the details panel: plain until pointed at or focused, dashed when guessed, outlined when empty. */
@@ -21,6 +22,8 @@ export function CategoryCell(p: {
   t: Tx;
   suggestion?: Suggestion;
   splitProposal?: ReviewProposal;
+  /** The row's open category guess came from a store order. */
+  orderGuess?: boolean;
   categories: Category[];
   accounts: Account[];
   picking: boolean;
@@ -60,15 +63,12 @@ export function CategoryCell(p: {
       </button>
     );
   }
-  const sp = p.splitProposal;
-  if (sp?.parts && !t.category_id && !t.approved) {
-    const names = sp.parts.map((x) => x.categoryPath?.split(" › ").pop() ?? "?");
-    const detail = sp.parts.map((x, i) => `${names[i]} ${money(x.amount)}`).join(", ");
-    const why = `Split guessed by Glen: ${detail}. Approve to keep it, S to adjust.`;
+  const split = splitGuess(t, p.splitProposal);
+  if (split) {
     return (
-      <button type="button" data-picker-toggle className={cn(CONTROL, GUESS)} onClick={p.onSplit} title={why}>
-        <SourceMark source="model" label={why} />
-        <span className="tw:truncate">{names.join(" · ")}</span>
+      <button type="button" data-picker-toggle className={cn(CONTROL, split.unfilled ? EMPTY : GUESS)} onClick={p.onSplit} title={split.why}>
+        {!split.unfilled && <SourceMark source={split.order ? "order" : "model"} label={split.why} />}
+        <span className="tw:truncate">{split.label}</span>
       </button>
     );
   }
@@ -82,7 +82,7 @@ export function CategoryCell(p: {
         onClick={() => p.onPicking(!p.picking)}
         title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
       >
-        {guessed && <SourceMark source={t.category_source!} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
+        {guessed && <SourceMark source={markOf(t, p.orderGuess)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">
           {cat ? shortCategoryLabel(cat) : "Uncategorized"}
           {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}

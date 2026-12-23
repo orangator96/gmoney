@@ -17,15 +17,15 @@ Three pull requests, in this order. Sonnet builds; Opus reviews the first two (m
 
 ## 2. File reading
 
-- [ ] `parseYnab` with made-up CSV and TSV fixtures: splits, transfers, a broken split, both date orders, the plan file, a zip
-- [ ] `gmoney scrub` on a register
-- [ ] Ask the owner to run a real export through it on their own computer; correct the assumptions (acceptance 5). Stop here if one was wrong in a way the spec doesn't cover
-- [ ] Preview and commit in `ynab-service.ts`; debug bundle rules
-- [ ] `packages/fileimport/CLAUDE.md` and the fixtures README
+- [x] `parseYnab` with made-up CSV and TSV fixtures: splits, transfers, a broken split, both date orders, the plan file, a zip
+- [x] `gmoney scrub` on a register
+- [x] Ask the owner to run a real export through it on their own computer; correct the assumptions (acceptance 5). Stop here if one was wrong in a way the spec doesn't cover
+- [x] Preview and commit in `ynab-service.ts`; debug bundle rules
+- [x] `packages/fileimport/CLAUDE.md` and the fixtures README
 
 ## 3. Screen
 
-- [ ] `YnabImport.tsx` from the board, opened from the file import
-- [ ] Tests: the choices sent, leftovers shown and hidden, an error keeps the choices, Undo
-- [ ] Screenshots with made-up data beside the board
-- [ ] `README.md`: moving from YNAB, connecting banks first; tick the item in `BACKLOG.md`
+- [x] `YnabImport.tsx` from the board, opened from the file import
+- [x] Tests: the choices sent, leftovers shown and hidden, an error keeps the choices, Undo
+- [x] Screenshots with made-up data beside the board
+- [x] `README.md`: moving from YNAB, connecting banks first; tick the item in `BACKLOG.md`

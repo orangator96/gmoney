@@ -633,4 +633,9 @@ CREATE TABLE retail_product_categories (
 CREATE UNIQUE INDEX idx_retail_product_categories ON retail_product_categories(charge_id, product_key);
 CREATE INDEX idx_retail_product_categories_key ON retail_product_categories(retailer, product_key);`,
   },
+  {
+    version: 23,
+    // Set when a bank description covers more than one payee; payee_id is then the usual one (payee-split.ts).
+    sql: `ALTER TABLE payee_aliases ADD COLUMN split_at TEXT;`,
+  },
 ];

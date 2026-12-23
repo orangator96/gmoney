@@ -1,6 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
+import { hasHistoryRecord } from "./history-records.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -49,6 +50,27 @@ export function eventStands(db: Db, entityId: string, type: string): boolean {
   );
   if (!e) return false;
   return e.type === type || !!JSON.parse(e.data as string).redo;
+}
+
+/**
+ * An entity's events of these types that still stand (not undone, or redone), oldest first. Unlike `eventStands` it
+ * answers for each event, so a chain of them can be followed.
+ */
+export function standingEvents(db: Db, entityId: string, types: string[]): Row[] {
+  const undos = new Map<number, number[]>();
+  for (const u of q.all(db, "SELECT seq, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND type = 'undo.applied'", entityId)) {
+    undos.set(u.undoes, [...(undos.get(u.undoes) ?? []), u.seq]);
+  }
+  // An event stands unless an undo of it stands; a redo is the undo of that undo.
+  const stands = (seq: number): boolean => !(undos.get(seq) ?? []).some(stands);
+  return q
+    .all(db, `SELECT seq, type, data, action_id FROM events WHERE entity_id = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`, entityId, ...types)
+    .filter((e) => stands(e.seq));
+}
+
+/** Named by the user, here or in the app their history was imported from. */
+export function payeeChosenByUser(ledger: Ledger, id: string): boolean {
+  return payeeSetByUser(ledger, id) || hasHistoryRecord(ledger.db, id);
 }
 
 /** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
@@ -102,7 +124,10 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
     const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
     const flag = () => changed.add(changedId(u, cur));
 
-    if (u.op === "update") {
+    // An alias write from before split_at existed doesn't say what it left there: a split since then is a change.
+    const written: Row = (u.op === "insert" ? u.row : e.data.after) ?? {};
+    if (u.table === "payee_aliases" && u.op !== "delete" && cur?.split_at && !("split_at" in written)) flag();
+    else if (u.op === "update") {
       const after: Row = e.data.after ?? {};
       if (!cur) flag();
       // (A category or payee merge also moves rows that were already deleted; those can be put back.)

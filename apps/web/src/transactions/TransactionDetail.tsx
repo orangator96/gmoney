@@ -1,7 +1,7 @@
 import { useCanEdit } from "../access.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { auth } from "../auth.ts";
-import { ApiError, api, money, shortCategoryLabel, type Account, type Category, type DetailRecord, type HistoryBody, type HistoryEntry, type Tx, type TransactionDetail as Detail } from "../api.ts";
+import { type ReviewProposal, ApiError, api, money, shortCategoryLabel, type Account, type Category, type DetailRecord, type HistoryBody, type HistoryEntry, type Tx, type TransactionDetail as Detail } from "../api.ts";
 import { makeNewCategory, newCategoryLabel } from "../categoryPaths.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import { showDate, showMoment } from "../dates.ts";
@@ -12,8 +12,10 @@ import { Kbd } from "../ui/kbd.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { Guesses } from "./Guesses.tsx";
-import { SourceMark } from "./SourceMark.tsx";
-import { needsApprove, payeeName, ruleRow } from "./rowState.ts";
+import { markOf, SourceMark } from "./SourceMark.tsx";
+import { OrderSection } from "./OrderSection.tsx";
+import { splitGuess } from "./StoreOrder.tsx";
+import { needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { transferAccounts, transferDone } from "./transfers.ts";
 import type { Batch, Run } from "./types.ts";
 
@@ -36,6 +38,10 @@ export function TransactionDetail(p: {
   onApprove: () => void;
   /** Open the inline split editor under the row; null when S isn't allowed on this row. */
   onSplit: (() => void) | null;
+  /** A split suggested for this row and not yet saved. */
+  splitProposal?: ReviewProposal;
+  /** The row's open category guess came from a store order. */
+  orderGuess?: boolean;
   /** The row this one was merged into, when that row is in the loaded list. */
   onGoto: (id: string) => void;
   isLoaded: (id: string) => boolean;
@@ -79,7 +85,7 @@ export function TransactionDetail(p: {
     return () => {
       live = false;
     };
-  }, [t.id, t.version]);
+  }, [t.id, t.version, t.store_order?.suggested, t.store_order === null, t.store_order?.items.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const starting = !!t.is_starting_balance;
   const records = detail?.records ?? [];
@@ -158,7 +164,7 @@ export function TransactionDetail(p: {
             {(!t.tracking || t.transfer_peer_id || starting) && (
               <Field label="Category">
                 {canEdit ? (
-                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} />
+                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} splitProposal={p.splitProposal} orderGuess={p.orderGuess} />
                 ) : (
                   <span className="tw:px-2">
                     {t.is_starting_balance
@@ -182,6 +188,8 @@ export function TransactionDetail(p: {
               {t.cleared === "reconciled" && <span>Reconciled</span>}
             </Field>
           </section>
+
+          {detail?.order && detail.transaction.id === t.id && <OrderSection order={detail.order} run={run} canEdit={canEdit} />}
 
           <section className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-background tw:p-3">
             <h3 className={heading}>As downloaded</h3>
@@ -228,7 +236,7 @@ export function TransactionDetail(p: {
               {(quieter || deletable) && (
                 <div className="tw:flex tw:flex-col tw:gap-2">
                   {quieter && (
-                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, `Renamed to ${description}`)}>
+                    <Button variant="ghost" size="control" className="tw:font-medium tw:text-primary" onClick={() => run({ type: "setPayee", id: t.id, version: t.version, payee: description }, (res) => renamedNote(t.bank_description, res))}>
                       Use the bank's description as payee
                     </Button>
                   )}
@@ -355,7 +363,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
       return;
     }
     if (text.trim() && text !== t.payee)
-      run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => `Renamed to ${text}. Future "${t.bank_description}" rows will use it${res?.alsoUpdated ? `; also updated ${res.alsoUpdated} waiting for review` : ""}.`);
+      run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => renamedNote(t.bank_description, res));
   };
   return (
     <Field label="Payee">
@@ -398,7 +406,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
 }
 
 /** The category line: the existing picker, but picking here never approves the row. */
-function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null }) {
+function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProposal, orderGuess }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null; splitProposal?: ReviewProposal; orderGuess?: boolean }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [t.id]);
   if (t.is_starting_balance) return <span className="tw:px-2 tw:text-muted-foreground">Starting balance</span>;
@@ -423,12 +431,20 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit }: { t: Tx
         )}
       </span>
     );
+  const split = splitGuess(t, splitProposal);
+  if (split && onSplit)
+    return (
+      <button type="button" className={cn(CONTROL, split.unfilled ? EMPTY : GUESS)} onClick={onSplit} title={split.why}>
+        {!split.unfilled && <SourceMark source={split.order ? "order" : "model"} label={split.why} />}
+        <span className="tw:truncate">{split.label}</span>
+      </button>
+    );
   const cat = categories.find((c) => c.id === t.category_id);
   const guessed = t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <span className="cat-wrap tw:w-full">
       <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
-        {guessed && <SourceMark source={t.category_source!} />}
+        {guessed && <SourceMark source={markOf(t, orderGuess)} />}
         <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
       </button>
       {picking && (
@@ -513,6 +529,9 @@ function MemoField({ t, run }: { t: Tx; run: Run }) {
 /** "Glen (using Claude)": every guess is Glen's; the model (or, failing that, the assistant) is his brain for this one. */
 const glen = (o?: { name: string; model?: string }) => (o ? <>Glen <span className="sub">(using {o.model || o.name})</span></> : <>Glen</>);
 
+/** Suggestions from a store order are gmoney's, not Glen's (the core's name for their origin). */
+const fromOrder = (o?: { name: string }) => o?.name === "Amazon order";
+
 const mono = (s: string) => <span className="mono-inline">{s}</span>;
 
 function fieldValue(field: string, v: unknown): ReactNode {
@@ -528,6 +547,8 @@ function phrase(b: HistoryBody): string {
   switch (b.kind) {
     case "payee_set":
       return `renamed the payee to “${b.payee}”`;
+    case "payee_restored":
+      return `payee put back to “${b.payee}”`;
     case "categorized":
       return b.category ? `categorized as ${b.category}` : "cleared the category";
     case "category_moved":
@@ -609,6 +630,8 @@ export function sentence(e: HistoryEntry): ReactNode {
         <>Payee named “{e.payee}” by {e.rulePattern ? <>your rule {mono(e.rulePattern)}</> : "a rule"}</>
       ) : e.how === "alias" ? (
         `Payee set to “${e.payee}”, a name you gave this description before`
+      ) : e.how === "learned" ? (
+        `Payee guessed from similar rows: “${e.payee}”`
       ) : e.how === "name" ? (
         `Payee named “${e.payee}” from the bank's description`
       ) : (
@@ -623,6 +646,8 @@ export function sentence(e: HistoryEntry): ReactNode {
         `Category guessed by Glen: ${e.category}, ${e.similarCount ? `like ${e.similarCount} similar rows` : "from similar rows"} you approved`
       ) : e.how === "imported" ? (
         e.importedFrom ? `Category guessed: ${e.category}, from ${e.importedFrom.label}'s “${e.importedFrom.text}”` : `Category guessed: ${e.category}, from the file's own category`
+      ) : e.how === "model" && fromOrder(e.suggestedBy) ? (
+        `Category from your Amazon order: ${e.category}`
       ) : e.how === "model" ? (
         <>
           Category guessed by {glen(e.suggestedBy)}: {e.category}
@@ -632,6 +657,7 @@ export function sentence(e: HistoryEntry): ReactNode {
       );
     case "proposed":
       if (e.proposal === "payee_merge") return `Glen asked: same as ${e.otherPayee ?? "another payee"}?`;
+      if (fromOrder(e.origin)) return e.proposal === "split" ? `Split from your Amazon order: ${e.parts ?? "several"} categories` : "Category from your Amazon order";
       return e.proposal === "split" ? (
         <>
           Split guessed by {glen(e.origin)}: {e.parts ?? "several"} categories
@@ -640,13 +666,13 @@ export function sentence(e: HistoryEntry): ReactNode {
         "Guessed by Glen"
       );
     case "proposal_accepted":
-      return `${you} kept Glen's ${e.proposal === "split" ? "split" : "guess"}`;
+      return `${you} kept ${fromOrder(e.origin) ? "the order's" : "Glen's"} ${e.proposal === "split" ? "split" : "guess"}`;
     case "proposal_dismissed":
-      return e.proposal === "payee_merge" ? `${you} kept them separate` : `${you} dismissed Glen's guess`;
+      return e.proposal === "payee_merge" ? `${you} kept them separate` : `${you} dismissed ${fromOrder(e.origin) ? "the order's" : "Glen's"} guess`;
     case "proposal_changed":
-      return `${you} changed Glen's guess`;
+      return `${you} changed ${fromOrder(e.origin) ? "the order's" : "Glen's"} guess`;
     case "order_matched":
-      return `Matched to order ${e.orders.join(", ")}`;
+      return `Matched to Amazon order ${e.orders.join(", ")}`;
     case "order_accepted":
       return `${you} kept the match to order ${e.orders.join(", ")}`;
     case "order_dismissed":
@@ -687,6 +713,8 @@ export function sentence(e: HistoryEntry): ReactNode {
       return "Brought back";
     case "payee_set":
       return `${you} renamed the payee to “${e.payee}”`;
+    case "payee_restored":
+      return `Payee put back to “${e.payee}”`;
     case "categorized":
       return e.category ? `${you} set the category to ${e.category}` : `${you} cleared the category`;
     case "category_moved":
