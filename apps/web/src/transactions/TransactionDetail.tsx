@@ -183,9 +183,8 @@ export function TransactionDetail(p: {
             </fieldset>
             <Field label="Bank">
               <span className="tw:px-2">
-                <ClearedMark t={t} run={run} />
+                <ClearedMark t={t} run={run} labeled />
               </span>
-              {t.cleared === "reconciled" && <span>Reconciled</span>}
             </Field>
           </section>
 
