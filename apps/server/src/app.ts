@@ -320,6 +320,14 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return c.json({ seq: ledger.latestSeq(), results, actionId, undoable: hasReversible(ledger.db, actionId) });
   });
 
+  // What moving rows to another account would do (the move itself is the `moveTransactions` command). Not a read for
+  // roles: it is a POST, so view-only people can't ask.
+  api.post("/transactions/move-preview", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { ids?: unknown; accountId?: unknown } | null;
+    if (!b || !Array.isArray(b.ids)) return c.json({ error: "Send the transactions to move" }, 400);
+    return c.json(ledger.previewMove(b.ids as string[], typeof b.accountId === "string" && b.accountId ? b.accountId : null));
+  });
+
   api.get("/changes", (c) => {
     const since = Number(c.req.query("since") ?? 0);
     return c.json(ledger.changesSince(since, Number(c.req.query("limit") ?? 500)));

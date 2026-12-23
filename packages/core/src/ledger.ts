@@ -11,6 +11,7 @@ import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
+import { previewMove } from "./move.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
@@ -28,7 +29,7 @@ import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
-import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult } from "./types.ts";
+import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -330,6 +331,11 @@ export class Ledger {
   /** Which account each name in an earlier history import of `origin` went to. */
   historyAccounts(origin: string): { accountId: string; name: string }[] {
     return historyAccounts(this.db, origin);
+  }
+
+  /** What `moveTransactions` would do, writing nothing: the same code, rolled back (move.ts). */
+  previewMove(ids: string[], accountId: string | null): MovePreview {
+    return this.transaction(() => previewMove(this, ids, accountId), { dryRun: true });
   }
 
   undoLastImport(): { batchId: string | null; reverted: number; kept: number } {

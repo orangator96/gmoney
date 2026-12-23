@@ -48,7 +48,7 @@ export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
 }
 
 /** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
-export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable<string>, summary: ImportSummary) {
+export function pairTransfers(ledger: Ledger, batchId: string | null, touched: Iterable<string>, summary: ImportSummary) {
   const db = ledger.db;
   const waiting = q.all(db, `SELECT id FROM transactions WHERE deleted = 0 AND transfer_state IN ${WAITING_SQL}`).map((r) => r.id as string);
   const ids = [...new Set([...touched, ...waiting])];

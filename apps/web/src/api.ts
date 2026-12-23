@@ -242,6 +242,7 @@ export type HistoryBody =
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
   | { kind: "split_off" }
+  | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
   | { kind: "history_added"; sourceLabel: string; imported?: boolean }
   | { kind: "history_matched"; sourceLabel: string; fields: ("payee" | "category" | "split" | "memo" | "approved")[] }

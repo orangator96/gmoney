@@ -2,6 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
+import { accountAt } from "./as-of.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -94,7 +95,7 @@ function isConstraint(e: unknown) {
  * In a shared household only the person who made a change can undo it (`not_yours`); their API tokens count as them.
  * Events from before sign-in ("user") and a caller with no sign-in are open to anyone.
  */
-export function undoAction(ledger: Ledger, actionId: string): { undone: number } {
+export function undoAction(ledger: Ledger, actionId: string): { undone: number; movedAccounts: string[] } {
   const db = ledger.db;
   const count = (q.get(db, "SELECT COUNT(*) AS n FROM events WHERE action_id = ?", actionId) as Row).n as number;
   if (count === 0) throw new CommandError("Nothing was recorded for that action", "not_found");
@@ -110,6 +111,10 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
   for (const e of events) {
     if (e.data?.undo?.table === "transactions" && e.data.undo.op === "update" && e.data.after?.deleted === 1) deletedHere.add(e.data.undo.id);
   }
+
+  checkRedo(db, events);
+  const moves = events.filter((e) => e.type === "transaction.moved");
+  if (moves.length) checkUndoMove(db, actionId, moves);
 
   const changed = new Set<string>();
   let undone = 0;
@@ -171,8 +176,127 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number }
   for (const id of strandedRows(db, events)) changed.add(id);
   if (changed.size) throw new UndoConflictError([...changed]);
   if (reversible === 0) throw new CommandError("Nothing to undo");
+  checkTransfers(db, events);
+  checkRecords(db, events);
   ledger.appendEvent("action.undone", "action", actionId, { events: undone });
-  return { undone };
+  // The caller works their starting balances out again, in this same action.
+  return { undone, movedAccounts: [...new Set(moves.flatMap((e) => [e.data.from as string, e.data.to as string]))] };
+}
+
+const cantUndo = (message: string) => new CommandError(message, "cant_undo");
+
+/**
+ * Undoing an undo is a redo, which replays a change without the checks its command made. A move is never redone, and
+ * nothing is redone on a row that has moved to another account since the change was first made.
+ */
+function checkRedo(db: Db, events: { type: string; data: any }[]) {
+  const redone = events.filter((e) => e.type === "undo.applied" && !e.data.redo);
+  if (redone.some((e) => e.data.of === "transaction.moved")) throw cantUndo("A move can't be redone. Move them again instead.");
+  for (const e of redone) {
+    if (e.data.undo?.table !== "transactions") continue;
+    // Back through any chain of undos to the change the user made.
+    let seq = e.data.undoes as number;
+    for (let i = 0; i < 1000; i++) {
+      const was = q.get(db, "SELECT type, data FROM events WHERE seq = ?", seq);
+      if (was?.type !== "undo.applied") break;
+      seq = JSON.parse(was.data as string).undoes;
+    }
+    const now = q.get(db, "SELECT account_id FROM transactions WHERE id = ?", e.data.undo.id)?.account_id;
+    if (now && accountAt(db, e.data.undo.id, seq) !== now) throw cantUndo("This can't be redone: the transaction has moved to another account since.");
+  }
+}
+
+/** What has to still be true for a move to be taken back. Checked before anything is written. */
+function checkUndoMove(db: Db, actionId: string, moves: { seq: number; data: any }[]) {
+  const first = Math.min(...moves.map((e) => e.seq));
+  const records = q.all(
+    db,
+    `SELECT entity_id AS id, json_extract(data, '$.undo.before.source') AS source, json_extract(data, '$.undo.before.account_id') AS account,
+            json_extract(data, '$.undo.before.fingerprint') AS fingerprint
+       FROM events WHERE action_id = ? AND type = 'record.moved'`,
+    actionId,
+  );
+  const moved = new Set(records.map((r) => r.id as string));
+  const batchUndone = (batch: unknown) => !!batch && !!q.get(db, "SELECT 1 FROM events WHERE type = 'batch.undone' AND entity_id = ? AND seq > ? LIMIT 1", batch, first);
+
+  for (const e of moves) {
+    const { from, to } = e.data;
+    const id: string = e.data.undo.id;
+    const row = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+    const old = q.get(db, "SELECT * FROM accounts WHERE id = ?", from);
+    if (!old) throw cantUndo("The account it came from has been deleted.");
+    if (old.closed) throw cantUndo(`${old.name} is closed now.`);
+    // On budget or tracking, as it was at the move: the first change since says what that was.
+    const then = q.get(
+      db,
+      `SELECT json_extract(data, '$.undo.before.on_budget') AS b FROM events WHERE entity_id = ? AND seq > ? AND json_type(data, '$.undo.before.on_budget') IS NOT NULL ORDER BY seq LIMIT 1`,
+      from,
+      e.seq,
+    );
+    if (then && !!then.b !== !!old.on_budget) throw cantUndo(`${old.name} has changed between on budget and tracking only.`);
+    if (!row) continue; // the field checks report it
+    if (row.cleared === "reconciled") throw cantUndo("A moved transaction has been reconciled since.");
+    // A merge that was taken back since is no merge.
+    const merges = q.all(db, "SELECT seq, entity_id FROM events WHERE type = 'transaction.merged' AND seq > ? AND json_extract(data, '$.into') = ?", e.seq, id);
+    const got =
+      q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", id).some((r) => !moved.has(r.id as string)) ||
+      merges.some((m) => standingEvents(db, m.entity_id, ["transaction.merged"]).some((s) => s.seq === m.seq));
+    if (got) throw cantUndo("A moved transaction has been matched or merged since.");
+    if (batchUndone(row.created_batch_id)) throw cantUndo("The import that brought a moved transaction has been undone.");
+    for (const acct of [from, to]) {
+      const opened = q.get(db, "SELECT 1 FROM events WHERE type = 'transaction.starting_balance' AND seq > ? AND json_extract(data, '$.accountId') = ? LIMIT 1", first, acct);
+      if (opened) throw cantUndo("A starting balance has been worked out since.");
+    }
+  }
+
+  for (const r of records) {
+    const now = q.get(db, "SELECT external_id, batch_id FROM imported_records WHERE id = ?", r.id);
+    if (!now) continue;
+    if (batchUndone(now.batch_id)) throw cantUndo("The import that brought a moved transaction has been undone.");
+    // The old account has been given the same row since: by id, or looking the same (undone ones count too).
+    const taken = q
+      .all(
+        db,
+        "SELECT id FROM imported_records WHERE id != ? AND ((source = ? AND external_id = ?) OR (account_id = ? AND fingerprint = ?))",
+        r.id,
+        r.source,
+        now.external_id,
+        r.account,
+        r.fingerprint,
+      )
+      .some((other) => !moved.has(other.id as string) && !!q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND seq > ? LIMIT 1", other.id, first));
+    if (taken) throw cantUndo("The account it came from has this transaction again.");
+  }
+}
+
+/**
+ * A reversal must not leave a record on a row of another account: the row may have moved since the record was split off
+ * it or merged into it, and the old account would lose what its bank reports.
+ */
+function checkRecords(db: Db, events: { data: any }[]) {
+  const ids = new Set<string>();
+  for (const { data } of events) {
+    const u = data?.undo;
+    if (u?.table === "transactions") ids.add(u.id);
+    if (u?.table === "imported_records") {
+      // The row the record is on now too: a move's own change to a record doesn't name it, and it may be on another since.
+      const now = q.get(db, "SELECT transaction_id FROM imported_records WHERE id = ?", u.id)?.transaction_id;
+      for (const id of [now, u.before?.transaction_id, u.row?.transaction_id, data.after?.transaction_id]) if (id) ids.add(id as string);
+    }
+  }
+  for (const id of ids) {
+    const apart = q.get(db, "SELECT 1 FROM imported_records r JOIN transactions t ON t.id = r.transaction_id WHERE t.id = ? AND r.account_id != t.account_id", id);
+    if (apart) throw cantUndo("A transaction this changed has moved to another account since.");
+  }
+}
+
+/** A reversal must not leave two rows of one account linked as a transfer (one of them may have moved since). */
+function checkTransfers(db: Db, events: { data: any }[]) {
+  for (const { data } of events) {
+    if (data?.undo?.table !== "transactions") continue;
+    const both = q.get(db, "SELECT 1 FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.id = ? AND p.account_id = t.account_id", data.undo.id);
+    if (both) throw cantUndo("This would link two transactions of one account as a transfer.");
+  }
 }
 
 /**
