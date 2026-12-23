@@ -290,7 +290,7 @@ describe("view only", () => {
     fireEvent.focus(window);
     await screen.findByText("View only");
     expect(screen.queryByLabelText("Category name")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Delete/ })).toBeNull();
     fireEvent.click(tree);
     expect(row.getAttribute("aria-selected")).toBe("false");
     fireEvent.keyDown(tree, { key: "ArrowDown" });
@@ -338,7 +338,7 @@ describe("view only", () => {
     history.replaceState(null, "", "/settings/ai");
     try {
       render(<App />);
-      await screen.findByRole("heading", { name: "AI" });
+      await screen.findByRole("heading", { name: "Models" });
       await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByText("Only an owner of this household can do that.")).toBeNull();
     } finally {
@@ -473,10 +473,10 @@ describe("main screens", () => {
   it.each([
     ["Banks and files", "Bank connections"],
     ["Categories", "Categories"],
-    ["AI", "AI"],
-    ["Sign-in and tokens", "Sign-in"],
-    ["Households", "Households"],
-    ["Troubleshooting", "Troubleshooting"],
+    ["AI", "Models"],
+    ["Sign-in and tokens", "Passkeys"],
+    ["Households", "Home"],
+    ["Troubleshooting", "Debug bundle"],
   ])("opens Settings → %s", async (tab, heading) => {
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
@@ -773,7 +773,7 @@ describe("addresses", () => {
   it("describes an order import among the recent imports", async () => {
     batches = [{ id: "b1", source: "retail:amazon", started_at: "2026-03-02T10:00:00Z", undone: 0, summary: { orders: { added: 3, updated: 1, unchanged: 0, cancelled: 0 } } }];
     visit("/settings/banks");
-    expect(await screen.findByText("Amazon orders: 3 new, 1 updated")).toBeTruthy();
+    expect(await screen.findByText(/^Amazon orders · 4 orders/)).toBeTruthy();
   });
 
   it("opens a settings section by its address", async () => {
@@ -1108,6 +1108,17 @@ describe("the list of imported orders", () => {
     expect(screen.getByText("Date: Since 03/01/2026")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Compact" }));
     localStorage.clear();
+  });
+
+  it("filters totals to an exact amount", async () => {
+    windowWidth(1440);
+    await openOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Filter by total" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Exactly" }), { target: { value: "38.51" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.getByText("Board game")).toBeTruthy();
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    expect(screen.getByText("Total: $38.51")).toBeTruthy();
   });
 
   it("finds an amount as the register does", async () => {

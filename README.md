@@ -895,7 +895,7 @@ Key design points (see the design doc for the full reasoning):
 - **Every change is a command** in one SQLite transaction, with events appended to the same transaction. Apps change data only through
   `POST /api/commands`. Version numbers on each row catch concurrent edits (HTTP 409 with the current row).
 - **The Transactions screen scrolls through everything.** Pages of 200 rows load as you scroll (only the rows on screen are
-  drawn), search covers payee, bank description, memo and amount on the server, each column header has its own filter (date, payee, category, account, amount; shown as
+  drawn), search covers payee, bank description, memo and amount on the server, each column header has its own filter (date, payee, category, account, amount as a range or exactly; shown as
   chips above the table, also applied on the server), and "Select all N matching" and "Approve all" apply to the whole
   search and filters, each row still through its own version check (`POST /api/commands/batch`).
 - **Details panel.** Press **D** (or use the small details button at the end of a row) to see a transaction's details:

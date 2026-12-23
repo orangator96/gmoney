@@ -11,7 +11,7 @@ export const HELP_TOPICS = {
     text: [
       "Download transactions from the bank's website, then drop the file anywhere in gmoney or choose **Import a file** at the bottom of the sidebar. QFX, OFX, QBO and CSV work. A table copied from a bank site can be pasted too.",
       "The first file from a bank shows a preview and asks which account it belongs to; later files like it import without asking. Overlapping files are fine: nothing is imported twice.",
-      "Undo an import in **Settings** → **Banks and files**, under **Recent imports**. Each file account's **Settings** button there changes how its files are read.",
+      "Undo an import in **Settings** → **Banks and files**, under **Imports**. Each file account's **Import settings** button there changes how its files are read.",
       "Not read yet: QIF, Excel files, loan statements, investment trades and holdings.",
     ],
   },
@@ -50,7 +50,7 @@ export const HELP_TOPICS = {
   "find-transactions": {
     title: "Search and filter transactions",
     text: [
-      "On **Transactions**, the search box (/ key) looks in payee, bank description, memo, category and amount. Each column header has a filter for dates, payee, category, account or amount, and **Clear filters** removes them.",
+      "On **Transactions**, the search box (/ key) looks in payee, bank description, memo, category and amount. Each column header has a filter for dates, payee, category, account or amount (a range, or an exact figure under **Exactly**), and **Clear filters** removes them.",
       "The tabs are **To review**, **All**, **Uncategorized** and **Transfers**. Click an account in the sidebar to see only that account. **Today** shows what needs you.",
     ],
   },
@@ -86,7 +86,7 @@ export const HELP_TOPICS = {
     title: "Undo and redo",
     text: [
       "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, redo is in the menu.",
-      "A file import is undone in **Settings** → **Banks and files**, under **Recent imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
+      "A file import is undone in **Settings** → **Banks and files**, under **Imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
     ],
   },
   shortcuts: {

@@ -289,10 +289,18 @@ export function StatusFilter(p: { value: ColumnFilters["status"]; onApply: (v: C
 
 export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: ColumnFilters["amount"]) => void; onClose: () => void; /** Left out where every amount goes the same way. */ direction?: boolean }) {
   const [dir, setDir] = useState<"in" | "out" | undefined>(p.value?.dir);
-  const [min, setMin] = useState(centsText(p.value?.min));
-  const [max, setMax] = useState(centsText(p.value?.max));
-  const lo = magnitude(min);
-  const hi = magnitude(max);
+  // The same figure at both ends is one amount, shown in its own box.
+  const one = p.value?.min !== undefined && p.value.min === p.value.max ? p.value.min : undefined;
+  const [exact, setExact] = useState(centsText(one));
+  const [min, setMin] = useState(one === undefined ? centsText(p.value?.min) : "");
+  const [max, setMax] = useState(one === undefined ? centsText(p.value?.max) : "");
+  const only = magnitude(exact);
+  const lo = only === undefined ? magnitude(min) : only;
+  const hi = only === undefined ? magnitude(max) : only;
+  const range = (set: (v: string) => void) => (v: string) => {
+    setExact("");
+    set(v);
+  };
   const invalid = lo === null || hi === null;
   const reversed = typeof lo === "number" && typeof hi === "number" && lo > hi;
   const note = invalid ? "Enter an amount like 20 or 20.50." : reversed ? "At least is above at most." : undefined;
@@ -310,6 +318,7 @@ export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: C
       canApply={!invalid && !reversed}
       onClear={() => {
         setDir(undefined);
+        setExact("");
         setMin("");
         setMax("");
       }}
@@ -324,12 +333,25 @@ export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: C
         ))}
       </div>}
       <label className="field">
+        Exactly
+        <input
+          inputMode="decimal"
+          placeholder="Any amount"
+          value={exact}
+          onChange={(e) => {
+            setExact(e.target.value);
+            setMin("");
+            setMax("");
+          }}
+        />
+      </label>
+      <label className="field">
         At least
-        <input inputMode="decimal" placeholder="$0" value={min} onChange={(e) => setMin(e.target.value)} />
+        <input inputMode="decimal" placeholder="$0" value={min} onChange={(e) => range(setMin)(e.target.value)} />
       </label>
       <label className="field">
         At most
-        <input inputMode="decimal" placeholder="No limit" value={max} onChange={(e) => setMax(e.target.value)} />
+        <input inputMode="decimal" placeholder="No limit" value={max} onChange={(e) => range(setMax)(e.target.value)} />
       </label>
     </Popover>
   );
@@ -371,7 +393,8 @@ export function FilterChips(p: {
     const parts: string[] = [];
     if (f.amount.dir) parts.push(f.amount.dir === "in" ? "Money in" : "Money out");
     const { min, max } = f.amount;
-    if (min !== undefined && max !== undefined) parts.push(`${dollarsText(min)} – ${dollarsText(max)}`);
+    if (min !== undefined && min === max) parts.push(dollarsText(min));
+    else if (min !== undefined && max !== undefined) parts.push(`${dollarsText(min)} – ${dollarsText(max)}`);
     else if (min !== undefined) parts.push(`at least ${dollarsText(min)}`);
     else if (max !== undefined) parts.push(`at most ${dollarsText(max)}`);
     chips.push({ key: "amount", label: `Amount: ${parts.join(", ")}`, remove: () => p.onChange({ ...f, amount: null }) });
