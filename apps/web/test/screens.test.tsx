@@ -1431,3 +1431,24 @@ describe("a pasted Costco receipt", () => {
     expect(asked.filter((u) => u.startsWith("/api/retail/import"))).toEqual([]);
   });
 });
+
+it("offers the simulated day only where the address asks for testing", async () => {
+  state = { ...full, sources: [{ id: "s1", kind: "simplefin", name: "SimpleFIN Bridge", last_sync_at: null, last_error: null, account_count: 1 }] as State["sources"] };
+  history.replaceState(null, "", "/settings");
+  const view = render(<App />);
+  await screen.findByRole("button", { name: "Sync now" });
+  expect(screen.queryByPlaceholderText("Simulated day (testing)")).toBeNull();
+  view.unmount();
+  history.replaceState(null, "", "/settings?testing");
+  render(<App />);
+  expect(await screen.findByPlaceholderText("Simulated day (testing)")).toBeTruthy();
+});
+
+it("writes a whole long account name on its page on a phone, where the bar cuts it off", async () => {
+  windowWidth(390);
+  const name = "Riverbend Community Credit Union Joint Household Checking";
+  state = { ...full, accounts: [{ ...full.accounts[0]!, name }] };
+  history.replaceState(null, "", "/accounts/chk");
+  render(<App />);
+  expect(await screen.findByText(name, { selector: "header p" })).toBeTruthy();
+});
