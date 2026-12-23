@@ -320,7 +320,12 @@ gmoney (the two CSVs from the Order History Reporter browser extension, together
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
 The imported orders have their own list, reached from the import preview or from an order in a transaction's details.
-gmoney never signs in to Amazon.
+
+The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the
+Orders page (items and what your card paid), one order's own page (prices), and Transactions (each charge and refund).
+Copy the whole page, not just its text. gmoney reads order numbers, dates, amounts and item names from it, nothing about
+who you are or your card, and only those go to the server. **Needs prices** on the list of orders shows which order pages
+are worth copying. Whole Foods and digital orders aren't read from these pages. gmoney never signs in to Amazon.
 
 ## Import files from your bank
 

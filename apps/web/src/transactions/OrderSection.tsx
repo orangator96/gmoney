@@ -1,7 +1,8 @@
 // The details panel's Order section (board AmazonDetails): what this charge paid for, then the order's other charges.
 import { money, type OrderItem, type TransactionOrder } from "../api.ts";
 import { showDate } from "../dates.ts";
-import { OrderLink } from "../OrderLink.tsx";
+import { PHONE, useMedia } from "../layout.ts";
+import { OpenLink, OrderLink } from "../OrderLink.tsx";
 import { go, linkProps } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -10,6 +11,7 @@ import type { Run } from "./types.ts";
 const ALL_ORDERS = { kind: "orders", tab: "all" } as const;
 
 export function OrderSection({ order, run, canEdit }: { order: TransactionOrder; run: Run; canEdit: boolean }) {
+  const phone = useMedia(PHONE);
   return (
     <section aria-label="Order" className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:p-3">
       {order.orders.map((o) => (
@@ -18,6 +20,7 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
             <h3 className="tw:m-0 tw:flex-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">Order {showDate(o.date)}</h3>
             <OrderLink url={o.url} orderRef={o.orderRef} className="tw:font-semibold" />
           </div>
+          {o.partial && <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Paid for some of these</p>}
           <Items items={o.items} />
           {o.otherCharges.map((c) => (
             <div key={c.transactionId} className="tw:flex tw:flex-col tw:gap-1 tw:border-t tw:border-border tw:pt-2">
@@ -27,9 +30,17 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
                 </span>
                 <span className="tw:tabular-nums">{money(c.amount)}</span>
               </div>
-              <Items items={c.items} quiet />
+              {/* Which items each part paid for isn't known: don't list the whole order again under each. */}
+              {!(o.partial && c.items.length === o.items.length) && <Items items={c.items} quiet />}
             </div>
           ))}
+          {/* Only the invoice can be read, so no link for orders that don't have one. Copying it is a computer job. */}
+          {canEdit && !phone && o.url.includes("print.html") && o.items.some((i) => i.amount === null) && (
+            <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:border-border tw:pt-2 tw:text-sm tw:text-muted-foreground">
+              <span className="tw:flex-1">To add prices, copy the order's page and paste it here.</span>
+              <OpenLink url={o.url} label="Open this order's page" />
+            </div>
+          )}
         </div>
       ))}
       <a className="tw:self-start tw:text-sm tw:font-semibold tw:text-primary tw:no-underline" {...linkProps(ALL_ORDERS, () => go(ALL_ORDERS))}>

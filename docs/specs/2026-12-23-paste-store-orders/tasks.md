@@ -17,10 +17,14 @@ screens are merged.
 - [x] The rows a paste sends, read by `parseRetailFile`.
 
 ## Web
-- [ ] Check what Safari and Firefox put on the clipboard.
-- [ ] Read the three pages in the browser, and open the order preview from a paste.
-- [ ] The screens on the `AmazonPaste` board, with the Needs prices tab.
+- [ ] Check what Safari and Firefox put on the clipboard. Not checked: only Chromium was at hand. A copy without HTML is
+      told to copy the page itself.
+- [x] Read the three pages in the browser, and open the order preview from a paste.
+- [x] The screens on the `AmazonPaste` board, with the Needs prices tab.
 
 ## Later
+- [ ] Returned, refunded and replaced deliveries on the Orders page were written without a real copy of one. Check how
+      Amazon marks their headings: one after a cancelled delivery, without a heading element, is read as part of it, so
+      its items are left out.
 - [ ] Digital orders from their own tab, once someone has checked what a copy of it holds.
 - [ ] Reading an order's page saved as a PDF, if pasting turns out not to be enough.

@@ -9,11 +9,12 @@ import { Modal } from "./ui/modal.tsx";
 /** "Phone stand, Dish soap refill and 2 more" */
 const names = (items: string[]) => (items.length > 2 ? `${items.slice(0, 2).join(", ")} and ${items.length - 2} more` : items.join(", "));
 
-export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => void; onImport: () => Promise<void>; /** Go to the list of orders already imported. */ onList: () => void }) {
+export function RetailImportDialog(p: { preview: RetailPreview; /** A pasted order page's prices didn't add up. */ pricesOff?: boolean; onClose: () => void; onImport: () => Promise<void>; /** Go to the list of orders already imported. */ onList: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const v = p.preview;
   const count = v.added + v.updated;
+  const label = count || !v.payments ? `Import ${count} ${count === 1 ? "order" : "orders"}` : `Import ${v.payments} ${v.payments === 1 ? "payment" : "payments"}`;
   const stats: [number, string][] = [[v.added, "New"], [v.updated, "Updated"], [v.unchanged, "Already here"], [v.cancelled, "Cancelled, left out"]];
   const run = async () => {
     setBusy(true);
@@ -55,6 +56,8 @@ export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => v
             ))}
           </ul>
         )}
+        {v.wholeFoods > 0 && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{v.wholeFoods === 1 ? "1 Whole Foods order left out" : `${v.wholeFoods} Whole Foods orders left out`}</p>}
+        {p.pricesOff && <p className="tw:m-0 tw:text-sm tw:text-destructive">These prices don't add up to the total, so they are left out.</p>}
         {v.skipped.length > 0 && (
           <p className="tw:m-0 tw:text-sm tw:text-destructive" title={v.skipped.map((s) => s.reason).join("\n")}>
             {v.skipped.length === 1 ? "1 row couldn't be read and is left out." : `${v.skipped.length} rows couldn't be read and are left out.`}
@@ -68,8 +71,8 @@ export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => v
           <Button variant="ghost" size="control" onClick={p.onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" size="control" onClick={run} disabled={busy}>
-            {busy ? "Importing…" : `Import ${count} ${count === 1 ? "order" : "orders"}`}
+          <Button variant="primary" size="control" onClick={run} disabled={busy || !(count || v.payments)}>
+            {busy ? "Importing…" : label}
           </Button>
         </div>
       </div>

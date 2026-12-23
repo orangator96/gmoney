@@ -122,7 +122,9 @@ export const HELP_TOPICS = {
     text: [
       "Request your data from Amazon, then drop the zip Amazon sends (or the two CSVs from the Order History Reporter extension) into gmoney, or use **Import a file**. Charges that match an order show what you bought and a suggested split by category. Nothing is filed until you approve; **Not this order** in the details removes a wrong match.",
       "Imported orders are listed on **Store orders**, with a **No match** tab for ones no charge matched. Open it with **All orders** in a matched transaction's details, or from the import preview.",
-      "gmoney never signs in to Amazon. Other stores, and pasting orders from Amazon's pages, aren't supported yet.",
+      "To get recent orders in without waiting for Amazon, copy a whole page at Amazon and paste it into gmoney on a computer: the Orders page, one order's page, or Transactions (Payments, then Transactions). **Import** on Store orders has links to them. The Orders page gives items and what your card paid, an order's page adds prices, and Transactions adds each charge and refund.",
+      "**Needs prices** on Store orders lists the orders a price would help split: open one, copy its page and paste it.",
+      "gmoney never signs in to Amazon, and it reads only order numbers, dates, amounts and item names from what you paste. Other stores aren't supported yet.",
     ],
   },
   "from-other-apps": {
