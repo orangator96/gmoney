@@ -1,8 +1,10 @@
 // The details panel's Order section (board AmazonDetails): what this charge paid for, then the order's other charges.
+import { useState } from "react";
 import { money, type OrderItem, type TransactionOrder } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
+import { orderLabel } from "../orders/stores.ts";
 import { go, linkProps } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -17,11 +19,20 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
       {order.orders.map((o) => (
         <div key={o.id} className="tw:flex tw:flex-col tw:gap-2">
           <div className="tw:flex tw:items-center tw:gap-2">
-            <h3 className="tw:m-0 tw:flex-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">Order {showDate(o.date)}</h3>
-            <OrderLink url={o.url} orderRef={o.orderRef} className="tw:font-semibold" />
+            <h3 className="tw:m-0 tw:flex-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">
+              {o.receipt ? orderLabel(o) : `Order ${showDate(o.date)}`}
+            </h3>
+            {!o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} className="tw:font-semibold" />}
           </div>
           {o.partial && <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Paid for some of these</p>}
-          <Items items={o.items} />
+          <Items items={o.items} first={o.receipt ? FIRST : undefined} />
+          {/* A receipt's prices are before tax. */}
+          {o.receipt && !!o.tax && !o.partial && (
+            <div className="tw:flex tw:gap-2 tw:border-t tw:border-border tw:pt-2 tw:text-muted-foreground">
+              <span className="tw:flex-1">Tax</span>
+              <span className="tw:tabular-nums">{money(o.tax)}</span>
+            </div>
+          )}
           {o.otherCharges.map((c) => (
             <div key={c.transactionId} className="tw:flex tw:flex-col tw:gap-1 tw:border-t tw:border-border tw:pt-2">
               <div className="tw:flex tw:gap-2 tw:text-xs tw:font-semibold tw:text-muted-foreground">
@@ -55,10 +66,16 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
   );
 }
 
-function Items({ items, quiet }: { items: OrderItem[]; quiet?: boolean }) {
+/** A receipt can run long: this many of its items show until asked for the rest. */
+const FIRST = 5;
+
+function Items({ items, quiet, first }: { items: OrderItem[]; quiet?: boolean; first?: number }) {
+  const [all, setAll] = useState(false);
+  // One more item costs no more room than the link would.
+  const cut = first !== undefined && !all && items.length > first + 1;
   return (
     <>
-      {items.map((i, n) => (
+      {(cut ? items.slice(0, first) : items).map((i, n) => (
         <div key={n} className={cn("tw:flex tw:gap-2", quiet && "tw:text-muted-foreground")}>
           <span className="tw:min-w-0 tw:flex-1 tw:truncate" title={i.name}>
             {i.quantity > 1 ? `${i.quantity} × ${i.name}` : i.name}
@@ -66,6 +83,11 @@ function Items({ items, quiet }: { items: OrderItem[]; quiet?: boolean }) {
           {i.amount != null && <span className="tw:tabular-nums">{money(i.amount)}</span>}
         </div>
       ))}
+      {cut && (
+        <Button variant="link" className="tw:self-start" onClick={() => setAll(true)}>
+          Show all {items.length}
+        </Button>
+      )}
     </>
   );
 }

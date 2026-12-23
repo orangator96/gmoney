@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { money, type RetailPreview } from "./api.ts";
 import { showDate } from "./dates.ts";
+import { storeName } from "./orders/stores.ts";
 import { Button } from "./ui/button.tsx";
 import { Modal } from "./ui/modal.tsx";
 
@@ -14,6 +15,7 @@ export function RetailImportDialog(p: { preview: RetailPreview; /** A pasted ord
   const [error, setError] = useState<string | null>(null);
   const v = p.preview;
   const count = v.added + v.updated;
+  const title = `Import ${storeName(v.retailer)} orders`;
   const label = count || !v.payments ? `Import ${count} ${count === 1 ? "order" : "orders"}` : `Import ${v.payments} ${v.payments === 1 ? "payment" : "payments"}`;
   const stats: [number, string][] = [[v.added, "New"], [v.updated, "Updated"], [v.unchanged, "Already here"], [v.cancelled, "Cancelled, left out"]];
   const run = async () => {
@@ -27,10 +29,10 @@ export function RetailImportDialog(p: { preview: RetailPreview; /** A pasted ord
     }
   };
   return (
-    <Modal label="Import Amazon orders" onClose={p.onClose} locked={busy}>
+    <Modal label={title} onClose={p.onClose} locked={busy}>
       <div className="tw:flex tw:w-[min(720px,100%)] tw:flex-col tw:gap-4 tw:rounded-xl tw:bg-card tw:p-6 tw:shadow-lg">
         <div className="tw:flex tw:flex-wrap tw:items-baseline tw:gap-3">
-          <h1 className="tw:m-0 tw:text-xl tw:font-bold">Import Amazon orders</h1>
+          <h1 className="tw:m-0 tw:text-xl tw:font-bold">{title}</h1>
           {v.from && v.to && (
             <span className="tw:text-xs tw:text-muted-foreground">
               {showDate(v.from)} to {showDate(v.to)}

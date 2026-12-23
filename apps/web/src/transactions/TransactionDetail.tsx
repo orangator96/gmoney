@@ -14,6 +14,7 @@ import { ClearedMark } from "./ClearedMark.tsx";
 import { Guesses } from "./Guesses.tsx";
 import { markOf, SourceMark } from "./SourceMark.tsx";
 import { OrderSection } from "./OrderSection.tsx";
+import { storeName } from "../orders/stores.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { transferAccounts, transferDone } from "./transfers.ts";
@@ -532,7 +533,6 @@ const glen = (o?: { name: string; model?: string }) => (o ? <>Glen <span classNa
 
 /** Suggestions from a store order are gmoney's, not Glen's (the core's name for their origin). */
 const fromOrder = (o?: { name: string }) => o?.name === "Store order" || o?.name === "Amazon order";
-const storeName = (retailer?: string) => (retailer === "costco" ? "Costco" : "Amazon");
 /** "order 111-1", or for a receipt, which has no number worth showing, "receipt 11/14/2026". */
 const orderNames = (e: { orders: string[]; receipts: string[] }) =>
   [...(e.orders.length ? [`order ${e.orders.join(", ")}`] : []), ...(e.receipts.length ? [`receipt ${e.receipts.map(showDate).join(", ")}`] : [])].join(" and ");

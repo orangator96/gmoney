@@ -318,7 +318,7 @@ Each page has its own address, so Back, Forward, reload and bookmarks work, and 
 sections open in a new tab like any link. If you're signed out, you get the page you asked for after signing in. An
 address doesn't name a household: it opens in whichever one the browser has open.
 
-## Amazon orders
+## Amazon and Costco orders
 
 Amazon charges your card per shipment, often for amounts that match nothing you remember. Drop your order history into
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
@@ -331,6 +331,13 @@ Orders page (items and what your card paid), one order's own page (prices), and 
 Copy the whole page, not just its text. gmoney reads order numbers, dates, amounts and item names from it, nothing about
 who you are or your card, and only those go to the server. **Needs prices** on the list of orders shows which order pages
 are worth copying. Whole Foods and digital orders aren't read from these pages. gmoney never signs in to Amazon.
+
+**Costco.** On a computer, copy an in-warehouse receipt's text and paste it into gmoney. It is imported at once, with Undo.
+Anything that doesn't add up (items, discounts, tax and what was paid) is left out. The member number, barcode and card
+digits are never read. Returns, gas receipts and Costco.com orders aren't read yet.
+
+While a match is still a suggestion, splitting the transaction lists its items, each with a category; **Split by amount**
+is there too.
 
 ## Import files from your bank
 

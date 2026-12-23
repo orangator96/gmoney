@@ -46,21 +46,64 @@ it is imported separately: an import holds one store.
 
 ## A Costco.com order
 
+**Not built yet** (the server takes its rows; the browser says "Costco.com orders aren't supported yet"). A reader has to
+clear these before it ships: nothing but shipping status may stand between the order's "Total" and the first item (a Shop
+Card shown there must be refused); every "Item" number after the totals must be one of the items read; and a copy's HTML
+from the real page should be checked, since rows that are inline elements there would run together on one line.
+
 The **Order Details page** is the one page to copy. It is mostly menus and footer links, so the reader starts at the "Order
-Number" line and takes only:
+Number" line. Only this layout is read (made-up values, one line per row; a browser may break the lines differently, so a
+label's value may be on its line or the next):
 
-- the order number and date;
-- `Subtotal`, `Shipping`, `Tax` and `Total`, each with its amount on the next line;
-- the items: a link to a `.product.` page with the full name, then `Item` and its number, the price, `Quantity`, and the
-  item's own `Total`. The name and number are repeated below each item and count once.
+```
+Order Number 1000000001
+Order Date 03/04/2026
+[Print Invoice]
+Shipping Address, Contact Information, Billing Address (name, address, phone, email)
+Payment Method
+Visa
+Ending in
+1111
+Membership Number
+(number)
+Subtotal
+$50.00
+Shipping
+$0.00
+Tax
+$3.75
+Total
+$53.75
+Want to buy all of your items again?   (then shipping status and tracking, with dates of their own)
+[Item name]                            (a link to a `.product.` page)
+Item 1234567
+$25.00
+Quantity 1
+Total
+$25.00
+Item name
+1234567
+[Return or Replace Item]
+Item 1234567
+```
 
-The page also shows the member's name, addresses, phone, email, member number and card digits. They are never read.
+It takes the order number, the date labelled "Order Date" (other dates on the page say when things arrived, and "Order
+Placed" there has no year), the four totals, and the items. The name and number repeated below each item count once. The
+member's name, addresses, phone, email, member number and card digits are never read into anything.
 
-**When it's accepted.** Price times quantity is each item's total, the items add up to the subtotal, and the subtotal plus every
-other signed line is the order's total, as for one Amazon order. Then it is imported at once, with Undo.
+**When it's accepted.** One order number and one order date; the payment block is one card (no amount beside it: its charge
+is the order's total); `Subtotal`, `Shipping`, `Tax` and `Total` follow each other with nothing between; price times quantity
+is each item's total, the items add up to the subtotal, and subtotal, shipping and tax add up to the total. Then it is imported
+at once, with Undo.
 
-**A copy without totals.** The totals sit in a part of the page that can be closed, and a copy made then lacks them. Nothing is
-imported: "This copy has no total. Open the order's details on Costco's page and copy it again." gmoney never estimates one.
+**Anything else is refused** with "This kind of order isn't supported yet, so nothing was added": a Shop Card, a second way of
+paying, a discount line, or any line that isn't above in the payment block or among the totals. Guessing at layouts nobody has
+seen imported wrong amounts and dates. Not seen on a real page yet: a Shop Card, two ways of paying, a discount, and a quantity
+above 1 (the arithmetic checks that one).
+
+**A copy without totals.** The totals sit in a part of the page that can be closed, and a copy made then lacks everything from
+"Shipping Address" through the order's "Total". Each item still has a "Total" of its own, which is never taken for the order's.
+Nothing is imported: "This copy has no total. Open the order's details on Costco's page and copy it again."
 
 The printed invoice isn't needed, so it isn't read.
 
@@ -81,7 +124,7 @@ No new table or column.
   the sum of the shop card lines. Cash and unknown ways of paying count toward neither. Only when there are several card lines
   does each card line become a `retail_entries` row, so each finds its own charge.
 - **Paid with, online orders:** `card_total` is the order's total and `gift_card` is 0. A page that shows another way of paying is
-  refused until someone has checked a real one.
+  refused until someone has checked a real one (see above).
 
 ## Matching
 

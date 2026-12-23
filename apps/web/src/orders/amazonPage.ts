@@ -4,6 +4,7 @@
 // as the rows the server takes (packages/fileimport, `PASTE_COLUMNS`: keep the two in step).
 
 import { csvFromClipboard } from "../pasteTable.ts";
+import { day, flatten, type Flat, type Link } from "./pageText.ts";
 
 export interface PasteItem {
   product: string;
@@ -52,66 +53,13 @@ export interface AmazonPage {
 export type PasteResult = AmazonPage | { problem: "plain" | "unreadable" } | null;
 
 const ORDER = /\b(\d{3}-\d{7}-\d{7}|D\d\d-\d{7}-\d{7})\b/;
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DATE = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? +(\\d{1,2}), +(\\d{4})";
 const MONEY = "[-+−]? ?\\$ ?[\\d,]+\\.\\d\\d";
 
-const day = (month: string, d: string, year: string) => `${year}-${String(MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1).padStart(2, "0")}-${d.padStart(2, "0")}`;
 const cents = (text: string) => {
   const value = Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
   return /[-−]/.test(text) ? -value : value;
 };
-
-// ---- the copied HTML as one run of text, with where each link is in it ----
-
-interface Link {
-  start: number;
-  end: number;
-  href: string;
-  text: string;
-}
-interface Flat {
-  text: string;
-  links: Link[];
-  /** Where the page's headings start */
-  headings: number[];
-}
-
-const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIELDSET|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|SECTION|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/;
-
-function flatten(html: string): Flat {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const links: Link[] = [];
-  const headings: number[] = [];
-  let text = "";
-  const line = () => {
-    if (text && !text.endsWith("\n")) text = `${text.trimEnd()}\n`;
-  };
-  const walk = (node: Node) => {
-    if (node.nodeType === 3) {
-      const piece = (node.textContent ?? "").replace(/\s+/g, " ");
-      if (piece.trim()) text += text && !/\s$/.test(text) && /^\s/.test(piece) ? piece : piece.trimStart();
-      else if (piece && text && !/\s$/.test(text)) text += " ";
-      return;
-    }
-    if (node.nodeType !== 1) return;
-    const el = node as Element;
-    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) return;
-    const block = BLOCK.test(el.tagName);
-    if (block) line();
-    const start = text.length;
-    if (/^H[1-6]$/.test(el.tagName)) headings.push(start);
-    el.childNodes.forEach(walk);
-    const href = el.tagName === "A" ? el.getAttribute("href") : null;
-    if (href) links.push({ start, end: text.length, href, text: text.slice(start).replace(/\s+/g, " ").trim() });
-    if (block) line();
-    else if (el.tagName === "A" || el.tagName === "SPAN") {
-      if (text && !/\s$/.test(text)) text += " ";
-    }
-  };
-  if (doc.body) walk(doc.body);
-  return { text: text.replace(/\u00a0/g, " "), links, headings };
-}
 
 const product = (href: string) => /\/(?:dp|gp\/product)\/([A-Z0-9]{10})\b/i.exec(href)?.[1].toUpperCase() ?? null;
 /** Links to a product that are about it rather than the item bought. */
