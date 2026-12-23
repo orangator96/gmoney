@@ -70,6 +70,8 @@ describe("web types match the core's", () => {
     fits<web.ReconcileRow, core.ReconcileRow>();
     fits<web.ReconcileCause, core.ReconcileCause>();
     fits<web.TypedPair, core.TypedPair>();
+    fits<web.MovePreview, core.MovePreview>();
+    fits<core.MovePreview, web.MovePreview>();
     fits<NonNullable<web.Account["bank_check"]>, core.BankCheck>();
   });
 });

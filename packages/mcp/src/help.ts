@@ -44,6 +44,7 @@ export const HELP_TOPICS = {
     text: [
       "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Select a row and press A or Enter to approve it, or use **Approve** in its details.",
       "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
+      "Rows in the wrong account (typed or from a file, not from a bank connection) can be moved: check them and use **Move…** in the bar, or select one row and press **Account** in its details. A row that can't move says why.",
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
     ],
   },
@@ -105,6 +106,7 @@ export const HELP_TOPICS = {
     title: "Undo and redo",
     text: [
       "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, undo and redo are in the menu, and undo is in the bar at the top too.",
+      "Undoing a move to another account can't be redone: move the rows again.",
       "A file import is undone in **Settings** → **Banks and files**, under **Imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
     ],
   },

@@ -290,6 +290,13 @@ locks the cleared rows (Undo takes it back). When they don't, it shows the day t
 that's there twice, an amount typed differently from the bank's, pending charges, a changed or removed row, a flipped
 sign or a missing transaction. An account gmoney can't agree with shows ≠ bank in the sidebar.
 
+## Move transactions to another account
+
+For rows typed into, or imported from a file into, the wrong account. Check them and press **Move…** in the bar (not on a
+phone), or open one row's details and press **Account**. The dialog shows both accounts' totals before and after, and
+which rows stay and why: rows from a bank connection, reconciled or pending rows and linked transfers don't move. What
+you and the bank said about each row stays with it, and Undo puts the rows back.
+
 ## Payee names
 
 A new transaction takes the bank's own payee when it says more than the description does. Cash taken from an ATM is
@@ -326,7 +333,8 @@ for a few seconds, and the keys work any time:
 
 Each browser tab keeps its own list, so undoing in one tab never reverses what another tab did. In a text field the
 keys undo your typing instead. If a sync or another tab changed the same thing since, gmoney says so and changes
-nothing. Deleting a row you typed in no longer asks first; it offers Undo.
+nothing. Deleting a row you typed in no longer asks first; it offers Undo. A move to another account is the one change
+that can't be redone: move the rows again.
 
 ## Pages and addresses
 

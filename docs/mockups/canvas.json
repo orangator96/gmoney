@@ -526,6 +526,13 @@
       "w": 1480,
       "x": 32846,
       "y": 1200
+    },
+    "ConnectAssistant.dc.html": {
+      "h": 1680,
+      "title": "Settings, AI: connect your own assistant",
+      "w": 1480,
+      "x": 32846,
+      "y": 3500
     }
   },
   "createdOnFiles": {
@@ -615,6 +622,7 @@
     "TransactionsNewPhone.dc.html",
     "GuessCompare.dc.html",
     "GuessModel.dc.html",
+    "ConnectAssistant.dc.html",
     "TodayInvestments.dc.html",
     "YnabImport.dc.html",
     "AmazonImport.dc.html",

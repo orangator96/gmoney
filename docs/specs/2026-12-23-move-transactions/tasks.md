@@ -33,7 +33,7 @@ Tests, each checking that the household's total changes only as the spec says:
 
 ## 2. Web
 
-- [ ] Undoing a move empties the redo list
-- [ ] Move… in `BulkBar`, the dialog, and Account in `TransactionDetail`
-- [ ] `packages/mcp/src/help.ts` and `README.md`
-- [ ] Screenshots at 1440, 1280, 1024 and 390px, light and dark, next to the board
+- [x] Undoing a move empties the redo list
+- [x] Move… in `BulkBar`, the dialog, and Account in `TransactionDetail`
+- [x] `packages/mcp/src/help.ts` and `README.md`
+- [x] Screenshots at 1440, 1280, 1024 and 390px, light and dark, next to the board

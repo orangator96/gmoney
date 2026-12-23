@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearStacks, newActionId, peekStacks, putRedo, putUndo, recordAction, setHousehold, stacksVersion, subscribeStacks, takeRedo, takeUndo } from "../src/undo.ts";
+import { clearRedo, clearStacks, newActionId, peekStacks, putRedo, putUndo, recordAction, setHousehold, stacksVersion, subscribeStacks, takeRedo, takeUndo } from "../src/undo.ts";
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -32,6 +32,15 @@ describe("the tab's undo stack", () => {
     putUndo({ actionId: "back", label: "y" });
     expect(takeRedo()!.actionId).toBe("r");
     expect(takeUndo()!.actionId).toBe("back");
+  });
+
+  it("empties only the redo list, as undoing a move does", () => {
+    recordAction(e(1));
+    recordAction({ ...e(2), noRedo: true });
+    takeUndo();
+    putRedo(e(3));
+    clearRedo();
+    expect(peekStacks()).toEqual({ undo: e(1), redo: undefined });
   });
 
   it("keeps 100, and empties on another household", () => {

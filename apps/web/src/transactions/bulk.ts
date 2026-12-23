@@ -162,5 +162,5 @@ export function useBulkActions(p: {
     }
   };
 
-  return { progress, bulk, mergeChecked, checkedDuplicates };
+  return { progress, bulk, resolve, mergeChecked, checkedDuplicates };
 }

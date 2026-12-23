@@ -413,6 +413,32 @@ export interface TxPage {
   next: string | null;
 }
 
+export type MoveRefusal = "synced" | "history" | "reconciled" | "pending" | "starting_balance" | "linked" | "counted" | "merged" | "question" | "already_there" | "undone_there";
+
+/** Why a row stays where it is, in words: a copy of the core's (`test/move-words.test.ts` keeps them the same). */
+export const MOVE_REFUSALS: Record<MoveRefusal, string> = {
+  synced: "Synced from the bank",
+  history: "From an imported history",
+  reconciled: "Reconciled",
+  pending: "Pending",
+  starting_balance: "Starting balance",
+  linked: "Linked transfer",
+  counted: "Part of the starting balance",
+  merged: "Merged with another",
+  question: "Possible duplicate: answer that first",
+  already_there: "Already in the other account",
+  undone_there: "Its import there was undone",
+};
+
+/** What moving rows to another account would do. */
+export interface MovePreview {
+  rows: { id: string; version: number }[];
+  refused: { id: string; reason: MoveRefusal }[];
+  possibleDuplicates: number;
+  /** Each account's total before and after. Empty while no account is chosen. */
+  accounts: { id: string; name: string; before: number; after: number }[];
+}
+
 /** The facts the approve and categorize rules need about a row; resolved server-side for whole searches. */
 export interface SelectionRow {
   id: string;
@@ -1158,6 +1184,9 @@ export const api = {
   /** The rows a query holds right now minus the unchecked ones; 409 `selection_changed` when `expected` is off. */
   resolveSelection: (query: TxQuery, except: string[], expected?: number) =>
     call<{ rows: SelectionRow[] }>("/transactions/resolve", { method: "POST", body: JSON.stringify({ query, except, expected }) }),
+  /** A read, though a POST: the ids can be many. */
+  movePreview: (ids: string[], accountId: string | null) =>
+    call<MovePreview>("/transactions/move-preview", { method: "POST", body: JSON.stringify({ ids, accountId }) }),
   /** `actionId` groups commands into one user action for undo (the x-gmoney-action header); `undoable` says there is something to undo. */
   commandBatch: (commands: Record<string, unknown>[], actionId?: string) =>
     call<{ seq: number; results: BatchResult[]; actionId: string; undoable: boolean }>("/commands/batch", {

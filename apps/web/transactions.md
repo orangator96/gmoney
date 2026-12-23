@@ -12,6 +12,7 @@
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `StoreOrder.tsx`, `OrderSection.tsx` | what a row, its split guess and the details panel say about a store order |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
+  | `MoveDialog.tsx` | moving rows to another account: the server's preview, then `moveTransactions` with the rows it named |
   | `Guesses.tsx` | "Compare guesses" in the details panel: closed until asked for, keyed by the row so another row starts closed |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
   | `PhoneList.tsx`, `PhoneHead.tsx` | the list on a phone, and the search and filters it puts in the phone's bar |
@@ -44,6 +45,9 @@
 - Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and
   Split closes them to show the editor under the row. What goes under a row comes from `rowAsks` (`RowQuestions.tsx`) in both, so a new
   question reaches both.
+- **Move** opens from the bulk bar and from the details' Account field. The dialog works nothing out: totals, what stays and why
+  come from `api.movePreview`. Only its greyed-out accounts are judged here. A move is never redone, so its undo entry has
+  `noRedo` (`src/undo.ts`) and undoing it empties the redo list.
 - **Find it** (`FindTransfer.tsx`) opens from a waiting row's line through `h.find`; the view holds which row. It shows the
   server's candidates and links only those with no difference.
 - A row is one `<tbody>`: the row, then a `<tr>` for each kind of line under it. The virtualizer measures the whole `<tbody>`, and a row's
