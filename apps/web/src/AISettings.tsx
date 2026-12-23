@@ -610,7 +610,6 @@ function LocalModel({ provider, hw, measured, notify, onDownloaded }: { provider
           <b>This computer:</b> {hwShort(hw)}
           {!measured && hw.tooSlow && <div className="tw:text-warning">{TOO_SLOW}</div>}
         </div>
-        {/* Once the speed is measured, that line above says it better than a guess from the hardware. */}
         <Why>
           {hwLine(hw)}
           {/* Once the speed is measured, that says it better than a guess from the hardware. */}
