@@ -176,7 +176,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "spending_summary",
     title: "Spending summary",
     description:
-      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. Split transactions count by their split categories; transfers between accounts and starting balances are left out unless includeTransfers is true. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
+      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. In is money under Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so a category's out can be below zero). Split transactions count by their split categories. Starting balances are left out, and so are transfers between accounts, including rows that look like one side of a transfer whose other side isn't linked yet, unless includeTransfers is true. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them; their purchases and sales never count. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
     shares: "totals of money in and out by category, payee, account or month, and how many transactions each covers",
     dataClasses: ["amounts", "dates", "categories", "payees", "accounts"],
     inputSchema: { ...FILTERS, groupBy: z.enum(["category", "payee", "account", "month"]).optional().describe("Default category"), includeTransfers: z.boolean().optional(), limit: z.number().int().optional().describe(`Default ${GROUP_DEFAULT}, at most ${GROUP_MAX} groups, biggest first`) },
@@ -195,7 +195,7 @@ const READ_TOOLS: readonly ToolDef[] = [
   tool({
     name: "net_change",
     title: "Income, spending and net",
-    description: "Money in (income), money out (spending) and the net over a date range, exact integer cents, with the same filters as list_transactions. Transfers between accounts and starting balances are left out, and so are tracking-only accounts (investments, loans) unless accountId or accountIds names them.",
+    description: "Money in (income), money out (spending) and the net over a date range, exact integer cents, with the same filters as list_transactions. Refunds lower spending rather than count as income. Starting balances are left out, and so are transfers between accounts, including rows that only look like one side of a transfer, and tracking-only accounts (investments, loans) unless accountId or accountIds names them (their purchases and sales never count).",
     shares: "total money in, money out and the net over the range, and how many transactions it covers",
     dataClasses: ["amounts", "dates"],
     inputSchema: { ...FILTERS },

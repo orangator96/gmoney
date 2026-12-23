@@ -74,11 +74,12 @@ describe("before history", () => {
     expect(cardPayment().transfer_state).toBe("awaiting");
   });
 
-  it("leaves money sent to a person waiting, so it stays spending", () => {
+  it("leaves money sent to a person waiting, so totals leave it out until the user says what it was", () => {
     sync(chk, [tx("v1", "2026-09-01", -5000, "VENMO TRANSFER"), tx("z1", "2026-09-02", -2000, "ZELLE TRANSFER TO SAM")]);
     sync(card, [tx("c9", "2026-10-15", -900, "BOOKSHOP")]);
     expect(L.listTransactions({ accountId: chk }).map((t) => t.transfer_state)).toEqual(["awaiting", "awaiting"]);
-    expect(L.summary({}).totals.outflow).toBe(7900);
+    expect(L.summary({}).totals.outflow).toBe(900);
+    expect(L.summary({}, { includeTransfers: true }).totals.outflow).toBe(7900);
   });
 
   it("comes back when the only account it could pair with is deleted", () => {
@@ -94,7 +95,7 @@ describe("before history", () => {
     let t = one(chk, "ONLINE TRANSFER");
     L.execute({ type: "setTransferWait", id: t.id, version: t.version, until: "history" });
     t = one(chk, "ONLINE TRANSFER");
-    const [a, b] = L.listCategories();
+    const [a, b] = L.listCategories().filter((c) => c.role == null);
     L.execute({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: a.id, amount: -2000 }, { categoryId: b.id, amount: -3000 }] });
     expect(one(chk, "ONLINE TRANSFER").transfer_state).toBe("declined");
     expect(L.summary({}).totals.outflow).toBe(5000);

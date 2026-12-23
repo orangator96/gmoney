@@ -6,11 +6,11 @@ Spec: [spec.md](spec.md). Five pull requests, in this order; each is useful by i
 
 Useful alone: Glen's and MCP's totals stop counting card payments that wait for their other side.
 
-- [ ] `report.ts`: the counted rows, `moneyReport`, the list of intervals and presets
-- [ ] `summarize` on the same walk; the `counted` and `exactCategory` filters; `activityKind` as a SQLite function
-- [ ] `GET /api/reports/in-and-out`; the summary tools' descriptions
-- [ ] Tests 1 to 4
-- [ ] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`, `packages/mcp/CLAUDE.md`, `docs/DESIGN.md`
+- [x] `report.ts`: the counted rows, `moneyReport`, the list of intervals and presets
+- [x] `summarize` on the same walk; the `counted` and `exactCategory` filters; `activityKind` as a SQLite function
+- [x] `GET /api/reports/in-and-out`; the summary tools' descriptions
+- [x] Tests 1 to 4
+- [x] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`, `packages/mcp/CLAUDE.md`, `docs/DESIGN.md`
 
 ## 2. The report's page (web; Sonnet review)
 

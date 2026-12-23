@@ -57,6 +57,10 @@ private folder beside the household's database, opened, unlinked and streamed. A
 which holds off a restore. `POST /households/bundle` takes a gmoney file or a debug bundle, told apart by the first bytes,
 streamed to disk (500 MB, a bundle 200 MB).
 
+**Reports:** `GET /api/reports/in-and-out` takes a report's settings as the page's address holds them (`dates`, `accounts`,
+`by`, `category`), plus the person's local `today` (else the server's day) and `before=1` for the running total. The list
+behind a number is `/api/transactions` with `counted` and `exact`.
+
 **Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are
 commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.
 
