@@ -488,6 +488,8 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
+| Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
+| Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |
 | Extend or fork Actual Budget | Its bank-sync matching needs exact amounts and ignores descriptions, and its local-first CRDT sync is built around offline use. Import and matching are the hard part, so gmoney owns that engine. Actual's MIT code stays a reference. |
 | Build on an existing open-source ledger such as GnuCash | None of them solve automated import, deduplication and transfer matching, which is where the work is. |

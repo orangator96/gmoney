@@ -204,6 +204,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     });
     return c.json({ ...d, history });
   });
+  // What each way of guessing would pick for the row, for testing the guessers. It changes nothing.
+  api.get("/transactions/:id/guesses", (c) => {
+    const guesses = ledger.compareGuesses(c.req.param("id"));
+    return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
+  });
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));
   api.get("/batches", (c) => c.json(ledger.listBatches()));

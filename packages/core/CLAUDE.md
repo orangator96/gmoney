@@ -17,6 +17,9 @@ interface change.
   `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
   themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
   results (`ai.ts`).
+- **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
+  its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
+  similar model is built without it (never cached).
 - **Read helpers** (`txquery`, `summary`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
@@ -124,7 +127,8 @@ interface change.
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
-0.8. Check a change with `gmoney ai eval --feature categorize`.
+0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
+similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 
 **Look-alike payees and proposals**
 - An import that creates a payee close to an existing one writes a `payee_merge` proposal (`lookalike.ts`, no model). `mergePayees`
