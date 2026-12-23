@@ -5,3 +5,4 @@ export type { Batch, Run } from "./types.ts";
 export { sentence, TransactionDetail } from "./TransactionDetail.tsx";
 export { Guesses } from "./Guesses.tsx";
 export { FindTransfer } from "./FindTransfer.tsx";
+export { MoveDialog } from "./MoveDialog.tsx";

@@ -26,7 +26,7 @@ button{font:inherit;color:inherit;cursor:pointer;margin:0}button:focus-visible,i
 #io{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}@media(min-width:800px){#io{grid-template-columns:1fr 1.1fr}}
 svg{display:block;width:100%;overflow:visible;font-family:inherit}svg text{fill:var(--ink)}
 .row{display:flex;align-items:center;width:100%;min-height:44px;padding:0 8px;border:0;background:transparent;border-radius:8px;text-align:left}.row:hover{background:var(--accs)}.row span:nth-of-type(2){flex:1}.row b{font-weight:600}.row i{font-style:normal;color:var(--soft);width:44px;text-align:right}
-#crumb{border:0;background:var(--accs);color:var(--acc);font-weight:600;border-radius:8px;height:36px;padding:0 12px;align-self:flex-start}
+#flow{overflow:hidden}#crumb{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:8px 0;margin:-4px 0;background:var(--bg);font-size:18px;font-weight:700}#back{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600;font-size:15px}#back svg,.up svg{width:18px;margin-right:8px}#back svg{margin:0}.up{font-weight:600;color:var(--acc)}.go{width:16px;flex:none;color:var(--mut);margin-left:4px}.st .go{transition:transform .25s}.st.on .go{transform:rotate(90deg)}
 .st{padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.st>div:first-child{display:flex}.st>div:first-child span{flex:1}.bar{position:relative;height:12px;margin-top:4px}.bar span{position:absolute;height:12px;border-radius:3px;top:0}
 .why{overflow:hidden;display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s}.why>div{overflow:hidden}.st.on .why{grid-template-rows:1fr}.why p{margin:0;padding:6px 0 0 12px;display:flex;gap:8px;color:var(--soft)}.why p span{flex:1}.tag{flex:none!important;align-self:flex-start;background:var(--accs);color:var(--acc);border-radius:6px;padding:0 8px;font-size:12px;font-weight:600}
 #yr{min-height:470px;max-width:520px;margin:auto;background:light-dark(#1f4d3f,#1c3a31);color:#f3ead2;border:0;padding:24px;display:flex;flex-direction:column;cursor:pointer;user-select:none}
@@ -41,10 +41,10 @@ svg{display:block;width:100%;overflow:visible;font-family:inherit}svg text{fill:
 <div class="seg" role="tablist" id="tabs"><button role="tab" data-v="io">In and out</button><button role="tab" data-v="fl">Money flow</button><button role="tab" data-v="ch">What changed</button><button role="tab" data-v="yrw">Year in review</button></div>
 <div id="pick"><label>Dates<select id="dates"><option value="tm">This month</option><option value="lm">Last month</option><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="ty">Year to date</option><option value="c">From and to</option></select></label><label>By<select id="by"><option value="auto">Automatic</option><option value="1">Day</option><option value="7">Week</option><option value="14">2 weeks</option><option value="m">Month</option><option value="q">Quarter</option></select></label><span id="cust" hidden><label>From<input type="date" id="from" min="2026-01-01" max="2026-12-23" value="2026-10-12"></label><label>To<input type="date" id="to" min="2026-01-01" max="2026-12-23" value="2026-11-20"></label></span></div>
 <div id="player" class="card"><button id="play" aria-label="Play"></button><div class="sl"><input id="m" type="range" min="0" max="1" step="any" value="1" aria-label="Position in the dates"><div id="ml"></div></div><div class="ctl"><div class="seg" id="mode"><button data-m="add">Adding up</button><button data-m="one">One at a time</button></div><button id="spd" title="Speed"></button></div></div>
-<button id="crumb" hidden></button>
-<section id="io"><div class="card"><div class="figs" id="f1"></div><svg id="bars" height="230" role="img" aria-label="Money by month" style="margin-top:12px"></svg></div>
+<div id="crumb" hidden><button id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>All categories</button><span id="where"></span></div>
+<section id="io"><div class="card"><div class="figs" id="f1"></div><div class="seg" id="kind" role="group" aria-label="Chart" style="margin-top:12px;width:fit-content"><button data-c="0">In and out</button><button data-c="1">Spending</button></div><svg id="bars" height="230" role="img" aria-label="Money over time" style="margin-top:12px"></svg></div>
 <div class="card"><svg id="ring" viewBox="0 0 300 300" role="img" aria-label="Money out by category" style="max-width:300px;margin:auto"></svg><div id="list" style="margin-top:8px"></div></div></section>
-<section id="fl" class="card" hidden><div class="figs" id="f2"></div><svg id="flow" height="600" role="img" aria-label="Where the money went" style="margin-top:16px"></svg></section>
+<section id="fl" class="card" hidden><div class="figs" id="f2"></div><svg id="flow" height="600" overflow="hidden" role="img" aria-label="Where the money went" style="margin-top:16px"></svg></section>
 <section id="ch" class="card" hidden><div style="display:flex;align-items:flex-start"><div class="figs" style="flex:1"><div>Out, Dec 1–23<b>$5,009</b></div><div>More than Nov 1–23<b>+$615</b></div></div><button id="again" style="border:1px solid var(--line);background:transparent;border-radius:8px;height:40px;width:40px;padding:0;flex:none;display:grid;place-items:center" aria-label="Replay" title="Replay"><svg style="width:18px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6M4.5 10A8 8 0 1 1 4 13"/></svg></button></div><div id="steps" style="margin-top:12px"></div></section>
 <section id="yrw" hidden><div id="yr" class="card"></div></section>
 </main><script>{
@@ -70,7 +70,7 @@ for(let m=0;m<12;m++){const a=mstart(m),len=m==11?23:mstart(m+1)-a;HI[a]+=Math.f
  C.forEach((c,i)=>{let v=c[1][m];if(i==0){const x=Math.round(v*.88);HC[0][a]+=x;HC[0][a+11]+=v-x;return}
   const w=[...Array(len)].map((_,d)=>{const z=Math.abs(Math.sin((d+1)*12.9+i*78.2+m*37.7)*43758.5)%1;return z>(i==1?.45:.86)?z*z:0});if(!w.some(x=>x))w[(i*5+m*3)%len]=1;const t=w.reduce((x,y)=>x+y);let left=v;
   w.forEach((x,d)=>{const q=Math.min(left,Math.round(v*x/t));HC[i][a+d]+=q;left-=q});HC[i][a+w.findIndex(x=>x)]+=left})}
-const S={v:'io',p:0,mode:'add',cat:-1,hot:-1,play:false,dates:'6',by:'auto'};
+const S={v:'io',p:0,mode:'add',cat:-1,hot:-1,play:false,dates:'6',by:'auto',st:0};
 let R=null,cur=null,raf=0;
 function range(){let a,b=TODAY;const v=S.dates;if(v=='tm')a=mstart(11);else if(v=='lm'){a=mstart(10);b=mstart(11)-1}else if(v=='ty')a=0;else if(v=='c'){a=dn($('from').value||'2026-10-12');b=dn($('to').value||'2026-11-20');if(b<a)[a,b]=[b,a]}else a=mstart(12-v);
  a=Math.max(0,a);b=Math.min(TODAY,b);const days=b-a+1;let by=S.by;for(const o of $('by').options)o.disabled=o.value=='1'&&days>62;if(by=='1'&&days>62){by='auto';S.by='auto';$('by').value='auto'}
@@ -85,7 +85,7 @@ const smooth=t=>t*t*(3-2*t);
 // adding up: whole intervals plus the part of the next one. One at a time: rest on an interval, then glide to the next.
 function at(a,p,md){const i=Math.min(R.n-1,Math.floor(p)),f=p-i;if(md=='add'){let t=0;for(let k=0;k<i;k++)t+=a[k];return t+a[i]*Math.min(1,f)}
  return i>=R.n-1?a[i]:mix(a[i],a[i+1],smooth(Math.max(0,f-.35)/.65))}
-const goal=()=>({in:at(R.I,S.p,S.mode),c:R.K.map(a=>at(a,S.p,S.mode)),max:S.mode=='one'?R.maxOne:R.maxAdd,pos:S.p,go:S.cat<0?0:1,adding:S.mode=='add'?1:0});
+const goal=()=>({in:at(R.I,S.p,S.mode),c:R.K.map(a=>at(a,S.p,S.mode)),max:S.mode=='one'?R.maxOne:R.maxAdd,pos:S.p,go:S.cat<0?0:1,adding:S.mode=='add'?1:0,st:S.st});
 const mix=(a,b,t)=>Array.isArray(a)?a.map((x,i)=>mix(x,b[i],t)):a+(b-a)*t;
 const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 function anim(ms,step,done){cancelAnimationFrame(raf);if(still||!ms){step(1);done&&done();return}const t0=performance.now();
@@ -93,7 +93,7 @@ function anim(ms,step,done){cancelAnimationFrame(raf);if(still||!ms){step(1);don
 function move(ms=500,done){const a=cur,b=goal();anim(ms,t=>{cur={};for(const k in b)cur[k]=mix(a[k],b[k],t);draw()},done)}
 const out=()=>cur.c.reduce((a,b)=>a+b,0);
 // ---- ring: the chosen slice grows to the whole ring, then splits into what's inside it
-let inside=null,openT=0;
+let inside=null,openT=0;const GO='<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 function ring(){const cx=150,R0=146,r=88,g=1.3;let sl;
  if(inside==null)sl=C.map((c,i)=>({n:c[0],v:cur.c[i],c:COL(i),i}));
  else if(openT<1)sl=C.map((c,i)=>({n:c[0],v:cur.c[i]*(i==inside?1:1-openT),c:COL(i),i}));
@@ -104,52 +104,64 @@ function ring(){const cx=150,R0=146,r=88,g=1.3;let sl;
   else{const G=Math.min(gg,w*r/3),o=(q)=>[a+G/q,b-G/q],[A,B]=o(R0),[D,E]=o(r),big=w>Math.PI?1:0,U=x.n=='Uncategorized';
   s+=`<path data-i="${x.i}" d="M${P(R0,A)}A${R0} ${R0} 0 ${big} 1 ${P(R0,B)}L${P(r,E)}A${r} ${r} 0 ${big} 0 ${P(r,D)}z" fill="${x.c}" ${U?'stroke="var(--mut)" stroke-width="1.5"':''} opacity="${S.hot>=0&&S.hot!=x.i&&inside==null?.3:1}" style="cursor:pointer"/>`}}a=b}
  const h=S.hot>=0&&inside==null?[C[S.hot][0],cur.c[S.hot]]:inside!=null?[C[inside][0],cur.c[inside]]:['Out',out()];
- $('ring').innerHTML=s+`<text x="150" y="138" text-anchor="middle" font-size="15" style="fill:var(--soft)">${h[0]}</text><text x="150" y="168" text-anchor="middle" font-size="28" font-weight="700">${usd(h[1])}</text>`;
+ $('ring').innerHTML=s+(inside!=null?'<circle data-back="1" cx="150" cy="150" r="84" fill="transparent" style="cursor:pointer"/>':'')+`<text pointer-events="none" x="150" y="138" text-anchor="middle" font-size="15" style="fill:var(--soft)">${h[0]}</text><text pointer-events="none" x="150" y="168" text-anchor="middle" font-size="28" font-weight="700">${usd(h[1])}</text>`;
  const L=inside!=null?C[inside][2].map((q,j)=>[q[0],cur.c[inside]*q[1],`var(--c${j})`,j]):C.map((c,i)=>[c[0],cur.c[i],COL(i),i]),T=L.reduce((a,x)=>a+x[1],0)||1;
- const key=(inside??'all')+'';if($('list').dataset.k!=key){$('list').dataset.k=key;$('list').innerHTML=L.map(x=>`<button class="row" data-i="${x[3]}"><span class="dot" style="background:${x[2]};${x[0]=='Uncategorized'?'box-shadow:inset 0 0 0 1.5px var(--mut)':''}"></span><span>${x[0]}</span><b></b><i></i></button>`).join('')}
- [...$('list').children].forEach((e,k)=>{e.querySelector('b').textContent=usd(L[k][1]);e.querySelector('i').textContent=Math.round(L[k][1]/T*100)+'%'})}
+ const key=(inside??'all')+'';if($('list').dataset.k!=key){$('list').dataset.k=key;$('list').innerHTML=(inside!=null?`<button class="row up" data-back="1">${$('back').innerHTML}</button>`:'')+L.map(x=>`<button class="row" data-i="${x[3]}"><span class="dot" style="background:${x[2]};${x[0]=='Uncategorized'?'box-shadow:inset 0 0 0 1.5px var(--mut)':''}"></span><span>${x[0]}</span><b></b><i></i>${inside==null?GO:''}</button>`).join('')}
+ [...$('list').querySelectorAll('[data-i]')].forEach((e,k)=>{e.querySelector('b').textContent=usd(L[k][1]);e.querySelector('i').textContent=Math.round(L[k][1]/T*100)+'%'})}
 // ---- bars
 const nice=v=>{const e=10**Math.floor(Math.log10(Math.max(4,v)));for(const m of[1,1.2,1.6,2,2.4,3.2,4,6,8,10])if(m*e>=v)return m*e};
 const money=v=>v>=1000&&v%100==0?'$'+(v/1000)+'k':usd(v);
 function bars(){const el=$('bars'),W=el.clientWidth||320,H=190,lf=44,n=R.n,bw=(W-lf)/n,g=cur.go,b=Math.min(18,Math.max(1.5,bw/2-Math.min(2,bw*.1))),part=inside!=null?R.K[inside]:null;
- const mx=part?mix(nice(R.maxOne),nice(Math.max(1,...part)),g):nice(R.maxOne);let s='';
- for(let k=0;k<5;k++){const y=10+H-H*k/4;s+=`<line x1="${lf}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${lf-8}" y="${y+4}" text-anchor="end" font-size="12" style="fill:var(--mut)">${g>0&&g<1?'':money(Math.round(mx*k/4))}</text>`}
- const rc=(x,h,c,o)=>h<.5||o<.01?'':`<rect x="${x.toFixed(1)}" y="${(10+H-h).toFixed(2)}" width="${b.toFixed(1)}" height="${h.toFixed(2)}" rx="${Math.min(3,h/2,b/3)}" fill="${c}" opacity="${o.toFixed(3)}"/>`;
+ const Z=cur.st,all=mix(nice(R.maxOne),nice(Math.max(1,...R.O)),Z),mx=part?mix(all,nice(Math.max(1,...part)),g):all,moving=(g>0&&g<1)||(Z>0&&Z<1);let s='';
+ for(let k=0;k<5;k++){const y=10+H-H*k/4;s+=`<line x1="${lf}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${lf-8}" y="${y+4}" text-anchor="end" font-size="12" style="fill:var(--mut)">${moving?'':money(Math.round(mx*k/4))}</text>`}
+ // Spending: one bar per interval, stacked by category, or by what's inside the chosen one
+ const sb=Math.min(44,Math.max(2,bw*.72)),stack=(k,mid,full,near,A)=>{let y=10+H,o='';const f=mix(1,full,A),op=mix(near,1,A),L=[];C.forEach((c,i)=>{const v=R.K[i][k];if(i==inside)c[2].forEach((q,j)=>L.push([v*q[1],`color-mix(in oklab,var(--c${j}) ${Math.max(0,openT-1)*100}%,${COL(i==8?6:i)})`,i]));else L.push([v*(1-g),COL(i),i])});
+  for(const pass of[.2,0]){y=10+H;for(const[v,c,i]of L){const h=v/mx*H*(pass?1:f),u=c=='var(--card)',d=S.hot>=0&&S.hot!=i&&inside==null?.25:1;if(h>.3){const gap=h>3?1:0;o+=`<rect x="${(mid-sb/2+(u?.6:0)).toFixed(1)}" y="${(y-h+(u?.6:0)).toFixed(2)}" width="${(sb-(u?1.2:0)).toFixed(1)}" height="${Math.max(.3,h-gap-(u?.6:0)).toFixed(2)}" rx="${Math.min(2,h/3)}" fill="${c}" ${u?'stroke="var(--mut)" stroke-width="1.2"':''} opacity="${((pass||op)*d*Z).toFixed(3)}"/>`}y-=h}}return o};
+ const rc=(x,h,c,o)=>h<.5||o<.01?'':`<rect x="${x.toFixed(1)}" y="${(10+H-h).toFixed(2)}" width="${b.toFixed(1)}" height="${h.toFixed(2)}" rx="${Math.min(3,h/2,b/3)}" fill="${c}" opacity="${(o*(1-Z)).toFixed(3)}"/>`;
  const lab=new Map();if(n<=(W<520?6:12))R.iv.forEach((v,k)=>lab.set(k,R.lb=='m'?MO[ds(v[0]).getUTCMonth()]:R.lb=='q'?'Q'+(Math.floor(ds(v[0]).getUTCMonth()/3)+1):dl(v[0])));
  else{let last=-99;R.iv.forEach((v,k)=>{const st=n<=31&&R.b-R.a<=62?k%Math.ceil(n/5)==0:k==0||ds(v[0]).getUTCMonth()!=ds(R.iv[k-1][0]).getUTCMonth();if(st&&(k-last)*bw>38){lab.set(k,R.b-R.a<=62?dl(v[0]):MO[ds(v[0]).getUTCMonth()]);last=k}})}
  for(let k=0;k<n;k++){const x=lf+bw*k,mid=x+bw/2,full=Math.max(0,Math.min(1,cur.pos-k)),i=Math.min(n-1,Math.floor(cur.pos)),t=i>=n-1?0:smooth(Math.max(0,cur.pos-i-.35)/.65),near=k==i?1-t:k==i+1?t:0,A=cur.adding;
   const both=(x,v,c)=>{const h=Math.max(0,Math.min(H,v/mx*H));return rc(x,h,c,.2)+rc(x,h*mix(1,full,A),c,mix(near,1,A))};
-  s+=`<g data-k="${k}" style="cursor:pointer"><rect x="${x}" y="0" width="${bw}" height="230" fill="transparent"/>`+both(mid-b-Math.min(1,bw*.05),R.I[k]*(1-g),'var(--in)')+both(mix(mid+Math.min(1,bw*.05),mid-b/2,g),part?mix(R.O[k],part[k],g):R.O[k],'var(--out)')+(lab.has(k)?`<text x="${Math.min(W-14,bw<34&&n>12?x+12:mid)}" y="220" text-anchor="middle" font-size="12" style="fill:var(--mut)">${lab.get(k)}</text>`:'')+'</g>'}
+  s+=`<g data-k="${k}" style="cursor:pointer"><rect x="${x}" y="0" width="${bw}" height="230" fill="transparent"/>`+(Z>0?stack(k,mid,full,near,A):'')+both(mid-b-Math.min(1,bw*.05),R.I[k]*(1-g),'var(--in)')+both(mix(mid+Math.min(1,bw*.05),mid-b/2,g),part?mix(R.O[k],part[k],g):R.O[k],'var(--out)')+(lab.has(k)?`<text x="${Math.min(W-14,bw<34&&n>12?x+12:mid)}" y="220" text-anchor="middle" font-size="12" style="fill:var(--mut)">${lab.get(k)}</text>`:'')+'</g>'}
  el.innerHTML=s}
 function figs(){const d=cur.in-out(),F=(l,v,c)=>`<div><span>${c?`<span class="dot" style="background:${c}"></span>`:''}${l}</span><b>${v}</b></div>`;
- const h=F('In',usd(cur.in),'var(--in)')+F('Out',usd(out()),'var(--out)')+F('Difference',sg(d));
+ const h=inside!=null?F(C[inside][0],usd(cur.c[inside]),'var(--out)')+F('Of money out',Math.round(cur.c[inside]/(out()||1)*100)+'%'):F('In',usd(cur.in),'var(--in)')+F('Out',usd(out()),'var(--out)')+F('Difference',sg(d));
  $('f2').innerHTML=S.hot>=0?h+F(C[S.hot][0],usd(cur.c[S.hot])):h;
- $('f1').innerHTML=inside!=null?F(C[inside][0],usd(cur.c[inside]),'var(--out)')+F('Of money out',Math.round(cur.c[inside]/(out()||1)*100)+'%'):h}
+ $('f1').innerHTML=h}
 // ---- flow, kept elements so the drops keep running
 const fe=[];{const mk=(t,c)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);if(c)e.setAttribute('class',c);$('flow').append(e);return e};
  for(let i=0;i<=N+4;i++)fe.push({p:mk('path'),d:mk('path','drop'),b:mk('rect'),t:mk('text')});fe.hub=mk('rect');
- fe.forEach((e,i)=>{if(i<=N&&i>0){e.p.style.cursor='pointer';e.p.onclick=e.b.onclick=e.t.onclick=()=>{S.hot=S.hot==i-1?-1:i-1;draw()}}})}
+ fe.forEach((e,i)=>{if(i<=N&&i>0){e.p.style.cursor='pointer';e.b.style.cursor=e.t.style.cursor='pointer';e.p.onclick=e.b.onclick=e.t.onclick=()=>{if(inside==null)enter(i-1)}}})}
 const SRC=[['Acme Corp',.86],['Blue Heron Books',.13],['Interest',.01],['More out than in',0]];
-function flow(){const el=$('flow'),W=el.clientWidth||320,H=600,wide=W>640,slot=26,k=(H-(N+1)*slot)/cur.max,hx=wide?W*.4:0,rx=W-(wide?230:168),nw=10,o=out(),A=[['Not spent',Math.max(0,cur.in-o)],...C.map((c,i)=>[c[0],cur.c[i]])];
- const hs=A.map(a=>a[1]*k),used=hs.reduce((a,h)=>a+Math.max(h,20)+6,-6);let y=(H-used)/2,hh=Math.max(cur.in,o)*k,yy=(H-hh)/2;
+function flow(){const el=$('flow'),W=el.clientWidth||320,H=600,wide=W>640,slot=26,nw=10,o=out(),z=inside==null?0:openT<1?ease(openT):1,parts=inside!=null&&openT>=1,q=parts?openT-1:0,cv=inside!=null?cur.c[inside]:0,goalOne=inside!=null?(cur.adding>.5?R.K[inside].reduce((x,y)=>x+y,0):Math.max(...R.K[inside])):0;
+ let k=mix((H-(N+1)*slot)/cur.max,(H-150)/Math.max(1,goalOne),z),hx=wide?W*mix(.4,.2,z):0,rx=W-(wide?230:mix(168,222,z));
+ const A=parts?C[inside][2].map(p=>[p[0],cv*p[1]]):[['Not spent',Math.max(0,cur.in-o)*(1-z)],...C.map((c,i)=>[c[0],cur.c[i]*(i==inside?1:1-z)])];
+ if(z>0)k=Math.min(k,(H-(z<1?mix((N+1)*slot,60,z):60))/Math.max(1,A.reduce((x,y)=>x+y[1],0)));
+ const min=20*(parts?1:1-z),gp=parts?mix(0,26,q):6*(1-z),hs=A.map(a=>a[1]*k),room=(h,i)=>Math.max(h,!parts&&i-1==inside?20:min),used=hs.reduce((a,h,i)=>a+room(h,i)+gp,-gp);
+ const full=mix(Math.max(cur.in,o),cv,z);let y=(H-used)/2,hh=full*k,yy=(H-hh)/2;
  const set=(e,a)=>{for(const n in a)e.setAttribute(n,a[n])};set(fe.hub,{x:hx,y:yy,width:nw,height:Math.max(1,hh),rx:2,fill:'var(--acc)'});
- const rib=(e,x0,y0,x1,y1,h,c,on)=>{const q=(x0+x1)/2;set(e.p,{d:`M${x0} ${y0}C${q} ${y0} ${q} ${y1} ${x1} ${y1}V${y1+h}C${q} ${y1+h} ${q} ${y0+h} ${x0} ${y0+h}z`,fill:c,opacity:h<.1?0:on?.42:.1});
-  set(e.d,{d:`M${x0} ${y0+h/2}C${q} ${y0+h/2} ${q} ${y1+h/2} ${x1} ${y1+h/2}`,'stroke-width':h<2?0:Math.min(7,h/2)})};
- const lab=(e,x,y,n,v,end)=>{e.t.innerHTML=`${n} <tspan style="fill:var(--soft)">${usd(v)}</tspan>`;set(e.t,{x,y:y+5,'font-size':14,'text-anchor':end?'end':'start',opacity:v<1?.45:1})};
- A.forEach((a,i)=>{const h=hs[i],sl=Math.max(h,20),t=y+(sl-h)/2,c=i?'var(--out)':'var(--in)',e=fe[i],on=S.hot<0||S.hot==i-1;rib(e,hx+nw,yy,rx,t,h,c,on);set(e.b,{x:rx,y:t,width:nw,height:Math.max(h,1),rx:2,fill:c,opacity:on?1:.3});lab(e,rx+nw+8,y+sl/2,a[0],a[1]);yy+=h;y+=sl+6});
- let sy=(H-hh-3*22)/2;yy=(H-hh)/2;SRC.forEach((q,j)=>{const e=fe[N+1+j],lack=j==3,v=lack?Math.max(0,o-cur.in):cur.in*q[1],h=v*k,cl=lack?'light-dark(#a3261b,#e2877b)':'var(--in)';for(const n of['p','d','b','t'])e[n].style.display=wide?'':'none';if(!wide)return;rib(e,195,sy,hx,yy,h,cl,S.hot<0);set(e.b,{x:185,y:sy,width:nw,height:Math.max(1,h),rx:2,fill:cl,opacity:v<1?0:1});lab(e,177,sy+h/2,q[0],v,1);if(lack)e.t.setAttribute('opacity',Math.min(1,v/20));sy+=h+22;yy+=h})}
+ const rib=(e,x0,y0,x1,y1,h,c,on,f=1)=>{const q=(x0+x1)/2;set(e.p,{d:`M${x0} ${y0}C${q} ${y0} ${q} ${y1} ${x1} ${y1}V${y1+h}C${q} ${y1+h} ${q} ${y0+h} ${x0} ${y0+h}z`,fill:c,opacity:h<.1?0:(on?.42:.1)*f});
+  set(e.d,{d:`M${x0} ${y0+h/2}C${q} ${y0+h/2} ${q} ${y1+h/2} ${x1} ${y1+h/2}`,'stroke-width':h<2||f<.5?0:Math.min(7,h/2)})};
+ const lab=(e,x,y,n,v,end,f=1)=>{e.t.innerHTML=`${n} <tspan style="fill:var(--soft)">${usd(v)}</tspan>`;set(e.t,{x,y:y+5,'font-size':14,'text-anchor':end?'end':'start',opacity:(v<1?.45:1)*f})};
+ for(let i=0;i<=N;i++)for(const n of['p','d','b','t'])fe[i][n].style.display=i<A.length?'':'none';
+ A.forEach((a,i)=>{const h=hs[i],sl=room(h,i),t=y+(sl-h)/2,c=i||parts?'var(--out)':'var(--in)',e=fe[i],me=i-1==inside,f=parts||me?1:1-z,on=S.hot<0||S.hot==i-1||inside!=null;rib(e,hx+nw,yy,rx,t,h,c,on,f);set(e.b,{x:rx,y:t,width:nw,height:Math.max(h,1),rx:2,fill:c,opacity:(on?1:.3)*f});lab(e,rx+nw+8,y+sl/2,a[0],parts||me?a[1]:i?cur.c[i-1]:Math.max(0,cur.in-o),0,parts?q:me?1:Math.max(0,1-2*z));yy+=h;y+=sl+gp});
+ let sy=(H-hh-3*22)/2;yy=(H-hh)/2;const ks=hh/Math.max(1,Math.max(cur.in,o));SRC.forEach((q,j)=>{const e=fe[N+1+j],lack=j==3,v=lack?Math.max(0,o-cur.in):cur.in*q[1],h=v*ks,cl=lack?'light-dark(#a3261b,#e2877b)':'var(--in)',f=1-z;for(const n of['p','d','b','t'])e[n].style.display=wide&&f>0?'':'none';if(!wide||f<=0)return;rib(e,195,sy,hx,yy,h,cl,S.hot<0,f);set(e.b,{x:185,y:sy,width:nw,height:Math.max(1,h),rx:2,fill:cl,opacity:v<1?0:f});lab(e,177,sy+h/2,q[0],v,1,f);if(lack)e.t.setAttribute('opacity',Math.min(1,v/20)*f);sy+=h+22;yy+=h})}
 function draw(){figs();if(S.v=='io'){ring();bars()}if(S.v=='fl')flow();
  const i=Math.min(R.n-1,Math.floor(cur.pos-1e-9<0?0:cur.pos-(cur.adding>.5?1e-9:0))),one=cur.adding<.5,k=one&&i<R.n-1&&cur.pos-i>.675?i+1:i;
  $('ml').innerHTML=`<span>${dl(R.a)}</span><b>${one?span(...R.iv[k]):cur.pos>=R.n?span(R.a,R.b):'to '+dl(R.iv[i][0]+Math.floor((cur.pos-i)*(R.iv[i][1]-R.iv[i][0]+.999)))}</b><span>${dl(R.b)}</span>`}
 // ---- going inside
 function enter(i){if(inside!=null||cur.c[i]<1)return;if(S.play){stop();settle();cancelAnimationFrame(raf);cur=goal()}S.hot=-1;S.cat=i;inside=i;openT=0;const a=cur,b=goal();
- anim(500,t=>{openT=Math.min(.999,t);cur={...b,go:t};draw()},()=>anim(350,t=>{openT=1+t;draw()}));$('crumb').hidden=false;$('crumb').textContent=C[i][0]+'  ✕'}
-function leave(){if(inside==null)return;stop();S.cat=-1;$('crumb').hidden=true;const b=goal();
+ anim(500,t=>{openT=Math.min(.999,t);cur={...b,go:t};draw()},()=>anim(350,t=>{openT=1+t;draw()}));$('crumb').hidden=false;$('where').textContent=C[i][0];history.pushState({in:i},'')}
+function leave(){if(inside==null)return;stop();S.cat=-1;$('crumb').hidden=true;openT=2;const b=goal();
  anim(300,t=>{openT=2-t;draw()},()=>anim(500,t=>{openT=.999*(1-t);cur={...b,go:1-t};draw()},()=>{inside=null;draw()}))}
-$('crumb').onclick=leave;
-for(const n of['ring','list']){$(n).onclick=e=>{const i=e.target.closest('[data-i]');if(i&&inside==null)enter(+i.dataset.i)};
+// Every way out does the same: the button, the browser's Back, Escape, and tapping the middle of the ring
+const goBack=()=>{if(inside==null)return;if(history.state&&history.state.in!=null)history.back();else leave()};
+addEventListener('popstate',()=>{if(inside!=null)leave()});$('back').onclick=goBack;document.addEventListener('keydown',e=>{if(e.key=='Escape')goBack()});
+for(const n of['ring','list']){$(n).onclick=e=>{if(e.target.closest('[data-back]'))return goBack();const i=e.target.closest('[data-i]');if(i&&inside==null)enter(+i.dataset.i)};
  $(n).onpointerover=e=>{if(e.pointerType!='mouse'||inside!=null)return;const i=e.target.closest('[data-i]');const h=i?+i.dataset.i:-1;if(h!=S.hot){S.hot=h;draw()}};$(n).onpointerleave=()=>{if(S.hot>=0){S.hot=-1;draw()}}}
 $('bars').onclick=e=>{const g=e.target.closest('[data-k]');if(g){stop();S.p=+g.dataset.k+.001;S.mode='one';sync();move()}};
+const kind=()=>{for(const b of $('kind').children)b.setAttribute('aria-pressed',+b.dataset.c==S.st)};kind();
+$('kind').onclick=e=>{const b=e.target.closest('button');if(b&&+b.dataset.c!=S.st){if(S.play){stop();settle()}S.st=+b.dataset.c;kind();move(450)}};
 // ---- player: one clock, one position. The slider and every chart read the same number on each frame.
 const I={play:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',stop:'<svg style="width:20px" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'};
 const M=$('m'),SP=[1,2,4,.25,.5];let speed=1;try{const v=+localStorage.getItem('speed');if(SP.includes(v))speed=v}catch{}
@@ -172,7 +184,7 @@ function redate(){stop();range();S.p=R.n;sync();if(inside!=null){openT=2}move(50
 $('dates').onchange=e=>{S.dates=e.target.value;$('cust').hidden=S.dates!='c';redate()};$('by').onchange=e=>{S.by=e.target.value;redate()};$('from').onchange=$('to').onchange=redate;
 // ---- what changed
 const ST=[['Shopping',503,[['Maple Electronics','New',420],['Thread & Co','More often',83]]],['Uncategorized',228,[['5 more payments','',228]]],['Food',210,[['Corner Bistro, 2 to 4 times','More often',82],['Green Valley Market, $140 to $160','Costs more',60],['Noodle House, 2 to 3 times','More often',35],['Harbor Grill','New',33]]],['Giving',200,[['Riverside Food Bank','New',200]]],['Transport',84,[['Main Street Garage','New',64],['Fuel, 3 to 4 times','More often',20]]],['Home',31,[['City Power','Costs more',31]]],['Fun',17,[['Cinema Lumen','More often',13],['Streamly','Costs more',4]]],['Travel',-658,[['Skyline Hotels','Not this time',-518],['Northern Air','Refund',-140]]]];
-function steps(){const lo=4200,hi=5900,X=v=>(v-lo)/(hi-lo)*100;let l=4394;const Q=(n,v,a,b,c,w,i)=>`<div class="st" ${w?`tabindex="0" role="button" data-s="${i}"`:'style="cursor:default"'}><div><span>${n}</span><b>${v}</b></div><div class="bar"><span data-l="${X(Math.min(a,b))}" data-w="${Math.abs(X(b)-X(a))}" data-r="${b<a?1:0}" style="background:${c}"></span></div>${w?`<div class="why"><div>${w.map(q=>`<p><span>${q[0]}</span>${q[1]?`<span class="tag">${q[1]}</span>`:''}<b>${sg(q[2])}</b></p>`).join('')}</div></div>`:''}</div>`;
+function steps(){const lo=4200,hi=5900,X=v=>(v-lo)/(hi-lo)*100;let l=4394;const Q=(n,v,a,b,c,w,i)=>`<div class="st" ${w?`tabindex="0" role="button" data-s="${i}"`:'style="cursor:default"'}><div><span>${n}</span><b>${v}</b>${w?GO:'<i style="width:20px"></i>'}</div><div class="bar"><span data-l="${X(Math.min(a,b))}" data-w="${Math.abs(X(b)-X(a))}" data-r="${b<a?1:0}" style="background:${c}"></span></div>${w?`<div class="why"><div>${w.map(q=>`<p><span>${q[0]}</span>${q[1]?`<span class="tag">${q[1]}</span>`:''}<b>${sg(q[2])}</b></p>`).join('')}</div></div>`:''}</div>`;
  $('steps').innerHTML=Q('Nov 1–23',usd(l),lo,l,'var(--mut)')+ST.map((s,i)=>{const h=Q(s[0],sg(s[1]),l,l+s[1],s[1]>0?'var(--out)':'var(--in)',s[2],i);l+=s[1];return h}).join('')+Q('Dec 1–23',usd(l),lo,l,'var(--mut)');replay()}
 function replay(){const b=[...$('steps').querySelectorAll('.bar span')];anim(b.length*260,t=>b.forEach((e,i)=>{const p=ease(Math.max(0,Math.min(1,t*b.length-i))),l=+e.dataset.l,w=+e.dataset.w;e.style.width=Math.max(w*p,p?.6:0)+'%';e.style.left=(e.dataset.r=='1'?l+w-w*p:l)+'%'}),null,true)}
 $('steps').onclick=e=>{const s=e.target.closest('[data-s]');if(s)s.classList.toggle('on')};$('steps').onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();e.target.click()}};$('again').onclick=replay;
@@ -188,7 +200,7 @@ let yi=0;function year(){const y=Y[yi];$('yr').innerHTML=`<div class="pg">${Y.ma
  const rs=[...$('yr').querySelectorAll('.g rect')].map(r=>[r,+r.getAttribute('height')]);anim(900,t=>{if(y[1]!=null)$('yn').textContent=usd(y[1]*t);rs.forEach(([r,h],i)=>{const p=Math.max(0,Math.min(1,t*1.6-i*.05));r.setAttribute('height',h*p);r.setAttribute('y',100-h*p)})})}
 $('yr').onclick=e=>{const b=e.target.closest('[data-y]');yi=(yi+(b?+b.dataset.y:1)+Y.length)%Y.length;year()};
 // ---- views
-function show(v){if(S.play){stop();settle()}S.v=v;S.hot=-1;for(const n of['io','fl','ch','yrw'])$(n).hidden=n!=v;for(const b of $('tabs').children){b.setAttribute('aria-selected',b.dataset.v==v);if(b.dataset.v==v)$('tabs').scrollTo({left:b.offsetLeft-120})}$('player').hidden=$('pick').hidden=v=='ch'||v=='yrw';if(v!='io'){S.cat=-1;inside=null}$('crumb').hidden=inside==null;
+function show(v){if(inside!=null&&v!='io'&&v!='fl')goBack();if(S.play){stop();settle()}S.v=v;S.hot=-1;for(const n of['io','fl','ch','yrw'])$(n).hidden=n!=v;for(const b of $('tabs').children){b.setAttribute('aria-selected',b.dataset.v==v);if(b.dataset.v==v)$('tabs').scrollTo({left:b.offsetLeft-120})}$('player').hidden=$('pick').hidden=v=='ch'||v=='yrw';if(v!='io'){S.cat=-1;inside=null}$('crumb').hidden=inside==null;
  cancelAnimationFrame(raf);if(v=='ch')steps();else if(v=='yrw'){yi=0;year()}else{const b=goal();if(still){cur=b;draw()}else{cur={...b,in:0,c:b.c.map(()=>0)};move(800)}}}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)};
 const ro=new ResizeObserver(()=>{if(S.v=='io'||S.v=='fl')draw()});ro.observe(document.querySelector('main'));
