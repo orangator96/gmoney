@@ -205,14 +205,22 @@ interface change.
   charge may name no items (part of the order, which items unknown).
 - Every run plans all undecided matches afresh and changes only what differs, so a second look-alike charge takes back
   an earlier suggestion. Accepted matches are never touched. An approved or user-categorized row still counts as a
-  candidate, so it can make a match ambiguous, but is never linked.
-- A charge is `suggested`, `accepted` or `dismissed` (only the memory that an order and a transaction don't belong
-  together); `open` is a refund a file reported that has no transaction yet. A charge over several orders has no
+  candidate, so it can make a match ambiguous, but is never linked by itself: when it is the one explanation, the charge
+  is stored as `candidate`.
+- A charge is `suggested`, `accepted`, `candidate` or `dismissed` (only the memory that an order and a transaction don't
+  belong together); `open` is a refund a file reported that has no transaction yet. A charge over several orders has no
   `order_id`: find its orders through `retail_charge_items` (`ordersOfCharge`, `chargesOfOrder`).
+- A `candidate` (`docs/specs/2026-12-23-closest-match`) is the closest match: the one fit on a row the user decided. It
+  holds items and never a proposal, and its `retail_charge.candidate` event makes no history line. It is **not a match**:
+  whatever asks what is matched leaves it out, so ask for `state IN ('suggested', 'accepted')`, never `!= 'dismissed'`.
+  `chargesOfOrder` leaves it out unless asked. It is **undecided** (`isUndecided`): planned afresh by every run,
+  swapped with a suggestion when the row stops or starts being decided, and released wherever a suggestion is.
+- `attachOrder` accepts a candidate without writing the transaction, and teaches only from an approved, categorized,
+  unsplit purchase. `dismissOrderMatch` takes it too.
 - Anything that removes or merges a transaction, or deletes its proposals, calls `releaseTransaction` first (the foreign
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
-  brings it back; releasing a suggestion doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
+  brings it back; releasing a suggestion or a candidate doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
   is accepted twice. `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
   only if it is still as the release left it and everything it points at exists.
 - A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher
@@ -234,7 +242,8 @@ interface change.
 - One transaction holds one live charge: any other on it is a rival. An undo that leaves two on one runs the matcher.
   Charges of one order that name no items are rivals only when there are more of them than listed payments (`explained`).
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
-  and each row's `store_order`. Read only.
+  and each row's `store_order`. A candidate shows only as an order's `closest`, the detail's `possibleOrder` and a row's
+  `possible_order`. Read only.
 - An order import releases undecided matches of orders it changes, outside its batch. It never adds, removes or renames
   the items of an accepted order; it fills in a missing price, and names a part charge's items once one set fits.
 - Undoing an order import is refused only when an accepted match rests on it: accepted after it, or the import added the

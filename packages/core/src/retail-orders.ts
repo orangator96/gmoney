@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { nameAcceptedCharges, shares } from "./retail-match.ts";
 import { isRetailer, RETAILERS, type Retailer } from "./retail-stores.ts";
-import { chargesOfOrder, releaseCharge, releaseOrders } from "./retail-settle.ts";
+import { chargesOfOrder, isUndecided, releaseCharge, releaseOrders } from "./retail-settle.ts";
 import { CommandError } from "./types.ts";
 
 /**
@@ -493,7 +493,7 @@ export function prepareRetailUndo(ledger: Ledger, batchId: string) {
   for (const e of q.all(db, "SELECT entity_id FROM events WHERE batch_id = ? AND type = 'retail_charge.added'", batchId)) {
     const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", e.entity_id);
     if (c?.state === "accepted") throw refused();
-    if (c?.state === "suggested") releaseCharge(ledger, c);
+    if (c && isUndecided(c)) releaseCharge(ledger, c);
   }
   releaseOrders(ledger, [...touched].filter((id) => !added.has(id)));
   releaseOrders(ledger, [...added], { forget: true });

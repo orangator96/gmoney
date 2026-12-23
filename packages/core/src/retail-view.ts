@@ -21,6 +21,9 @@ export interface RetailOrderCharge {
   date: string;
   amount: number;
   state: "suggested" | "accepted";
+  /** The account that paid, and its card's last four digits */
+  account: string;
+  accountLast4: string | null;
   /** The items it paid for; when `partial`, the whole order's, since which of them it paid for isn't known */
   items: RetailOrderItem[];
   partial: boolean;
@@ -54,10 +57,11 @@ export interface RetailItemShare {
 
 /** The order (or orders) behind one transaction's charge. */
 export interface TransactionOrder {
-  /** What `dismissOrderMatch` takes */
+  /** What `dismissOrderMatch` and `attachOrder` take */
   chargeId: string;
   version: number;
-  state: "suggested" | "accepted";
+  /** `candidate` only as a row's `possibleOrder` */
+  state: "suggested" | "accepted" | "candidate";
   /** Present when the row can be filed item by item (`splitByItem`): a suggestion, with every item's total known */
   byItem?: RetailItemShare[];
   /** One, or several for a charge the store made for more than one order. `items`: as on a `RetailOrderCharge`. */
@@ -66,12 +70,26 @@ export interface TransactionOrder {
 
 export type RetailOrderStatus = "open" | "matched" | "ignored" | "cancelled";
 
+export interface RetailClosestMatch {
+  /** What `attachOrder` and `dismissOrderMatch` take */
+  chargeId: string;
+  version: number;
+  transactionId: string;
+  date: string;
+  amount: number;
+  approved: boolean;
+  account: string;
+  accountLast4: string | null;
+}
+
 export interface RetailOrderListing extends RetailOrderSummary {
   status: RetailOrderStatus;
   /** Why an open order can't be matched in the ordinary way */
   reason: "gift_card_unknown" | null;
   items: RetailOrderItem[];
   charges: RetailOrderCharge[];
+  /** The one fit on a row already decided, offered to attach, by date. No match: the order stays open. */
+  closest: RetailClosestMatch[];
   /** A suggested charge that the items' prices would let gmoney split */
   needsPrices: boolean;
   /** The store's list of payments names this order */
@@ -107,7 +125,22 @@ function chargeItems(db: Db, chargeId: string, orderId: string) {
   return { items: rows.map(itemView), partial };
 }
 
-const chargeView = (db: Db, c: Row, orderId: string): RetailOrderCharge => ({ transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, ...chargeItems(db, c.id, orderId) });
+/** The account behind a charge's transaction, and whether the row is approved. */
+function paidFrom(db: Db, txId: string): { account: string; accountLast4: string | null; approved: boolean } {
+  const r = q.get(db, "SELECT a.name, a.last4, t.approved FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?", txId)!;
+  return { account: r.name as string, accountLast4: (r.last4 as string | null) ?? null, approved: !!r.approved };
+}
+
+function chargeView(db: Db, c: Row, orderId: string): RetailOrderCharge {
+  const { account, accountLast4 } = paidFrom(db, c.transaction_id);
+  return { transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, account, accountLast4, ...chargeItems(db, c.id, orderId) };
+}
+
+const closestOf = (db: Db, orderId: string): RetailClosestMatch[] =>
+  chargesOfOrder(db, orderId, { candidates: true })
+    .filter((c) => c.state === "candidate")
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .map((c) => ({ chargeId: c.id, version: c.version, transactionId: c.transaction_id, date: c.date, amount: c.amount, ...paidFrom(db, c.transaction_id) }));
 
 /** Whether a price would change what a waiting charge of this order suggests. */
 function needsPrices(db: Db, o: Row): boolean {
@@ -134,8 +167,10 @@ function itemShares(db: Db, charge: Row, txId: string): RetailItemShare[] | unde
   return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules, usual) }));
 }
 
-export function transactionOrder(db: Db, txId: string): TransactionOrder | null {
-  const c = q.get(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted') ORDER BY state = 'accepted' DESC, rowid LIMIT 1", txId);
+/** The row's match, or with `possible` the order only offered for it (its `candidate`). */
+export function transactionOrder(db: Db, txId: string, opts: { possible?: boolean } = {}): TransactionOrder | null {
+  const states = opts.possible ? "'candidate'" : "'suggested', 'accepted'";
+  const c = q.get(db, `SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN (${states}) ORDER BY state = 'accepted' DESC, rowid LIMIT 1`, txId);
   if (!c) return null;
   const orders = ordersOfCharge(db, c)
     .map((id) => q.get(db, "SELECT * FROM retail_orders WHERE id = ?", id)!)
@@ -157,6 +192,9 @@ function statusOf(db: Db, o: Row): RetailOrderStatus {
   if (orderMatched(db, o.id)) return "matched";
   return o.status === "ignored" ? "ignored" : "open";
 }
+
+/** Whether an order is offered for the row: what a list marks. */
+export const hasPossibleOrder = (db: Db, txId: string) => !!q.get(db, "SELECT 1 FROM retail_charges WHERE transaction_id = ? AND state = 'candidate' LIMIT 1", txId);
 
 /** What a list row shows of the order behind it: the names bought, and whether the match is still a suggestion. */
 export function rowOrder(db: Db, txId: string): { suggested: boolean; items: string[] } | null {
@@ -182,6 +220,7 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
         charges: chargesOfOrder(db, o.id)
           .sort((a, b) => String(a.date).localeCompare(String(b.date)))
           .map((c) => chargeView(db, c, o.id)),
+        closest: closestOf(db, o.id),
       },
     ];
   });

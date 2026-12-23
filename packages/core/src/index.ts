@@ -42,7 +42,7 @@ export { PAYEE_LOOKALIKE, lookalikeKey, compareNames, jaroWinkler, findLookalike
 export { mergePayees } from "./payee-merge.ts";
 export type { Payee } from "./payee-list.ts";
 export { orderMatched, learnedCategory } from "./retail-settle.ts";
-export { listRetailOrders, transactionOrder, retailChargesToReview, type TransactionOrder, type RetailOrderListing, type RetailOrderStatus, type RetailOrderSummary, type RetailOrderCharge, type RetailOrderItem, type RetailItemShare } from "./retail-view.ts";
+export { listRetailOrders, transactionOrder, retailChargesToReview, type TransactionOrder, type RetailOrderListing, type RetailOrderStatus, type RetailOrderSummary, type RetailOrderCharge, type RetailClosestMatch, type RetailOrderItem, type RetailItemShare } from "./retail-view.ts";
 export { matchRetail, type AmbiguousMatch } from "./retail-match.ts";
 export { RETAILERS, isRetailer, type Retailer, type Store } from "./retail-stores.ts";
 export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailEntry, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
