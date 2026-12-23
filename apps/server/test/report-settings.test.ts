@@ -74,6 +74,8 @@ describe("/reports/settings", () => {
     await save(h.req, { tiles: [tile] });
     h.users.db.prepare("UPDATE report_settings SET tiles = ?").run(JSON.stringify([newer, tile]));
     expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [tile] });
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ ...tile, id: `n${i}` }));
+    expect((await save(h.req, { tiles: twelve })).status).toBe(400);
     await save(h.req, { tiles: [] });
     expect(JSON.parse(h.users.db.prepare("SELECT tiles FROM report_settings").get()!.tiles as string)).toEqual([newer]);
   });

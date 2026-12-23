@@ -2,7 +2,7 @@
  * `/api/reports/settings`: the report settings a person last looked at and the tiles they pinned to Today, per person and
  * household (docs/specs/2026-12-23-reports). Kept in users.db; only the shape is checked here.
  */
-import { BY_CHOICES, CommandError, parseReportSettings, type ReportSettings } from "@gmoney/core";
+import { BY_CHOICES, CommandError, UsersError, parseReportSettings, type ReportSettings } from "@gmoney/core";
 import type { Hono } from "hono";
 
 export interface ReportSettingsStore {
@@ -100,7 +100,17 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
     if (body.for !== owner(userId)) return c.json({ error: "You've since changed household or who is signed in, so this wasn't saved.", code: "conflict" }, 409);
     const last = body.last === undefined ? undefined : settings(body.last);
     const sent = body.tiles === undefined ? undefined : tiles(body.tiles);
-    if (userId) store?.save(userId, { last, tiles: sent && [...sent, ...(storedTiles(store.get(userId).tiles)?.unread ?? [])] });
+    if (!userId || !store) return c.json({ ok: true });
+    const unread = sent ? (storedTiles(store.get(userId).tiles)?.unread ?? []) : [];
+    // The ones kept unread count too, so a newer version never finds more than it can save.
+    if (sent && sent.length + unread.length > MAX_TILES) throw bad(`Today holds ${MAX_TILES} tiles, counting ones a newer version saved`);
+    try {
+      store.save(userId, { last, tiles: sent && [...sent, ...unread] });
+    } catch (e) {
+      // Taken out of the household while the request was arriving.
+      if (e instanceof UsersError) return c.json({ error: e.message, code: e.code }, 404);
+      throw e;
+    }
     return c.json({ ok: true });
   });
 }

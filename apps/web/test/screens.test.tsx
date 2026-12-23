@@ -1495,7 +1495,10 @@ describe("report tiles on Today", () => {
   let puts: { last?: unknown; tiles?: { id: string; report: string; visual: string; width: string; settings: Record<string, unknown> }[] }[];
   /** What to do with the next loads of the saved settings, in order. */
   let loads: ((answer: () => Promise<Response>) => Promise<Response>)[] | null;
+  /** A save doesn't answer until this does. */
+  let holdPut: Promise<void> | undefined;
   beforeEach(() => {
+    holdPut = undefined;
     puts = [];
     loads = null;
     const plain = globalThis.fetch;
@@ -1504,6 +1507,7 @@ describe("report tiles on Today", () => {
         const { for: whose, ...patch } = JSON.parse(String(init.body));
         expect(whose).toBe("home/u1");
         puts.push(patch);
+        await holdPut;
         return new Response(JSON.stringify({ ok: true }));
       }
       if (url === "/api/reports/settings" && loads) return loads.shift()!(() => plain(url, init));
@@ -1577,9 +1581,31 @@ describe("report tiles on Today", () => {
     await screen.findByRole("table", { name: "By category" });
     expect(screen.queryByRole("button", { name: "Pin to Today" })).toBeNull();
     expect(puts).toEqual([]);
-    loads = null;
     fireEvent.click(sidebar().getByRole("link", { name: "Today" }));
+    await screen.findByText(/Couldn't load your report tiles/);
+    loads = null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await tile();
+  });
+
+  it("sends one save at a time, and asks again only after them", async () => {
+    savedReports = { for: "home/u1", last: null, tiles: [] };
+    let release!: () => void;
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    const pin = await screen.findByRole("button", { name: "Pin to Today" });
+    holdPut = new Promise((resolve) => (release = resolve));
+    fireEvent.click(pin);
+    fireEvent.click(pin);
+    const loaded = () => asked.filter((u) => u === "/api/reports/settings").length;
+    const before = loaded();
+    fireEvent.click(sidebar().getByRole("link", { name: "Today" }));
+    await new Promise((r) => setTimeout(r));
+    expect(puts).toHaveLength(1);
+    expect(loaded()).toBe(before);
+    release();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    await waitFor(() => expect(loaded()).toBe(before + 1));
   });
 
   it("keeps a pin made while an older answer was still on its way", async () => {

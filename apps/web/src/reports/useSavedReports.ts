@@ -19,16 +19,23 @@ export function useSavedReports(look: boolean, notify: Notify) {
     setSaved(next);
     setFailed("");
   }, []);
-  /** Writes started and writes still going: an answer asked for before one of them is out of date. */
-  const writes = useRef({ started: 0, pending: 0, queue: Promise.resolve() });
+  /**
+   * Loads and saves go one at a time, in the order asked for, so a load answers for every save before it and a tile pinned
+   * and undone arrives in that order. A save asked for after a load makes its answer out of date.
+   */
+  const line = useRef({ saves: 0, queue: Promise.resolve() });
   const load = useCallback(() => {
-    const before = writes.current.started;
-    const stale = () => writes.current.started !== before || writes.current.pending > 0;
-    api.reportSettings().then(
-      (next) => void (stale() || set(next)),
-      // Without an answer there are no tiles, and nothing is written over what's there.
-      (e) => current.current || setFailed((e as Error).message),
-    );
+    const l = line.current;
+    const before = l.saves;
+    l.queue = l.queue.then(async () => {
+      try {
+        const next = await api.reportSettings();
+        if (l.saves === before) set(next);
+      } catch (e) {
+        // Without an answer there are no tiles, and nothing is written over what's there.
+        if (!current.current) setFailed((e as Error).message);
+      }
+    });
   }, [set]);
   const asked = useRef(false);
   useEffect(() => {
@@ -42,16 +49,12 @@ export function useSavedReports(look: boolean, notify: Notify) {
       const before = current.current;
       if (!before) return;
       set({ ...before, ...patch });
-      const w = writes.current;
-      w.started++;
-      w.pending++;
-      // One at a time, so a tile pinned and undone arrives in that order.
-      w.queue = w.queue.then(async () => {
+      const l = line.current;
+      l.saves++;
+      l.queue = l.queue.then(async () => {
         try {
           await api.saveReportSettings({ for: before.for, ...patch });
-          w.pending--;
         } catch (e) {
-          w.pending--;
           notify((e as Error).message, "error");
           load();
         }
