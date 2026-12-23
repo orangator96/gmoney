@@ -332,10 +332,9 @@ Copy the whole page, not just its text. gmoney reads order numbers, dates, amoun
 who you are or your card, and only those go to the server. **Needs prices** on the list of orders shows which order pages
 are worth copying. Whole Foods and digital orders aren't read from these pages. gmoney never signs in to Amazon.
 
-**Costco.** On a computer, copy an in-warehouse receipt's text, or one order's details page on Costco.com, and paste it
-into gmoney. It is imported at once, with Undo. Anything that doesn't add up (items, discounts, tax and what was paid)
-is left out. The member number, barcode, card digits and addresses are never read. Returns and gas receipts aren't read, and a Costco.com order
-is read only when one card paid it, with no discount.
+**Costco.** On a computer, copy an in-warehouse receipt's text and paste it into gmoney. It is imported at once, with Undo.
+Anything that doesn't add up (items, discounts, tax and what was paid) is left out. The member number, barcode and card
+digits are never read. Returns, gas receipts and Costco.com orders aren't read yet.
 
 While a match is still a suggestion, splitting the transaction lists its items, each with a category; **Split by amount**
 is there too.

@@ -1,9 +1,9 @@
-// Reads what the user copied from Costco's site: an in-warehouse receipt or one Costco.com order's page
+// Reads what the user copied of an in-warehouse Costco receipt
 // (docs/specs/2026-12-23-costco-receipts). Read by shape and label, and only the fields matching needs: the member
 // number, the barcode, card digits, approval lines, names and addresses are never read. The copy never leaves the
 // browser; `costcoCsv` writes what was read as the rows the server takes (packages/fileimport: keep the two in step).
 
-import { flatten, type Link } from "./pageText.ts";
+import { flatten } from "./pageText.ts";
 
 export interface CostcoItem {
   product: string;
@@ -15,9 +15,8 @@ export interface CostcoItem {
 }
 
 export interface CostcoCopy {
-  /** An online order's number; "" for a receipt, which is known by the three below */
-  order: string;
   date: string;
+  /** With the two below, what tells this receipt from another */
   whse: string;
   trm: string;
   trn: string;
@@ -26,7 +25,6 @@ export interface CostcoCopy {
   cardTotal: number;
   giftCard: number;
   tax: number;
-  shipping: number | null;
   items: CostcoItem[];
   /** What each card paid, when a receipt was paid with several; signed like a transaction */
   payments: number[];
@@ -40,12 +38,8 @@ export interface CostcoProblem {
 const NOT_ADDED = "so nothing was added";
 export const COSTCO_PROBLEMS = {
   receipt: `This receipt doesn't add up, ${NOT_ADDED}`,
-  order: `This order doesn't add up, ${NOT_ADDED}`,
   zero: `This receipt's total isn't above zero, ${NOT_ADDED}`,
-  noTotal: "This copy has no total. Open the order's details on Costco's page and copy it again.",
-  payment: `This kind of order isn't supported yet, ${NOT_ADDED}`,
-  plain: "Copy the page itself, not just its text, and paste it again.",
-  unreadable: "Couldn't read this page. Costco may have changed it.",
+  online: `Costco.com orders aren't supported yet, ${NOT_ADDED}`,
 };
 
 const AMOUNT = "\\$?\\s?(\\d[\\d,]*\\.\\d\\d)";
@@ -140,7 +134,6 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
 
   const cards = paid.filter((p) => CARD.test(p.how) && !SHOP_CARD.test(p.how) && !NOT_CARD.test(p.how) && p.amount > 0);
   return {
-    order: "",
     date: `${date[3]}-${date[1]}-${date[2]}`,
     whse,
     trm,
@@ -150,131 +143,25 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
     cardTotal: cards.reduce((s, p) => s + p.amount, 0),
     giftCard: paid.filter((p) => SHOP_CARD.test(p.how)).reduce((s, p) => s + p.amount, 0),
     tax,
-    shipping: null,
     items: list,
     payments: cards.length > 1 ? cards.map((p) => -p.amount) : [],
   };
 }
 
-// ---- one Costco.com order's page, "Order Details" ----
-// Only the layout the spec records is read: anything else in the parts that matter is refused, never worked out.
+// ---- what was pasted ----
 
-const isProduct = (l: Link) => /\.product\./i.test(l.href);
-const SIGNED = "([-+−]?\\s?\\$\\s?\\d[\\d,]*\\.\\d\\d)";
-const signed = (text: string) => (/[-−]/.test(text) ? -cents(text) : cents(text));
-const MONEY = new RegExp(`^${SIGNED}$`);
-/** The one card an order may show: its network and last digits, however the lines break. */
-const ONE_CARD = /^(visa|master ?card|american express|amex|discover) ending in \d{4}$/i;
-
-interface Line {
-  text: string;
-  start: number;
-}
-const linesOf = (text: string): Line[] => [...text.matchAll(/[^\n]+/g)].map((m) => ({ text: m[0].replace(/\s+/g, " ").trim(), start: m.index })).filter((l) => l.text && l.text !== "|");
-
-/** What a label says, on its own line or the next, and the line after that; null when the line isn't the label's. */
-function labelled(lines: Line[], i: number, label: string): { value: string; next: number } | null {
-  const m = new RegExp(`^${label}(?![A-Za-z])\\s*[:#]?\\s*(.*)$`, "i").exec(lines[i]?.text ?? "");
-  if (!m) return null;
-  return m[1] ? { value: m[1], next: i + 1 } : { value: lines[i + 1]?.text ?? "", next: i + 2 };
-}
-
-/** The one value every line with this label gives, when it has this shape; null when there is none, or two. */
-function only(lines: Line[], label: string, shape: RegExp): string | null {
-  const all = new Set(lines.flatMap((_, i) => {
-    const value = labelled(lines, i, label)?.value;
-    return value && shape.test(value) ? [value] : [];
-  }));
-  return all.size === 1 ? [...all][0] : null;
-}
-
-/** Subtotal, Shipping, Tax and Total, one after the other with nothing else between. */
-function totalsAt(lines: Line[], from: number): { subtotal: number; shipping: number; tax: number; total: number; next: number } | null {
-  const amounts: number[] = [];
-  let next = from;
-  for (const label of ["Subtotal", "Shipping", "Tax", "Total"]) {
-    const found = labelled(lines, next, label);
-    if (!found || !MONEY.test(found.value)) return null;
-    amounts.push(signed(found.value));
-    next = found.next;
-  }
-  const [subtotal, shipping, tax, total] = amounts;
-  return { subtotal, shipping, tax, total, next };
-}
-
-/** Whether the payment block is one card, with nothing after it but the membership number. */
-function oneCard(lines: Line[], totals: number): boolean {
-  const from = lines.findIndex((l) => /^Payment Method\b/i.test(l.text));
-  if (from < 0 || from > totals) return false;
-  const block = lines.slice(from, totals).map((l) => l.text).join(" ");
-  const m = /^Payment Method\s*:?\s*(.*?)(?: Membership Number\s*:?(?: \d+)?)?$/i.exec(block);
-  return !!m && ONE_CARD.test(m[1].trim());
-}
-
-function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
-  // Everything above the order's number is menus.
-  const all = linesOf(text);
-  const first = all.findIndex((l) => /^Order Number\b/i.test(l.text));
-  if (first < 0) return fail("unreadable");
-  const lines = all.slice(first);
-  const order = only(lines, "Order Number", /^\d{6,20}$/);
-  const written = only(lines, "Order Date", /^\d{1,2}\/\d{1,2}\/\d{4}$/);
-  if (!order || !written) return fail("unreadable");
-  const [month, dayOfMonth, year] = written.split("/");
-
-  const at = lines.findIndex((_, i) => labelled(lines, i, "Subtotal"));
-  // Items have a "Total" line each, so a copy without the order's summary has no total at all.
-  if (at < 0) return fail("noTotal");
-  const sum = totalsAt(lines, at);
-  if (!sum || !oneCard(lines, at)) return fail("payment");
-
-  // The items follow the order's totals.
-  const after = lines[sum.next]?.start ?? text.length;
-  const products = links.filter((l) => l.start >= after && isProduct(l));
-  const items: CostcoItem[] = [];
-  let added = true;
-  products.forEach((l, i) => {
-    const end = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
-    const m = new RegExp(`\\bItem\\b\\s*#?\\s*:?\\s*(\\d+)[^$]*?${SIGNED}[^$]*?\\bQuantity\\b\\s*:?\\s*(\\d+)[^$]*?\\bTotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(text.slice(l.end, end));
-    // The name and number are repeated below each item, with no price of their own.
-    if (!m) return;
-    const quantity = Number(m[3]);
-    const total = signed(m[4]);
-    if (signed(m[2]) * quantity !== total) added = false;
-    items.push({ product: m[1], name: l.text, quantity, price: total, taxed: false });
-  });
-  if (!items.length) return fail("unreadable");
-  const { subtotal, shipping, tax, total } = sum;
-  if (total <= 0) return fail("zero");
-  if (!added || items.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + shipping + tax !== total) return fail("order");
-  return {
-    order,
-    date: `${year}-${month.padStart(2, "0")}-${dayOfMonth.padStart(2, "0")}`,
-    whse: "",
-    trm: "",
-    trn: "",
-    subtotal,
-    total,
-    cardTotal: total,
-    giftCard: 0,
-    tax,
-    shipping,
-    items,
-    payments: [],
-  };
+/** A Costco.com order's page isn't read yet (spec): it is only told apart, to say so. */
+function isOrderPage(html: string, plain: string): boolean {
+  const flat = html ? flatten(html) : null;
+  const all = `${flat?.text ?? ""}\n${plain}`;
+  if (!/Order Number/i.test(all)) return false;
+  return !!flat?.links.some((l) => /\.product\./i.test(l.href) && /costco\./i.test(l.href)) || (/costco/i.test(all) && /\bItem\b\s*#?\s*\d+/i.test(all) && /\bQuantity\b/i.test(all));
 }
 
 /** What was on the clipboard, if it is one of Costco's; null when it isn't. */
 export function readCostcoPage(html: string, plain: string): CostcoCopy | CostcoProblem | null {
-  const flat = html ? flatten(html) : null;
-  const text = flat?.text ?? "";
-  const all = `${text}\n${plain}`;
-  const online = /Order Number/i.test(all) && (!!flat?.links.some((l) => isProduct(l) && /costco\./i.test(l.href)) || (/costco/i.test(all) && /\bItem\b\s*#?\s*\d+/i.test(all) && /\bQuantity\b/i.test(all)));
-  if (online) {
-    if (!flat?.links.some(isProduct)) return fail("plain");
-    return readOrder(flat.text, flat.links);
-  }
-  const copy = plain || text;
+  if (isOrderPage(html, plain)) return fail("online");
+  const copy = plain || (html ? flatten(html).text : "");
   if (!/^\s*SUBTOTAL\s+\$?\d/im.test(copy) || !/\b(Whse|Trm|Trn)\s*:?\s*\d/i.test(copy)) return null;
   return readReceipt(copy);
 }
@@ -287,8 +174,8 @@ const decimal = (value: number | null) => (value === null ? "" : (value / 100).t
 export function costcoCsv(c: CostcoCopy): string {
   const rows: Record<string, string>[] = [
     {
-      gmoneypaste: "order", order: c.order, date: c.date, whse: c.whse, trm: c.trm, trn: c.trn, subtotal: decimal(c.subtotal), cardtotal: c.order ? "" : decimal(c.cardTotal),
-      total: decimal(c.total), giftcard: c.order ? "" : decimal(c.giftCard), tax: decimal(c.tax), shipping: decimal(c.shipping),
+      gmoneypaste: "order", date: c.date, whse: c.whse, trm: c.trm, trn: c.trn, subtotal: decimal(c.subtotal), cardtotal: decimal(c.cardTotal),
+      total: decimal(c.total), giftcard: decimal(c.giftCard), tax: decimal(c.tax),
     },
     ...c.items.map((i) => ({ gmoneypaste: "item", product: i.product, name: i.name, quantity: String(i.quantity), price: decimal(i.price), taxed: i.taxed ? "1" : "" })),
     ...c.payments.map((amount) => ({ gmoneypaste: "entry", amount: decimal(amount) })),

@@ -515,23 +515,22 @@ export function App({ joined }: { /** The household just joined by invite, said 
     [notify, importOrders],
   );
 
-  /** A pasted Costco receipt or order is one purchase that its reader has checked, so it is imported at once, with Undo. */
+  /** A pasted Costco receipt is one purchase that its reader has checked, so it is imported at once, with Undo. */
   const takeCostco = useCallback(
     async (copy: CostcoCopy | CostcoProblem) => {
       if ("problem" in copy) return notify(copy.problem, "trouble");
       // Always an upload of its own: a preview of Amazon's pages that is open stays as it is.
       const preview = await api.uploadOrders(new File([costcoCsv(copy)], PASTED_COSTCO_NAME, { type: "text/csv" }));
-      if (!preview) throw new Error(COSTCO_PROBLEMS.unreadable);
+      if (!preview) throw new Error(COSTCO_PROBLEMS.receipt);
       const r = await api.commitOrders(preview.token);
       setChoosingOrders(false);
-      const what = copy.order ? "order" : "receipt";
       const batch = r.batchId;
       const undo = batch ? () => undoImport(batch) : undefined;
       const review = r.toReview ? ` · ${r.toReview} ${r.toReview === 1 ? "charge" : "charges"} to review` : "";
-      if (r.added) notify(`Added Costco ${what} · ${r.items} ${r.items === 1 ? "item" : "items"}${review}`, "done", undo);
-      else if (batch) notify(`Updated Costco ${what}${review}`, "done", undo);
+      if (r.added) notify(`Added Costco receipt · ${r.items} ${r.items === 1 ? "item" : "items"}${review}`, "done", undo);
+      else if (batch) notify(`Updated Costco receipt${review}`, "done", undo);
       else if (r.skipped.length) notify(r.skipped[0].reason, "trouble");
-      else notify(`This ${what} is already here`, "info");
+      else notify("This receipt is already here", "info");
       await reload();
     },
     [notify, reload, undoImport],

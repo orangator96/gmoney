@@ -46,6 +46,11 @@ it is imported separately: an import holds one store.
 
 ## A Costco.com order
 
+**Not built yet** (the server takes its rows; the browser says "Costco.com orders aren't supported yet"). A reader has to
+clear these before it ships: nothing but shipping status may stand between the order's "Total" and the first item (a Shop
+Card shown there must be refused); every "Item" number after the totals must be one of the items read; and a copy's HTML
+from the real page should be checked, since rows that are inline elements there would run together on one line.
+
 The **Order Details page** is the one page to copy. It is mostly menus and footer links, so the reader starts at the "Order
 Number" line. Only this layout is read (made-up values, one line per row; a browser may break the lines differently, so a
 label's value may be on its line or the next):

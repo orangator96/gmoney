@@ -13,7 +13,8 @@ Spec: `spec.md` in this folder. Each section is its own pull request, in this or
 - [x] The rows a pasted receipt sends, with the store in them. `packages/fileimport/CLAUDE.md`.
 
 ## Web
-- [x] Read a receipt and an online order in the browser, and import them from a paste.
+- [x] Read a receipt in the browser, and import it from a paste.
+- [ ] Read a Costco.com order in the browser (spec, "A Costco.com order": what it has to clear first).
 - [x] Store names instead of "Amazon", and the Store column.
 - [x] Choosing categories item by item (board `CostcoReceipts`).
 

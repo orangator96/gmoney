@@ -7,7 +7,7 @@ import { OpenLink } from "../OrderLink.tsx";
 const PAGES = [
   { name: "Amazon Orders", open: "Open Orders", note: "", url: "https://www.amazon.com/gp/css/order-history" },
   { name: "Amazon Transactions", open: "Open Transactions", note: "Optional: refunds and orders charged in parts", url: "https://www.amazon.com/cpe/yourpayments/transactions" },
-  { name: "Costco", open: "", note: "A receipt, or one order's page from Costco.com", url: "" },
+  { name: "Costco", open: "", note: "A receipt's text", url: "" },
 ];
 
 export function OrderImportDialog(p: { onClose: () => void; pickFile: () => void }) {
