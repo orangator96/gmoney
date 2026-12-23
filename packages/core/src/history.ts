@@ -111,6 +111,14 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
     rule: (id: unknown) => (id ? (q.get(db, "SELECT pattern FROM rules WHERE id = ?", id)?.pattern as string | undefined) : undefined),
     account: (txid: unknown) => (txid ? (q.get(db, "SELECT a.name FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?", txid)?.name as string | undefined) : undefined),
   };
+  // A deleted account's name is still in its deletion's undo row.
+  const accountName = (id: unknown): string | undefined => {
+    if (!id) return undefined;
+    const live = q.get(db, "SELECT name FROM accounts WHERE id = ?", id)?.name as string | undefined;
+    if (live) return live;
+    const gone = q.get(db, "SELECT data FROM events WHERE entity_id = ? AND type = 'account.deleted' ORDER BY seq DESC LIMIT 1", id);
+    return gone?.data ? (safeParse(gone.data)?.undo?.row?.name as string | undefined) : undefined;
+  };
   const rowEvents = events.filter((e) => e.entity_id === txId);
   const touchedUndone = [...new Set(rowEvents.map((e) => e.batch_id).filter(Boolean))].some((b) => q.get(db, "SELECT undone FROM import_batches WHERE id = ?", b)?.undone);
 
@@ -385,6 +393,12 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.reconciled":
         push(e, { kind: "reconciled" });
         break;
+      case "transaction.moved": {
+        const from = accountName(data?.from);
+        const to = accountName(data?.to);
+        if (from && to) push(e, { kind: "moved", from, to });
+        break;
+      }
       case "transaction.unmatched":
         push(e, { kind: "split_off" });
         break;

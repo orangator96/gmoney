@@ -562,6 +562,8 @@ function phrase(b: HistoryBody): string {
       return b.tookBank ? "took the bank's change" : "kept the version here";
     case "split_off":
       return "split off from another transaction";
+    case "moved":
+      return `moved it from ${b.from} to ${b.to}`;
     case "payee_named":
       return `payee named “${b.payee}”`;
     case "category_guessed":
@@ -729,6 +731,8 @@ export function sentence(e: HistoryEntry): ReactNode {
       return "Reconciled";
     case "split_off":
       return "Split off from another transaction";
+    case "moved":
+      return `${you} moved it from ${e.from} to ${e.to}`;
     case "import_undone":
       return "The import it came in with was undone";
     case "cleared_set":

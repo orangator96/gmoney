@@ -20,6 +20,10 @@ interface change.
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
   its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
   similar model is built without it (never cached).
+- **For a model that guesses categories** (`rows-for-model.ts`): `rowsForModel` (waiting rows a suggestion would be taken
+  for, by the same checks as `proposeOne` in `takesCategorySuggestion`, without pending and hand-entered ones),
+  `categoryExamples`, `featureSuggestionRoom`, and `recordAsked`, which writes the `ai_asked` log directly, outside undo.
+  `Ledger.wroteSince` answers whether events of given types came after a point.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
@@ -61,6 +65,27 @@ interface change.
   latest. It is the bank's record, so it is written directly and never edited: `bankBalances` (which readers use) skips
   reports by an undone batch, and `restoreBankBalances` puts the account's own figure back when a batch is undone.
   Deleting an account deletes its rows through `deleteRow`.
+
+**Moving rows to another account** (`move.ts`, `docs/specs/2026-12-23-move-transactions`)
+- `moveTransactions` takes `{ id, version }` rows and moves all of them or none. `previewMove` is the same code rolled
+  back, so a screen offers only the rows it says would move. `ownRefusal` is the list of reasons a row stays.
+- A move changes `transactions.account_id` and refiles the row's file records (account, source and fingerprint, never
+  what the file sent). So a row's account can differ from what older events say: ask `accountAt` (`as-of.ts`).
+- "Counted in the starting balance" means it existed, posted and not hidden, **in this account** when the balance was
+  worked out (`starting-balance.ts`).
+- **A move is never redone,** and no action is redone on a row that is in another account than when it first ran. A redo
+  replays writes without a command's checks. `checkRedo`, `checkUndoMove` and `checkTransfers` (`undo.ts`) refuse before
+  or instead of writing; the starting balances of both accounts are recomputed after an undone move (`commands.ts`).
+  Only a different amount is written then (`amountOnly`): a date moved for a row typed since would make the undo of an
+  older action find the balance changed. So the balance can stay dated after that row until the next full recompute.
+- Any undo also refuses to leave a record on a row of another account (`checkRecords`), and closes a transfer question
+  it left between two rows of one account.
+- A closed account is refused as the source too, not only as the destination: the move couldn't be undone.
+- A row moved earlier counts as worked on (`user_touched`), so a second identical row moved alone is refused; moved
+  together they both go.
+- `movedOutTo` and `recordWasMoved` answer for `fileimport`: a remembered file asks for its account again after a move,
+  and "apply again" leaves moved records as they are.
+- `acceptSuggestion` refuses a duplicate question between two accounts (never a transfer question).
 
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
 - `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
@@ -264,6 +289,10 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
+features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
+a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.
+
 **Transfers waiting for their other side** (`transfer-wait.ts`, `transfer-search.ts`)
 - A payment app's name is not transfer wording (`isPaymentApp`, not in `TRANSFER_PATTERNS`), so such a row never waits
   by itself; it does count toward a pair with a matching row. Nothing links without asking unless `mayAutoLink` says so:
@@ -284,7 +313,8 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   restart it. Don't copy through a household's live connection, which may be closed under it.
 - Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
   throws `restoring`. Anything cached around that ledger must be dropped afterwards.
-- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+- The restored copy is sanitized before the swap (`sanitize`). A feature that follows Ask Glen is compared by the provider
+  it resolves to, not its own empty one. A new table or column that holds a credential, a link or a
   permission to share needs its rule there.
 - The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
   file must never meet the new one.
@@ -302,7 +332,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - `csvExport` and `jsonExport` are synchronous generators: drain one without awaiting and it holds one moment. They are
   also where a new column of a transaction, account or category goes if people should get it (adding a JSON field keeps
   `JSON_VERSION`).
-- `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, AI features off, `VACUUM`). A new table
+- `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, which includes the `ai_asked` log; AI features off; `VACUUM`). A new table
   or column that holds a credential, a link or a permission to share needs its rule there, as well as in backups' `sanitize`.
 - A file from outside, or a debug bundle, is checked and stripped before `Households` lists it: tables and indexes only,
   judged by each schema row's SQL, not its `type`; and every one written exactly as the file's recorded migrations write

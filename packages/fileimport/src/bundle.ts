@@ -94,6 +94,7 @@ const RULES: Record<string, Record<string, Rule>> = {
     duration_ms: "keep", tokens_in: "keep", tokens_out: "keep", cost_estimate: "keep", status: "keep", error: "text",
     data_classes: "keep", request_body: "null", response_body: "null", body_expires_at: "stamp",
   },
+  ai_asked: { transaction_id: "keep", feature: "keep", provider_id: "keep", model: "keep", asked_at: "stamp", call_id: "keep" },
   ai_eval_runs: {
     id: "keep", feature: "keep", provider_id: "keep", model: "keep", location: "keep", suite: "keep", source: "keep",
     started_at: "stamp", finished_at: "stamp", metrics: "json", gmoney_version: "keep",

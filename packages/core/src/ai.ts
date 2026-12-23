@@ -10,6 +10,9 @@ import { CommandError, type Command } from "./types.ts";
 
 type AiCommand = Extract<Command, { type: "setAiFeature" | "setAiSetting" }>;
 
+/** The one feature that may follow Ask Glen's provider and model. */
+export const FOLLOWS_ASK = "categorize";
+
 const json = (v: unknown) => (v == null ? null : JSON.stringify(v));
 
 export function applyAiCommand(ledger: Ledger, cmd: AiCommand): unknown {
@@ -28,6 +31,7 @@ export function applyAiCommand(ledger: Ledger, cmd: AiCommand): unknown {
         );
         cur = q.get(db, "SELECT * FROM ai_features WHERE feature = ?", cmd.feature)!;
       }
+      if (cmd.follow && cmd.feature !== FOLLOWS_ASK) throw new CommandError("Only category guesses can use Ask Glen's model");
       const next = {
         enabled: cmd.enabled == null ? cur.enabled : cmd.enabled ? 1 : 0,
         provider_id: cmd.providerId === undefined ? cur.provider_id : cmd.providerId,
@@ -39,16 +43,23 @@ export function applyAiCommand(ledger: Ledger, cmd: AiCommand): unknown {
         consent_provider_epoch: cur.consent_provider_epoch,
       };
       // The provider lives in users.db, so the caller (the /ai route) says where it runs and which consent epoch it is on.
-      if (cmd.consent && next.provider_id) {
-        next.consent_provider_id = next.provider_id;
+      // With no provider and model of its own, `follow` means Ask Glen's, and consent is for that one.
+      const follows = cmd.follow === true && !next.provider_id && !next.model;
+      const uses = follows ? q.get(db, "SELECT provider_id, model FROM ai_features WHERE feature = 'ask'") : next;
+      // The caller checked one provider before this ran. If Ask Glen has moved since, nothing is stored for the new one.
+      if (follows && (cmd.consent || next.enabled) && uses?.provider_id && cmd.followed !== uses.provider_id) {
+        throw new CommandError("Ask Glen's model changed since you were asked. Check it and allow again.", "consent_stale");
+      }
+      if (cmd.consent && uses?.provider_id) {
+        next.consent_provider_id = uses.provider_id;
         next.consent_manifest_version = cmd.manifestVersion ?? null;
         next.consent_provider_epoch = cmd.providerEpoch ?? null;
         next.consented_at = now;
       }
       if (next.enabled) {
-        if (!next.provider_id || !next.model) throw new CommandError("Choose a provider and a model first");
+        if (!uses?.provider_id || !uses.model) throw new CommandError(follows ? "Choose a model for Ask Glen first" : "Choose a provider and a model first");
         if (cmd.providerLocation !== "network" && cmd.providerLocation !== "cloud") throw new CommandError("Provider not found", "not_found");
-        if (cmd.providerLocation === "cloud" && (next.consent_provider_id !== next.provider_id || next.consent_provider_epoch !== (cmd.providerEpoch ?? null) || cmd.providerEpoch == null || next.consent_manifest_version !== (cmd.manifestVersion ?? null) || cmd.manifestVersion == null)) {
+        if (cmd.providerLocation === "cloud" && (next.consent_provider_id !== uses.provider_id || next.consent_provider_epoch !== (cmd.providerEpoch ?? null) || cmd.providerEpoch == null || next.consent_manifest_version !== (cmd.manifestVersion ?? null) || cmd.manifestVersion == null)) {
           throw new CommandError("This sends data to a cloud service, so it needs your permission first.", "consent_required");
         }
       }
@@ -220,4 +231,16 @@ export function listEvalResults(ledger: Ledger, runId: string): Row[] {
 export function discardEvalRun(ledger: Ledger, id: string) {
   q.run(ledger.db, "DELETE FROM ai_eval_results WHERE run_id = ?", id);
   q.run(ledger.db, "DELETE FROM ai_eval_runs WHERE id = ?", id);
+}
+
+// ---------- what a model was already asked ----------
+
+/** A log like ai_calls: written directly, outside the event log and undo. */
+export function recordAsked(ledger: Ledger, transactionIds: string[], a: { feature: string; providerId: string; model: string; callId: string }) {
+  const at = ledger.now();
+  ledger.transaction(() => {
+    for (const id of transactionIds) {
+      q.run(ledger.db, "INSERT OR REPLACE INTO ai_asked (transaction_id, feature, provider_id, model, asked_at, call_id) VALUES (?, ?, ?, ?, ?, ?)", id, a.feature, a.providerId, a.model, at, a.callId);
+    }
+  });
 }

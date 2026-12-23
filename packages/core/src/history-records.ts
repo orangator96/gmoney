@@ -27,3 +27,8 @@ export function bankRecordCount(db: Db, transactionId: string, exceptRecordId?: 
 export function notUndone(record: string): string {
   return `NOT (${record}.gone = 1 AND EXISTS (SELECT 1 FROM import_batches u WHERE u.id = ${record}.batch_id AND u.undone = 1))`;
 }
+
+/** The source of a row imported from a file: its format and the account the file went to. */
+export function fileSource(format: string, accountId: string): string {
+  return `file:${format}:${accountId}`;
+}

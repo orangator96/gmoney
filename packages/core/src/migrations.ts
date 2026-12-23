@@ -699,4 +699,18 @@ INSERT INTO bank_balances (id, account_id, date, balance, reported_at)
     // A hidden payee isn't offered any more; its rows keep it (docs/specs/2026-12-23-payees). Null when shown.
     sql: `ALTER TABLE payees ADD COLUMN hidden_at TEXT;`,
   },
+  {
+    version: 27,
+    // Which rows a model was already asked about, so a "none" answer isn't paid for at every sync
+    // (docs/specs/2026-12-23-model-category-guesses). A log like ai_calls: no foreign key, outside undo.
+    sql: `CREATE TABLE ai_asked (
+  transaction_id TEXT NOT NULL,
+  feature TEXT NOT NULL,
+  provider_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  asked_at TEXT NOT NULL,
+  call_id TEXT,
+  PRIMARY KEY (transaction_id, feature, provider_id, model)
+);`,
+  },
 ];

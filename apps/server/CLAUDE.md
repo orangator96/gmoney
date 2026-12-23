@@ -73,5 +73,11 @@ commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); m
 `GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
 `/api/commands`).
 
+**Category guesses** (`guess-job.ts`, `docs/specs/2026-12-23-model-category-guesses`): one job per household, in the
+background. It starts a moment after imported rows (found in the event log, so a new way to import needs no call) and after
+`poke`: the end of a sync, switching on, permission, and a change of model. A new way to sync calls `poke`. An edit or an
+approval never starts one. `DELETE /api/ai/features/categorize/job` stops it; `GET /api/ai` carries its progress.
+Allowing a follower sends `consentProviderId` and `consentEpoch`, and gets 409 `consent_stale` if Ask Glen moved since.
+
 **`/mcp`** is off (404) unless `GMONEY_MCP=1`. Every request passes through `mcpRoute` (`mcp.ts`), the one place that checks the token. The shared
 `GMONEY_MCP_TOKEN` (24 or more characters) is a read-only fallback that acts as the owner.

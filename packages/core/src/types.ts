@@ -138,7 +138,7 @@ export type Command =
    * into the event log. `location` is classified by the server.
    */
   /** `manifestVersion`: the feature's current data manifest version; `consent: true` records permission for this provider at that version and consent epoch. `providerLocation` and `providerEpoch` come from the provider in users.db, which the ledger can't see. */
-  | { type: "setAiFeature"; feature: string; version?: number; enabled?: boolean; providerId?: string | null; model?: string | null; options?: unknown; consent?: boolean; manifestVersion?: number; providerLocation?: "network" | "cloud"; providerEpoch?: number }
+  | { type: "setAiFeature"; feature: string; version?: number; enabled?: boolean; providerId?: string | null; model?: string | null; options?: unknown; consent?: boolean; /** `categorize` only: with no provider and no model of its own, it uses Ask Glen's */ follow?: boolean; /** the Ask Glen provider the caller looked at, whose location and epoch these are */ followed?: string; manifestVersion?: number; providerLocation?: "network" | "cloud"; providerEpoch?: number }
   | { type: "setAiSetting"; key: string; value: string }
   /**
    * Assistant proposals (proposals.ts). `proposeSuggestions` is internal: only the MCP tools and in-app features reach
@@ -167,9 +167,39 @@ export type Command =
    * It accepts the match and stores one split per category, or the one category on the whole row.
    */
   | { type: "splitByItem"; id: string; version: number; chargeId: string; chargeVersion: number; items: { itemId: string; categoryId: string }[] }
+  /**
+   * Move rows typed or imported from a file into the wrong account to the right one (move.ts). All or nothing: one row
+   * that can't move refuses the command, so it takes the rows `previewMove` said would.
+   */
+  | { type: "moveTransactions"; rows: { id: string; version: number }[]; accountId: string }
   | { type: "undoBatch"; batchId: string }
   /** Reverse one user action (see undo.ts). Redo is undoing the undo: send the id the first undo returned. */
   | { type: "undoAction"; actionId: string };
+
+/** Why a row can't move to another account (move.ts has the words for each). */
+export type MoveRefusal =
+  | "synced"
+  | "history"
+  | "reconciled"
+  | "pending"
+  | "starting_balance"
+  | "linked"
+  | "counted"
+  | "merged"
+  | "question"
+  | "already_there"
+  | "undone_there";
+
+/** What `moveTransactions` would do, writing nothing. */
+export interface MovePreview {
+  /** The rows that would move, at the versions the command takes. */
+  rows: { id: string; version: number }[];
+  refused: { id: string; reason: MoveRefusal }[];
+  /** Moved rows that would get a duplicate question in the new account. */
+  possibleDuplicates: number;
+  /** Each account's total before and after. Empty while no account is chosen. */
+  accounts: { id: string; name: string; before: number; after: number }[];
+}
 
 /** One transaction's part of an `applyChanges`. */
 export interface BulkChange {
@@ -384,6 +414,7 @@ export type HistoryBody =
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
   | { kind: "split_off" }
+  | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
   /** Came from another app's history (history-import.ts). */
   | { kind: "history_added"; sourceLabel: string; startedBy?: string }
@@ -412,6 +443,8 @@ export const PROPOSAL_LIMITS = {
   itemsPerCall: 50,
   openPerOrigin: 200,
   openPerHousehold: 1000,
+  /** gmoney's own AI features: a cap of their own, with no daily one, and not counted toward the household's */
+  openPerFeature: 2000,
   perOriginPerDay: 500,
   reasonMax: 280,
   nameMax: 80,

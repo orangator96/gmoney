@@ -60,6 +60,10 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
 
 ## Rules and traps
 
+- A file source is `file:<format>:<account>` (`fileSource`, core). Rows can be moved to another account, so a preview
+  whose account comes from a profile isn't `ready` when a file row of that format was moved out of it since
+  `last_import_at` (`movedOutTo`), and applying a corrected mapping skips moved records (`recordWasMoved`).
+
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.
 - Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
   there has the steps.
@@ -69,6 +73,7 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   ignore is asked once per source (`packages/core/CLAUDE.md`).
 - **Every column of every table needs a rule in `RULES`** (`bundle.ts`). One without a rule stops the bundle, so a migration that adds a column
   adds its rule. Category names are `text`, since users write them. New event data keys need covering too.
+- `ai_asked` (which rows a model was asked about) keeps its ids; it holds no text.
 - The bundle never records its scale factor or date shift, and never contains credentials or `users.db`.
 - Bundles are made with `gmoney debug-bundle`, in Settings → Troubleshooting, or with `POST /api/debug-bundle`, then
   `GET /api/debug-bundle/:id` (whole) or `/part/:n` (base64 JSON pieces a browser script can fetch).
