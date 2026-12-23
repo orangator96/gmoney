@@ -77,6 +77,13 @@ interface change.
   longer has stay.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
+**Undoing a bank or file import** (`undoBatch` in `commands.ts`)
+- It keeps the rows the user edited and the rows another live bank or file import also has a record on. Deleting the
+  second kind would lose them: that source takes them for imported already.
+- A starting balance counted the rows that were there when it was worked out, so an undone one goes back into it
+  (`countedThenUndone`). Importing it again puts it in its old place, which is why an import recomputes accounts that
+  have undone rows.
+
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`)
 - `planHistory` (writes nothing) and `importHistory` take whole histories (`HistoryInput`); they know nothing about any
   one app. `historyAccounts(origin)` says which account each name went to before. One batch, source `history:<origin>`;

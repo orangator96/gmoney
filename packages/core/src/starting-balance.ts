@@ -78,7 +78,8 @@ export function adjustStartingBalance(ledger: Ledger, accountId: string, date: s
  * the rows posted then) minus every row from the bank, posted and dated before the bank balance's coverage, that
  * that amount didn't already count: rows that arrived after it was created, and rows that were pending then and
  * posted since. A row it counted stays out even if the bank later moves its date earlier. When two rows it counted
- * turn out to be one (a merged duplicate), the copy that went away is added back (countedCopies). Dated the day before the
+ * turn out to be one (a merged duplicate), the copy that went away is added back (countedCopies), and so is a row
+ * it counted whose import was undone (countedThenUndone). Dated the day before the
  * account's oldest transaction. Run after anything that removes or splits rows (a merged duplicate, an undone
  * import, an unmatched record), which the per-row adjustments don't see. Does nothing when it is already right.
  * Rows typed by hand never count: they were never in a starting balance (see applyBankUpdate). The exception is a
@@ -117,7 +118,7 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
     created!.seq,
   ) as Row;
   const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
-  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number) + countedThenUndone(db, accountId, created!.seq as number);
+  const amount = base - (before.s as number) + countedCopies(ledger, accountId, created!.seq as number) + countedThenUndone(db, accountId, created!.seq as number, from);
   const date = shift(oldest && oldest < from ? oldest : from, -1);
   const patch: Row = {};
   if (amount !== sb.amount) patch.amount = amount;
@@ -127,22 +128,62 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
 }
 
 /**
- * Rows a starting balance created at event `seq` counted (they were there when it was worked out from the bank's
- * balance) that undoing a history import has since taken away: their money goes back into it.
+ * Rows a starting balance created at event `seq` counted (they were there, posted, when it was worked out from the
+ * bank's balance) that undoing their import has since taken away: their money goes back into it. When a later import
+ * brings such a row back (same date and amount, arriving after the undo), it takes the old row's place instead, unless
+ * it is dated before the coverage `from`, where it is already taken out as a new row.
  */
-function countedThenUndone(db: Db, accountId: string, seq: number): number {
-  return q.get(
+function countedThenUndone(db: Db, accountId: string, seq: number, from: string): number {
+  // The amount as counted: a bank correction since then leaves what it replaced in its event.
+  const gone = q.all(
     db,
-    `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o JOIN import_batches b ON b.id = o.created_batch_id
-      WHERE o.account_id = ? AND o.deleted = 1 AND o.pending = 0 AND o.is_starting_balance = 0
-        AND b.undone = 1 AND b.source LIKE 'history:%'
-        AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) < ?
-        AND EXISTS (SELECT 1 FROM events e WHERE e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > ?)
-        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged')`,
+    `SELECT o.date, COALESCE((SELECT json_extract(e.data, '$.undo.before.amount') FROM events e
+              WHERE e.entity_id = o.id AND e.seq > :seq AND e.type = 'transaction.bank_updated'
+                AND json_extract(e.data, '$.undo.before.amount') IS NOT NULL ORDER BY e.seq LIMIT 1), o.amount) AS amount,
+            u.seq AS undone_at
+       FROM transactions o
+       JOIN import_batches b ON b.id = o.created_batch_id AND b.undone = 1
+       JOIN events u ON u.entity_id = b.id AND u.type = 'batch.undone' AND u.seq > :seq
+      WHERE o.account_id = :account AND o.deleted = 1 AND o.pending = 0 AND o.is_starting_balance = 0
+        AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) < :seq
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged')
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.seq > :seq AND e.type = 'transaction.bank_updated'
+                          AND json_extract(e.data, '$.after.pending') = 0 AND json_extract(e.data, '$.undo.before.pending') = 1)
+      ORDER BY u.seq`,
+    { account: accountId, seq },
+  );
+  const used = new Set<string>();
+  let sum = 0;
+  for (const g of gone) {
+    const back = q
+      .all(
+        db,
+        `SELECT t.id FROM transactions t
+          WHERE t.account_id = ? AND t.deleted = 0 AND t.pending = 0 AND t.is_starting_balance = 0 AND t.manual = 0
+            AND t.date = ? AND t.date >= ? AND t.amount = ?
+            AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id)
+            AND (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = t.id) > ?`,
+        accountId,
+        g.date,
+        from,
+        g.amount,
+        g.undone_at,
+      )
+      .find((r) => !used.has(r.id as string));
+    if (back) used.add(back.id as string);
+    else sum += g.amount as number;
+  }
+  return sum;
+}
+
+/** Whether an undone import took rows out of this account, so that a later import may be bringing them back. */
+export function hasUndoneRows(db: Db, accountId: string): boolean {
+  return !!q.get(
+    db,
+    `SELECT 1 FROM transactions o JOIN import_batches b ON b.id = o.created_batch_id
+      WHERE o.account_id = ? AND o.deleted = 1 AND b.undone = 1 LIMIT 1`,
     accountId,
-    seq,
-    seq,
-  )!.s as number;
+  );
 }
 
 /**

@@ -10,7 +10,7 @@ import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
 import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift } from "./match.ts";
-import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
+import { adjustStartingBalance, ensureStartingBalance, hasUndoneRows, recomputeStartingBalance } from "./starting-balance.ts";
 import { pairTransfers } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { hasHistoryRecord, isHistorySource } from "./history-records.ts";
@@ -106,6 +106,8 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
           if (rows.length || (!hasHistory && balanceInWindow)) ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
         }
+        // Rows an undone import took away may be back: they take their old place in the starting balance.
+        if (hasUndoneRows(ledger.db, acct.accountId)) recomputeStartingBalance(ledger, acct.accountId);
       }
 
       pairTransfers(ledger, batchId, [...ctx.newTx, ...ctx.changed], summary);

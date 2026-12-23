@@ -675,7 +675,8 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
 
 /**
  * Revert everything a batch did, newest first, except what the user has since made their own. A bank import keeps the
- * rows they edited; a history import keeps them whole (history-import.ts, keptByUndo).
+ * rows they edited and the rows another import also reported; a history import keeps them whole (history-import.ts,
+ * keptByUndo).
  */
 function undoBatch(ledger: Ledger, batchId: string) {
   const db = ledger.db;
@@ -694,6 +695,23 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const openedHere = history
     ? q.all(db, "SELECT id, account_id FROM transactions WHERE created_batch_id = ? AND is_starting_balance = 1 AND deleted = 0", batchId)
     : [];
+  // Rows this bank import created that another one has reported since: taking them away would lose them, because that
+  // source takes them for imported already.
+  const reportedElsewhere = new Set(
+    history
+      ? []
+      : q
+          .all(
+            db,
+            `SELECT t.id FROM transactions t JOIN imported_records r ON r.transaction_id = t.id
+               LEFT JOIN import_batches b ON b.id = r.batch_id
+              WHERE t.created_batch_id = ? AND t.deleted = 0 AND r.batch_id IS NOT ? AND r.gone = 0
+                AND r.source NOT LIKE 'history:%' AND COALESCE(b.undone, 0) = 0`,
+            batchId,
+            batchId,
+          )
+          .map((t) => t.id as string),
+  );
   let reverted = 0;
   const keptTx = new Set<string>();
   const removedTx: string[] = [];
@@ -719,7 +737,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
       }
     } else if (u.table === "transactions") {
       const cur = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
-      if (cur?.user_touched) {
+      if (cur?.user_touched || reportedElsewhere.has(u.id)) {
         keptTx.add(u.id);
         continue;
       }
