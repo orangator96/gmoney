@@ -36,6 +36,12 @@ export function columnLabel(c: DayRange, columns: DayRange[], byYear: boolean): 
   return year(columns[0]!.from) === year(columns[columns.length - 1]!.from) ? month(c.from) : `${month(c.from)} ${year(c.from)}`;
 }
 
+/** An end of a range under a chart: the day within two months, else its month, with the year where the range crosses one. */
+export function dayName(day: string, range: DayRange): string {
+  if (Date.parse(range.to) - Date.parse(range.from) <= 62 * 86_400_000) return `${month(day)} ${Number(day.slice(8, 10))}`;
+  return year(range.from) === year(range.to) ? month(day) : `${month(day)} ${year(day)}`;
+}
+
 /** One interval in words: its month, quarter or year where it is one, else its days. */
 export function periodName(p: DayRange, interval: IntervalId): string {
   if (interval === "month") return `${month(p.from)} ${year(p.from)}`;

@@ -1594,6 +1594,59 @@ describe("report tiles on Today", () => {
     expect(puts.filter((p) => p.tiles)).toEqual([]);
   });
 
+  const pinned = (visual: string, width: string, settings: object = {}) => ({ for: "home/u1", last: null, tiles: [{ id: "t", report: "in-and-out" as const, visual: visual as "bars", width: width as "half", settings }] });
+
+  it("draws bars over time, naming the interval, without asking for the period before", async () => {
+    savedReports = pinned("over-time", "half");
+    await open();
+    const card = within(await tile());
+    expect(await card.findByRole("img", { name: /: in \$1,000.00, out \$51.62/ })).toBeTruthy();
+    expect(card.getByText(/· by week$/)).toBeTruthy();
+    expect(reportAsked().some((u) => u.includes("before=1"))).toBe(false);
+  });
+
+  it("draws the running total against the period before", async () => {
+    savedReports = pinned("running-total", "half");
+    report = { ...REPORT, before: { from: "2026-02-01", to: "2026-02-28", periods: [{ from: "2026-02-01", to: "2026-02-28", in: 0, out: 4000, running: 4000 }] } };
+    await open();
+    const card = within(await tile());
+    expect(await card.findByRole("img", { name: "Money out so far $51.62, against $40.00 through the same week of the period before" })).toBeTruthy();
+    expect(reportAsked()[0]).toContain("before=1");
+  });
+
+  it("draws a longer interval in a tile too narrow for the chosen one, and keeps the choice", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(30);
+    savedReports = pinned("over-time", "half", { by: "week" });
+    const periods = ["01", "08", "15", "22"].map((d) => ({ from: `2026-03-${d}`, to: `2026-03-${d}`, in: 100, out: 100, running: 100 }));
+    report = { ...REPORT, intervals: [{ id: "week", allowed: true }, { id: "month", allowed: true }], periods };
+    await open();
+    await tile();
+    await waitFor(() => expect(reportAsked().some((u) => u.includes("by=month"))).toBe(true));
+    expect(puts).toEqual([]);
+  });
+
+  it("says so where a chart has nothing to show", async () => {
+    savedReports = pinned("over-time", "full");
+    report = { ...REPORT, counted: 0 };
+    await open();
+    expect(await within(await tile()).findByText("Nothing in these dates")).toBeTruthy();
+  });
+
+  it("makes a quarter a half for anything but bars, and takes the interval from By", async () => {
+    savedReports = pinned("bars", "quarter");
+    await open();
+    fireEvent.click(within(await tile()).getByRole("button", { name: "Tile settings" }));
+    const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+    expect(panel.queryByRole("button", { name: /^By / })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Running total" }));
+    expect((panel.getByRole("button", { name: "Quarter" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(panel.getByRole("button", { name: "Half" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(await panel.findByRole("button", { name: /^By week/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "By" })).getByRole("button", { name: "Day" }));
+    fireEvent.click(panel.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(puts.at(-1)!.tiles![0]).toMatchObject({ visual: "running-total", width: "half", settings: { by: "day" } }));
+  });
+
   it("writes nothing over tiles it couldn't load, and offers to try again", async () => {
     loads = [async () => new Response(JSON.stringify({ error: "Busy" }), { status: 500 })];
     await open();

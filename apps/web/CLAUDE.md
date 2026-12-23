@@ -20,7 +20,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A
   number opens Transactions through `openList`, whose filter carries the report's `counted`, shown as the "In this report" chip.
   A chart takes the report's periods and nothing about the page, so tiles can use it.
-  `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings,
+  `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings
+  (`InOutChart` with `still` for Over time, `RunningChart` for Running total, which asks the report with `before=1`),
   and `useSavedReports.ts` holds the saved tiles and last settings. It writes nothing until the saved ones have arrived, so
   a failed load never overwrites them. Loads and saves go one at a time, and a load's answer is dropped if a save was asked for after it. A
   test that renders `App` has to answer `/reports/settings`. A tile spans Today's
