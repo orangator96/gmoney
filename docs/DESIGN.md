@@ -180,9 +180,10 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    balances don't count) is a transfer with no category and isn't waiting. It is worked out on each read, so older
    history, an undone import or a changed account can't leave it stale, and it still pairs if that history arrives.
    **Payment apps and cash:** the name of an app (Venmo, Zelle) is not evidence of a transfer, as "ATM" isn't: the row
-   starts as ordinary spending and the person says which it is. What still counts is the bank's wording ("transfer"), a
-   matching row in an account the description names, and a pair the person has linked before. A learned pair never links
-   over a category the person gave or approved. Turned down: treating the app's name as a transfer, which left money
+   starts as ordinary spending and the person says which it is. What still counts is the bank's wording ("transfer"), an
+   equal and opposite row in another account (a payment app's row is asked about as readily as one worded as a transfer,
+   without ever waiting on its own), and a pair the person has linked before. A learned pair never links over a category
+   the person gave or approved, nor two rows they unlinked or undid. Turned down: treating the app's name as a transfer, which left money
    paid to people waiting and uncategorized. Rows already waiting are left as they are (they are never marked "before
    history" on their own).
    When gmoney doesn't see a transfer (a bare company name with no transfer wording), the user marks it: the category picker

@@ -30,6 +30,76 @@ describe("payment apps and cash", () => {
     expect(one(chk, "VENMO CASHOUT").transfer_state).toBe("suggested");
   });
 
+  it.each([
+    ["ZELLE TO JORDAN LEE", "ZELLE FROM JORDAN LEE", 0],
+    ["ZELLE TO JORDAN LEE", "DEPOSIT", 0],
+    ["VENMO PAYMENT 1002", "VENMO CASHOUT", 1],
+  ])("ask about %s matching %s in another account", (out, back, days) => {
+    const other = account("Savings", "savings");
+    sync(other, [tx("a1", `2026-11-0${1 + days}`, 5000, back)]);
+    sync(chk, [tx("v1", "2026-11-01", -5000, out)]);
+    expect(one(chk, out).transfer_state).toBe("suggested");
+  });
+
+  it("asks about a row in an account the description names, days later", () => {
+    const venmo = account("Venmo", "cash");
+    sync(venmo, [tx("a1", "2026-11-06", 5000, "Money received")]);
+    sync(chk, [tx("v1", "2026-11-01", -5000, "VENMO PAYMENT 1002")]);
+    expect(one(chk, "VENMO PAYMENT 1002").transfer_state).toBe("suggested");
+  });
+
+  /** A Savings account and one pair the user marked by hand, so it is learned. */
+  const taught = () => {
+    const sav = account("Savings", "savings");
+    sync(sav, [tx("s1", "2026-10-01", 2000, "DEPOSIT")]);
+    sync(chk, [tx("v1", "2026-10-01", -2000, "VENMO PAYMENT 1001")]);
+    const t = one(chk, "VENMO PAYMENT 1001");
+    L.execute({ type: "markTransfer", id: t.id, version: t.version, accountId: sav }, "user:a", "first");
+    return sav;
+  };
+  const amount = (accountId: string, a: number) => L.listTransactions({ accountId }).find((x) => x.amount === a)!;
+
+  it("links the next learned candidate when the nearest one has the user's category", () => {
+    const sav = taught();
+    sync(chk, [tx("v2", "2026-11-01", -3000, "VENMO PAYMENT 1001"), tx("v3", "2026-11-03", -3000, "VENMO PAYMENT 1001")]);
+    const nearest = L.listTransactions({ accountId: chk }).find((x) => x.date === "2026-11-03")!;
+    L.execute({ type: "categorize", id: nearest.id, version: nearest.version, categoryId: dining() });
+    sync(sav, [tx("s2", "2026-11-03", 3000, "DEPOSIT")]);
+    expect(L.listTransactions({ accountId: chk }).find((x) => x.date === "2026-11-01")!.transfer_account).toBe("Savings");
+    expect(L.listTransactions({ accountId: chk }).find((x) => x.date === "2026-11-03")!.category_id).toBe(dining());
+  });
+
+  const bankMovesIt = (sav: string) => {
+    sync(chk, [tx("v2", "2026-11-02", -3000, "VENMO PAYMENT 1001")]);
+    expect(amount(chk, -3000).transfer_peer_id).toBeNull();
+    expect(amount(sav, 3000).transfer_peer_id).toBeNull();
+  };
+  const pending = () => sync(chk, [{ ...tx("v2", "2026-11-01", -3000, "VENMO PAYMENT 1001"), pending: true }]);
+
+  it("keeps an unlinked pair apart when the bank changes a row", () => {
+    const sav = taught();
+    pending();
+    sync(sav, [tx("s2", "2026-11-02", 3000, "DEPOSIT")]);
+    expect(amount(chk, -3000).transfer_peer_id).not.toBeNull();
+    L.execute({ type: "unlinkTransfer", id: amount(chk, -3000).id }, "user:a", "apart");
+    bankMovesIt(sav);
+  });
+
+  it("keeps an undone pair apart when the bank changes a row", () => {
+    const sav = account("Savings", "savings");
+    // Wording that alone is too weak to be asked about, so no question is open when the user marks it.
+    const row = (date: string, p: boolean) => sync(chk, [{ ...tx("v2", date, -3000, "DINNER SPLIT"), pending: p }]);
+    row("2026-11-01", true);
+    sync(sav, [tx("s2", "2026-11-02", 3000, "DEPOSIT")]);
+    const t = amount(chk, -3000);
+    L.execute({ type: "markTransfer", id: t.id, version: t.version, accountId: sav }, "user:a", "marked");
+    expect(amount(chk, -3000).transfer_peer_id).not.toBeNull();
+    L.execute({ type: "undoAction", actionId: "marked" }, "user:a");
+    row("2026-11-02", false);
+    expect(amount(chk, -3000).transfer_peer_id).toBeNull();
+    expect(amount(sav, 3000).transfer_peer_id).toBeNull();
+  });
+
   it("can be marked a transfer by hand and back, and a later sync keeps the answer", () => {
     const cash = account("Wallet", "cash");
     sync(chk, [tx("v1", "2026-11-01", -2000, "VENMO PAYMENT 1001")]);

@@ -74,9 +74,13 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
         const reasons: string[] = ["equal and opposite amounts"];
         const days = Math.abs(dayDiff(t.date, c.date));
         let score = 0.45 + 0.15 * (1 - days / MATCH.transferWindow);
-        if (t.transfer_like) score += 0.15;
-        if (c.transfer_like) score += 0.15;
+        // A payment app's row counts toward a pair like transfer wording does, without ever making the row wait alone.
+        const appT = isPaymentApp(t.bank_description ?? "");
+        const appC = isPaymentApp(c.bank_description ?? "");
+        if (t.transfer_like || appT) score += 0.15;
+        if (c.transfer_like || appC) score += 0.15;
         if (t.transfer_like || c.transfer_like) reasons.push("reads like a transfer");
+        else if (appT || appC) reasons.push("sent through a payment app");
         const hintT = accountHints(t.bank_description ?? "");
         const hintC = accountHints(c.bank_description ?? "");
         if ((c.acct_last4 && hintT.includes(c.acct_last4)) || (mine?.last4 && hintC.includes(mine.last4))) {
@@ -85,7 +89,7 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
         }
         // "Harbor Card Payment" in checking, paying the "Harbor Rewards Card". Only when one side already reads like a
         // transfer or went through a payment app: a card named after a store ("Amazon Visa") would otherwise pair a refund with a purchase.
-        const worded = t.transfer_like || c.transfer_like || isPaymentApp(t.bank_description ?? "") || isPaymentApp(c.bank_description ?? "");
+        const worded = t.transfer_like || c.transfer_like || appT || appC;
         const named =
           worded ? (namesAccount(t.bank_description ?? "", c.acct_name) ?? namesAccount(c.bank_description ?? "", mine?.name)) : null;
         if (named) {
@@ -101,13 +105,14 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
       })
       .sort((a, b) => Number(b.learned) - Number(a.learned) || b.score - a.score || a.days - b.days);
 
-    const best = scored[0];
-    // A learned pair links without asking, so never over a category the user gave: then it is asked about, if at all.
-    if (best?.learned && !userCategorized(t) && !userCategorized(best.c)) {
-      linkTransfer(ledger, t.id, best.c.id);
+    // A learned pair links without asking: the best one that may. Else the best is asked about, if it scores enough.
+    const auto = scored.find((x) => x.learned && mayAutoLink(db, t, x.c));
+    if (auto) {
+      linkTransfer(ledger, t.id, auto.c.id);
       summary.transfersAutoLinked++;
       continue;
     }
+    const best = scored[0];
     if (best && best.score >= MATCH.transferSuggest) {
       ledger.insertRow(
         "match_suggestions",
@@ -143,7 +148,19 @@ export function pairTransfers(ledger: Ledger, batchId: string, touched: Iterable
 }
 
 /** The user picked this row's category or split, or approved it with one. Linking it would take that away. */
-export const userCategorized = (t: Row) => t.category_source === "user" || (!!t.approved && !!t.category_id);
+const userCategorized = (t: Row) => t.category_source === "user" || (!!t.approved && !!t.category_id);
+
+/** The user unlinked these two, or undid linking them, and that still stands. */
+function tookApart(db: Db, a: Row, b: Row): boolean {
+  return standingEvents(db, a.id, ["transfer.unlinked", "undo.applied"]).some((e) => {
+    const data = JSON.parse(String(e.data));
+    const theirs = e.type === "transfer.unlinked" ? !!data.by_user : data.of === "transaction.transfer_set" && !data.redo;
+    return theirs && data.undo?.before?.transfer_peer_id === b.id;
+  });
+}
+
+/** Whether a learned pattern may link these two without asking: it never overrides what the user did. */
+export const mayAutoLink = (db: Db, a: Row, b: Row) => !userCategorized(a) && !userCategorized(b) && !tookApart(db, a, b) && !tookApart(db, b, a);
 
 /** The user said an earlier row of this payee, in this account, wasn't a transfer. */
 function declinedPayee(db: Db, t: Row): boolean {
