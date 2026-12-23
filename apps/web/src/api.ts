@@ -381,8 +381,8 @@ export interface RetailImported {
 export interface OrderItem {
   name: string;
   quantity: number;
-  /** Price times quantity, before tax */
-  amount: number;
+  /** Price times quantity, before tax; null when no source has said yet */
+  amount: number | null;
 }
 
 /** A charge that paid for part of an order, signed like a transaction (the server's `RetailOrderCharge`). */

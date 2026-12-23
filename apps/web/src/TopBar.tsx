@@ -53,12 +53,12 @@ export function TopBar(p: Props) {
 }
 
 /**
- * What the top bar holds, at the end of the phone's menu: Ask Glen, sync, redo, the household and the user. Undo stays
- * in the phone's bar (PhoneBar.tsx).
+ * What the top bar holds, at the end of the phone's menu: Ask Glen, sync, undo and redo, the household and the user.
+ * Undo is in the phone's bar as well (PhoneBar.tsx).
  */
-export function MenuTools(p: Omit<Props, "undo">) {
+export function MenuTools(p: Props) {
   useSyncExternalStore(subscribeStacks, stacksVersion);
-  const { redo } = peekStacks();
+  const next = peekStacks();
   return (
     <div className="menu-tools tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:pt-2 tw:mt-2">
       <button className={`topbar-pill ${p.askOpen ? "on" : ""}`} onClick={p.onAsk} aria-pressed={p.askOpen}>
@@ -66,10 +66,16 @@ export function MenuTools(p: Omit<Props, "undo">) {
       </button>
       <SyncStatus sources={p.sources} reload={p.reload} notify={p.notify} readOnly={p.viewOnly !== undefined} />
       {p.viewOnly === undefined && (
-        <button className="topbar-pill" disabled={!redo} onClick={p.redo} aria-label={redo ? `Redo: ${redo.label}` : "Nothing to redo"}>
-          <Icon name="redo" size={16} />
-          <span className="label">Redo</span>
-        </button>
+        <div className="tw:flex tw:gap-2">
+          <button className="topbar-pill" disabled={!next.undo} onClick={p.undo} aria-label={next.undo ? `Undo: ${next.undo.label}` : "Nothing to undo"}>
+            <Icon name="undo" size={16} />
+            <span className="label">Undo</span>
+          </button>
+          <button className="topbar-pill" disabled={!next.redo} onClick={p.redo} aria-label={next.redo ? `Redo: ${next.redo.label}` : "Nothing to redo"}>
+            <Icon name="redo" size={16} />
+            <span className="label">Redo</span>
+          </button>
+        </div>
       )}
       <HouseholdSwitcher />
       <UserMenu openSettings={p.openSignIn} />

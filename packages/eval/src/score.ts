@@ -48,7 +48,8 @@ export function truthMap(ledger: Ledger, scenario: Scenario) {
   return { txToTruth, truthToTx, merged };
 }
 
-export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
+/** `pasted`: the orders came from pasted pages, where a charge for part of an order may rightly name no items. */
+export function score(ledger: Ledger, scenario: Scenario, asOf: string, { pasted = false } = {}): Score {
   const { txToTruth, truthToTx, merged } = truthMap(ledger, scenario);
   const get = (id: string) => ledger.db.prepare("SELECT * FROM transactions WHERE id = ?").get(id) as any;
   const out: Score = {
@@ -143,9 +144,14 @@ export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
   const itemsByTx = new Map<string, string[]>();
   for (const p of paid) itemsByTx.set(p.tx, [...(itemsByTx.get(p.tx) ?? []), p.name ?? ""]);
   const names = (list: string[]) => [...list].sort().join("|");
+  // A charge for part of an order may name no items: then its order must be the one that holds what was paid for.
+  const ofOrder = ledger.db.prepare("SELECT i.name FROM retail_charges c JOIN retail_items i ON i.order_id = c.order_id WHERE c.transaction_id = ? AND c.state != 'dismissed'");
   for (const [txId, items] of itemsByTx) {
     const t = truthById.get(txToTruth.get(txId) ?? "");
-    if (!t?.orderItems || names(t.orderItems) !== names(items)) out.orders.wrong.push(`${t?.id ?? txId}: ${names(items)}`);
+    const partial = pasted && items.every((i) => !i);
+    const inOrder = partial ? new Set((ofOrder.all(txId) as { name: string }[]).map((r) => r.name)) : null;
+    const right = !!t?.orderItems && (inOrder ? t.orderItems.every((i) => inOrder.has(i)) : names(t.orderItems) === names(items));
+    if (!right) out.orders.wrong.push(`${t?.id ?? txId}: ${names(items)}`);
     else out.orders.linked++;
   }
   if (scenario.orderFiles) out.orders.expected = scenario.truth.filter((t) => t.orderItems && t.postDate && t.postDate <= asOf).length;
