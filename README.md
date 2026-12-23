@@ -359,6 +359,15 @@ pnpm gmoney import-settings
 | `pnpm gmoney import <file>` | Later files: imports with no questions, or explains what needs checking |
 | `pnpm gmoney import-settings` | What gmoney remembers about each kind of file |
 
+### Moving from YNAB
+
+Connect your banks, and import any bank files, before YNAB's history: bank files imported afterwards may ask about duplicates.
+Then export your plan from YNAB's website and drop the file that ends in "Register" into gmoney (unzip the export first).
+gmoney shows which account and category each of YNAB's names goes to, and what it would add. Rows you already have aren't
+doubled, older ones arrive approved with your YNAB categories, and account totals stay what your bank says. Transactions your
+bank doesn't have are left out unless you choose to review them. Import a newer export any time to add only what's new.
+Undo takes the imported transactions back; accounts and categories the import made stay, empty.
+
 ### Help other people's banks work: share a scrubbed file
 
 The importer is tested against a shared corpus of bank files in `packages/fileimport/test/fixtures`. If a file from your bank

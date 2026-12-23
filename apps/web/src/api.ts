@@ -526,6 +526,7 @@ export interface ImportPreview {
   notes: string[];
   ready: boolean;
   statements: StatementPreview[];
+  ynab?: YnabPreview;
   categories?: CategoriesPreview;
   csv?: { mapping: CsvMapping; mappingSource: "saved" | "detected" | "edited"; explain: string[]; dateOptions: DateFormat[]; headers: string[]; rawSample: string[][]; layout: string };
 }
@@ -541,6 +542,24 @@ export interface ImportChoices {
   mapping?: CsvMapping;
   statements?: StatementChoice[];
   categories?: { mode: "map" | "ignore"; label?: string; map?: { sourceCategory: string; categoryId: string | null }[] };
+  ynab?: YnabChoices;
+}
+
+/** The answers for a YNAB register: accounts by their YNAB name, categories by the file's text (null: none). */
+export interface YnabChoices {
+  dateFormat?: DateFormat;
+  leftovers?: "leave" | "review";
+  accounts?: Record<string, { accountId?: string; type?: string; skip?: boolean }>;
+  categories?: Record<string, string | null>;
+}
+
+export interface YnabPreview {
+  range: { start: string; end: string };
+  dateOptions: DateFormat[];
+  dateFormat: DateFormat;
+  accounts: { name: string; accountId: string | null; type: string; onBudget: boolean; closed: boolean; skip: boolean; older: number; matched: number; leftovers: number }[];
+  leftovers: { account: number; date: string; payee: string; amount: number }[];
+  categories: { text: string; count: number; categoryId: string | null; create: { parent: string | null; name: string; hidden: boolean } | null }[];
 }
 
 export interface ImportProfile {
@@ -938,7 +957,7 @@ export const api = {
     return body as ImportPreview;
   },
   previewImport: (token: string, choices: ImportChoices) => call<ImportPreview>(`/import/${token}/preview`, { method: "POST", body: JSON.stringify(choices) }),
-  commitImport: (token: string, choices: ImportChoices = {}) => call<{ fileName: string; results: { accountId: string; accountName: string; summary: any }[] }>(`/import/${token}/commit`, { method: "POST", body: JSON.stringify(choices) }),
+  commitImport: (token: string, choices: ImportChoices = {}) => call<{ fileName: string; results: { accountId: string; accountName: string; summary: any }[]; history?: { batchId: string; added: number; matched: number } }>(`/import/${token}/commit`, { method: "POST", body: JSON.stringify(choices) }),
   importCategories: () => call<ImportCategorySetting[]>("/import/categories"),
   importProfiles: () => call<ImportProfile[]>("/import/profiles"),
   updateImportProfile: (id: string, body: { version: number; mapping?: CsvMapping; invert?: boolean; downloadUrl?: string | null; reapply?: boolean }) =>
