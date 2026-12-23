@@ -162,7 +162,7 @@ export const HELP_TOPICS = {
   "ai-setup": {
     title: "Set up AI and Ask Glen",
     text: [
-      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
+      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent). Category guesses, under the same **Features**, starts on the model Ask Glen uses and suggests categories for transactions that gmoney couldn't categorize (those already waiting, then new ones); the guesses wait for your review. **Test results** shows how well each model does, and **Use** puts one on the feature. In a transaction's **Compare guesses**, **Ask** asks the model about that one row.",
       "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself.",
       "Ask about money in or out, or one category's spending, and a small chart of the report shows under the answer. Press it to open the report, or **Pin to Today** to keep it.",
     ],

@@ -793,6 +793,14 @@ The local category guess needs no model: when a row's payee has no history, gmon
 `--provider` it tests a model's category guesses instead; on your own rows that sends them to the model, so a cloud
 provider also needs `--allow-cloud`.
 
+### Category guesses from a model
+
+Switch on **Category guesses** under Settings → AI and a model suggests categories for transactions that gmoney
+couldn't categorize: the ones already waiting for review, then new ones as they arrive. It starts on the model Ask Glen uses, and a cloud model asks for your consent first. Guesses wait in
+To review like any other. **Test models** compares models on your own approved transactions or on made-up ones, next to what
+similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
+that one row.
+
 ### Ask Glen
 
 Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an "Ask Glen" button appears in the top bar;
@@ -806,8 +814,8 @@ The conversation lives in that browser tab only.
 
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
-size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about fifty
-questions about a made-up household (no data of yours is sent) and keeps the result under How it's doing, next to the
+size. It is advice only; turning on a Not recommended model asks once. Under **Test results**, **Run test** asks about fifty
+questions about a made-up household (no data of yours is sent) and keeps the result there, next to the
 benchmarks that ship with the app. The same test runs from the command line with `pnpm gmoney ai eval`. The project's
 maintainer refreshes the published benchmarks with `pnpm gmoney ai benchmark`, which writes `packages/eval/ai-benchmarks.json` (shipped in the image) and
 `docs/ai-benchmarks.md`; the list is empty until that has been run.

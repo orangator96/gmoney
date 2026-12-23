@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, listAiFeatures, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
@@ -250,7 +250,10 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   // What each way of guessing would pick for the row, for testing the guessers. It changes nothing.
   api.get("/transactions/:id/guesses", (c) => {
     const guesses = ledger.compareGuesses(c.req.param("id"));
-    return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
+    if (!guesses) return c.json({ error: "not found" }, 404);
+    // Whether Ask is offered on the model's line: category guesses are on and there's something to guess.
+    const ask = guesses.length > 0 && listAiFeatures(ledger).some((f) => f.feature === "categorize" && !!f.enabled);
+    return c.json({ guesses, ask });
   });
   api.post("/transactions/:id/ask-guess", askGuess);
   // The report's settings as its address holds them, the person's local `today`, `before=1` for the running total and
