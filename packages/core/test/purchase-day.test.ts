@@ -335,6 +335,14 @@ describe("bank rows that find their purchase's row taken", () => {
 });
 
 describe("a match another row of the batch claims", () => {
+  it("isn't matched by an earlier row on a date that is only near", () => {
+    sync([bankRow("b1", day(4), bought(day(2)))]);
+    load([fileRow(day(2)), fileRow(day(4))]);
+    expect(dates()).toEqual([day(2), day(4)]);
+    expect(recordsOf(live()[1].id).map((r) => r.source).sort()).toEqual([file(), BANK].sort());
+    expect(open()).toHaveLength(1);
+  });
+
   it("still counts as a rival, so an unclear one is asked about", () => {
     sync([bankRow("b1", day(3), bought(D)), bankRow("b2", day(9), bought(day(6)))]);
     load([fileRow(day(6)), fileRow(day(9))]);
