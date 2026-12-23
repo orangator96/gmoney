@@ -41,7 +41,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
     range; the others follow the calendar, cut off at the range's ends.
   - Automatic: up to 31 days by week, up to 12 months by month, up to 5 years by quarter, else by year.
   - **Too many:** at most 62 intervals (a pair of bars each), or 400 on a running total. An interval over that is disabled, with the reason in its `title`. If a stored
-    choice goes over later (All time by month, years on), or a narrow chart leaves a pair of bars under 8px, the next longer interval is
+    choice goes over later (All by month, years on), or a narrow chart leaves a pair of bars under 8px, the next longer interval is
     drawn. The stored choice stays, and the label names the interval drawn.
 - **Category** (for Glen, step 5; `category=<id>` in the address): the report for one category and those under it, shown as a chip that can be taken off.
 - **One owner:** the core turns presets, intervals and limits into days. The answer holds the resolved days, the interval drawn, and which intervals are allowed and why not.
@@ -57,7 +57,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 - **Pin to Today** on the report adds a tile with what's on screen (Bars, half width); the toast has Undo. It can be pressed again for another.
 - **Tile settings**, the button in the tile's corner: dates, accounts, visual, by, width, and Remove (with Undo). Full screen on a phone.
 - **Visuals:** *Bars* (the default), in and out on one scale; *Over time*, a pair of bars per interval; *Running total*, money out adding up through the
-  range, with the period before it in gray (the same number of months, or of days for custom dates; none for All time). "By" is hidden for Bars.
+  range, with the period before it in gray (the same number of months, or of days for custom dates; none for All). "By" is hidden for Bars.
 - **Widths:** full, half, quarter. Quarter is for Bars only; choosing another visual makes it half. Today's tiles sit on four columns. Measure the
   space, not the window (Ask Glen can be docked beside it): under 1000px a quarter becomes a half, under 640px a half becomes full.
   On a phone two quarters share a row, with each amount above its bar; every other width fills the row.
