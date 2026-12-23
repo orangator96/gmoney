@@ -165,12 +165,14 @@ function suggest(db: Db, retailer: string, itemIds: string[], orderIds: string[]
  * shipment or the one set of items whose prices fit. None when a price is unknown, or nothing or more than one fits.
  * `claimed` items are named by another charge already.
  */
-function pickItems(list: Row[], claimed: Set<string>, amount: number, card: number | null): string[] {
+function pickItems(list: Row[], claimed: Set<string>, amount: number, card: number | null, gift: number | null): string[] {
   const value = Math.abs(amount);
   const rest = list.filter((i) => !claimed.has(i.id));
   if (card === value) return rest.length === list.length ? list.map((i) => i.id) : [];
   if (!rest.length || !priced(list)) return [];
-  const totals = list.every((i) => i.total != null);
+  // Items' own totals are what the card was charged only when no gift card paid part; else prices are scaled to it.
+  const totals = list.every((i) => i.total != null) && (gift === 0 || (gift == null && card == null));
+  if (!totals && !list.every((i) => i.amount != null)) return [];
   if (totals && rest.every((i) => i.shipment_ref)) {
     const whole = [...new Set(rest.map((i) => i.shipment_ref as string))]
       .map((ref) => list.filter((i) => i.shipment_ref === ref))
@@ -204,7 +206,7 @@ export function nameAcceptedCharges(ledger: Ledger, orderId: string) {
   const accepted = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.order_id === orderId);
   for (const c of accepted.sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
     if (chargeItemIds(db, c.id).length) continue;
-    for (const itemId of pickItems(list, claimedBy(db, accepted, c.amount), c.amount, cardPartOf(db, order))) {
+    for (const itemId of pickItems(list, claimedBy(db, accepted, c.amount), c.amount, cardPartOf(db, order), giftCardOf(db, order))) {
       ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: c.id, item_id: itemId }, "retail_charge_item.added");
     }
   }
@@ -276,7 +278,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
   const reported = q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'reported' AND state != 'accepted' AND amount > 0", retailer);
   const ambiguous: AmbiguousMatch[] = [];
   const plan: { offer: Offer; tx: Tx }[] = [];
-  if (!orders.length && !reported.length && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) return ambiguous;
+  if (!orders.length && !reported.length && ![...entries.values()].some((e) => e.length) && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) return ambiguous;
   const since = [...orders, ...reported, ...[...entries.values()].flat()].reduce((min, x) => (x.date < min ? (x.date as string) : min), "9999-12-31");
   const txs = candidates(db, names, since);
   const byId = new Map(txs.map((t) => [t.id, t]));
@@ -402,8 +404,10 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
         const rows = amount > 0 ? reported.filter((r) => r.order_id === o.id && r.amount === amount).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
         const taken = accepted.filter((c) => c.amount === amount);
         for (const c of taken) {
-          // The payment an accepted charge explains is the latest one listed before it.
-          const at = dates.findLastIndex((d) => d <= c.date);
+          // The payment an accepted charge explains is the latest one listed before its bank row. (A refund the export
+          // reported carries the export's own date.)
+          const on = q.get(db, "SELECT date FROM transactions WHERE id = ?", c.transaction_id)!.date as string;
+          const at = dates.findLastIndex((d) => d <= on);
           if (dates.length) dates.splice(Math.max(at, 0), 1);
         }
         const need = explained(db, o, amount) - taken.length;
@@ -476,7 +480,7 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
     const key = `${order.id}|${t.amount < 0}`;
     const claimed = named.get(key) ?? claimedBy(db, chargesOfOrder(db, order.id).filter((c) => c.state === "accepted"), t.amount);
     const list = q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", order.id);
-    o.itemIds = pickItems(list, claimed, t.amount, cardPartOf(db, order));
+    o.itemIds = pickItems(list, claimed, t.amount, cardPartOf(db, order), giftCardOf(db, order));
     named.set(key, new Set([...claimed, ...o.itemIds]));
   }
   for (const o of sure) {

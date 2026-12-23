@@ -48,7 +48,8 @@ export function truthMap(ledger: Ledger, scenario: Scenario) {
   return { txToTruth, truthToTx, merged };
 }
 
-export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
+/** `pasted`: the orders came from pasted pages, where a charge for part of an order may rightly name no items. */
+export function score(ledger: Ledger, scenario: Scenario, asOf: string, { pasted = false } = {}): Score {
   const { txToTruth, truthToTx, merged } = truthMap(ledger, scenario);
   const get = (id: string) => ledger.db.prepare("SELECT * FROM transactions WHERE id = ?").get(id) as any;
   const out: Score = {
@@ -147,7 +148,7 @@ export function score(ledger: Ledger, scenario: Scenario, asOf: string): Score {
   const ofOrder = ledger.db.prepare("SELECT i.name FROM retail_charges c JOIN retail_items i ON i.order_id = c.order_id WHERE c.transaction_id = ? AND c.state != 'dismissed'");
   for (const [txId, items] of itemsByTx) {
     const t = truthById.get(txToTruth.get(txId) ?? "");
-    const partial = items.every((i) => !i);
+    const partial = pasted && items.every((i) => !i);
     const inOrder = partial ? new Set((ofOrder.all(txId) as { name: string }[]).map((r) => r.name)) : null;
     const right = !!t?.orderItems && (inOrder ? t.orderItems.every((i) => inOrder.has(i)) : names(t.orderItems) === names(items));
     if (!right) out.orders.wrong.push(`${t?.id ?? txId}: ${names(items)}`);

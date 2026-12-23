@@ -109,8 +109,9 @@ function problemWith(o: RetailOrder): string | null {
 
 /** Items that carry their own totals come from the fuller source (Amazon's zip). */
 const detailed = (items: { total: number | null }[]) => items.length > 0 && items.every((i) => i.total != null);
-/** How much a list of items says: totals (3), every price (2), names only (1). A thinner list never replaces a fuller one. */
-const fullness = (items: Row[]) => (!items.length ? 0 : items.every((i) => i.total != null) ? 3 : items.every((i) => i.amount != null) ? 2 : 1);
+/** How much a list of items says: totals (4), every price (3), some (2), names only (1). A thinner one never replaces a fuller one. */
+const fullness = (items: Row[]) =>
+  !items.length ? 0 : items.every((i) => i.total != null) ? 4 : items.every((i) => i.amount != null) ? 3 : items.some((i) => i.amount != null) ? 2 : 1;
 
 /** Pairs of stored and incoming items that are the only one of their product on both sides. */
 function pairs(stored: Row[], incoming: Row[]): [Row, Row][] {
@@ -371,7 +372,13 @@ export function prepareRetailUndo(ledger: Ledger, batchId: string) {
   for (const orderId of touched) {
     for (const c of chargesOfOrder(db, orderId)) {
       if (c.state !== "accepted") continue;
-      const at = q.get(db, "SELECT MAX(seq) AS seq FROM events WHERE entity_id = ? AND type = 'retail.accepted'", c.id)?.seq as number | null | undefined;
+      // Accepting, or redoing an acceptance that was undone.
+      const at = q.get(
+        db,
+        `SELECT MAX(seq) AS seq FROM events WHERE entity_id = ? AND (type = 'retail.accepted'
+           OR (type = 'undo.applied' AND json_extract(data, '$.of') = 'retail.accepted' AND json_extract(data, '$.redo') = 1))`,
+        c.id,
+      )?.seq as number | null | undefined;
       if (added.has(orderId) || written.has(c.id as string) || at == null || at > first) throw refused();
     }
   }

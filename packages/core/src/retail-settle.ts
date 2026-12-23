@@ -101,16 +101,18 @@ function forget(ledger: Ledger, chargeId: string) {
 }
 
 /**
- * Whether accepted charges cover every item of an order (or, with no items, any charge does), or add up to what the
- * card paid. Worked out when read, never stored, so undoing one approval can't leave it stale.
+ * Whether accepted charges cover every item of an order or add up to what the card paid; with no items and nothing
+ * saying what the card paid, any charge does. Worked out when read, never stored, so undoing one approval can't leave it stale.
  */
 export function orderMatched(db: Db, orderId: string): boolean {
   const paid = chargesOfOrder(db, orderId).filter((c) => c.state === "accepted" && c.amount < 0);
   const covered = new Set(paid.flatMap((c) => chargeItemIds(db, c.id)));
   if (!paid.length) return false;
-  if (q.all(db, "SELECT id FROM retail_items WHERE order_id = ?", orderId).every((i) => covered.has(i.id))) return true;
+  const items = q.all(db, "SELECT id FROM retail_items WHERE order_id = ?", orderId);
+  if (items.length && items.every((i) => covered.has(i.id))) return true;
   const card = cardPartOf(db, q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId)!);
-  return !!card && paid.reduce((s, c) => s - (c.amount as number), 0) === card;
+  if (card == null) return !items.length;
+  return paid.reduce((s, c) => s - (c.amount as number), 0) === card;
 }
 
 function dropChargeItems(ledger: Ledger, chargeId: string) {
@@ -197,6 +199,15 @@ export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The
   }
 }
 
+/** Whether this charge once named an item that is no longer there, going by the event log. */
+const lostItems = (db: Db, chargeId: string) =>
+  !!q.get(
+    db,
+    `SELECT 1 FROM events WHERE type = 'retail_charge_item.added' AND json_extract(data, '$.undo.row.charge_id') = ?
+       AND json_extract(data, '$.undo.row.item_id') NOT IN (SELECT id FROM retail_items)`,
+    chargeId,
+  );
+
 /**
  * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
  * for the same items since (the later choice stands), or if its items are gone.
@@ -206,10 +217,8 @@ export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
   for (const id of new Set(chargeIds)) {
     const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
     if (!c) continue;
-    // A charge for part of an order can have no items from the start; the list of payments is what it rests on.
-    const emptied =
-      !chargeItemIds(db, c.id).length &&
-      ordersOfCharge(db, c).some((o) => q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", o) && !explained(db, q.get(db, "SELECT * FROM retail_orders WHERE id = ?", o)!, c.amount));
+    // A charge for part of an order can have no items from the start. One that named an item since removed lost it.
+    const emptied = !chargeItemIds(db, c.id).length && lostItems(db, c.id);
     if (emptied || rivals(db, c).some((r) => r.state === "accepted")) {
       forget(ledger, c.id);
       releaseCharge(ledger, c);

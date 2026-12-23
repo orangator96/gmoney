@@ -269,4 +269,61 @@ describe("the Transactions page", () => {
     approve(l, id);
     expect(learnedCategory(l.db, "amazon", "B0LAMP0")).toBe(home);
   });
+
+  it("keeps a refund that names no items through undo and redo of its acceptance", () => {
+    const { l, bank, load } = setup();
+    const twice = [list[0], { ...list[0] }];
+    const charge = bank(-3000);
+    load([listed("111-1", 3000, twice)]);
+    approve(l, charge);
+    const back = bank(450, "2026-03-11");
+    load([page("111-1", 3000, priced(twice, 2000, 1000))], [], [{ orderRef: "111-1", date: "2026-03-10", amount: 450 }]);
+    expect(paid(l, back)).toEqual([]);
+    l.execute({ type: "approve", id: back, version: tx(l, back).version }, "user", "first");
+    l.execute({ type: "undoAction", actionId: "first" }, "user", "undo");
+    l.execute({ type: "undoAction", actionId: "undo" }, "user", "redo");
+    expect(live(l).filter((c) => c.amount > 0).map((c) => [c.transaction_id, c.state])).toEqual([[back, "accepted"]]);
+  });
+
+  it("names the same item with or without the listed payments when a gift card paid part", () => {
+    const withTotals = priced(list, 2000, 1000).map((i) => ({ ...i, total: i.amount }));
+    const both = setup();
+    const ten = both.bank(-1000);
+    const five = both.bank(-500, "2026-03-05");
+    both.load([page("111-1", 3000, withTotals, 1500)], [paidBy("111-1", -1000), paidBy("111-1", -500)]);
+    expect([paid(both.l, ten), paid(both.l, five)]).toEqual([["Lamp"], ["Ruler"]]);
+
+    const none = setup();
+    const a = none.bank(-1000);
+    none.load([page("111-1", 3000, withTotals, 1000)], [paidBy("111-1", -1000), paidBy("111-1", -1000)]);
+    none.bank(-1000, "2026-03-05");
+    expect(paid(none.l, a)).toEqual([]);
+  });
+
+  it("goes by the bank row's date when an accepted refund explains one of two", () => {
+    const { l, bank, load } = setup();
+    const early = bank(500, "2026-03-11");
+    const late = bank(500, "2026-03-31");
+    load(
+      [page("111-1", 3000, priced(list, 2000, 1000))],
+      [paidBy("111-1", 500, { date: "2026-03-10" }), paidBy("111-1", 500, { date: "2026-03-30" })],
+      [{ orderRef: "111-1", date: "2026-03-09", amount: 500 }, { orderRef: "111-1", date: "2026-03-29", amount: 500 }],
+    );
+    approve(l, late);
+    load([listed("111-2", 700, names("Pen"))]);
+    expect(live(l).map((c) => c.transaction_id).sort()).toEqual([early, late].sort());
+  });
+
+  it("links the second payment of an order with no items, and it isn't matched until both are accepted", () => {
+    const { l, bank, load } = setup();
+    const a = bank(-2000);
+    load([page("111-1", 3000, [])], [paidBy("111-1", -2000), paidBy("111-1", -1000, { date: "2026-03-05" })]);
+    approve(l, a);
+    const id = q.get(l.db, "SELECT id FROM retail_orders")!.id as string;
+    expect(orderMatched(l.db, id)).toBe(false);
+    const b = bank(-1000, "2026-03-06");
+    expect(live(l).map((c) => c.transaction_id)).toEqual([a, b]);
+    approve(l, b);
+    expect(orderMatched(l.db, id)).toBe(true);
+  });
 });

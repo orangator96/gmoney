@@ -51,7 +51,7 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
     if (opts.paste === "listed") importRetailOrders(ledger, { retailer: "amazon", orders: [], refunds: [], entries: listedEntries(scenario, known, day) });
     if (opts.oracleUser) actLikeUser(ledger, scenario);
   }
-  return { scenario: scenario.name, ledger, score: score(ledger, scenario, last), syncs };
+  return { scenario: scenario.name, ledger, score: score(ledger, scenario, last, { pasted: !!opts.paste }), syncs };
 }
 
 /** Accept suggestions that are right according to the truth, reject the rest. */
