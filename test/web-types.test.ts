@@ -57,5 +57,10 @@ describe("web types match the core's", () => {
     fits<web.OrderItem, core.RetailOrderItem>();
     fits<web.OrderListing, core.RetailOrderListing>();
     fits<web.OrderCharge, core.RetailOrderCharge>();
+    fits<web.ReconcileReport, core.ReconcileReport>();
+    fits<web.ReconcileRow, core.ReconcileRow>();
+    fits<web.ReconcileCause, core.ReconcileCause>();
+    fits<web.TypedPair, core.TypedPair>();
+    fits<NonNullable<web.Account["bank_check"]>, core.BankCheck>();
   });
 });

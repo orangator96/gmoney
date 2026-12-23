@@ -37,6 +37,7 @@ export function Header(p: {
   phone: boolean;
   account?: Account;
   onAccountDetails?: (id: string) => void;
+  onReconcile?: (id: string) => void;
   searchBox: RefObject<HTMLInputElement | null>;
   text: string;
   setText: (text: string) => void;
@@ -47,9 +48,16 @@ export function Header(p: {
 }) {
   const canEdit = useCanEdit();
   const details = canEdit && p.account && p.onAccountDetails && (
-    <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
-      Account details
-    </Button>
+    <>
+      {p.account.bank_check && p.onReconcile && (
+        <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title="Check this account against the bank's balance">
+          Reconcile
+        </Button>
+      )}
+      <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
+        Account details
+      </Button>
+    </>
   );
   const balance = p.account && (
     <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">
@@ -62,7 +70,7 @@ export function Header(p: {
     return p.account ? (
       <header>
         {balance}
-        {details}
+        {details && <div className="tw:flex tw:gap-4">{details}</div>}
       </header>
     ) : null;
   return (

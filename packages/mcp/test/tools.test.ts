@@ -144,11 +144,15 @@ describe("tools", () => {
     expect(c).toMatchObject({ connection: "simplefin", bank: { balance: -20000, asOf: "2026-12-07" }, postedBalance: -20000 + 0, difference: 0, agrees: true });
     L.execute({ type: "addTransaction", accountId: checking, date: "2026-12-08", amount: -100, payee: "Late" } as Command);
     const later = (await call("list_accounts")).json.find((a: any) => a.id === checking);
-    expect(later).toMatchObject({ difference: -100, agrees: false });
+    // Typed in and not at the bank yet: still agrees, as the app says.
+    expect(later).toMatchObject({ difference: 0, agrees: true });
     const m = accounts.find((a: any) => a.id === manual);
     expect(m).toMatchObject({ connection: "manual", bank: null, difference: null, agrees: null });
     const bank = (await call("get_bank_balance", { accountId: checking })).json;
-    expect(bank).toEqual([expect.objectContaining({ accountId: checking, balance: -20000, historyStored: false })]);
+    expect(bank).toEqual([expect.objectContaining({ accountId: checking, balance: -20000, agrees: true, difference: 0, historyStored: false })]);
+    // The bank's balance already holds the typed row: the totals match, but it isn't marked cleared.
+    L.importBatch({ source: "simplefin:x", accounts: [{ accountId: checking, transactions: [], balance: -20100, balanceDate: "2026-12-08" }] });
+    expect((await call("get_bank_balance", { accountId: checking })).json).toEqual([expect.objectContaining({ agrees: false, difference: 0 })]);
   });
 
   it("get_account_balance_history ends on the listed balance", async () => {

@@ -42,6 +42,8 @@ export interface ReconcileRow {
   amount: number;
   payee: string | null;
   cleared: string;
+  /** What the bank called it; null for a row typed by hand. */
+  description: string | null;
 }
 
 export interface TypedPair {
@@ -100,7 +102,7 @@ const sharesWord = (a: Full, b: Full) => {
   return [...words(b)].some((w) => mine.has(w));
 };
 
-const slim = ({ id, version, date, amount, payee, cleared }: Full): ReconcileRow => ({ id, version, date, amount, payee, cleared });
+const slim = ({ id, version, date, amount, payee, cleared, description }: Full): ReconcileRow => ({ id, version, date, amount, payee, cleared, description });
 
 export function reconcileReport(db: Db, accountId: string): ReconcileReport {
   const a = q.get(

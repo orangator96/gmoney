@@ -3,7 +3,7 @@
  * The main screens render and the sidebar gets you between them. The server is stood in for by canned answers, typed
  * with the web's own types; a request with no answer here, or anything React complains about, fails the test.
  */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
@@ -14,7 +14,7 @@ import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
   id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
-  bank_balance: null, bank_balance_date: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
+  bank_balance: null, bank_balance_date: null, bank_check: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
 });
 const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null });
 const tx = (id: string, payee: string, amount: number): Tx => ({
@@ -64,11 +64,15 @@ let complaints: unknown[];
 let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
+let reconcile: unknown;
+/** The action id each command was sent with. */
+let actions: unknown[];
 /** Every request made, with its query string. */
 let asked: string[];
 
 function answer(path: string): unknown {
   if (path === "/state") return state;
+  if (path === "/accounts/chk/reconcile") return reconcile;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
   if (path === "/retail/import") return upload;
@@ -114,10 +118,14 @@ beforeEach(() => {
   complaints = [];
   asked = [];
   commands = [];
+  actions = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
-    if (path === "/commands") commands.push(JSON.parse(String(init!.body)));
+    if (path === "/commands") {
+      commands.push(JSON.parse(String(init!.body)));
+      actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
+    }
     const body = path === "/commands" ? { result: rows[0] } : answer(path);
     if (body === undefined) unanswered.push(url);
     if (body === null) return new Response(null, { status: 204 });
@@ -450,12 +458,68 @@ describe("main screens", () => {
     expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*show=review/));
   });
 
+  it("offers no Reconcile to someone who can only view", async () => {
+    role = "view-only";
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: false, through: null, difference: 1 } })] };
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
+  });
+
   it("opens an account's page from the sidebar", async () => {
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));
     expect(await screen.findByRole("heading", { name: "Everyday Checking" })).toBeTruthy();
     expect(await screen.findByText("Corner Grocer")).toBeTruthy();
     expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*accountId=chk/));
+  });
+
+  const line = (id: string, amount: number, payee: string, description: string | null = null) => ({ id, version: 1, date: "2026-12-03", amount, payee, cleared: "cleared", description });
+  const openReconcile = async (bank_check: { agrees: boolean; through: string | null; difference: number }, more: object) => {
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 612000, bank_balance_date: "2026-12-04", bank_check })] };
+    reconcile = { balance: 612000, balanceDate: "2026-12-04", total: 612000, check: bank_check, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [], ...more };
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    return within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+  };
+
+  it("reconciles in one press when the account agrees with the bank", async () => {
+    const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
+    fireEvent.click(await panel.findByRole("button", { name: "Reconcile" }));
+    await waitFor(() => expect(commands).toContainEqual({ type: "reconcile", accountId: "chk", throughDate: "2026-12-04", balance: 612000 }));
+  });
+
+  it("shows when an account went off and takes the bank's amount for a mistyped row", async () => {
+    const causes = [{ kind: "typed", hand: line("h", -4530, "Fuel Stop"), bank: line("b", -5430, "Fuel Stop", "FUEL STOP 0042"), swapped: true, canMerge: true }];
+    const panel = await openReconcile({ agrees: false, through: null, difference: 900 }, { total: 612900, lastAgreed: "2026-12-02", firstOff: "2026-12-03", causes });
+    expect(await panel.findByRole("heading", { name: "Off by $9.00" })).toBeTruthy();
+    expect(panel.getByText(/Matched the bank/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Use the bank's amount" }));
+    await waitFor(() => expect(commands).toContainEqual({ type: "useBankAmount", handId: "h", handVersion: 1, bankId: "b", bankVersion: 1 }));
+  });
+
+  it("only compares a mistyped row that's part of the starting balance", async () => {
+    const causes = [{ kind: "typed", hand: line("h", -4530, "Fuel Stop"), bank: line("b", -5430, "Fuel Stop", "FUEL STOP 0042"), swapped: true, canMerge: false }];
+    const panel = await openReconcile({ agrees: false, through: null, difference: -4530 }, { causes });
+    expect(await panel.findByText(/deleting it changes the total by \$45\.30/)).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Use the bank's amount" })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Compare the two" }));
+    expect(panel.getByText("From the bank: FUEL STOP 0042")).toBeTruthy();
+    expect(panel.getByText("Typed by hand")).toBeTruthy();
+  });
+
+  it("marks cleared the rows the bank's total already holds, as one action", async () => {
+    const waiting = [{ ...line("h1", -450, "Kiosk"), cleared: "uncleared" }, { ...line("h2", -300, "Stand"), version: 4, cleared: "uncleared" }];
+    const panel = await openReconcile({ agrees: false, through: null, difference: 0 }, { waiting });
+    expect(await panel.findByRole("heading", { name: "Not marked cleared" })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Mark cleared" }));
+    await waitFor(() => expect(commands).toEqual([
+      { type: "setCleared", id: "h1", version: 1, cleared: "cleared" },
+      { type: "setCleared", id: "h2", version: 4, cleared: "cleared" },
+    ]));
+    expect(new Set(actions).size).toBe(1);
   });
 
   it("collapses the sidebar to a rail that still navigates", async () => {
