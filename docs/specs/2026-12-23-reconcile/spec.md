@@ -7,11 +7,13 @@ Board: [docs/mockups/Reconcile.dc.html](../../mockups/Reconcile.dc.html). Design
 "When it went off" needs the balance the bank reported on each day; only the latest is kept today.
 
 New table `bank_balances`: `id`, `account_id`, `date` (the balance's own date), `balance` (cents, ledger sign),
-`observed_at`, `batch_id`. Unique on (`account_id`, `date`, `balance`): a sync that repeats a balance adds nothing.
+`observed_at` (first reported), `seen_at` (last reported), `batch_id`. Unique on (`account_id`, `date`, `balance`): a
+sync that repeats a balance adds nothing and only moves `seen_at`. A date's balance is the one reported last (a day can
+go A, B, then A again).
 
 - The importer records one wherever it sets `accounts.bank_balance` (sync and file import), so a balance a file's
   settings make it skip is not recorded either.
-- It is the bank's record: never edited, not part of undo. A row whose batch was undone is ignored; a later report of
+- It is the bank's record: the balance is never edited, and it isn't part of undo. A row whose batch was undone is ignored; a later report of
   the same balance takes over its `batch_id`.
 - The migration seeds one row per account from `accounts.bank_balance` when it has a date. There is no other history.
 - Deleting an account deletes its rows with `deleteRow`, so undoing the deletion brings them back.
@@ -19,19 +21,21 @@ New table `bank_balances`: `id`, `account_id`, `date` (the balance's own date), 
 
 ## What agrees
 
-For an account with a bank balance B dated D (not investments):
+One function in core decides it, and `listAccounts` returns the answer, so the sidebar, Today, the assistant tools and
+Reconcile can't disagree. For an account with a bank balance B dated D (not investments):
 
-- **cleared total**: rows that are posted and not uncleared, dated on or before D. If it equals B, or the total of all
-  such rows of any date does, the account **agrees**.
-- Otherwise it is **off**, by (posted total − B), the figure the sidebar's "≠ bank" already uses. If the posted total
-  equals B and only the cleared total doesn't, the answer is "these rows entered by hand are in the bank's total":
-  mark them cleared, then reconcile.
+- **cleared total** through a date: rows that are posted and not uncleared, up to that date.
+- The account **agrees** if the cleared total through D equals B (the matched date is D), or else if the cleared total
+  of all such rows does (the matched date is the latest of them).
+- Otherwise it is **off**, by (posted total − B). If the posted total equals B and only the cleared total doesn't, the
+  answer is "these rows entered by hand are in the bank's total": mark them cleared, then reconcile.
 - Rows still uncleared when it agrees are listed as waiting for the bank and left alone.
 
 ## Reconciling
 
-The existing `reconcile` command (cleared, posted rows through a date become `reconciled`) gains a `balance` field: it
-is refused when the cleared total through that date is no longer that number, so nothing changes under the user's feet.
+The existing `reconcile` command (cleared, posted rows through a date become `reconciled`) gains a `balance` field. The
+date is the matched date above, so the rows it locks are the ones whose total was compared, and it is refused when the
+cleared total through that date is no longer that number.
 
 A reconciled row keeps today's locks: amount, date and cleared can't change, it can't be deleted, and a bank change to
 amount or date waits as a question. Payee, category, splits and memo stay editable.
@@ -52,19 +56,22 @@ late, and every unreconciled row is a suspect.
 With x = posted total − B, checked in this order, suspects first. Nothing is changed by looking.
 
 1. A row of exactly x that has a look-alike (same amount within 3 days): **here twice**. Action: show the two.
-2. A row entered by hand, still uncleared, near a bank row whose amount differs from it by x: **typed differently**
-   (noted as swapped digits when x divides by 9). Action: use the bank's amount, which merges the hand row into the
-   bank row, keeping the user's payee, category and memo.
+2. A row entered by hand that no bank row has matched, beside a bank row of a close amount (within 5 days; swapped
+   digits, when the two differ by a multiple of 9, is one sign): **typed differently**. Action: use the bank's amount.
+   A hand row left uncleared leaves no gap (the cleared total already agrees), so there it is offered next to "waiting
+   for the bank"; marked cleared, the account is off by the whole hand amount, so it is a cause when x is that amount.
 3. Pending rows adding up to −x: **the bank is counting pending charges**. Nothing to do.
 4. A bank change waiting on a reconciled row, or a hidden or merged row of amount −x: **changed or removed**.
 5. A row of x/2: **sign the wrong way round**. A row of x alone: **exactly the size**.
-6. Otherwise: a transaction of exactly x looks to be missing.
+6. Otherwise: a transaction of exactly −x looks to be missing.
 
-The panel lists what was checked and found nothing.
+The panel lists what was checked and found nothing, and says nothing about what isn't built.
+
+**Use the bank's amount** is a new command: the hand row is merged into the bank row, which takes the user's payee,
+category, splits and memo where it has none of its own. It is one undoable action, refuses a reconciled row on either
+side, and leaves the bank's record and imported fields alone.
 
 ## Later, not in these pull requests
 
-- Line-by-line comparison with a statement file (the board's "Add a statement file").
-- The adjustment. The board promises a list under Reports and an offer to swap it for the real fix later; neither
-  exists. Waiting on a decision.
-- Accounts with no bank balance (kept by hand): no Reconcile yet; the board doesn't cover typing a balance.
+In `BACKLOG.md`: comparing line by line with a statement file, the adjustment (the board promises a list under Reports
+and an offer to swap it for the real fix, neither of which exists), and accounts with no bank balance.
