@@ -154,3 +154,45 @@ describe("buttons, suggestions and lines that look like headings", () => {
     expect(read("", text).entries.map((e) => e.paidWith)).toEqual(["card"]);
   });
 });
+
+describe("the second look", () => {
+  const lines: [string, string][] = [["Item(s) Subtotal:", "$30.00"], ["Grand Total:", "$30.00"]];
+  const litter = bought("B000000001", "Cat litter", "$10.00");
+
+  it("works out no quantity when the other price comes first", () => {
+    for (const other of ["<div>Sticky notes</div><div>$20.00</div>", bought("B000000002", "View your item", "$20.00")]) {
+      for (const html of [invoice(other + litter, lines), invoice("", lines) + other + litter]) {
+        const page = read(html);
+        expect([page.pricesOff, page.orders[0].items.map((i) => i.quantity)]).toEqual([true, [1]]);
+      }
+    }
+  });
+
+  it("keeps a product whose name has the word review", () => {
+    const page = read(invoice(bought("B000000002", "Exam review workbook", "$20.00") + litter, lines));
+    expect(page.orders[0].items.map((i) => i.name)).toEqual(["Exam review workbook", "Cat litter"]);
+  });
+
+  it("keeps refunded and replaced deliveries apart from a cancelled one", () => {
+    const refunded = delivery("Refund issued", item("B000000001", "Cat litter"), "Ab1");
+    const cancelled = delivery("Cancelled", item("B000000002", "Paper clips"));
+    const sent = delivery("Delivered", item("B000000003", "Gel pen"), "Cd2");
+    const of = (...parts: string[]) => read(header("111-0000001-0000001", "December 9, 2026", "$5.00") + parts.join("")).orders[0].items.map((i) => [i.name, i.shipment]);
+    const both = [["Cat litter", "Ab1"], ["Gel pen", "Cd2"]];
+    expect(of(sent, cancelled, refunded).sort()).toEqual(both);
+    expect(of(refunded, cancelled, sent)).toEqual(both);
+    expect(of(refunded, cancelled)).toEqual([["Cat litter", "Ab1"]]);
+    expect(of(refunded, sent)).toEqual(both);
+    expect(of(refunded.replace(/h4/g, "div"), cancelled)).toEqual([["Cat litter", "Ab1"]]);
+  });
+
+  it("stops at a suggestions heading that is a link", () => {
+    const html = header("111-0000001-0000001", "December 9, 2026", "$5.00") + delivery("Delivered", item("B000000001", "Cat litter")) + `<h2>${a("/gp/yourstore", "Recommended for you")}</h2>${item("B000000009", "Scoop")}`;
+    expect(read(html).orders[0].items.map((i) => i.name)).toEqual(["Cat litter"]);
+  });
+
+  it("leaves a bank's table that has order numbers to the table reader", () => {
+    const card = ["Date\tDescription\tAmount\tStatus", "Date", "Dec 12, 2026", "Description", "Corner Grocer", "Order #111-0000001-0000001", "Amount", "-$4.00", "Status", "Pending", "Date", "Dec 11, 2026", "Description", "Corner Grocer", "Order #111-0000002-0000002", "Amount", "-$5.00", "Status", "Posted"].join("\n");
+    expect(readAmazonPage("", card)).toBeNull();
+  });
+});

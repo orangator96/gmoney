@@ -3,6 +3,8 @@
 // addresses and card digits are never read. The copied page never leaves the browser; `pasteCsv` writes what was read
 // as the rows the server takes (packages/fileimport, `PASTE_COLUMNS`: keep the two in step).
 
+import { csvFromClipboard } from "../pasteTable.ts";
+
 export interface PasteItem {
   product: string;
   name: string;
@@ -113,7 +115,7 @@ function flatten(html: string): Flat {
 
 const product = (href: string) => /\/(?:dp|gp\/product)\/([A-Z0-9]{10})\b/i.exec(href)?.[1].toUpperCase() ?? null;
 /** Links to a product that are about it rather than the item bought. */
-const NOT_ITEM = /^(buy it again|view your item|view item|write a product review|.*\breview\b.*|ask .*|get product support|get help with order|share gift receipt|return .*|track package)$/i;
+const NOT_ITEM = /^(buy it again|view your item|view item|(write|edit|see|view|read)\b.*\breviews?|ask .*|get product support|get help with order|share gift receipt|return .*|track package)$/i;
 
 const firstDate = (text: string, after: RegExp) => {
   const m = new RegExp(`${after.source}[^A-Za-z0-9]{0,40}?${DATE}`, "i").exec(text);
@@ -123,13 +125,18 @@ const firstDate = (text: string, after: RegExp) => {
 /** Headings under which a page goes on to things that weren't bought. */
 const SUGGESTIONS = /^(customers (who )?(also )?(bought|viewed)|recommended|related to|frequently bought|inspired by|buy it again|you might also like)/gim;
 
-const inside = (links: Link[], at: number) => links.some((l) => at >= l.start && at < l.end);
+const within = (link: Link, at: number) => at >= link.start && at < link.end;
+/** Whether the line at `at` is a real heading of the page. */
+const isHeading = (headings: number[], at: number) => headings.some((h) => Math.abs(h - at) <= 1);
 
 /** Where the suggestions begin, at or after `from`. "Buy it again" is also a button on each item, so only as a heading. */
 function suggestionsAt({ text, links, headings }: Flat, from: number): number {
   for (const m of text.matchAll(SUGGESTIONS)) {
-    if (m.index < from || inside(links, m.index)) continue;
-    if (/^buy it again/i.test(m[0]) && !headings.some((h) => Math.abs(h - m.index) <= 1)) continue;
+    if (m.index < from) continue;
+    // A link's words are a button or a product's name, unless they are a heading that links somewhere else.
+    const heading = isHeading(headings, m.index);
+    if (links.some((l) => within(l, m.index) && (!heading || product(l.href)))) continue;
+    if (/^buy it again/i.test(m[0]) && !heading) continue;
     return m.index;
   }
   return text.length;
@@ -137,11 +144,13 @@ function suggestionsAt({ text, links, headings }: Flat, from: number): number {
 
 // ---- the Orders page ----
 
-/** A delivery's heading. "Return or replace items" and "Refund issued" are lines inside a delivery, not headings. */
+/** A delivery's heading, known by its words. */
 const STATUS = /^(delivered|arriving|now arriving|out for delivery|shipped|not yet shipped|preparing|on the way|cancelled|canceled|returned|return (complete|received|started|requested)|replacement (ordered|shipped|delivered|arriving)|your package|package was|undeliverable|running late)\b.*$/gim;
+/** "Refund issued" or "Return window closed" is also a line inside a delivery: only as a heading does it start one. */
+const AFTERWARDS = /^(refund|return|replacement)\b.*$/gim;
 
 function ordersPage(page: Flat): PasteResult {
-  const { text, links } = page;
+  const { text, links, headings } = page;
   const starts = [...text.matchAll(/order placed/gi)].map((m) => m.index);
   const orders: PasteOrder[] = [];
   const skipped: PasteSkipped[] = [];
@@ -159,10 +168,13 @@ function ordersPage(page: Flat): PasteResult {
     if (!date) return void skipped.push({ order, reason: "Couldn't read the order's date" });
 
     // The deliveries: each starts at its heading, and what is above the first belongs to none.
-    const heads = [...block.matchAll(STATUS)].filter((h) => !links.some((l) => product(l.href) && start + h.index >= l.start && start + h.index < l.end));
-    const parts = heads.length ? heads.map((h, i) => ({ from: start + h.index, to: start + (heads[i + 1]?.index ?? block.length), cancelled: /^cancell?ed/i.test(h[0]) })) : [{ from: start, to: end, cancelled: false }];
-    // A delivery with a heading this doesn't know can come first: its items aren't lost.
-    if (!parts[0].cancelled) parts[0].from = start;
+    const heads = [...block.matchAll(STATUS), ...[...block.matchAll(AFTERWARDS)].filter((h) => isHeading(headings, start + h.index))]
+      .filter((h, i, all) => all.findIndex((x) => x.index === h.index) === i && !links.some((l) => product(l.href) && within(l, start + h.index)))
+      .sort((a, b) => a.index - b.index);
+    const first = start + (heads[0]?.index ?? block.length);
+    const parts = heads.map((h, i) => ({ from: start + h.index, to: start + (heads[i + 1]?.index ?? block.length), cancelled: /^cancell?ed/i.test(h[0]) }));
+    // Items above the first heading this knows belong to a delivery of their own.
+    if (!heads.length || mine.some((l) => product(l.href) && l.start < first)) parts.unshift({ from: start, to: first, cancelled: false });
     const cancelled = totalText === undefined && parts.every((p) => p.cancelled);
     if (totalText === undefined && !cancelled) return void skipped.push({ order, reason: "Couldn't read the order's total" });
     const items: PasteItem[] = [];
@@ -227,8 +239,7 @@ function orderPage(page: Flat): PasteResult {
   let sum = items.reduce((s, i) => s + (i.price ?? Number.NaN), 0);
   // With one item, a subtotal that is a whole multiple of its price says how many were bought. Not when another price
   // stands among the items: that may be an item this couldn't see.
-  const first = products[0]?.start ?? 0;
-  const among = first < from ? text.slice(first, from) : text.slice(first);
+  const among = (products[0]?.start ?? 0) < from ? text.slice(0, from) : text.slice(grand.index + grand[0].length);
   const alone = (among.match(new RegExp(MONEY, "g"))?.length ?? 0) === 1;
   if (alone && items.length === 1 && subtotal !== undefined && items[0].price && sum !== subtotal && subtotal % items[0].price === 0) {
     quantities[0] = subtotal / items[0].price;
@@ -313,7 +324,11 @@ export function readAmazonPage(html: string, plain: string): PasteResult {
     return nothing ? { problem: "unreadable" } : page;
   }
   // The list of payments needs no links.
-  return /Order ?#/i.test(all) && /^(Charged|Refunded|Pending)$/im.test(all) ? transactionsPage(plain || flat!.text) : null;
+  if (!/Order ?#/i.test(all) || !/^(Charged|Refunded|Pending)$/im.test(all)) return null;
+  const payments = transactionsPage(plain || flat!.text);
+  // A bank's table can have order numbers and "Pending" on their own lines too: it is left to the table reader.
+  const read = !!payments && "entries" in payments && payments.entries.length > 0;
+  return payments && !read && csvFromClipboard(html, plain) ? null : payments;
 }
 
 export const PASTED_ORDERS_NAME = "Pasted from Amazon.csv";

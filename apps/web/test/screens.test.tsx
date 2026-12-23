@@ -1258,6 +1258,18 @@ describe("a pasted Amazon page", () => {
     await preview();
   });
 
+  it("makes a preview of pasted pages again when its upload has expired", async () => {
+    upload = { ...UPLOAD, fileNames: ["Pasted from Amazon.csv"] };
+    await open();
+    paste(ordersPage("111-0000001-0000001"));
+    await preview();
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.includes("add=up") ? (asked.push(url), Promise.resolve(new Response(JSON.stringify({ error: "expired", code: "not_found" }), { status: 404 }))) : fetched(url, init));
+    paste(ordersPage("111-0000002-0000002"));
+    await vi.waitFor(() => expect(uploads().map((u) => u.includes("add=up"))).toEqual([false, true, false]));
+  });
+
   it("applies one order's prices at once, with a way back", async () => {
     upload = { ...UPLOAD, added: 0, updated: 1, priced: 2 };
     await open();
