@@ -11,8 +11,6 @@ import { peekStacks, stacksVersion, subscribeStacks } from "./undo.ts";
  */
 export function PhoneBar(p: {
   title: string;
-  /** A page reached from another, not from the menu: a way back takes the menu's place, and there is no undo. */
-  back?: () => void;
   open: boolean;
   setOpen: (open: boolean) => void;
   undo: () => void;
@@ -28,19 +26,13 @@ export function PhoneBar(p: {
   const next = peekStacks();
   return (
     <div className="phone-bar tw:sticky tw:top-0 tw:z-10 tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-sidebar tw:px-1 tw:max-[374px]:gap-0" role="banner">
-      {p.back ? (
-        <Button variant="icon" size="icon" className="tw:size-11" aria-label="Back" onClick={p.back}>
-          <Icon name="back" size={20} />
-        </Button>
-      ) : (
-        <Button variant="icon" size="icon" className="tw:size-11" aria-label="Menu" aria-haspopup="dialog" aria-expanded={p.open} onClick={() => p.setOpen(true)}>
-          <Icon name="menu" size={20} />
-        </Button>
-      )}
+      <Button variant="icon" size="icon" className="tw:size-11" aria-label="Menu" aria-haspopup="dialog" aria-expanded={p.open} onClick={() => p.setOpen(true)}>
+        <Icon name="menu" size={20} />
+      </Button>
       {/* A screen's own box takes the title's place while there is something in this slot. */}
       <div ref={p.titleSlot} className="tw:peer tw:min-w-0 tw:flex-1 tw:empty:hidden" />
       <h1 className="tw:m-0 tw:min-w-0 tw:flex-1 tw:truncate tw:text-xl tw:font-bold tw:peer-[:not(:empty)]:hidden">{p.title}</h1>
-      {p.back ? null : p.viewOnly !== undefined ? (
+      {p.viewOnly !== undefined ? (
         <span className="view-only" title={`You can view ${p.viewOnly}, not change it. An owner can change that.`}>
           View only
         </span>

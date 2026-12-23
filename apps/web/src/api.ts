@@ -123,7 +123,7 @@ export interface WayResult {
   used: boolean;
   confidence?: number;
   similarCount?: number;
-  why?: "no_match" | "no_history" | "off" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
+  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
 
@@ -1048,7 +1048,6 @@ export const api = {
   aiPreview: (id: string) => call<{ request: unknown | null; note: string | null; dataClasses: string[] }>(`/ai/features/${id}/preview`),
   aiCalls: (before?: string) => call<AiCall[]>(`/ai/calls?limit=20${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   aiCall: (id: string) => call<AiCall>(`/ai/calls/${id}`),
-  setLocalAi: (key: "similar_guess" | "lookalike_payees", on: boolean) => call<AiState>("/ai/settings", { method: "PATCH", body: JSON.stringify({ [key]: on }) }),
   setAiRetention: (days: number) => call<AiState>("/ai/settings", { method: "PATCH", body: JSON.stringify({ log_retention_days: days }) }),
   stopAiEval: () => call<{ ok: true }>("/ai/evals/running", { method: "DELETE" }),
   aiEvals: () => call<{ runs: AiEvalRun[]; benchmarks: { version: number; results: AiBenchmark[] } }>("/ai/evals"),

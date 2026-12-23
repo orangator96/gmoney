@@ -1,6 +1,5 @@
 import { q, type Db } from "./db.ts";
 import { CASH_TYPES, trainingFilter, trainingRows } from "./training.ts";
-import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import type { Ledger } from "./ledger.ts";
 
 /**
@@ -162,14 +161,12 @@ function trainedModel(db: Db, exceptId?: string): SimilarModel {
 export function similarModelWithout(ledger: Ledger, txId: string): SimilarModel {
   const db = ledger.db;
   const trainsOn = q.get(db, `SELECT 1 ${trainingFilter("t.id = ?")}`, txId, ...CASH_TYPES);
-  return trainsOn && localAiOn(db, LOCAL_AI.similar) ? trainedModel(db, txId) : similarModel(ledger);
+  return trainsOn ? trainedModel(db, txId) : similarModel(ledger);
 }
 
 /** The model for this household, rebuilt only when approved rows (or accounts) have changed. */
 export function similarModel(ledger: Ledger): SimilarModel {
   const db = ledger.db;
-  // Switched off in Settings → AI: a model with no rows, which never guesses.
-  if (!localAiOn(db, LOCAL_AI.similar)) return new SimilarModel();
   const key = cacheKey(db);
   const hit = cache.get(db);
   if (hit && hit.key === key) return hit.model;

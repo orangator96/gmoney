@@ -350,13 +350,12 @@ describe("listLookalikes", () => {
     expect(L.listProposals({ status: "open" })[0].id).toBe(question.id);
   });
 
-  it("leaves hidden payees out, and is empty while look-alike questions are off", () => {
+  it("leaves hidden payees out, and and lists them again once shown", () => {
     add("Starbucks");
     add("Starbuck");
     hide("Starbuck");
     expect(names()).toEqual([]);
     hide("Starbuck", false);
-    run({ type: "setAiSetting", key: "lookalike_payees", value: "off" });
-    expect(names()).toEqual([]);
+    expect(names()).toHaveLength(1);
   });
 });

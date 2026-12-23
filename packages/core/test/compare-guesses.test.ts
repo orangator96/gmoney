@@ -107,9 +107,6 @@ describe("compareGuesses", () => {
     const vague = bank("MARKET COFFEE", -2000);
     expect(way(vague, "similar")).toMatchObject({ why: "not_sure", detail: { categoryId: expect.any(String), need: 0.8 } });
     expect(way(vague, "similar")!.detail!.confidence).toBeLessThan(0.8);
-
-    run({ type: "setAiSetting", key: "similar_guess", value: "off" });
-    expect(way(under, "similar")).toEqual({ way: "similar", used: false, categoryId: null, why: "off" });
   });
 
   it("marks nothing as used after the user picks, and keeps marking a used way that now answers differently", () => {

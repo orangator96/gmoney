@@ -11,8 +11,13 @@ let api: ReturnType<typeof createApi>["api"];
 let apiOther: ReturnType<typeof createApi>["api"];
 let users: Users;
 let store: ProviderStore;
-const lookup = async (h: string) => (h === "ollama" || h === "localhost" ? ["172.18.0.2"] : ["8.8.8.8"]);
+const lookup = async (h: string) => {
+  if (slowLookup) await slowLookup;
+  return h === "ollama" || h === "localhost" ? ["172.18.0.2"] : ["8.8.8.8"];
+};
 let chat: ((body: any) => object) | null = null;
+/** While set, a name lookup waits for it. */
+let slowLookup: Promise<void> | null = null;
 /** While set, model calls wait for it (to hold a built-in test mid-run). */
 let gate: Promise<void> | null = null;
 const fetchStub = async (url: string, init?: RequestInit) => {
@@ -36,6 +41,7 @@ beforeEach(() => {
   secrets = Secrets.ephemeral();
   chat = null;
   gate = null;
+  slowLookup = null;
   users = Users.memory();
   // ann and bo share the home household; cy is only in "other" (another household on the same server).
   for (const [id, hh] of [["ann", ["home"]], ["bo", ["home"]], ["cy", ["other"]]] as const) {
@@ -74,13 +80,16 @@ describe("AI routes", () => {
     expect((await send("GET", `/ai/providers/${id}/models`, undefined, "cy", apiOther)).status).toBe(404);
   });
 
-  it("switches the built-in guessers off and on, and takes only true or false", async () => {
-    expect((await json(await send("GET", "/ai"))).settings.similar_guess).toBeUndefined();
-    const off = await json(await send("PATCH", "/ai/settings", { similar_guess: false, lookalike_payees: false }));
-    expect(off.settings).toMatchObject({ similar_guess: "off", lookalike_payees: "off" });
-    const on = await json(await send("PATCH", "/ai/settings", { similar_guess: true }));
-    expect(on.settings).toMatchObject({ similar_guess: "on", lookalike_payees: "off" });
-    expect((await send("PATCH", "/ai/settings", { similar_guess: "nope" })).status).toBe(400);
+  it("doesn't wait for a slow name lookup to load the page, and stores the answer when it comes", async () => {
+    await send("POST", "/ai/providers", { name: "Ollama", adapter: "openai", baseUrl: "http://ollama:11434/v1" });
+    store["db"].prepare("UPDATE ai_providers SET location = 'cloud'").run();
+    let answer!: () => void;
+    slowLookup = new Promise((r) => (answer = r));
+    expect((await json(await send("GET", "/ai"))).providers[0].location).toBe("cloud");
+    answer();
+    await new Promise((r) => setTimeout(r, 10));
+    slowLookup = null;
+    expect(q.get(store["db"], "SELECT location FROM ai_providers")!.location).toBe("network");
   });
 
   it("cleans a pasted key and refuses one that can't go in a request header", async () => {

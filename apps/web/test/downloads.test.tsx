@@ -26,23 +26,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const ACCOUNTS = [
+  { id: "a1", name: "Checking", type: "checking", on_budget: 1, closed: 0 },
+  { id: "a2", name: "Savings", type: "savings", on_budget: 1, closed: 0 },
+  { id: "a3", name: "Brokerage", type: "investment", on_budget: 0, closed: 0 },
+];
+
 const open = async (role: "owner" | "view-only") => {
   render(
     <RoleContext.Provider value={role}>
-      <DownloadsSettings notify={notify} accounts={[{ id: "a1", name: "Checking" }]} />
+      <DownloadsSettings notify={notify} accounts={ACCOUNTS as any} closedAccounts={[]} />
     </RoleContext.Provider>,
   );
   await screen.findByRole("heading", { name: "Download Home" });
 };
 
 describe("the Download settings", () => {
-  it("downloads the picked account's CSV under the server's name", async () => {
-    await open("owner");
-    expect(screen.getByRole("button", { name: "Download gmoney file" })).toBeTruthy();
-    fireEvent.change(screen.getByRole("combobox", { name: "Accounts in the CSV" }), { target: { value: "a1" } });
+  const download = async () => {
     fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
     await waitFor(() => expect(saved).toEqual(["gmoney-Home-2026-03-10.csv"]));
-    expect(urls).toContain("/api/export/csv?account=a1");
+    return urls.find((u) => u.startsWith("/api/export/csv"));
+  };
+
+  it("downloads every account unless some are picked", async () => {
+    await open("owner");
+    expect(screen.getByRole("button", { name: "Download gmoney file" })).toBeTruthy();
+    expect(await download()).toBe("/api/export/csv");
+  });
+
+  it("downloads the CSV of the accounts picked, more than one at once", async () => {
+    await open("owner");
+    fireEvent.click(screen.getByRole("button", { name: "All accounts" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Brokerage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("button", { name: "2 accounts" })).toBeTruthy();
+    expect(await download()).toBe("/api/export/csv?account=a1&account=a2");
   });
 
   it("offers no gmoney file to someone who isn't an owner", async () => {
