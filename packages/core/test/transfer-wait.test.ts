@@ -185,6 +185,15 @@ describe("what the user says about a waiting row", () => {
       expect(cardPayment().transfer_state).toBe(state);
     });
 
+    it("gives way to a category chosen while the pair was suggested", () => {
+      said();
+      pairUp();
+      const t = cardPayment();
+      L.execute({ type: "categorize", id: t.id, version: t.version, categoryId: L.listCategories()[0].id });
+      L.execute({ type: "rejectSuggestion", suggestionId: L.reviewQueue().suggestions[0].id });
+      expect(cardPayment().transfer_state).toBe("declined");
+    });
+
     it("is kept when the import that suggested a pair is undone", () => {
       said();
       L.execute({ type: "undoBatch", batchId: pairUp().batchId });
