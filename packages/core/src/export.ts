@@ -4,6 +4,8 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { categoryPaths, listCategories } from "./categories.ts";
 import { copyDatabase, openDbRaw, q, type Db, type Row } from "./db.ts";
+import { migrate } from "./migrate.ts";
+import { MIGRATIONS } from "./migrations.ts";
 import { TRACKING, transactionWhere } from "./txquery.ts";
 import type { TransactionQuery } from "./types.ts";
 
@@ -73,17 +75,17 @@ export function* csvExport(db: Db, query: TransactionQuery = {}): Generator<stri
     for (const { t, splits } of page) {
       const line = (category: unknown, memo: unknown, cents: number) =>
         [
-          t.date,
+          textCell(t.date),
           textCell(t.account),
           textCell(t.payee),
           textCell(category),
           textCell(memo),
           dollars(cents),
-          t.pending ? "Pending" : (STATUS[t.cleared as string] ?? t.cleared),
+          t.pending ? "Pending" : (STATUS[t.cleared as string] ?? textCell(t.cleared)),
           t.approved ? "Yes" : "No",
           textCell(t.transfer_account),
           textCell(t.bank_description),
-          t.id,
+          textCell(t.id),
         ].join(",") + "\r\n";
       const path = (id: unknown) => (id && !t.tracking ? paths.get(id as string) : "");
       if (!splits.length) out += line(path(t.category_id), t.memo, t.amount as number);
@@ -197,9 +199,33 @@ export function isDatabaseFile(path: string): boolean {
 }
 
 /**
+ * Refuses a database that lacks a table or column its own recorded migrations make, spelled as gmoney spells them.
+ * SQLite would find `AI_PROVIDERS` when asked for `ai_providers`, and the server reads some tables from every household
+ * at once (ProviderStore.moveFromHouseholds), where one missing would stop it for all of them.
+ */
+function requireGmoneyTables(db: Db) {
+  const applied = new Set((db.prepare("SELECT version FROM schema_migrations").all() as Row[]).map((r) => r.version as number));
+  const reference = openDbRaw(":memory:");
+  try {
+    migrate(reference, MIGRATIONS.filter((m) => applied.has(m.version)), { env: {} });
+    const tables = (d: Db) => (d.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main'").all() as Row[]).map((r) => r.name as string);
+    const columns = (d: Db, table: string) => (d.prepare("SELECT lower(name) AS name FROM pragma_table_info(?)").all(table) as Row[]).map((r) => r.name as string);
+    const present = new Set(tables(db));
+    const newer = Math.max(0, ...applied) > MIGRATIONS[MIGRATIONS.length - 1]!.version;
+    for (const table of tables(reference)) {
+      const have = present.has(table) ? new Set(columns(db, table)) : undefined;
+      // A newer version may have dropped or rebuilt things; what is emptied below must still be there under its name.
+      if (!have || (!newer && columns(reference, table).some((c) => !have.has(c)))) throw new Error(`its ${table} table isn't gmoney's`);
+    }
+  } finally {
+    reference.close();
+  }
+}
+
+/**
  * A database from outside may be anything: damaged, not gmoney's, or made to do harm. Refuses it (throwing) unless it
- * holds only tables and indexes, passes SQLite's check and has gmoney's list of migrations; then strips it like a
- * download. Run before anything else reads the file.
+ * holds only tables and indexes, passes SQLite's check and has the tables its list of migrations makes; then strips it
+ * like a download. Run before anything else reads the file.
  */
 export function cleanOutsideDatabase(path: string): void {
   if (!isDatabaseFile(path)) throw new Error("not a database");
@@ -216,6 +242,7 @@ export function cleanOutsideDatabase(path: string): void {
     const check = db.prepare("PRAGMA quick_check").all() as Row[];
     if (check.length !== 1 || Object.values(check[0]!)[0] !== "ok") throw new Error("it is damaged");
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw new Error("not a gmoney database");
+    requireGmoneyTables(db);
     stripConnections(db);
   } finally {
     db.close();

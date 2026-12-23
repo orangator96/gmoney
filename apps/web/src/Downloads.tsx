@@ -19,8 +19,8 @@ export function DownloadsSettings({ notify, accounts }: { notify: Notify; accoun
   const [busy, setBusy] = useState<string>();
 
   useEffect(() => {
-    api.households().then((h) => setHousehold(h.households.find((x) => x.id === h.current)), () => {});
-  }, []);
+    api.households().then((h) => setHousehold(h.households.find((x) => x.id === h.current)), (e) => notify(e.message, "trouble"));
+  }, [notify]);
 
   const save = async (what: string, path: string) => {
     setBusy(what);

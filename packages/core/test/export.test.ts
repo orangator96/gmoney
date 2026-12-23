@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Households, Secrets, csvExport, jsonExport, openDbRaw, q, writeGmoneyFile, type Ledger, type TransactionQuery } from "../src/index.ts";
+import { gzipSync } from "node:zlib";
+import { Households, ProviderStore, Secrets, Users, csvExport, jsonExport, openDbRaw, q, writeGmoneyFile, type Ledger, type TransactionQuery } from "../src/index.ts";
 
 let root: string;
 let households: Households;
@@ -129,7 +130,7 @@ describe("the gmoney file", () => {
     const to = join(root, "out.gmoney");
     await writeGmoneyFile(ledger.db.location()!, to);
     const bytes = readFileSync(to);
-    for (const secret of [ACCESS, "s3cretpass", stored, "enc-model-key", "evil.example.com/key"]) expect(bytes.includes(secret)).toBe(false);
+    for (const secret of [ACCESS, "s3cretpass", stored, "enc-model-key", "evil.example.com"]) expect(bytes.includes(secret)).toBe(false);
     expect(readdirSync(root).filter((f) => f.startsWith("out."))).toEqual(["out.gmoney"]);
 
     const before = { accounts: ledger.listAccounts().map((a) => [a.name, a.balance]), events: ledger.latestSeq() };
@@ -153,7 +154,20 @@ describe("the gmoney file", () => {
     expect(q.all(db, "SELECT 1 FROM data_sources")).toEqual([]);
     expect(q.all(db, "SELECT 1 FROM ai_providers")).toEqual([]);
     expect(q.all(db, "SELECT enabled, provider_id, consent_provider_id FROM ai_features")).toEqual([{ enabled: 0, provider_id: null, consent_provider_id: null }]);
-    expect(readFileSync(db.location()!).includes("evil.example.com/key")).toBe(false);
+    expect(readFileSync(db.location()!).includes("evil.example.com")).toBe(false);
+  });
+
+  it("lets nothing from an opened file or bundle reach users.db", () => {
+    connect();
+    const staged = join(root, "data", "upload");
+    ledger.db.exec(`VACUUM INTO '${staged}'`);
+    const bundle = gzipSync(readFileSync(staged));
+    households.openFile(staged, "Raw");
+    households.openBundle(bundle, "Bundle");
+    // The household connect() wrote to is this test's own, not one from outside.
+    ledger.db.exec("UPDATE ai_features SET enabled = 0, provider_id = NULL; DELETE FROM ai_providers");
+    const users = Users.open(join(root, "data"), { env: {}, channel: "dev" });
+    expect(new ProviderStore(users.db).moveFromHouseholds(households, Secrets.fromEnvOrFile(join(root, "data", "secret.key")), "owner")).toBe(0);
   });
 
   it("refuses a file with a trigger, view or virtual table, a damaged one and one of another kind, leaving nothing", () => {
@@ -171,6 +185,10 @@ describe("the gmoney file", () => {
       ["view", crafted("CREATE VIEW v AS SELECT 1")],
       ["virtual table", crafted("CREATE VIRTUAL TABLE v USING fts5(x)")],
       ["disguised trigger", crafted("PRAGMA writable_schema = ON; INSERT INTO sqlite_master VALUES ('table', 'x', 'accounts', 0, 'CREATE/**/TRIGGER x AFTER UPDATE ON accounts BEGIN SELECT 1; END')")],
+      // SQLite reads these as ai_providers, so they would be skipped by a check of the name.
+      ["renamed table", crafted("PRAGMA foreign_keys = OFF; ALTER TABLE ai_providers RENAME TO tmp; ALTER TABLE tmp RENAME TO AI_PROVIDERS")],
+      ["missing table", crafted("PRAGMA foreign_keys = OFF; DROP TABLE ai_providers")],
+      ["missing column", crafted("ALTER TABLE accounts DROP COLUMN notes")],
       ["no gmoney tables", () => { const db = openDbRaw(staged); db.exec("CREATE TABLE x (y); PRAGMA journal_mode = DELETE"); db.close(); }],
       ["not a database", () => writeFileSync(staged, "hello, this is a letter")],
       ["damaged", () => {

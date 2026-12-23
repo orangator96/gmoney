@@ -182,8 +182,9 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   `JSON_VERSION`).
 - `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, AI features off, `VACUUM`). A new table
   or column that holds a credential, a link or a permission to share needs its rule there, as well as in backups' `sanitize`.
-- A file from outside is checked and stripped before `Households.openFile` lists it: tables and indexes only, judged by
-  each schema row's SQL, not its `type`.
+- A file from outside, or a debug bundle, is checked and stripped before `Households` lists it: tables and indexes only,
+  judged by each schema row's SQL, not its `type`; and every table its recorded migrations make, under its exact name,
+  because SQLite ignores a name's case and `moveFromHouseholds` reads all households at once.
 
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a

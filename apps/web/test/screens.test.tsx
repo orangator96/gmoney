@@ -924,3 +924,26 @@ describe("addresses", () => {
     complaints.length = 0; // React reports the crash this test caused
   });
 });
+
+describe("downloading a list", () => {
+  it("asks for the CSV of the query the list shows", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await screen.findByText("Corner Grocer");
+    const plain = globalThis.fetch;
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/export/") ? (asked.push(url), new Response("csv")) : plain(url, init)));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Download these transactions (CSV)" }));
+    expect(asked).toEqual(["/api/export/csv?show=review"]);
+  });
+
+  it("has no download button on a phone", async () => {
+    windowWidth(390);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await screen.findByText("Corner Grocer");
+    expect(screen.queryByRole("button", { name: "Download these transactions (CSV)" })).toBeNull();
+  });
+});

@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { openDb, openDbRaw } from "./db.ts";
-import { cleanOutsideDatabase } from "./export.ts";
+import { cleanOutsideDatabase, SQLITE_HEADER } from "./export.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -183,28 +183,44 @@ export class Households {
     } catch {
       throw new HouseholdError("That isn't a gmoney debug bundle (it isn't a .gz file).");
     }
-    if (bytes.subarray(0, 16).toString("latin1") !== "SQLite format 3\u0000") throw new HouseholdError("That isn't a gmoney debug bundle (no database inside).");
-    const h = this.add(name, { origin: "bundle", autoSync: false }, opts);
-    const path = join(this.dataDir, h.file);
+    if (bytes.subarray(0, 16).toString("latin1") !== SQLITE_HEADER) throw new HouseholdError("That isn't a gmoney debug bundle (no database inside).");
+    const broken = "That bundle's database couldn't be opened as a gmoney household.";
+    // Unpacked beside the other households, checked and stripped like a gmoney file (a crafted one could hold anything),
+    // and only then listed.
+    const staged = join(this.dataDir, `.opening-${randomUUID()}.db`);
+    try {
+      writeFileSync(staged, bytes, { mode: 0o600 });
+      this.checkOutside(staged, broken);
+      markDev(staged);
+      return this.adopt(staged, name, { origin: "bundle", autoSync: false }, opts, broken);
+    } finally {
+      for (const ext of ["", "-wal", "-shm"]) rmSync(staged + ext, { force: true });
+    }
+  }
+
+  /** Refuses a database from outside that isn't safely gmoney's, and strips what could connect or share. */
+  private checkOutside(path: string, refusal: string) {
+    try {
+      cleanOutsideDatabase(path);
+    } catch (e) {
+      console.warn("[households] refused a file:", (e as Error).message);
+      // A full disk isn't the file's fault.
+      if (/database or disk is full/i.test((e as Error).message)) throw new HouseholdError("There isn't enough disk space to open that file.");
+      throw new HouseholdError(refusal);
+    }
+  }
+
+  /** Lists a checked database as a new household and moves it into place. */
+  private adopt(path: string, name: string, extra: Partial<Household>, opts: NewHousehold, refusal: string): Household {
+    const h = this.add(name, extra, opts);
     this.undoing(h, opts, () => {
-      writeFileSync(path, bytes, { mode: 0o600 });
+      renameSync(path, join(this.dataDir, h.file));
       try {
-        const raw = openDbRaw(path);
-        try {
-          if (!raw.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw new Error("not a gmoney database");
-        } finally {
-          raw.close();
-        }
-        markDev(path);
-        // A bundle from a newer or different server may need a decision (shown on the decision screen); only a file
-        // that isn't a gmoney database at all is turned away.
+        // A file from a newer or different version may need a decision, shown on the decision screen.
         const r = this.open(h.id);
-        if ("ledger" in r) {
-          r.ledger.listAccounts();
-          r.ledger.db.exec("UPDATE ai_features SET enabled = 0; UPDATE ai_providers SET api_key_enc = NULL;");
-        }
+        if ("ledger" in r) r.ledger.listAccounts();
       } catch {
-        throw new HouseholdError("That bundle's database couldn't be opened as a gmoney household.");
+        throw new HouseholdError(refusal);
       }
     });
     return h;
@@ -216,27 +232,9 @@ export class Households {
    * Unlike a bundle it isn't dev data, and daily sync is on.
    */
   openFile(path: string, name: string, opts: NewHousehold = {}): Household {
-    const refused = () => new HouseholdError("That file couldn't be opened as a gmoney household.");
-    try {
-      cleanOutsideDatabase(path);
-    } catch (e) {
-      console.warn("[households] refused a file:", (e as Error).message);
-      // A full disk isn't the file's fault.
-      if (/database or disk is full/i.test((e as Error).message)) throw new HouseholdError("There isn't enough disk space to open that file.");
-      throw refused();
-    }
-    const h = this.add(name, { origin: "file" }, opts);
-    this.undoing(h, opts, () => {
-      renameSync(path, join(this.dataDir, h.file));
-      try {
-        // A file from a newer or different version may need a decision, shown on the decision screen.
-        const r = this.open(h.id);
-        if ("ledger" in r) r.ledger.listAccounts();
-      } catch {
-        throw refused();
-      }
-    });
-    return h;
+    const refused = "That file couldn't be opened as a gmoney household.";
+    this.checkOutside(path, refused);
+    return this.adopt(path, name, { origin: "file" }, opts, refused);
   }
 
   update(id: string, patch: { name?: string; autoSync?: boolean }, opts: Pick<NewHousehold, "among"> = {}): Household {
