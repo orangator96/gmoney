@@ -12,6 +12,7 @@ import { payeeDefaults, reguessWaiting } from "./categorize.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
+import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
@@ -317,7 +318,7 @@ export class Ledger {
 
   /** Open accounts; `closed` brings the closed ones too. */
   listAccounts({ closed = false }: { closed?: boolean } = {}) {
-    return q.all(
+    const accounts = q.all(
       this.db,
       `SELECT a.*,
         COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0), 0) AS balance,
@@ -327,9 +328,16 @@ export class Ledger {
         EXISTS (SELECT 1 FROM source_accounts s WHERE s.account_id = a.id) AS synced,
         (SELECT MAX(d.last_sync_at) FROM source_accounts s JOIN data_sources d ON d.id = s.data_source_id WHERE s.account_id = a.id) AS last_sync_at,
         EXISTS (SELECT 1 FROM source_accounts s JOIN data_sources d ON d.id = s.data_source_id WHERE s.account_id = a.id AND d.last_error IS NOT NULL) AS sync_failed,
-        EXISTS (SELECT 1 FROM import_profiles p WHERE p.account_id = a.id) AS has_files
+        EXISTS (SELECT 1 FROM import_profiles p WHERE p.account_id = a.id) AS has_files,
+        ${BANK_CHECK_COLUMNS}
        FROM accounts a ${closed ? "" : "WHERE a.closed = 0"} ORDER BY a.sort_order IS NULL, a.sort_order, a.name COLLATE NOCASE`,
     );
+    return accounts.map(({ matched_to_date, matched_total, matched_last, ...a }): Row => ({ ...a, bank_check: bankCheck({ ...a, matched_to_date, matched_total, matched_last }) }));
+  }
+
+  /** Whether an account agrees with its bank, and if not, why it may not (see reconcile.ts). Read only. */
+  reconcileReport(accountId: string) {
+    return reconcileReport(this.db, accountId);
   }
 
   /** Closed accounts, for Settings, where they can be reopened. */

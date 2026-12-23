@@ -259,10 +259,15 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     }
 
     case "reconcile": {
+      const total = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared != 'uncleared' AND date <= ?", cmd.accountId, cmd.throughDate)!.s;
+      if (total !== cmd.balance) throw new CommandError("The transactions changed since you looked. Check the balance again.", "changed");
       const rows = q.all(db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.throughDate);
       for (const r of rows) ledger.updateRow("transactions", r.id, { cleared: "reconciled" }, "transaction.reconciled");
       return { reconciled: rows.length };
     }
+
+    case "useBankAmount":
+      return useBankAmount(ledger, cmd);
 
     case "setImportCategories":
       return setImportCategories(ledger, cmd);
@@ -596,6 +601,60 @@ function checkCents(v: unknown, nonzero: boolean) {
 }
 
 /** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
+/**
+ * A row typed by hand and the bank's row are the same purchase with different amounts: keep the bank's row, give it what
+ * the user wrote where the user hasn't written on it, and retire the hand row. The bank's record and imported fields are
+ * left as they are.
+ */
+function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmount" }>) {
+  const db = ledger.db;
+  const read = (id: string, version: number) => {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0 AND is_starting_balance = 0", id);
+    if (!t) throw new CommandError("Transaction not found", "not_found");
+    if (t.version !== version) throw new ConflictError(ledger.getTransaction(id));
+    if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");
+    if (t.pending) throw new CommandError("Still pending at the bank; wait until it posts.");
+    return t;
+  };
+  const hand = read(cmd.handId, cmd.handVersion);
+  const bank = read(cmd.bankId, cmd.bankVersion);
+  requireHandEntered(db, hand);
+  if (bankRecordCount(db, bank.id) === 0) throw new CommandError("The other transaction didn't come from your bank.");
+  if (hand.account_id !== bank.account_id) throw new CommandError("Both transactions have to be in the same account.");
+  if (hand.transfer_peer_id) throw new CommandError("Unlink the transfer on the one you typed first.");
+
+  const own = !!bank.user_touched;
+  const patch: Row = { user_touched: 1 };
+  if (!own && hand.payee_id) patch.payee_id = hand.payee_id;
+  if (!bank.memo && hand.memo) patch.memo = hand.memo;
+  const splitsOf = (id: string) => q.all(db, "SELECT * FROM splits WHERE transaction_id = ?", id);
+  const parts = splitsOf(hand.id);
+  if (parts.length && !splitsOf(bank.id).length && (!own || !bank.category_id)) {
+    for (const s of parts) ledger.insertRow("splits", { id: ledger.id(), transaction_id: bank.id, category_id: s.category_id, amount: s.amount, memo: s.memo }, "split.added");
+    patch.category_id = null;
+    patch.category_source = "user";
+    // Parts that add up to the typed amount don't add up to the bank's: the user settles that.
+    if (parts.reduce((n, s) => n + s.amount, 0) !== bank.amount) {
+      patch.needs_review = "split_mismatch";
+      patch.approved = 0;
+    }
+  } else if (hand.category_id && (!own || !bank.category_id) && !splitsOf(bank.id).length) {
+    patch.category_id = hand.category_id;
+    patch.category_source = hand.category_source;
+  }
+  if (hand.approved && patch.needs_review !== "split_mismatch") patch.approved = 1;
+  for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", hand.id)) {
+    ledger.updateRow("imported_records", r.id, { transaction_id: bank.id, match_kind: "accepted" }, "record.relinked");
+  }
+  ledger.updateRow("transactions", bank.id, patch, "transaction.bank_updated");
+  releaseTransaction(ledger, hand.id);
+  ledger.updateRow("transactions", hand.id, { deleted: 1 }, "transaction.merged", { extra: { into: bank.id } });
+  settleProposals(ledger, hand.id, { how: "gone" });
+  recomputeStartingBalance(ledger, bank.account_id);
+  retireLinks(ledger, hand.id);
+  return ledger.getTransaction(bank.id);
+}
+
 function requireHandEntered(db: Db, t: Row) {
   if (!t.manual || bankRecordCount(db, t.id) > 0) throw new CommandError("This came from your bank, so the bank owns its date and amount.");
   if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");

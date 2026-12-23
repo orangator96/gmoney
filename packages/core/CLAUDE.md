@@ -48,6 +48,13 @@ interface change.
   reports by an undone batch, and `restoreBankBalances` puts the account's own figure back when a batch is undone.
   Deleting an account deletes its rows through `deleteRow`.
 
+**Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
+- `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; nothing else compares
+  `bank_balance` with a sum of its own.
+- The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
+- `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
+- A reconciled row counts as one a person kept when a bank or file import is undone.
+
 **Rows**
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
   `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.

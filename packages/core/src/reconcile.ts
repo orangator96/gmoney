@@ -1,0 +1,206 @@
+// Whether an account agrees with its bank, and if not, when it went off and what most likely did it
+// (docs/specs/2026-12-23-reconcile). Everything here only reads.
+import { bankBalances } from "./bank-balances.ts";
+import { q, type Db, type Row } from "./db.ts";
+import { bankRecordCount } from "./history-records.ts";
+import { dayDiff, shift } from "./match.ts";
+import { CommandError } from "./types.ts";
+
+export interface BankCheck {
+  agrees: boolean;
+  /** When it agrees: the last date of the rows whose total matched, which is what `reconcile` locks. */
+  through: string | null;
+  /** When it doesn't: posted total less the bank's balance. 0 means rows not yet marked cleared are in the bank's total. */
+  difference: number;
+}
+
+/** The columns `bankCheck` reads, for a query over `accounts a`. */
+export const BANK_CHECK_COLUMNS = `
+  COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0 AND t.pending = 0 AND t.cleared != 'uncleared' AND t.date <= a.bank_balance_date), 0) AS matched_to_date,
+  COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0 AND t.pending = 0 AND t.cleared != 'uncleared'), 0) AS matched_total,
+  (SELECT MAX(date) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0 AND t.pending = 0 AND t.cleared != 'uncleared') AS matched_last`;
+
+/**
+ * The one answer to "does this account agree with its bank", for every screen and tool. It agrees when the posted,
+ * cleared rows through the balance's date add up to the balance, or all of them do. Null when the bank can't vouch for
+ * the account: it gave no balance, or it is an investment, whose value moves with the market.
+ */
+export function bankCheck(a: Row): BankCheck | null {
+  const balance = a.bank_balance as number | null;
+  if (balance == null || a.type === "investment") return null;
+  const date = a.bank_balance_date as string | null;
+  if (date && a.matched_to_date === balance) return { agrees: true, through: date, difference: 0 };
+  if (a.matched_total === balance) return { agrees: true, through: (a.matched_last as string | null) ?? date, difference: 0 };
+  return { agrees: false, through: null, difference: (a.posted_balance as number) - balance };
+}
+
+export interface ReconcileRow {
+  id: string;
+  version: number;
+  date: string;
+  amount: number;
+  payee: string | null;
+  cleared: string;
+}
+
+export type ReconcileCause =
+  /** A row of exactly the difference that has a look-alike. */
+  | { kind: "twice"; rows: [ReconcileRow, ReconcileRow] }
+  /** A row typed by hand beside the bank's row of a close amount. */
+  | { kind: "typed"; hand: ReconcileRow; bank: ReconcileRow; swapped: boolean }
+  /** Pending rows add up to what the bank has and gmoney doesn't. */
+  | { kind: "pending"; rows: ReconcileRow[] }
+  /** A bank change waiting on a reconciled row, or a hidden or merged row. */
+  | { kind: "changed" | "removed"; rows: [ReconcileRow] }
+  /** A row of half the difference, or of all of it. */
+  | { kind: "sign" | "size"; rows: [ReconcileRow] }
+  /** Nothing explains it: a transaction of this amount is missing. */
+  | { kind: "missing"; amount: number };
+
+export interface ReconcileReport {
+  accountId: string;
+  balance: number;
+  balanceDate: string | null;
+  /** The posted total, pending left out. */
+  total: number;
+  check: BankCheck;
+  /** Posted rows not yet cleared: waiting for the bank. */
+  waiting: ReconcileRow[];
+  /** Hand-typed rows that look like one of the bank's, to merge (only when it agrees; otherwise they are causes). */
+  typed: { hand: ReconcileRow; bank: ReconcileRow; swapped: boolean }[];
+  /** Each day with a bank balance, oldest first, and whether gmoney matched it. */
+  days: { date: string; agrees: boolean }[];
+  /** The last day that matched, and the first of the unbroken run since that didn't. */
+  lastAgreed: string | null;
+  firstOff: string | null;
+  /** Rows dated where it went off. */
+  suspects: number;
+  causes: ReconcileCause[];
+}
+
+const DAYS_SHOWN = 60;
+const PER_KIND = 3;
+const DUPLICATE_DAYS = 3;
+const TYPED_DAYS = 5;
+
+type Full = ReconcileRow & { pending: boolean; deleted: boolean; manual: boolean; starting: boolean; createdAt: string; needsReview: string | null; conflict: string | null };
+
+const slim = ({ id, version, date, amount, payee, cleared }: Full): ReconcileRow => ({ id, version, date, amount, payee, cleared });
+
+export function reconcileReport(db: Db, accountId: string): ReconcileReport {
+  const a = q.get(
+    db,
+    `SELECT a.*, ${BANK_CHECK_COLUMNS},
+       COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0 AND t.pending = 0), 0) AS posted_balance
+     FROM accounts a WHERE a.id = ?`,
+    accountId,
+  );
+  if (!a) throw new CommandError("There's no account with that id.", "not_found");
+  const check = bankCheck(a);
+  if (!check) throw new CommandError("The bank hasn't given a balance to reconcile this account with.", "bad_query");
+
+  const all: Full[] = q
+    .all(db, `SELECT t.*, p.name AS payee FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id WHERE t.account_id = ? ORDER BY t.date DESC, t.created_at DESC`, accountId)
+    .map((t) => ({
+      id: t.id as string, version: t.version as number, date: t.date as string, amount: t.amount as number, payee: t.payee as string | null,
+      cleared: t.cleared as string, pending: !!t.pending, deleted: !!t.deleted, manual: !!t.manual, starting: !!t.is_starting_balance,
+      createdAt: t.created_at as string, needsReview: t.needs_review as string | null, conflict: t.bank_conflict as string | null,
+    }));
+  const live = all.filter((t) => !t.deleted);
+  const posted = live.filter((t) => !t.pending);
+  const rows = live.filter((t) => !t.starting);
+
+  // When it went off. A bank's balance is often struck before the day's last rows, so a day matches through itself or
+  // the day before, with or without rows that only appeared after the balance was reported.
+  const balances = bankBalances(db, accountId);
+  const matches = (date: string, balance: number, observedAt: string) =>
+    [date, shift(date, -1)].some((through) => {
+      const upTo = posted.filter((t) => t.date <= through);
+      return [upTo, upTo.filter((t) => t.starting || t.createdAt <= observedAt)].some((set) =>
+        [set, set.filter((t) => t.cleared !== "uncleared")].some((s) => s.reduce((n, t) => n + t.amount, 0) === balance),
+      );
+    });
+  const days = balances.map((b) => ({ date: b.date, agrees: matches(b.date, b.balance, b.observedAt) }));
+  let last = days.length - 1;
+  while (last >= 0 && !days[last]!.agrees) last--;
+  const lastAgreed = last >= 0 ? days[last]!.date : null;
+  const firstOff = check.agrees ? null : (days[last + 1]?.date ?? null);
+  const inWindow = (t: Full) => (lastAgreed === null ? t.cleared !== "reconciled" : t.date >= lastAgreed && (firstOff === null || t.date <= firstOff));
+  const suspectsFirst = (list: Full[]) => [...list].sort((x, y) => Number(inWindow(y)) - Number(inWindow(x)));
+
+  const banked = new Map<string, boolean>();
+  const fromBank = (t: Full) => banked.get(t.id) ?? (banked.set(t.id, bankRecordCount(db, t.id) > 0), banked.get(t.id)!);
+  const hand = suspectsFirst(rows.filter((t) => t.manual && !t.pending && t.cleared !== "reconciled" && !fromBank(t)));
+  const used = new Set<string>();
+  const typedPairs: { hand: Full; bank: Full; swapped: boolean }[] = [];
+  for (const h of hand) {
+    const near = rows
+      .filter((t) => !t.pending && t.cleared !== "reconciled" && !used.has(t.id) && t.amount !== h.amount && Math.sign(t.amount) === Math.sign(h.amount))
+      .filter((t) => Math.abs(dayDiff(t.date, h.date)) <= TYPED_DAYS && fromBank(t))
+      .map((t) => ({ t, gap: Math.abs(t.amount - h.amount), swapped: swappedDigits(h.amount, t.amount) }))
+      .filter((c) => c.swapped || c.gap <= Math.abs(c.t.amount) / 10)
+      .sort((x, y) => Number(y.swapped) - Number(x.swapped) || x.gap - y.gap)[0];
+    if (!near) continue;
+    used.add(near.t.id);
+    typedPairs.push({ hand: h, bank: near.t, swapped: near.swapped });
+  }
+
+  const causes: ReconcileCause[] = [];
+  const x = check.difference;
+  if (!check.agrees && x !== 0) {
+    const named = new Set<string>();
+    const add = (list: { ids: string[]; cause: ReconcileCause }[]) => {
+      let n = 0;
+      for (const { ids, cause } of list) {
+        if (n >= PER_KIND || ids.some((id) => named.has(id))) continue;
+        ids.forEach((id) => named.add(id));
+        causes.push(cause);
+        n++;
+      }
+    };
+    const exact = suspectsFirst(posted.filter((t) => !t.starting && t.amount === x));
+    add(
+      exact.flatMap((r) => {
+        const other = rows.find((o) => o.id !== r.id && !o.pending && o.amount === r.amount && Math.abs(dayDiff(o.date, r.date)) <= DUPLICATE_DAYS);
+        return other ? [{ ids: [r.id, other.id], cause: { kind: "twice" as const, rows: [slim(r), slim(other)] as [ReconcileRow, ReconcileRow] } }] : [];
+      }),
+    );
+    add(typedPairs.filter((p) => p.hand.amount === x).map((p) => ({ ids: [p.hand.id, p.bank.id], cause: { kind: "typed" as const, hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped } })));
+    const pending = rows.filter((t) => t.pending);
+    if (pending.length && pending.reduce((n, t) => n + t.amount, 0) === -x) causes.push({ kind: "pending", rows: pending.map(slim) });
+    add(
+      rows
+        .filter((t) => t.needsReview === "reconciled_changed" && t.conflict && ((JSON.parse(t.conflict) as { amount?: number }).amount ?? t.amount) - t.amount === -x)
+        .map((t) => ({ ids: [t.id], cause: { kind: "changed" as const, rows: [slim(t)] as [ReconcileRow] } })),
+    );
+    add(
+      all
+        .filter((t) => t.deleted && !t.starting && t.amount === -x && (lastAgreed === null || inWindow(t)))
+        .map((t) => ({ ids: [t.id], cause: { kind: "removed" as const, rows: [slim(t)] as [ReconcileRow] } })),
+    );
+    if (x % 2 === 0) add(suspectsFirst(posted.filter((t) => !t.starting && t.amount === x / 2)).map((t) => ({ ids: [t.id], cause: { kind: "sign" as const, rows: [slim(t)] as [ReconcileRow] } })));
+    add(exact.map((t) => ({ ids: [t.id], cause: { kind: "size" as const, rows: [slim(t)] as [ReconcileRow] } })));
+    if (!causes.length) causes.push({ kind: "missing", amount: -x });
+  }
+
+  return {
+    accountId,
+    balance: a.bank_balance as number,
+    balanceDate: a.bank_balance_date as string | null,
+    total: a.posted_balance as number,
+    check,
+    waiting: posted.filter((t) => !t.starting && t.cleared === "uncleared").map(slim),
+    typed: check.agrees ? typedPairs.map((p) => ({ hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped })) : [],
+    days: days.slice(-DAYS_SHOWN),
+    lastAgreed,
+    firstOff,
+    suspects: check.agrees ? 0 : rows.filter(inWindow).length,
+    causes,
+  };
+}
+
+/** Two amounts that differ the way two swapped digits do: the same digits, and a difference that divides by 9. */
+function swappedDigits(a: number, b: number): boolean {
+  const digits = (n: number) => [...String(Math.abs(n))].sort().join("");
+  return (a - b) % 9 === 0 && digits(a) === digits(b);
+}

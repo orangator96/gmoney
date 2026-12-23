@@ -71,7 +71,10 @@ export type Command =
   | { type: "notTransfer"; id: string; version: number }
   | { type: "unmatch"; recordId: string }
   | { type: "resolveConflict"; id: string; version: number; acceptBank: boolean }
-  | { type: "reconcile"; accountId: string; throughDate: string }
+  // Locks the cleared, posted rows through a date. `balance` is what they added up to when the user was shown them.
+  | { type: "reconcile"; accountId: string; throughDate: string; balance: number }
+  // Folds a row typed by hand into the bank's row for the same purchase: the bank's amount and date, the user's notes.
+  | { type: "useBankAmount"; handId: string; handVersion: number; bankId: string; bankVersion: number }
   /**
    * What a source's own categories do (import-categories.ts): `map` turns them into guesses waiting in To review, `ignore`
    * leaves them unused. Creating a setting needs `label` and `mode`; changing one needs its `version`. `map` items are
