@@ -479,8 +479,10 @@ sign-ins stay as they are, and no other household changes. gmoney makes a backup
 removed or turns an AI feature back on. Bank rows from the time in between come back at the next sync, to review again;
 files imported since need importing again. Today's AI switches and how long AI text is kept stay as they are now.
 
-While any household's data file is damaged or missing, scheduled backups fail and nobody can restore from the app, since a
-restore makes a backup first. Recover that one household by hand, below.
+A household whose data file is damaged or missing is left out of new backups, and Settings and Today say so. The others are
+backed up and restored as usual, and cleanup never deletes the last backup that still holds that household. The app can't
+open a household in that state yet, so restore it from the newest backup that has it, as under
+[Recover one household by hand](#recover-one-household-by-hand).
 
 ### Keep backups on another disk
 
@@ -497,13 +499,13 @@ loses both. In the stack, mount a folder on another disk and point gmoney at it.
 
 ### Recover one household by hand
 
-Use this when the app can't restore it. `households.json` in the data folder shows each household's file: `ledger.db` for the
-first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. For the first
-household:
+Use this if the app can't restore it. `households.json` in the data folder shows each household's file: `ledger.db` for the
+first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. The commands
+below first move the old file and its `-wal` and `-shm` aside, with `.old` and the time added, so nothing is lost. For the first household:
 
 ```bash
 docker stop gmoney
-docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'rm -f /data/ledger.db-wal /data/ledger.db-shm && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
+docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'for f in /data/ledger.db /data/ledger.db-wal /data/ledger.db-shm; do [ ! -e $f ] || mv $f $f.old-$(date +%s); done && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
 docker start gmoney
 ```
 

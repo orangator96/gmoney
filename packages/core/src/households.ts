@@ -2,10 +2,10 @@
 // The first install's ledger.db is the first household, so nothing moves on upgrade.
 // No login yet, so anyone who can reach the app can switch households; roles come with login.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { openDb, openDbRaw } from "./db.ts";
+import { openDb, openDbRaw, openDbReadOnly } from "./db.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -52,7 +52,7 @@ export class Households {
       : [{ id: "home", name: "Home", file: "ledger.db", autoSync: true, createdAt: new Date().toISOString() }];
     if (!existsSync(this.registry)) {
       // A listed household always has a file, so a missing one later means it was lost, never that it's new.
-      touch(join(dataDir, this.list_[0]!.file));
+      makeDatabase(join(dataDir, this.list_[0]!.file));
       this.save();
     }
   }
@@ -85,12 +85,32 @@ export class Households {
 
   /**
    * Takes a household offline while its file is replaced: its ledger is closed, and until the returned function is called
-   * every attempt to open it fails with "restoring".
+   * every attempt to open it fails with "restoring". With `untouched`, closing doesn't write the -wal into the file: it
+   * may be damaged, and has to be kept as it is.
    */
-  hold(id: string): () => void {
+  hold(id: string, opts: { untouched?: boolean } = {}): () => void {
     this.get(id);
     this.requireNotHeld(id);
-    this.open_.get(id)?.db.close();
+    const open = this.open_.get(id);
+    if (open) {
+      // While a read-only connection has the database too, the ledger's isn't the last, so closing it checkpoints
+      // nothing; and a read-only one never does.
+      const path = join(this.dataDir, this.get(id).file);
+      let other: ReturnType<typeof openDbReadOnly> | undefined;
+      try {
+        if (opts.untouched && existsSync(path) && statSync(path).size > 0) {
+          other = openDbReadOnly(path);
+          other.prepare("SELECT 1 FROM sqlite_master").get();
+        }
+      } catch {
+        /* damaged: it holds its place all the same */
+      }
+      try {
+        open.db.close();
+      } finally {
+        other?.close();
+      }
+    }
     this.open_.delete(id);
     this.held_.add(id);
     return () => void this.held_.delete(id);
@@ -107,7 +127,8 @@ export class Households {
   /** The path of a household's file, which must be there: opening a missing one would start an empty ledger in its place. */
   private fileOf(id: string): string {
     const path = join(this.dataDir, this.get(id).file);
-    if (!existsSync(path)) throw new HouseholdError("This household's data file is missing. Restore it from a backup.", "missing");
+    // An empty file is as good as none: opening it would pass for a new household and hide what was lost.
+    if (!existsSync(path) || statSync(path).size === 0) throw new HouseholdError("This household's data file is missing. Restore it from a backup.", "missing");
     return path;
   }
 
@@ -149,7 +170,7 @@ export class Households {
   create(name: string, opts: NewHousehold = {}): Household {
     const h = this.add(name, {}, opts);
     this.undoing(h, opts, () => {
-      touch(join(this.dataDir, h.file));
+      makeDatabase(join(this.dataDir, h.file));
       this.ledger(h.id);
     });
     return h;
@@ -296,10 +317,12 @@ export class Households {
   }
 }
 
-/** An empty file is an empty database, which the first open migrates. */
-function touch(path: string) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, "", { flag: "a" });
+/**
+ * A household's file has something in it from the start (a database with no tables yet), so that an empty file always
+ * means something went wrong. A file that already has data is left alone.
+ */
+function makeDatabase(path: string) {
+  if (!existsSync(path) || statSync(path).size === 0) openDbRaw(path).close();
 }
 
 /** Clones and bundles are disposable copies: mark them dev data so a dev build migrates them without asking. */
