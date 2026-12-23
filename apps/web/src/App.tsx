@@ -290,7 +290,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
         const r = await api.command(cmd, newActionId());
         await reload();
         const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
-        if (r.undoable) recordAction({ actionId: r.actionId, label: text ?? labelFor(cmd) });
+        // A rename's toast says what followed, which reads wrong after "Undid:".
+        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)) });
         if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
         return r.result;
       } catch (e) {
