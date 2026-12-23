@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { accountLabel } from "./accountLabel.ts";
 import { api, money, num, type Account, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
 import type { Batch, Run } from "./transactions/index.ts";
@@ -37,7 +38,7 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
     <Modal label={`Reconcile ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
         <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
-          <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">Reconcile · {p.account.name}</div>
+          <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">Reconcile · {accountLabel(p.account).name}</div>
           <Button variant="ghost" size="inline" onClick={p.onClose}>
             Close
           </Button>
@@ -168,6 +169,15 @@ function Off({ r, run, batch, open, busy, act }: Body) {
             ))}
             <Checked causes={r.causes} />
           </section>
+          {r.waiting.length > 0 && (
+            <section className="tw:flex tw:flex-col tw:gap-2">
+              <Heading>Waiting for the bank</Heading>
+              <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Counted in gmoney's total, not in the bank's yet.</p>
+              {r.waiting.map((t) => (
+                <Line key={t.id} t={t} open={open} />
+              ))}
+            </section>
+          )}
         </>
       )}
     </>
