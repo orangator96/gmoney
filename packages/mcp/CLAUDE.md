@@ -17,7 +17,7 @@ review. Tests: `pnpm test packages/mcp`.
   the web app; it can't tell that steps went stale.
 - `in_and_out` is the report itself (`moneyReport`, projected line by line). For gmoney's own features its result also
   carries `forUser` (`ReportTileRef`: the settings, the days they meant, bars or over time) for the app's tile; an outside
-  client gets numbers only (and a report about Ready to Assign has no tile, since a category's tile draws money out), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
+  client gets numbers only (and a report about Ready to Assign, or a group holding it, has no tile, since a category's tile draws money out), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
   means. An account id the report doesn't know is refused here, since the report itself would fall back to on budget.
 - `spending_summary` and `in_and_out` use the reports' rule (`packages/core/CLAUDE.md`, "Money in and out"): money out is net
   of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true.

@@ -105,25 +105,29 @@ const serverDay = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+type Category = ReturnType<ReadLedger["listCategories"]>[number];
+
+/** The ids of a category and those under it, from the tree: a money-in line names no parent. */
+function categoryAndUnder(tree: Category[], id: string): Set<string> {
+  const ids = new Set([id]);
+  for (const c of tree) if (c.parent_id && ids.has(c.parent_id)) ids.add(c.id);
+  return ids;
+}
+
 /**
  * Category lines with their full path, so a parent's total (which includes its children's) reads as one. In a report
  * about one category, the lines above it hold only its money, so they are left to the path.
  */
-function reportLines(lines: ReportLine[], categoryId: string | null) {
-  const byId = new Map(lines.map((l) => [l.id, l]));
-  const path = (l: ReportLine): string => {
-    const parent = l.parentId ? byId.get(l.parentId) : undefined;
-    return parent ? `${path(parent)} > ${l.name}` : l.name;
-  };
-  const within = (l: ReportLine | undefined): boolean => !!l && (l.id === categoryId || within(byId.get(l.parentId)));
-  return lines.filter((l) => !categoryId || within(l)).map((l) => ({ id: l.id, category: maskNumbers(path(l)), total: l.total, totalText: money(l.total) }));
+function reportLines(lines: ReportLine[], paths: Map<string, string>, only: Set<string> | null) {
+  return lines.filter((l) => !only || only.has(l.id!)).map((l) => ({ id: l.id, category: maskNumbers(paths.get(l.id!) ?? l.name), total: l.total, totalText: money(l.total) }));
 }
 
 const both = <K extends string>(key: K, cents: number) => ({ [key]: cents, [`${key}Text`]: money(cents) }) as Record<K | `${K}Text`, number | string>;
 
-function projectReport(r: MoneyReport, withPeriods: boolean) {
+function projectReport(r: MoneyReport, withPeriods: boolean, tree: Category[], only: Set<string> | null) {
+  const paths = new Map(tree.map((c) => [c.id, c.path.join(" > ")]));
   const side = (s: MoneyReport["out"]) => ({
-    categories: reportLines(s.categories, r.categoryId),
+    categories: reportLines(s.categories, paths, only),
     ...(s.uncategorized ? { uncategorized: both("total", s.uncategorized.total) } : {}),
     ...(s.tracking.length ? { trackingAccounts: s.tracking.map((l) => ({ account: maskNumbers(l.name), ...both("total", l.total) })) } : {}),
   });
@@ -276,9 +280,11 @@ const READ_TOOLS: readonly ToolDef[] = [
       // The report falls back to the accounts on budget for ids it doesn't know, which would answer another question.
       if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
       const tile: ReportTileRef = { report: "in-and-out", settings, days: { from: report.from, to: report.to }, visual: by && by !== "auto" ? "over-time" : "bars" };
-      // A category's tile draws money out, so Ready to Assign (money in) would read $0 beside the right answer: no tile.
-      const moneyIn = !!categoryId && ctx.ledger.listCategories().some((c) => c.id === categoryId && c.role === READY_TO_ASSIGN);
-      return { ...projectReport(report, !!by), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
+      const tree = ctx.ledger.listCategories();
+      const only = categoryId ? categoryAndUnder(tree, categoryId) : null;
+      // A category's tile draws money out, so one holding Ready to Assign (money in) would read wrong: no tile.
+      const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.role === READY_TO_ASSIGN);
+      return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
     },
   }),
   tool({

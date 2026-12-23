@@ -87,7 +87,7 @@ describe("in_and_out", () => {
   const cats = () => L.listCategories().filter((c) => c.role == null);
 
   it("gives the report's numbers by category and period, and the tile only to gmoney", () => {
-    const [food] = cats();
+    const food = L.listCategories().find((c) => c.name === "Groceries");
     const id = add(acct, "2026-11-03", -2500, "Grocer");
     L.execute({ type: "split", id, version: 1, splits: [{ categoryId: food!.id, amount: -2000 }, { categoryId: null, amount: -500 }] } as any);
     add(acct, "2026-12-02", -700, "Cafe");
@@ -131,6 +131,19 @@ describe("in_and_out", () => {
     L.execute({ type: "categorize", id, version: 1, categoryId: income.id } as any);
     const r = ok("in_and_out", { categoryId: income.id }, feature);
     expect(r.totals).toMatchObject({ in: 500000, out: 0 });
+    expect(r).not.toHaveProperty("forUser");
+  });
+
+  it("keeps what is under a group, on both sides, with no tile when the group holds Ready to Assign", () => {
+    const income = L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    const group = (L.execute({ type: "createCategory", name: "Money" } as any).result as any).id as string;
+    L.execute({ type: "moveCategory", id: income.id, version: income.version, parentId: group } as any);
+    add(acct, "2026-12-02", 500000, "Employer");
+    const id = (L.pageTransactions({ search: "Employer" } as any, {}).rows[0] as any).id;
+    L.execute({ type: "categorize", id, version: 1, categoryId: income.id } as any);
+    const r = ok("in_and_out", { categoryId: group }, feature);
+    expect(r.totals.in).toBe(500000);
+    expect(r.moneyIn.categories).toEqual([{ id: income.id, category: `Money > ${income.name}`, total: 500000, totalText: "$5,000.00" }]);
     expect(r).not.toHaveProperty("forUser");
   });
 
