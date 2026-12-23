@@ -35,7 +35,7 @@ No migration in either phase.
     household. Whoever runs this server can still read its files and backups." Settings, People: "You can add and remove people. Their own households aren't shown to you, but backups include them."
     The invite dialog's "Private to them. You won't see it in gmoney." (`InviteDialog.tsx`) becomes "Private to them, apart from backups." The README's "Adding people" names backup downloads beside files on disk and the reset link.
   - `docs/DESIGN.md` ("Why it's built this way"): the reset link's row stops saying it's the one way in, and backups get their own row. The households spec's exact lines change with it.
-- No response names a household the reader isn't in: the list and the errors speak of backups, never households.
+- No response names a household the reader isn't in: errors speak of backups, never households, and the list names a left-out household only to its own people (the server owner gets a count for the rest).
 - Every route here needs a session (`sessionOnly`), except CSV and JSON, which a read token may also fetch for a household it reaches. Downloading a whole
   backup is refused with 403 `insecure` over plain HTTP at a public address, like recovery codes (`insecureRefused`).
 
@@ -65,6 +65,10 @@ download dialog then adds "You'll also need your GMONEY_SECRET_KEY."
   people in the household. A failure with `users.db`, or anything else (a full disk), still fails the whole backup, and a half-written
   file is never listed. The broken file is never deleted or overwritten: restoring over a damaged one first keeps it as
   `<file>.damaged-<backup id>`. Cleanup of old backups never removes the last one holding a household that is still listed.
+  An empty (0 byte) file counts as damaged, so `Households` gives every new household's file a database header at once and refuses an empty one.
+  The original is only ever read through a read-only connection, so a damaged file and its `-wal` stay byte for byte as they were.
+  `households.json` in the archive lists every household, the left-out ones too.
+  Not done yet: the app can't load its screens for a household whose file is damaged or missing, so that one is restored by hand.
 - Work in a temporary folder inside the backup folder, then rename into place. Files are mode 0600, the folder 0700. Leftovers are removed at start.
 - Before starting, require free space of twice the databases' size (`statfs`).
 - The database file must already exist: `openDbRaw` would make an empty one at a missing path. A household removed while the backup runs is left out.
@@ -109,7 +113,7 @@ clearing its undo stack and reloading. A tab that missed it: `subscribe` reconne
 
 | Route | Who | Answer |
 | --- | --- | --- |
-| `GET /backups` | household owner or server owner | `{ backups: [{ id, at, kind, canRestore, downloadedAt, deleted, bytes? }], server?: { every, keep, sameDisk, keyFile, running, lastError } }`; `bytes` and `server` only for the server owner. For others, only backups that hold the open household |
+| `GET /backups` | household owner or server owner | `{ backups: [{ id, at, kind, canRestore, downloadedAt, deleted, bytes?, missing?: { names, others } }], server?: { every, keep, sameDisk, keyFile, running, lastError, incomplete } }`; `bytes` and `server` only for the server owner. For others, only backups that hold the open household or left it out |
 | `POST /backups` | server owner | the new backup, when done |
 | `PATCH /backups/settings` | server owner | `{ every: "day" \| "week" \| "off", keep }`, checked against the allowed values |
 | `GET /backups/:id/download` | server owner | the file, streamed |

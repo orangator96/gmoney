@@ -374,7 +374,7 @@ describe("restoring a household", () => {
     const bytes = readFileSync(path);
     bytes.fill(0x5a, 4096, 4096 * 6);
     writeFileSync(path, bytes);
-    const asides = () => readdirSync(join(data, "households")).filter((f) => f.includes(".damaged-"));
+    const asides = () => readdirSync(join(data, "households")).filter((f) => f.includes(".damaged-") && !f.endsWith("-wal"));
     const failing = make({ onSwapStep: (s) => { if (s === "renamed") throw new Error("boom"); } });
     now = new Date(now.getTime() + 60_000);
     await expect(failing.restore(made.id, other.id)).rejects.toThrow(/as it was/);
@@ -385,6 +385,56 @@ describe("restoring a household", () => {
     backups.cleanup();
     expect(asides().length).toBeGreaterThan(0);
     for (const f of asides()) expect(readFileSync(join(data, "households", f))).toEqual(bytes);
+  });
+
+  const HARM: Record<string, (bytes: Buffer) => Buffer> = {
+    "an overwritten header": (b) => b.fill(0x5a, 0, 100),
+    "zeros": (b) => b.fill(0),
+    "half of it cut off": (b) => b.subarray(0, b.length / 2),
+    "all but one page cut off": (b) => b.subarray(0, 4096),
+    "nothing in it": () => Buffer.alloc(0),
+    "text in its place": () => Buffer.from("not a database\n"),
+    "an unknown file format": (b) => b.fill(0xff, 44, 48),
+  };
+  it.each(Object.keys(HARM))("leaves out, leaves alone and restores a household file with %s", async (how) => {
+    const other = households.create("Cabin");
+    addAccount(households.ledger(other.id), "Jar");
+    const backups = make();
+    const made = await backups.make();
+    households.hold(other.id)();
+    const path = join(data, other.file);
+    const bytes = HARM[how]!(readFileSync(path));
+    writeFileSync(path, bytes);
+    // A -wal left by a process that stopped: it must survive too.
+    const wal = Buffer.alloc(64, 7);
+    writeFileSync(`${path}-wal`, wal);
+    now = new Date(now.getTime() + 60_000);
+    expect((await backups.make()).missing).toEqual([other.id]);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(readFileSync(`${path}-wal`)).toEqual(wal);
+
+    const failing = make({ onSwapStep: (s) => { if (s === "renamed") throw new Error("boom"); } });
+    now = new Date(now.getTime() + 60_000);
+    await expect(failing.restore(made.id, other.id)).rejects.toThrow(/as it was/);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(readFileSync(`${path}-wal`)).toEqual(wal);
+
+    now = new Date(now.getTime() + 60_000);
+    await backups.restore(made.id, other.id);
+    expect(names(households.ledger(other.id))).toEqual(["Jar"]);
+    const kept = readdirSync(join(data, "households")).filter((f) => f.includes(".damaged-") && !f.endsWith("-wal"));
+    expect(kept.length).toBeGreaterThan(0);
+    for (const f of kept) {
+      expect(readFileSync(join(data, "households", f))).toEqual(bytes);
+      expect(readFileSync(join(data, "households", `${f}-wal`))).toEqual(wal);
+    }
+  });
+
+  it("doesn't open an emptied household file as a new one", () => {
+    const other = households.create("Cabin");
+    households.hold(other.id)();
+    writeFileSync(join(data, other.file), "");
+    expect(() => households.ledger(other.id)).toThrow(/missing/);
   });
 
   it("changes nothing when the backup is from a newer version", async () => {

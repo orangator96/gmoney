@@ -456,8 +456,9 @@ removed or turns an AI feature back on. Bank rows from the time in between come 
 files imported since need importing again. Today's AI switches and how long AI text is kept stay as they are now.
 
 A household whose data file is damaged or missing is left out of new backups, and Settings and Today say so. The others are
-backed up and restored as usual. Cleanup never deletes the last backup that still holds that household, so its owner can
-restore it from there. A damaged file is kept beside the restored one, with `.damaged-` in its name.
+backed up and restored as usual, and cleanup never deletes the last backup that still holds that household. The app can't
+open a household in that state yet, so restore it by hand: stop gmoney, move the damaged file and any `-wal` and `-shm`
+files beside it out of the way, and copy the household's file from that backup to the same place.
 
 ### Keep backups on another disk
 

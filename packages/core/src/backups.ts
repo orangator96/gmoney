@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import * as tar from "tar-stream";
 import { BUILD } from "./build.ts";
-import { copyDatabase, openDb, openDbRaw, q, type Db, type Row } from "./db.ts";
+import { copyDatabase, openDb, openDbRaw, openDbReadOnly, q, type Db, type Row } from "./db.ts";
 import type { Households, Household } from "./households.ts";
 import { checkMigrations, migrate, MigrationGuardError } from "./migrate.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -348,7 +348,8 @@ export class Backups {
       for (const h of listed) {
         const from = join(data, h.file);
         const gone = () => !this.households.list().some((x) => x.id === h.id);
-        if (!existsSync(from)) {
+        // An emptied file is a valid empty database to SQLite, and no household's file is empty.
+        if (!hasData(from)) {
           if (!gone()) missing.push(h.id); // else removed while this ran
           continue;
         }
@@ -358,13 +359,14 @@ export class Backups {
           households.push({ ...h, size: statSync(e.path).size });
         } catch (e) {
           // A damaged household mustn't stop everyone else's backup. Anything else (a full disk) fails the whole one.
-          if (!damaged(e)) throw e;
+          if (!damaged(from)) throw e;
           console.error(`[backups] left a household out, its database is damaged (${h.id}):`, e);
           if (!gone()) missing.push(h.id);
         }
       }
+      // Left-out households stay in the list, so a server started from this backup says their data is missing.
       const registry = join(work, "households.json");
-      writeFileSync(registry, JSON.stringify(households.map(({ size: _size, ...h }) => h), null, 2) + "\n", { mode: 0o600 });
+      writeFileSync(registry, JSON.stringify(listed.filter((h) => this.households.list().some((x) => x.id === h.id)), null, 2) + "\n", { mode: 0o600 });
       entries.push({ name: "households.json", path: registry });
       const key = this.keyPath();
       if (key) entries.push({ name: "secret.key", path: key });
@@ -534,9 +536,10 @@ function sanitize(db: Db, current: string) {
   let features = new Map<string, Row>();
   let sources = new Map<string, Row>();
   let settings: Row[] | undefined;
-  if (existsSync(current)) {
-    const now = openDbRaw(current);
+  if (hasData(current)) {
+    let now: Db | undefined;
     try {
+      now = openDbReadOnly(current);
       features = new Map(q.all(now, "SELECT * FROM ai_features").map((f) => [f.feature as string, f]));
       sources = new Map(q.all(now, "SELECT * FROM data_sources").map((s) => [s.id as string, s]));
       settings = q.all(now, "SELECT key, value FROM ai_settings");
@@ -544,7 +547,7 @@ function sanitize(db: Db, current: string) {
       // A database too old to have these tables, or unreadable: nothing in it counts, so everything goes off.
       console.warn("[backups] couldn't read the household as it is now, so its AI features and bank links are dropped:", (e as Error).message);
     } finally {
-      now.close();
+      now?.close();
     }
   }
   db.exec("BEGIN");
@@ -610,9 +613,29 @@ function quickCheck(path: string) {
   }
 }
 
-/** Whether a copy failed because the database itself is bad, not the disk or the folder. */
-function damaged(e: unknown) {
-  return /failed its check|malformed|not a database/i.test((e as Error).message);
+/** Whether a file is there with something in it. */
+function hasData(path: string) {
+  return existsSync(path) && statSync(path).size > 0;
+}
+
+/** SQLite result codes that say the database can't be read as one: ERROR, CORRUPT, CANTOPEN, NOTADB. */
+const BAD_DATABASE = new Set([1, 11, 14, 26]);
+
+/**
+ * Asked after a copy failed: is it the database itself that is bad? Reads only the original, so a failing backup folder
+ * or a full disk isn't taken for damage. A busy database or a read error isn't either.
+ */
+function damaged(path: string) {
+  let db: Db | undefined;
+  try {
+    db = openDbReadOnly(path);
+    const rows = db.prepare("PRAGMA quick_check").all() as Row[];
+    return rows.length !== 1 || Object.values(rows[0]!)[0] !== "ok";
+  } catch (e) {
+    return BAD_DATABASE.has(((e as { errcode?: number }).errcode ?? 0) & 0xff);
+  } finally {
+    db?.close();
+  }
 }
 
 /** Why a backup failed, in words for the screen. Never a path or a household's name. */

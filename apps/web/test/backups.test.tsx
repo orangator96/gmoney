@@ -108,6 +108,12 @@ describe("Today", () => {
     expect(screen.queryByText("The last backup failed.")).toBeNull();
     expect(calls).toEqual([]);
   });
+
+  it("tells whoever runs the server that the last backup left a household out", async () => {
+    data = { backups: [], server: { ...server, incomplete: { at: "2026-03-10T06:00:00", names: ["Cabin"], others: 0 } } };
+    today(true);
+    expect(await screen.findByRole("button", { name: "The last backup left a household out." })).toBeTruthy();
+  });
 });
 
 describe("noticing a restore", () => {

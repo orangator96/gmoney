@@ -325,7 +325,8 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   });
 
   // ---------- backups ----------
-  // They cross households, so they are here. No answer names a household: they speak of backups.
+  // They cross households, so they are here. Errors speak of backups, never households; the list names a
+  // left-out household only to its own people.
 
   const runsServer = (userId: string) => users.owner()?.id === userId;
   const serverOnly: MiddlewareHandler = async (c, next) =>
