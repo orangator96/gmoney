@@ -417,6 +417,58 @@ it("tabs through the add row as it reads, with Memo after the category, and save
   expect(screen.getByRole("textbox", { name: "Memo" })).toBeTruthy();
 });
 
+it("reads a new amount's sign: plain is money out, a leading + is money in, with no Out or In buttons", async () => {
+  // Wide enough for the add row, as above.
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ matches: media.startsWith("(min-width"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+  await open();
+  press("n");
+  expect(screen.queryByRole("radio", { name: /^(Out|In)$/ })).toBeNull();
+  const amount = () => screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+  // What a save answers with: the list keeps that row in view.
+  commandResult = tx("new", "Night Market", -100);
+  const add = async (typed: string, cents: number) => {
+    commands = [];
+    fireEvent.change(screen.getByRole("combobox", { name: "Payee" }), { target: { value: "Night Market" } });
+    fireEvent.change(amount(), { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save, add another/ }));
+    await sent({ type: "addTransaction", amount: cents });
+    await vi.waitFor(() => expect(amount().value).toBe(""));
+  };
+  // The box says which way it will go before anything is saved.
+  fireEvent.change(amount(), { target: { value: "24" } });
+  expect(screen.getByRole("button", { name: /^Money out/ }).textContent).toBe("−");
+  expect(amount().className).toContain("out");
+  fireEvent.change(amount(), { target: { value: "+24" } });
+  expect(amount().className).toContain("in");
+  await add("24", -2400);
+  await add("+12.50", 1250);
+  await add("-3", -300);
+  await add("$+4", 400);
+});
+
+it("flips the sign from the box itself, for a keypad with no plus key", async () => {
+  await open();
+  press("n");
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "8.00" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Money out/ }));
+  expect((screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement).value).toBe("+8.00");
+  fireEvent.click(screen.getByRole("button", { name: /^Money in/ }));
+  expect((screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement).value).toBe("8.00");
+});
+
+it("puts Add with the tabs above the list, and marks every row's bank state", async () => {
+  rows = [
+    tx("t1", "Corner Grocer", -100),
+    tx("t2", "Riverside Coffee", -200, { cleared: "uncleared" }),
+    tx("t3", "Night Market", -300, { pending: true, cleared: "uncleared" }),
+  ];
+  await open();
+  const tools = screen.getByRole("tablist").parentElement!;
+  expect(within(tools).getByRole("button", { name: "Add transaction" })).toBeTruthy();
+  const mark = (name: string) => screen.getByText(name).closest("tr")!.querySelector(".bank-mark")!.textContent;
+  expect([mark("Corner Grocer"), mark("Riverside Coffee"), mark("Night Market")]).toEqual(["C", "C", "P"]);
+});
+
 /** Long enough for a second command to follow the first. */
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const uncategorized = (id: string, payee: string) => tx(id, payee, -900, { category_id: null, category: null, category_source: null });

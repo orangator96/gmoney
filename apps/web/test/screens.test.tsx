@@ -533,7 +533,7 @@ describe("main screens", () => {
     expect(clicked).toEqual(["bundle.db.gz"]);
   });
 
-  it("keeps a cleared row's button while it looks blank, and gives pending and reconciled rows none", async () => {
+  it("clears and unclears from the Bank mark, and gives pending and reconciled rows no button", async () => {
     rows[0] = { ...rows[0], cleared: "cleared" };
     const [plain, other] = [rows[0], rows[1]];
     rows.push({ ...tx("t3", "Night Market", -900), pending: true, cleared: "uncleared" }, { ...tx("t4", "Old Books", -1200), cleared: "reconciled" });
@@ -543,7 +543,7 @@ describe("main screens", () => {
       await screen.findByText("Corner Grocer");
       const row = (name: string) => within(screen.getByText(name).closest("tr")!);
       expect(row("Night Market").queryByRole("button", { name: /mark (un)?cleared/ })).toBeNull();
-      expect(row("Night Market").getByRole("img", { name: "Pending at the bank" }).textContent).toBe("Pending");
+      expect(row("Night Market").getByRole("img", { name: "Pending at the bank" }).textContent).toBe("P");
       expect(row("Old Books").queryByRole("button", { name: /mark (un)?cleared/ })).toBeNull();
       expect(row("Old Books").getByRole("img", { name: "Reconciled" })).toBeTruthy();
       fireEvent.click(row("Corner Grocer").getByRole("button", { name: "Cleared: click to mark uncleared" }));

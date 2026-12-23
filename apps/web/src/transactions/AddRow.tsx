@@ -9,13 +9,21 @@ import { DateField } from "../DateField.tsx";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Kbd } from "../ui/kbd.tsx";
-import { StatusWord } from "../ui/status-word.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { Icon } from "../Icons.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { BankMark } from "./ClearedMark.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 
 const NEW = "\u0000new";
+
+/** A new row's typed amount: plain (or with a -) is money out, a leading + is money in. `cents` is null when unreadable. */
+function typedAmount(text: string): { cents: number | null; moneyIn: boolean; signed: boolean } {
+  const s = text.replace(/[$,\s]/g, "");
+  const sign = /^[+\-−]/.exec(s)?.[0] ?? "";
+  const rest = s.slice(sign.length);
+  return { cents: /^[+\-−]/.test(rest) ? null : parseMoney(rest), moneyIn: sign === "+", signed: sign !== "" };
+}
 const LAST_ACCOUNT_KEY = "gmoney.add.account";
 
 /** Which account a new row goes to: the page's account, else the last one used here, else the first on-budget one. */
@@ -55,8 +63,8 @@ export function useAddFields(p: AddFieldsInput) {
   const [newCat, setNewCat] = useState<NewCategory | null>(null);
   const [memo, setMemo] = useState("");
   const [accountId, setAccountId] = useState(() => defaultAccount(p.accounts, p.account));
-  const [dir, setDir] = useState<"out" | "in">("out");
   const [amountText, setAmountText] = useState("");
+  const typed = typedAmount(amountText);
   const [cleared, setCleared] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,7 +77,7 @@ export function useAddFields(p: AddFieldsInput) {
   }, [payee, p.payees]);
   // Like on import: money into an on-budget checking, savings or cash account is Ready to Assign; otherwise the payee's default.
   const acct = p.accounts.find((a) => a.id === accountId);
-  const income = dir === "in" && !!acct && acct.on_budget !== 0 && ["checking", "savings", "cash"].includes(acct.type);
+  const income = typed.moneyIn && !!acct && acct.on_budget !== 0 && ["checking", "savings", "cash"].includes(acct.type);
   // A tracking account takes no category: no field, and none sent.
   const tracking = acct?.on_budget === 0;
   const readyToAssign = p.categories.find((c) => c.role === "ready_to_assign")?.id ?? null;
@@ -100,9 +108,8 @@ export function useAddFields(p: AddFieldsInput) {
     const date = parseDay(dateText);
     if (!date) return setError(BAD_DATE);
     setDateText(showDate(date));
-    const cents = parseMoney(amountText);
-    if (cents == null) return setError("Enter an amount like 24.00.");
-    if (cents <= 0) return setError("Enter the amount as a positive number, and pick Out or In.");
+    const { cents, moneyIn } = typed;
+    if (!cents) return setError("Enter an amount like 24.00, or +24.00 for money in.");
     if (!accountId) return setError("Pick an account.");
     setBusy(true);
     setError(null);
@@ -111,7 +118,7 @@ export function useAddFields(p: AddFieldsInput) {
         type: "addTransaction",
         accountId,
         date,
-        amount: dir === "out" ? -cents : cents,
+        amount: moneyIn ? cents : -cents,
         payee: name,
         categoryId,
         ...(memo.trim() ? { memo: memo.trim() } : {}),
@@ -144,7 +151,6 @@ export function useAddFields(p: AddFieldsInput) {
       setNewCat(null);
       setCatTouched(false);
       setMemo("");
-      setDir("out");
       setAmountText("");
       setCleared(false);
       window.setTimeout(() => payeeRef.current?.focus(), 0);
@@ -161,7 +167,7 @@ export function useAddFields(p: AddFieldsInput) {
     payee, setPayee,
     memo, setMemo,
     accountId, setAccountId,
-    dir, setDir,
+    moneyIn: typed.moneyIn, signed: typed.signed,
     amountText, setAmountText: (v: string) => { setAmountText(v); setError(null); },
     cleared, setCleared,
     tracking, category, newCat, fromPayee, categoryName, pickCategory,
@@ -322,27 +328,33 @@ function MemoBox({ f }: { f: Fields }) {
   return <input ref={f.memoRef} aria-label="Memo" placeholder="Memo" maxLength={500} value={f.memo} onChange={(e) => f.setMemo(e.target.value)} />;
 }
 
+/**
+ * The amount, with which way the money goes shown as it's typed. The sign before the number is also a button that flips
+ * it, since a phone's number pad has no + key.
+ */
 function AmountBox({ f }: { f: Fields }) {
+  const way = f.moneyIn ? "in" : "out";
+  const flip = () => {
+    const bare = f.amountText.replace(/[+\-−]/g, "");
+    f.setAmountText(f.moneyIn ? bare : `+${bare}`);
+  };
+  const label = f.moneyIn ? "Money in: switch to money out" : "Money out: switch to money in";
   return (
     <div className="add-amount">
-      <div className="dir" role="radiogroup" aria-label="Direction">
-        <button type="button" role="radio" aria-checked={f.dir === "out"} className={f.dir === "out" ? "on out" : ""} onClick={() => f.setDir("out")}>
-          Out
-        </button>
-        <button type="button" role="radio" aria-checked={f.dir === "in"} className={f.dir === "in" ? "on in" : ""} onClick={() => f.setDir("in")}>
-          In
-        </button>
-      </div>
-      <input aria-label="Amount" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
+      {/* A sign that was typed is already there to read; the button stays, out of sight, so nothing shifts. */}
+      <button type="button" tabIndex={-1} className={cn("sign", way, f.signed && "typed")} aria-label={label} title={`${label} (or type +)`} onMouseDown={(e) => e.preventDefault()} onClick={flip}>
+        {f.moneyIn ? "+" : "−"}
+      </button>
+      <input className={way} aria-label="Amount" title="Money out. Start with + for money in" inputMode="decimal" placeholder="0.00" value={f.amountText} onChange={(e) => f.setAmountText(e.target.value)} />
     </div>
   );
 }
 
-function ClearedToggle({ f }: { f: Fields }) {
+function ClearedToggle({ f, labeled }: { f: Fields; labeled?: boolean }) {
   const title = f.cleared ? "Cleared: click to mark uncleared" : "Uncleared: click to mark cleared";
   return (
     <button type="button" className="cleared-btn" aria-pressed={f.cleared} aria-label={title} title={title} onClick={() => f.setCleared(!f.cleared)}>
-      <StatusWord className="bank-word">{f.cleared ? "Cleared" : "Uncleared"}</StatusWord>
+      <BankMark state={f.cleared ? "cleared" : "uncleared"} labeled={labeled} />
     </button>
   );
 }
@@ -516,7 +528,7 @@ export function AddForm(p: AddFieldsInput & { showAccount: boolean; full: boolea
           </label>
           <div className="field inline">
             <span className="label">Bank</span>
-            <ClearedToggle f={f} />
+            <ClearedToggle f={f} labeled />
           </div>
           {f.error && (
             <p className="error-text" role="alert">

@@ -16,10 +16,10 @@ export type TableLayout = "docked" | "full" | "mid" | "narrow";
 /** Payee takes what's left. Where Category has no width of its own, it and Payee share the rest 3 to 4. */
 const share = (fixed: number) => `calc((max(100cqw, 600px) - ${fixed}px) * 3 / 7)`;
 const WIDTHS: Record<TableLayout, { date: number; category: number | string; account: number; amount: number; bank: number }> = {
-  docked: { date: 96, category: 168, account: 0, amount: 104, bank: 88 },
-  full: { date: 108, category: 208, account: 184, amount: 160, bank: 96 },
-  mid: { date: 96, category: share(608), account: 144, amount: 160, bank: 88 },
-  narrow: { date: 96, category: share(408), account: 0, amount: 104, bank: 88 },
+  docked: { date: 96, category: 168, account: 0, amount: 104, bank: 56 },
+  full: { date: 108, category: 208, account: 184, amount: 160, bank: 56 },
+  mid: { date: 96, category: share(608), account: 144, amount: 160, bank: 56 },
+  narrow: { date: 96, category: share(408), account: 0, amount: 104, bank: 56 },
 };
 
 /** The part of the list that is drawn: only the rows near the viewport, with padding standing in for the rest. */

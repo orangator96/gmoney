@@ -339,17 +339,9 @@ button.funnel.on { background: var(--accent); color: var(--panel); }
 
 /* Cleared column */
 .clr-mark { display: inline-flex; justify-content: center; border: 0; background: transparent; padding: 4px; color: var(--ink-soft); }
-/* The button fills its cell, so a row that looks blank is still easy to hit. */
+/* The button fills its cell, so the mark is easy to hit. */
 button.clr-mark, .register tr.add-row .cleared-btn { width: 100%; cursor: pointer; border-radius: 8px; }
 button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.bank-word { font-size: 12px; line-height: 16px; font-weight: 600; padding: 2px 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px #b9ae93; }
-button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: inset 0 0 0 1px var(--ink-soft); }
-.bank-word.pending { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
-/* A cleared row says nothing until it's pointed at, focused or selected. Opacity, so the button stays reachable and nothing shifts. */
-.register button.is-cleared .bank-word { opacity: 0; color: var(--muted); }
-.register tr:hover button.is-cleared .bank-word, .register button.is-cleared:focus-visible .bank-word, .register tr.sel button.is-cleared .bank-word { opacity: 1; }
-/* With no pointer to show the word first, a tap on a blank cell selects the row instead of unclearing it. */
-@media (hover: none) { .register tr:not(.sel) button.is-cleared { pointer-events: none; } }
 
 /* Add transaction */
 .register tbody.adding tr.add-row td, .register tbody.adding tr.add-foot td { background: var(--accent-soft); border: 0; overflow: visible; vertical-align: top; padding: 4px 8px; }
@@ -366,12 +358,15 @@ button.clr-mark:hover .bank-word, .cleared-btn:hover .bank-word { box-shadow: in
 .payee-list [role="option"] { padding: 7px 9px; border-radius: 7px; font-size: 14px; cursor: pointer; }
 .payee-list [role="option"].hi { background: var(--accent-soft); }
 .payee-list .muted { font-size: 12px; color: var(--muted); }
-.add-amount { display: flex; gap: 4px; }
-.register tr.add-row .add-amount input, .add-amount input { text-align: right; font-variant-numeric: tabular-nums; }
+.add-amount { position: relative; display: flex; }
+.register tr.add-row .add-amount input, .add-form .add-amount input { text-align: right; font-variant-numeric: tabular-nums; padding-left: 24px; }
+.add-amount input.out:not(:placeholder-shown) { color: var(--neg); }
+.add-amount input.in { color: var(--pos); }
+.add-amount .sign { position: absolute; top: 0; bottom: 0; left: 1px; width: 24px; border: 0; background: transparent; padding: 0; font-size: 16px; font-weight: 700; cursor: pointer; }
+.add-amount .sign.out { color: var(--neg); }
+.add-amount .sign.in { color: var(--pos); }
+.add-amount .sign.typed { visibility: hidden; }
 .add-cat .cat-wrap { position: relative; }
-.dir { display: flex; flex: none; height: 32px; box-sizing: border-box; padding: 1px; border: 1px solid var(--field); border-radius: 6px; background: var(--panel); }
-.dir button { border: 0; background: transparent; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.dir button.on { background: var(--accent); color: var(--panel); }
 .cleared-btn { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 4px; color: var(--ink-soft); border-radius: 8px; }
 .add-form { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .add-form header { display: flex; align-items: center; gap: 4px; margin: -8px 0 0 -10px; }
@@ -735,8 +730,7 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
 .phone-full .add-form .stack { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
 .phone-full .add-form footer { flex: none; padding: 16px; border-top: 1px solid var(--line); background: var(--panel); }
 .phone-full .add-form input, .phone-full .add-form select, .phone-full .add-form .cat-wrap > button { height: 44px; }
-.phone-full .add-form .dir { height: 44px; }
-.phone-full .add-form .dir button { padding: 0 16px; font-size: 14px; }
-.phone-full .add-form .add-amount input { flex: 1; }
+.phone-full .add-form .add-amount .sign { width: 44px; font-size: 20px; }
+.phone-full .add-form .add-amount input { flex: 1; padding-left: 48px; }
 .phone-full button.funnel { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
 .phone-full .popover { position: static; width: auto; margin-bottom: 12px; box-shadow: none; }

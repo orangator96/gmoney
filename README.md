@@ -265,12 +265,12 @@ details, or tap the check or the category to approve or categorize it in place. 
 
 Not every account needs a bank link. **Add** in the sidebar's Accounts heading creates one with a type, on budget or
 tracking only, and a starting balance (the amount owed, for a credit card or loan). **Add** on the Transactions screen (or the N key)
-opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount with Out and In,
-and a cleared marker. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
+opens a blank row at the top of the table (a form in a narrower window): payee, category (it follows the payee's last one), memo, amount (a plain number is money out;
+start with + for money in, or click the − beside it) and a cleared marker. The Add button is just above the table. Enter saves and starts the next one. Dates show as mm/dd/yyyy; you can type 12/21, 12/21/26
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
-The Bank column at the right of the table says Uncleared or Pending, shows a lock once reconciled, and is blank for a
-cleared row until you point at it or select the row. Click to switch between uncleared and cleared. In the category
+The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
+filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row.
 
 ## Payee names

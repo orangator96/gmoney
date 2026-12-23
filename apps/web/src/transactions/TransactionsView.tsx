@@ -616,11 +616,11 @@ export function TransactionsView(p: {
         onSearch={p.onSearch}
         total={total}
         matching={searching || filtered}
-        onAdd={openAdd}
       />
 
       <TabsRow
         phone={phone}
+        onAdd={openAdd}
         tracking={p.account?.on_budget === 0}
         tab={p.tab}
         onTab={p.onTab}
