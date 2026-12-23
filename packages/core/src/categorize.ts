@@ -8,6 +8,7 @@ import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts
 import { descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
+import { hasHistoryRecord } from "./history-records.ts";
 
 export interface CategoryGuess {
   categoryId: string | null;
@@ -201,7 +202,8 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
-    if (!payeeSetByUser(ledger, t.id)) {
+    // The payee another app had for the row is the user's own choice too.
+    if (!payeeSetByUser(ledger, t.id) && !hasHistoryRecord(db, t.id)) {
       const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;

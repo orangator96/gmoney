@@ -11,6 +11,7 @@
   | `Row.tsx` | one row: in-place editing, the approve and Bank marks, the lines under it (questions, notes, what needs deciding) |
   | `CategoryCell.tsx`, `ClearedMark.tsx`, `RowQuestions.tsx`, `SplitEditor.tsx`, `SourceMark.tsx` | what a row's cells show and ask; the category control and Bank mark, which the details panel uses too |
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
+  | `Guesses.tsx` | "Compare guesses" in the details panel: closed until asked for, keyed by the row so another row starts closed |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
   | `PhoneList.tsx`, `PhoneHead.tsx` | the list on a phone, and the search and filters it puts in the phone's bar |
   | `ColumnFilter.tsx`, `EmptyText.tsx` | one column's filter and the empty list's words, shared by the table and the phone |

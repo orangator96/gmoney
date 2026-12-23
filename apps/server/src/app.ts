@@ -199,7 +199,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const name = (userId: string | undefined) => (viewer && opts.people ? opts.people(userId, viewer) : null);
     const history = d.history.map((e) => {
       const { userId, ...entry } = e;
-      if (entry.kind === "downloaded" && entry.startedBy) {
+      if ((entry.kind === "downloaded" || entry.kind === "history_added") && entry.startedBy) {
         const { startedBy, ...rest } = entry;
         return { ...rest, imported: true, who: name(parseActor(startedBy).userId) };
       }

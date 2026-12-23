@@ -5,15 +5,15 @@ Three pull requests, in this order. Sonnet builds; Opus reviews the first two (m
 
 ## 1. Core
 
-- [ ] The guards in existing code, and `undoBatch` using the event's `pk`. A failing test first for each; the scorecard's tables stay the same
-- [ ] Types, `planHistory` and the matching, with the edge cases that need no writing
-- [ ] `importHistory`: older rows, matched rows, records, leftovers
-- [ ] Transfers, then starting balances, then aliases and the one `reguessWaiting`
-- [ ] Which rows `undoBatch` keeps for a `history:` batch
-- [ ] `history.ts` lines for the new events; `historyAccounts`
-- [ ] The ten-year made-up history test (acceptance 1 to 3)
-- [ ] `packages/core/CLAUDE.md`: the interface, and the traps (never `setPayeeOn`, never `user_touched`, actor `sync`, what the `history:` prefix means)
-- [ ] `docs/DESIGN.md`, "Import and matching": how history import differs from the importer
+- [x] The guards in existing code, and `undoBatch` using the event's `pk`. A failing test first for each; the scorecard's tables stay the same
+- [x] Types, `planHistory` and the matching, with the edge cases that need no writing
+- [x] `importHistory`: older rows, matched rows, records, leftovers
+- [x] Transfers, then starting balances, then aliases and the one `reguessWaiting`
+- [x] Which rows `undoBatch` keeps for a `history:` batch
+- [x] `history.ts` lines for the new events; `historyAccounts`
+- [x] The ten-year made-up history test (acceptance 1 to 3)
+- [x] `packages/core/CLAUDE.md`: the interface, and the traps (never `setPayeeOn`, never `user_touched`, actor `sync`, what the `history:` prefix means)
+- [x] `docs/DESIGN.md`, "Import and matching": how history import differs from the importer
 
 ## 2. File reading
 

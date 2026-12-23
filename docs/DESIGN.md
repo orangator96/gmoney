@@ -212,6 +212,14 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    and never asks. Each account in the file is remembered by a hash of its name (`import_profiles`), so the next export
    goes to the same accounts with no questions.
 
+**History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`; YNAB first) is its own path, not
+the importer. It has both complete lists in hand and settles pairs together: same amount with alike names, then groups
+with as many rows on each side. The importer decides row by row and would ask thousands of questions about years of
+overlap, since other apps keep payee names, not bank text. A row already brought in is never touched again; a matched
+row only takes what the user hasn't set; older rows arrive approved with the user's own past categories; and what the
+bank's history doesn't have is left out unless the user asks to review it, so an account's total stays what the bank says.
+Its records carry a `history:` source, which the rest of the core treats as "what the user knew", never as a bank.
+
 ### Retail orders (matching built; no routes or screens yet)
 
 Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (Amazon first) keeps orders, items and card charges in its own tables linked to transactions. Amazon charges per shipment, so the unit matched to a bank row is a charge, not an order: charges are reported (later, by the download robot reading Amazon's own Transactions page) or inferred from orders and items (whole order, one shipment, or a subset of items). A matched charge suggests a split by item, scaled to the cent, with categories remembered per product. The suggestion is a proposal, like an assistant's, so review, approval and undo work the same way; it always waits for review and never overwrites the user's category, split or memo. A gift card balance is its own account, so orders paid partly by gift card add up. Order data comes from files the user exports or from their own browser, never from gmoney signing in to the retailer. When several orders or transactions fit, the first version suggests nothing: a guess would put items and a split on the wrong charge, and letting the user pick needs its own screen and command, which wait. The split editor keeps each part's item names as its memo, so a saved split still says what was bought. Undecided matches are recomputed after every import, so later data can settle such a tie or take a suggestion back.

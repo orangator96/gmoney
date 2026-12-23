@@ -11,6 +11,7 @@ import { Field } from "../ui/field.tsx";
 import { Kbd } from "../ui/kbd.tsx";
 import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
+import { Guesses } from "./Guesses.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 import { needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { transferAccounts, transferDone } from "./transfers.ts";
@@ -217,6 +218,9 @@ export function TransactionDetail(p: {
               </div>
             ))}
           </section>
+
+          {/* Nothing to guess for a transfer, a starting balance, a tracking account or a row the bank didn't describe. */}
+          {!starting && !t.transfer_peer_id && !t.tracking && !!description && <Guesses key={t.id} t={t} categories={p.categories} />}
 
           {canEdit && (
             <>
@@ -588,6 +592,10 @@ export function sentence(e: HistoryEntry): ReactNode {
       );
     case "added_by_you":
       return `Added by ${byYou}`;
+    case "history_added":
+      return `Imported from ${e.sourceLabel}${e.imported ? ` by ${byYou}` : ""}`;
+    case "history_matched":
+      return `Matched with ${e.sourceLabel}${e.fields.length ? `: took the ${e.fields.map((f) => (f === "approved" ? "approval" : f)).join(", ")}` : ""}`;
     case "transfer_side_added":
       return `Added as the other side of a transfer ${byYou} marked${e.otherAccount ? ` in ${e.otherAccount}` : ""}; your bank's copy will match it when it arrives`;
     case "starting_balance":
