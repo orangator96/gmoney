@@ -228,7 +228,8 @@ describe("starting balance", () => {
     L.execute({ type: "unmatch", recordId: record });
     expect(posted()).toBe(BANK);
     L.execute({ type: "undoBatch", batchId: second });
-    expect(rest()).toHaveLength(3);
+    // The third row had no import behind it once the batch was gone, and importing again would have doubled it.
+    expect(rest()).toHaveLength(2);
     expect(posted()).toBe(BANK);
   });
 
@@ -240,6 +241,60 @@ describe("starting balance", () => {
     L.execute({ type: "unmatch", recordId: recordOf(third.batchId) });
     expect(rest()).toHaveLength(3);
     expect(posted()).toBe(BANK);
+  });
+
+  describe("undoing a file import the bank's starting balance came after", () => {
+    const file = () =>
+      L.importBatch({
+        source: "file:ofx:a",
+        accounts: [{ accountId: card, transactions: [tx({ externalId: "f1", date: "2026-03-01", amount: -1000, description: "STREAMCO" }), tx({ externalId: "f2", date: "2026-12-01", amount: -4200, description: "GROCER" })] }],
+      });
+    const sync = () => firstSync([tx({ externalId: "s1", date: "2026-12-01", amount: -4200, description: "GROCER" }), tx({ externalId: "s2", date: "2026-12-05", amount: -700, description: "CAFE" })]);
+    const undo = (batchId: string) => L.execute({ type: "undoBatch", batchId }).result as { kept: number };
+
+    it("keeps the bank's total, and the rows the bank also reported", () => {
+      const f = file();
+      sync();
+      expect(posted()).toBe(BANK);
+      expect(undo(f.batchId).kept).toBe(0); // counts only rows the user edited
+      expect(rest().map((t) => t.amount).sort()).toEqual([-4200, -700].sort());
+      expect(posted()).toBe(BANK);
+      sync();
+      expect(rest()).toHaveLength(2);
+      expect(posted()).toBe(BANK);
+    });
+
+    it("stays right when the file is imported again, undone again and imported again", () => {
+      const f = file();
+      sync();
+      undo(f.batchId);
+      for (let i = 0; i < 2; i++) {
+        const again = file();
+        expect(rest()).toHaveLength(3);
+        expect(posted()).toBe(BANK);
+        undo(again.batchId);
+        expect(rest()).toHaveLength(2);
+        expect(posted()).toBe(BANK);
+      }
+    });
+
+    it("works when the opening balance came from a later file", () => {
+      const f = file();
+      L.importBatch({ source: "file:ofx:b", accounts: [{ accountId: card, transactions: [tx({ externalId: "b1", date: "2026-12-05", amount: -700, description: "CAFE" })], balance: BANK, balanceDate: "2026-12-15" }] });
+      undo(f.batchId);
+      expect(rest()).toHaveLength(1);
+      expect(posted()).toBe(BANK);
+    });
+
+    it("adds nothing back for a row that wasn't posted when the balance was worked out", () => {
+      const row = tx({ externalId: "p1", date: "2026-12-10", amount: -300, description: "BAKERY", pending: true });
+      const early = L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [row] }] });
+      sync();
+      L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [{ ...row, pending: false }] }] });
+      expect(posted()).toBe(BANK - 300);
+      undo(early.batchId);
+      expect(posted()).toBe(BANK);
+    });
   });
 
   it("is left alone when the amount it was created with wasn't recorded", () => {

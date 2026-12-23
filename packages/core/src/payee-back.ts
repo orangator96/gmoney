@@ -23,7 +23,7 @@ interface PayeeChange {
 }
 
 function payeeChanges(ledger: Ledger, id: string): PayeeChange[] {
-  const types = ["transaction.imported", "transaction.payee_set", "transaction.reguessed", "transaction.bank_updated", "transaction.payee_restored", "transaction.payee_merged"];
+  const types = ["transaction.imported", "transaction.reimported", "transaction.payee_set", "transaction.reguessed", "transaction.bank_updated", "transaction.payee_restored", "transaction.payee_merged"];
   return standingEvents(ledger.db, id, types).flatMap((e) => {
     const data = e.data ? JSON.parse(e.data) : {};
     const to = e.type === "transaction.imported" ? data.payee_id : data.after?.payee_id;

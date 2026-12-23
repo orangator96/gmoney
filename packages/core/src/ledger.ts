@@ -20,7 +20,7 @@ import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
-import { isHistorySource } from "./history-records.ts";
+import { isHistorySource, notUndone } from "./history-records.ts";
 import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
 
@@ -431,7 +431,7 @@ export class Ledger {
     const records: DetailRecord[] = q
       .all(
         this.db,
-        "SELECT id, source, external_id, account_id, batch_id, date, amount, description, pending, gone, match_kind, match_score, first_seen_at, last_seen_at, raw FROM imported_records WHERE transaction_id = ? ORDER BY first_seen_at, rowid",
+        "SELECT id, source, external_id, account_id, batch_id, date, amount, description, pending, gone, match_kind, match_score, first_seen_at, last_seen_at, raw FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records") + " ORDER BY first_seen_at, rowid",
         id,
       )
       .map((r) => ({
@@ -777,7 +777,7 @@ export type TransactionView = Row & {
 function decorate(ledger: Ledger, t: Row): TransactionView {
   const splits = q.all(ledger.db, "SELECT s.*, c.name AS category FROM splits s LEFT JOIN categories c ON c.id = s.category_id WHERE s.transaction_id = ?", t.id);
   const peer = t.transfer_peer_id ? q.get(ledger.db, "SELECT t.id, a.name AS account FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?", t.transfer_peer_id) : null;
-  const records = q.all(ledger.db, "SELECT id, source, external_id, match_kind, match_score, pending, gone FROM imported_records WHERE transaction_id = ?", t.id);
+  const records = q.all(ledger.db, "SELECT id, source, external_id, match_kind, match_score, pending, gone FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records"), t.id);
   // A guess from the source's own category says where it came from, for the mark's tooltip.
   const hint = t.category_source === "imported" ? importedHint(ledger.db, t.id) : null;
   const hintLabel = hint ? importLabel(ledger.db, hint.key) : null;
