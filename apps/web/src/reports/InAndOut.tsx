@@ -12,48 +12,12 @@ import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
 import { PRESET_LABELS, accountsText, periodName, rangeText } from "./labels.ts";
-import { useReport } from "./useReport.ts";
+import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 export type { ReportList };
 
-/** The narrowest an interval of the chart gets: an 8px pair of bars and its padding. */
-const SLOT = 10;
-/** What the chart's amounts and padding take from its box, on a wide screen and on a phone. */
+/** What the chart's amounts and padding take from its box, on a wide screen. A phone has no amounts. */
 const AXIS = 64;
-
-/** How many intervals fit in the element; null until it has a width. */
-function useRoom(axis: number) {
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  const [room, setRoom] = useState<number | null>(null);
-  useEffect(() => {
-    if (!el) return;
-    const measure = () => setRoom(el.offsetWidth > axis ? Math.floor((el.offsetWidth - axis) / SLOT) : null);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [el, axis]);
-  return [setEl, room] as const;
-}
-
-/**
- * The report, with a longer interval where the chart is too narrow for the one asked for. The settings keep the person's
- * choice; the report says which interval it drew.
- */
-function useFittingReport(settings: ReportSettings, seq: number, room: number | null) {
-  const own = `${JSON.stringify(settings)}:${room}`;
-  const [longer, setLonger] = useState<{ own: string; by: IntervalId } | null>(null);
-  const state = useReport(longer?.own === own ? { ...settings, by: longer.by } : settings, seq);
-  const { report, current } = state;
-  useEffect(() => {
-    if (!report || !current || room === null || report.periods.length <= room) return;
-    const drawn = report.intervals.findIndex((x) => x.id === report.interval);
-    const next = report.intervals.slice(drawn + 1).find((x) => x.allowed);
-    if (next) setLonger({ own, by: next.id });
-  }, [report, current, room, own]);
-  return state;
-}
 
 function Figure(p: { label: string; cents: number; dot?: string; signed?: boolean; open: () => void }) {
   const sign = p.signed && p.cents > 0 ? "+" : "";
