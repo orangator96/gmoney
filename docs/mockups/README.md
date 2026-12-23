@@ -21,6 +21,7 @@ canvas without changing the files here.
 | `ClearedMarks.dc.html` | **Built.** The Bank column: a letter in a circle on every row (outlined C uncleared, dashed P pending, filled C cleared), a lock when reconciled. Replaces the words and circles drawn on the other boards |
 | `TransactionDetail.dc.html` | *Replaced by `TransactionsNew`.* One transaction: the user's version next to what the bank sent, and its history |
 | `FindMatch.dc.html` | **Built.** Finding the other side of a transfer that didn't pair on its own. A near amount is listed but can't be linked |
+| `MoveTransactions.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-move-transactions/`). Moving rows to another account: the bar for selected rows, the dialog, what follows, a phone, and Account in the details panel |
 | `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
 | `YnabImport.dc.html` | Importing history from YNAB: pairing accounts, what is added and matched, leftovers, categories, on a phone (`docs/specs/2026-12-22-ynab-import/`) |
 | `AmazonImport.dc.html` | **Built**, but for the gift card account offer (`docs/specs/2026-12-16-retail-orders/`). The preview of an Amazon order import and the message afterwards |
