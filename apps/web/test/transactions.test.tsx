@@ -453,6 +453,30 @@ it("puts Add with the tabs above the list, and marks every row's bank state", as
   expect([mark("Corner Grocer"), mark("Riverside Coffee"), mark("Night Market")]).toEqual(["C", "C", "P"]);
 });
 
+it("filters to an exact amount, which and the range clear each other", async () => {
+  const asked: string[] = [];
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (asked.push(url), answered(url, init)));
+  await open();
+  const funnel = () => fireEvent.click(screen.getByRole("button", { name: /^Filter by amount/ }));
+  const box = (name: string) => screen.getByRole("textbox", { name }) as HTMLInputElement;
+  const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
+  funnel();
+  type("At least", "10");
+  type("At most", "20");
+  type("Exactly", "165");
+  expect([box("At least").value, box("At most").value]).toEqual(["", ""]);
+  type("At most", "20");
+  expect(box("Exactly").value).toBe("");
+  type("Exactly", "165");
+  fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+  await vi.waitFor(() => expect(asked.some((u) => u.includes("min=16500") && u.includes("max=16500"))).toBe(true));
+  expect(screen.getByText("Amount: $165")).toBeTruthy();
+  // A filter with the same figure at both ends opens in the Exactly box.
+  funnel();
+  expect([box("Exactly").value, box("At least").value, box("At most").value]).toEqual(["165", "", ""]);
+});
+
 /** Long enough for a second command to follow the first. */
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const uncategorized = (id: string, payee: string) => tx(id, payee, -900, { category_id: null, category: null, category_source: null });
