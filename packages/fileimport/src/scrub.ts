@@ -5,7 +5,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { detectCsv, mendOverflow, parseCsvRows } from "./csv.ts";
 import { looksLikeOfx } from "./ofx.ts";
-import { DATE_FORMATS, type DateFormat, decodeText, parseAmount, parseDateAs, shiftDate } from "./values.ts";
+import { DATE_FORMATS, type DateFormat, type Decimal, decodeText, parseAmount, parseDateAs, shiftDate } from "./values.ts";
+import { money as ynabMoney, parseYnab, ynabDecimal, ynabTable } from "./ynab.ts";
 
 const KEEP = new Set(
   `POS PURCHASE PURCH DEBIT CREDIT CARD CHECKCARD ACH PAYMENT PMT PAYMENTS THANK YOU DEPOSIT DEP WITHDRAWAL TRANSFER XFER ONLINE FROM TO CHECK
@@ -192,9 +193,56 @@ export class Scrubber {
     return v.replace(/[A-Za-z0-9]/g, (c, i) => (/\d/.test(c) ? String(parseInt(h[i % 64], 16) % 10) : h[(i + 7) % 64].replace(/\d/, "A")));
   }
 
+  // ---------- YNAB's register ----------
+
+  private ynab(text: string, table: NonNullable<ReturnType<typeof ynabTable>>) {
+    const format = parseYnab(text)?.dateFormat ?? "MDY";
+    const at = (h: string) => table.headers.indexOf(h);
+    const decimal = ynabDecimal(table.rows.flatMap((r) => [r[at("Outflow")], r[at("Inflow")]]));
+    const rows = [table.headers, ...table.rows.map((r) => r.map((cell, i) => this.ynabCell(table.headers[i] ?? "", cell, decimal, format)))];
+    return rows.map((r) => r.map((c) => quote(c, table.delimiter)).join(table.delimiter)).join("\r\n") + "\r\n";
+  }
+
+  /**
+   * One cell of a YNAB register, by its column. What the reader goes by stays readable: `Split (1/2)`,
+   * `Starting Balance`, the Inflow categories, and a transfer's account keeps the name it has in the Account column.
+   */
+  ynabCell(header: string, cell: string, decimal?: Decimal, format?: DateFormat): string {
+    // YNAB's flags are colors; anything else under Flag is the user's own words.
+    if (!cell || header === "Cleared" || (header === "Flag" && /^(red|orange|yellow|green|blue|purple)$/i.test(cell))) return cell;
+    if (header === "Date") {
+      const f = format ?? DATE_FORMATS.find((x) => parseDateAs(cell, x));
+      const d = f && parseDateAs(cell, f);
+      if (!f || !d) return this.text(cell);
+      this.counts.dates++;
+      return renderDateLike(cell, shiftDate(d, this.days), f);
+    }
+    if (header === "Outflow" || header === "Inflow") {
+      const dec = decimal ?? ynabDecimal([cell]);
+      const cents = ynabMoney(cell, dec);
+      // An amount that can't be read doesn't travel.
+      return cents === null ? "" : formatLike(cell, this.money(cents), dec);
+    }
+    if (header === "Payee") {
+      if (cell === "Starting Balance") return cell;
+      const transfer = /^(Transfer : )(.+)$/.exec(cell);
+      return transfer ? transfer[1] + this.text(transfer[2]) : this.text(cell);
+    }
+    if (header === "Memo") {
+      const split = /^(Split \(\d+\/\d+\)\s*)([\s\S]*)$/.exec(cell);
+      return split ? split[1] + this.text(split[2]) : this.text(cell);
+    }
+    if (header === "Category Group/Category" && cell.startsWith("Inflow: ")) return cell;
+    if (header === "Category Group/Category" && cell.startsWith("Hidden Categories: ")) return "Hidden Categories: " + this.text(cell.slice(19));
+    if (cell === "Inflow" || cell === "Hidden Categories" || cell === "Ready to Assign" || cell === "To be Budgeted") return cell;
+    return this.text(cell);
+  }
+
   // ---------- CSV ----------
 
   csv(text: string, fileName: string) {
+    const register = ynabTable(text);
+    if (register) return this.ynab(text, register);
     const d = detectCsv(text, fileName);
     const m = d.mapping;
     const all = parseCsvRows(text, m.delimiter);

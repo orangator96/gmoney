@@ -4,14 +4,15 @@ import { CategoryPicker } from "../CategoryPicker.tsx";
 import { newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
 import type { Batch } from "./types.ts";
 
-type SplitPart = { categoryId: string; amount: string; create?: NewCategory };
+/** `memo`: what the part paid for, when an order said; the editor shows it and saves it back. */
+type SplitPart = { categoryId: string; amount: string; memo?: string | null; create?: NewCategory };
 
 export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx; proposal?: ReviewProposal; categories: Category[]; batch: Batch; onDone: () => void }) {
   const sign = t.amount < 0 ? -1 : 1;
   const initial: SplitPart[] = t.splits.length
-    ? t.splits.map((s) => ({ categoryId: s.category_id ?? "", amount: (Math.abs(s.amount) / 100).toFixed(2) }))
+    ? t.splits.map((s) => ({ categoryId: s.category_id ?? "", amount: (Math.abs(s.amount) / 100).toFixed(2), memo: s.memo }))
     : proposal?.parts
-      ? proposal.parts.map((x) => ({ categoryId: x.categoryId ?? "", amount: (Math.abs(x.amount) / 100).toFixed(2) }))
+      ? proposal.parts.map((x) => ({ categoryId: x.categoryId ?? "", amount: (Math.abs(x.amount) / 100).toFixed(2), memo: x.memo }))
       : [
         { categoryId: t.category_id ?? "", amount: (Math.abs(t.amount) / 100).toFixed(2) },
         { categoryId: "", amount: "0.00" },
@@ -26,7 +27,7 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
     // New categories made in a part are created and used as one action, so one undo takes both back.
     await batch(async (exec) => {
       const made = new Map<string, string>();
-      const splits: { categoryId: string | null; amount: number }[] = [];
+      const splits: { categoryId: string | null; amount: number; memo?: string }[] = [];
       for (const [i, p] of parts.entries()) {
         let categoryId: string | null = p.categoryId || null;
         if (p.create) {
@@ -41,15 +42,16 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
           }
           categoryId = made.get(key)!;
         }
-        splits.push({ categoryId, amount: cents[i]! * sign });
+        splits.push({ categoryId, amount: cents[i]! * sign, ...(p.memo ? { memo: p.memo } : {}) });
       }
       await exec({ type: "split", id: t.id, version: t.version, splits });
     }, "Split saved");
     onDone();
   };
+  const named = parts.some((p) => p.memo);
   const setPart = (i: number, patch: Partial<SplitPart>) => setParts(parts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
-    <div className="split">
+    <div className={named ? "split named" : "split"}>
       {parts.map((p, i) => {
         const cat = categories.find((c) => c.id === p.categoryId);
         return (
@@ -70,7 +72,12 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
                 />
               )}
             </span>
-            <input value={p.amount} onChange={(e) => setPart(i, { amount: e.target.value })} />
+            {named && (
+              <span className="part-memo" title={p.memo ?? undefined}>
+                {p.memo}
+              </span>
+            )}
+            <input aria-label="Amount" value={p.amount} onChange={(e) => setPart(i, { amount: e.target.value })} />
             {parts.length > 2 && (
               <button className="link" onClick={() => setParts(parts.filter((_, j) => j !== i))}>
                 remove
@@ -81,7 +88,7 @@ export function SplitEditor({ t, proposal, categories, batch, onDone }: { t: Tx;
       })}
       <div className="split-foot">
         <button className="link" onClick={() => setParts([...parts, { categoryId: "", amount: (Math.abs(left) / 100).toFixed(2) }])}>
-          + add part
+          + Add
         </button>
         <span className={left === 0 ? "ok" : "warn"}>{left === 0 ? "Adds up" : `${money(Math.abs(left))} ${left * sign < 0 ? "over" : "left"}`}</span>
         <button className="primary" disabled={!valid} onClick={save}>

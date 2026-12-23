@@ -48,8 +48,8 @@ Known gaps:
 ## Web
 - [x] Mockups (made-up store orders): the import preview, the To review row and split editor for an order, and the
       details panel's Order section.
-- [ ] "Not this order" at the bottom of the Order section (`dismissOrderMatch`).
-- [ ] Build them from the `Amazon*` boards. The split editor keeps each part's item names as its memo when it saves,
+- [x] "Not this order" at the bottom of the Order section (`dismissOrderMatch`).
+- [x] Build them from the `Amazon*` boards. The split editor keeps each part's item names as its memo when it saves,
       its add button reads "+ Add", and an empty category reads "Uncategorized". A split part from an order may have no category
       (`categoryId` null), which the row and editor show that way.
 - [x] Mockups of the list of imported orders.

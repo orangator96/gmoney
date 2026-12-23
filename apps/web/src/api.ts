@@ -156,6 +156,8 @@ export interface Tx {
   category_confidence: number | null;
   /** category_source "imported": the source's name and its own category, for the mark's tooltip */
   category_hint?: { label: string; text: string } | null;
+  /** A store order matched to the row: what was bought, and whether the match still waits for the user. */
+  store_order?: { suggested: boolean; items: string[] } | null;
   memo: string | null;
   bank_description: string | null;
   created_at: string;
@@ -248,6 +250,7 @@ export interface TransactionDetail {
   records: DetailRecord[];
   history: HistoryEntry[];
   historyCut?: boolean;
+  order?: TransactionOrder | null;
 }
 
 /** Which transactions a list shows (the Transactions screen's tabs). */
@@ -350,6 +353,51 @@ export interface Review {
   unapproved: number;
   /** Open assistant proposals; the screen shows them as Glen's guesses, not as a list of their own. */
   proposals: ReviewProposal[];
+}
+
+/** An order file upload, previewed (the server's `RetailPreview`). */
+export interface RetailPreview {
+  token: string;
+  fileNames: string[];
+  from: string | null;
+  to: string | null;
+  added: number;
+  updated: number;
+  unchanged: number;
+  cancelled: number;
+  newest: { date: string; items: string[]; total: number }[];
+  skipped: { file?: string; row?: number; reason: string }[];
+}
+
+export interface RetailImported {
+  batchId: string | null;
+  added: number;
+  updated: number;
+  unchanged: number;
+  cancelled: number;
+  toReview: number;
+}
+
+export interface OrderItem {
+  name: string;
+  quantity: number;
+  /** Price times quantity, before tax */
+  amount: number;
+}
+
+/** The order (or orders) behind one transaction's charge (the server's `TransactionOrder`). */
+export interface TransactionOrder {
+  chargeId: string;
+  version: number;
+  state: "suggested" | "accepted";
+  orders: {
+    id: string;
+    orderRef: string;
+    url: string;
+    date: string;
+    items: OrderItem[];
+    otherCharges: { transactionId: string; date: string; amount: number; items: OrderItem[] }[];
+  }[];
 }
 
 export interface ReviewProposal {
@@ -474,10 +522,11 @@ export interface ImportCategorySetting {
 export interface ImportPreview {
   token: string;
   fileName: string;
-  format: "ofx" | "csv";
+  format: "ofx" | "csv" | "ynab";
   notes: string[];
   ready: boolean;
   statements: StatementPreview[];
+  ynab?: YnabPreview;
   categories?: CategoriesPreview;
   csv?: { mapping: CsvMapping; mappingSource: "saved" | "detected" | "edited"; explain: string[]; dateOptions: DateFormat[]; headers: string[]; rawSample: string[][]; layout: string };
 }
@@ -493,6 +542,24 @@ export interface ImportChoices {
   mapping?: CsvMapping;
   statements?: StatementChoice[];
   categories?: { mode: "map" | "ignore"; label?: string; map?: { sourceCategory: string; categoryId: string | null }[] };
+  ynab?: YnabChoices;
+}
+
+/** The answers for a YNAB register: accounts by their YNAB name, categories by the file's text (null: none). */
+export interface YnabChoices {
+  dateFormat?: DateFormat;
+  leftovers?: "leave" | "review";
+  accounts?: Record<string, { accountId?: string; type?: string; skip?: boolean }>;
+  categories?: Record<string, string | null>;
+}
+
+export interface YnabPreview {
+  range: { start: string; end: string };
+  dateOptions: DateFormat[];
+  dateFormat: DateFormat;
+  accounts: { name: string; accountId: string | null; type: string; onBudget: boolean; closed: boolean; skip: boolean; older: number; matched: number; leftovers: number }[];
+  leftovers: { account: number; date: string; payee: string; amount: number }[];
+  categories: { text: string; count: number; categoryId: string | null; create: { parent: string | null; name: string; hidden: boolean } | null }[];
 }
 
 export interface ImportProfile {
@@ -868,6 +935,17 @@ export const api = {
   connect: (setupToken: string) => call<any>("/sources/simplefin", { method: "POST", body: JSON.stringify({ setupToken }) }),
   sync: (id: string, body: Record<string, unknown> = {}) => call<any>(`/sources/${id}/sync`, { method: "POST", body: JSON.stringify(body) }),
   undoBatch: (id: string) => call<any>(`/batches/${id}/undo`, { method: "POST" }),
+  /** Read an order file, together with those already under `addTo`. Null when it isn't an order file. */
+  uploadOrders: async (file: File, addTo?: string): Promise<RetailPreview | null> => {
+    const q = new URLSearchParams({ name: file.name, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(addTo ? { add: addTo } : {}) });
+    try {
+      return await call<RetailPreview>(`/retail/import?${q}`, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });
+    } catch (e) {
+      if (e instanceof ApiError && e.body?.code === "not_orders") return null;
+      throw e;
+    }
+  },
+  commitOrders: (token: string) => call<RetailImported>(`/retail/import/${token}/commit`, { method: "POST" }),
   uploadFile: async (file: File) => {
     const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });
     const body = await res.json().catch(() => ({}));
@@ -879,7 +957,7 @@ export const api = {
     return body as ImportPreview;
   },
   previewImport: (token: string, choices: ImportChoices) => call<ImportPreview>(`/import/${token}/preview`, { method: "POST", body: JSON.stringify(choices) }),
-  commitImport: (token: string, choices: ImportChoices = {}) => call<{ fileName: string; results: { accountId: string; accountName: string; summary: any }[] }>(`/import/${token}/commit`, { method: "POST", body: JSON.stringify(choices) }),
+  commitImport: (token: string, choices: ImportChoices = {}) => call<{ fileName: string; results: { accountId: string; accountName: string; summary: any }[]; history?: { batchId: string; added: number; matched: number } }>(`/import/${token}/commit`, { method: "POST", body: JSON.stringify(choices) }),
   importCategories: () => call<ImportCategorySetting[]>("/import/categories"),
   importProfiles: () => call<ImportProfile[]>("/import/profiles"),
   updateImportProfile: (id: string, body: { version: number; mapping?: CsvMapping; invert?: boolean; downloadUrl?: string | null; reapply?: boolean }) =>

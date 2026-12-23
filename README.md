@@ -310,6 +310,14 @@ Each page has its own address, so Back, Forward, reload and bookmarks work, and 
 sections open in a new tab like any link. If you're signed out, you get the page you asked for after signing in. An
 address doesn't name a household: it opens in whichever one the browser has open.
 
+## Amazon orders
+
+Amazon charges your card per shipment, often for amounts that match nothing you remember. Drop your order history into
+gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
+Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
+is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+gmoney never signs in to Amazon.
+
 ## Import files from your bank
 
 For banks that can't connect safely (for example ones that would need your bank password stored with an aggregator), download
@@ -350,6 +358,15 @@ pnpm gmoney import-settings
 | `pnpm gmoney import <file> --new NAME` | First file from a bank: preview it and import into a new account (or `--account NAME` for an existing one) |
 | `pnpm gmoney import <file>` | Later files: imports with no questions, or explains what needs checking |
 | `pnpm gmoney import-settings` | What gmoney remembers about each kind of file |
+
+### Moving from YNAB
+
+Connect your banks, and import any bank files, before YNAB's history: bank files imported afterwards may ask about duplicates.
+Then export your plan from YNAB's website and drop the file that ends in "Register" into gmoney (unzip the export first).
+gmoney shows which account and category each of YNAB's names goes to, and what it would add. Rows you already have aren't
+doubled, older ones arrive approved with your YNAB categories, and account totals stay what your bank says. Transactions your
+bank doesn't have are left out unless you choose to review them. Import a newer export any time to add only what's new.
+Undo takes the imported transactions back; accounts and categories the import made stay, empty.
 
 ### Help other people's banks work: share a scrubbed file
 

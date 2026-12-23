@@ -311,7 +311,7 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
 
   if (looksLikeZip(bytes)) {
     const entries = readZip(bytes, (path) => ZIP_FILES.find(([, re]) => re.test(path))?.[0]);
-    if (!entries.length) throw new Error("This zip has no Amazon order files in it. Add the zip from Amazon's \"Request Your Data\".");
+    if (!entries.length) throw new Error("This zip has no Amazon order files in it. Add the zip from Amazon's \"Request Your Data\". If it's YNAB's export, unzip it and drop in the file that ends in “Register”.");
     for (const { kind, data } of entries) {
       const table = readTable(decodeText(data));
       // The digital list is only read for its order numbers.
