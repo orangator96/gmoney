@@ -80,7 +80,8 @@ The category picker and the column filters keep their own code and get this page
   needs a decision (the bank changed something), the row and its line are both tinted `warning-soft`, so it can't be read as the next row's.
   Say what changed, not what to do about it: "Bank changed the amount from −$45.12 to −$46.00", then Approve.
 - A list that opens to change a row's payee or category ends with a **Manage payees** or **Manage categories** link to its
-  Settings section, on that row's value. Not where the list isn't changing a row (the bulk bar, the add row), nor for view only.
+  Settings section, on that row's value. Not where the list isn't changing a row (the bulk bar, the add row), nor in the split editors (leaving would drop the
+  unsaved split), nor for view only.
 - **Settings** is a column of blocks, at most 880px (Payees takes the full width, its details beside the list, and the strip
   of sections is full width on every section): a 14px semibold heading with its actions at the right over one bordered box of rows
   (`src/settings/Block.tsx`). No card inside a card, and no paragraph under a heading: that goes in its `title`.

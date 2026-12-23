@@ -1,4 +1,3 @@
-import { go } from "../route.ts";
 import { useEffect, useState } from "react";
 import { api, categoryLabel as pathOf, money, parseMoney, shortCategoryLabel, type Category, type ReviewProposal, type TransactionOrder, type Tx } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
@@ -84,7 +83,6 @@ function AmountSplit({ t, proposal, categories, batch, onDone }: Props) {
               </button>
               {picking === i && (
                 <CategoryPicker
-                  manage={() => go({ kind: "settings", section: "categories" })}
                   categories={categories}
                   current={p.create ? p.create.parentId : p.categoryId || null}
                   onPick={(id, _opts, create) => {
