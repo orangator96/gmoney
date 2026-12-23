@@ -259,3 +259,58 @@ describe("the rows of pasted pages", () => {
     expect(imports.add(paste(order("1", "111-1", { cardtotal: "2.00" })), "Pasted", { ...opts, addTo: first.token })!.fileNames).toHaveLength(6);
   });
 });
+
+describe("the rows of a pasted Costco copy", () => {
+  const columns = "gmoneypaste,store,page,order,date,whse,trm,trn,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,taxed,shipment,amount,paidwith,reason".split(",");
+  const paste = (...rows: Record<string, string>[]) => new TextEncoder().encode([columns.join(","), ...rows.map((r) => columns.map((c) => r[c] ?? "").join(","))].join("\n"));
+  const receipt = (over: Record<string, string> = {}) => ({ gmoneypaste: "order", store: "costco", page: "1", date: "2026-03-02", whse: "9901", trm: "7", trn: "4242", cardtotal: "20.00", total: "37.99", giftcard: "17.99", tax: "1.00", ...over });
+  const line = (product: string, price: string, over: Record<string, string> = {}) => ({ gmoneypaste: "item", store: "costco", page: "1", product, name: `ITEM ${product}`, quantity: "1", price, ...over });
+  const read = (...rows: Record<string, string>[]) => parseRetailFile(paste(...rows), { timeZone: "UTC" })!;
+
+  it("makes a receipt of a hashed number, with the tax to be shared by the taxed items", () => {
+    const file = read(receipt(), line("1000001", "15.99"), line("1000002", "21.00", { taxed: "1" }));
+    expect(file.retailer).toBe("costco");
+    const [o] = file.orders;
+    expect(o.orderRef).toMatch(/^W[0-9a-f]{16}$/);
+    expect(o).toMatchObject({ date: "2026-03-02", total: 3799, cardTotal: 2000, giftCard: 1799, tax: 100, spread: 100 });
+    expect(o.items.map((i) => [i.productRef, i.amount, i.spread])).toEqual([["1000001", 1599, false], ["1000002", 2100, true]]);
+    expect(JSON.stringify(o.raw)).not.toMatch(/9901|4242|whse|trn/);
+    expect(read(receipt(), line("1000001", "15.99")).orders[0].orderRef).toBe(o.orderRef);
+    expect(read(receipt({ trn: "4243" }), line("1000001", "15.99")).orders[0].orderRef).not.toBe(o.orderRef);
+  });
+
+  it("gives each card of several its own payment", () => {
+    const card = (amount: string) => ({ gmoneypaste: "entry", store: "costco", page: "1", amount });
+    const file = read(receipt({ cardtotal: "30.00", giftcard: "" }), line("1000001", "36.99"), card("-20.00"), card("-10.00"));
+    expect(file.entries.map((e) => [e.orderRef === file.orders[0].orderRef, e.date, e.amount, e.paidWith])).toEqual([[true, "2026-03-02", -2000, "card"], [true, "2026-03-02", -1000, "card"]]);
+  });
+
+  it("shares all an online order adds to its items", () => {
+    const file = read(receipt({ order: "1100000001", whse: "", trm: "", trn: "", cardtotal: "", total: "97.00", giftcard: "", tax: "5.00", shipping: "2.00" }), line("2000001", "60.00"), line("2000002", "30.00"));
+    expect(file.orders[0]).toMatchObject({ orderRef: "1100000001", cardTotal: 9700, giftCard: 0, shipping: 200, spread: 700 });
+    expect(file.orders[0].items.every((i) => i.spread)).toBe(true);
+  });
+
+  it("leaves out an order with a line it can't read, and refuses two stores in one copy", () => {
+    const file = read(receipt(), line("1000001", "oops"), line("1000002", "21.00"));
+    expect(file.orders).toEqual([]);
+    expect(file.skipped).toHaveLength(1);
+    expect(() => read(receipt(), line("1000001", "1.00", { store: "" }))).toThrow(/one store/);
+    expect(read(receipt({ trn: "" }), line("1000001", "1.00")).orders).toEqual([]);
+  });
+
+  it("imports through an upload, which holds one store", () => {
+    const ledger = new Ledger(openDb(":memory:"));
+    const uploads = new RetailImports(ledger);
+    const copy = paste(receipt({ total: "16.99", cardtotal: "16.99", giftcard: "" }), line("1000001", "15.99", { taxed: "1" }));
+    const preview = uploads.add(copy, "Pasted from Costco.csv", { timeZone: "UTC" })!;
+    expect(preview).toMatchObject({ retailer: "costco", added: 1, skipped: [] });
+    const amazon = new TextEncoder().encode("gmoneypaste,page,order,date,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,shipment,amount,paidwith,reason\norder,1,111-1,2026-03-02,1.00,,,,,,,,,,,,,");
+    expect(() => uploads.add(amazon, "a.csv", { timeZone: "UTC", addTo: preview.token })).toThrow(/one store/);
+    expect(uploads.commit(preview.token)).toMatchObject({ retailer: "costco", added: 1, items: 1, skipped: [] });
+
+    const wrong = uploads.add(paste(receipt({ trn: "1", total: "99.00", tax: "0.00" }), line("1000001", "1.00")), "b.csv", { timeZone: "UTC" })!;
+    expect(wrong.added).toBe(0);
+    expect(wrong.skipped).toEqual([{ reason: "The items don't add up to the order's total" }]);
+  });
+});

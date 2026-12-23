@@ -10,7 +10,7 @@ Spec: `spec.md` in this folder. Each section is its own pull request, in this or
 - [x] Mock receipts in the scorecard. `packages/core/CLAUDE.md`: how to add a store.
 
 ## File parser
-- [ ] The rows a pasted receipt sends, with the store in them. `packages/fileimport/CLAUDE.md`.
+- [x] The rows a pasted receipt sends, with the store in them. `packages/fileimport/CLAUDE.md`.
 
 ## Web
 - [ ] Read a receipt and an online order in the browser, and import them from a paste.
