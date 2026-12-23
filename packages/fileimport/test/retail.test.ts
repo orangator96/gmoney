@@ -232,4 +232,19 @@ describe("the rows of pasted pages", () => {
     const prices = imports.add(paste(order("1", "111-1", { total: "30.00", giftcard: "0.00" }), item("1", "111-1", "Lamp", { price: "30.00" })), "Pasted", opts)!;
     expect(prices).toMatchObject({ added: 0, updated: 1, priced: 1 });
   });
+
+  it("refuses one order on more pages than any preview has", () => {
+    const pages = Array.from({ length: 21 }, (_, i) => order(String(i), "111-1"));
+    expect(() => parseRetailFile(paste(...pages), opts)).toThrow(/far larger/);
+  });
+
+  it("replaces the earlier paste in a preview that already holds as many files as it takes", () => {
+    const imports = new RetailImports(new Ledger(openDb(":memory:")));
+    const first = imports.add(paste(order("1", "111-1", { cardtotal: "1.00" })), "Pasted", opts)!;
+    const header = read("extension-orders.csv");
+    expect(header.source).toBe("extension-orders");
+    const file = new TextDecoder().decode(fixture("extension-orders.csv"));
+    for (let i = 0; i < 5; i++) imports.add(new TextEncoder().encode(`${file}\n${"\n".repeat(i)}`), `${i}.csv`, { ...opts, addTo: first.token });
+    expect(imports.add(paste(order("1", "111-1", { cardtotal: "2.00" })), "Pasted", { ...opts, addTo: first.token })!.fileNames).toHaveLength(6);
+  });
 });

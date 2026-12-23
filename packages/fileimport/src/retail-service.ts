@@ -130,9 +130,10 @@ export class RetailImports {
     }
     if (!parsed) return null;
     const hash = createHash("sha256").update(bytes).digest("hex");
-    if (!upload.files.has(hash) && upload.files.size >= MAX_FILES) throw new ImportError("That's more order files than one import takes. Import these first.");
     // Each paste holds every page of its preview, so it replaces the one before.
-    if (parsed.source === "paste") for (const [k, f] of upload.files) if (f.parsed.source === "paste") upload.files.delete(k);
+    const replaced = parsed.source === "paste" ? [...upload.files].filter(([, f]) => f.parsed.source === "paste").map(([k]) => k) : [];
+    if (!upload.files.has(hash) && upload.files.size - replaced.length >= MAX_FILES) throw new ImportError("That's more order files than one import takes. Import these first.");
+    for (const k of replaced) upload.files.delete(k);
     upload.files.set(hash, { name: fileName, parsed });
     upload.at = Date.now();
     const token = opts.addTo ?? this.ledger.id();

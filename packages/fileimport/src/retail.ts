@@ -37,8 +37,10 @@ const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // The one CSV a preview of pasted pages sends (the browser writes it; keep the two in step). `gmoneypaste` says what a
 // row is: `order` (one page's header for an order), `item` (its `page` says which), `entry` (one line of the list of
-// payments) or `skipped` (something a page held that wasn't read; `reason` "wholefoods" is counted apart). Money is
-// decimal, days are YYYY-MM-DD, and a blank cell means the page didn't say.
+// payments) or `skipped` (something a page held that wasn't read; `reason` "wholefoods" is counted apart). An `order`
+// row comes before its `item` rows. Money is decimal, days are YYYY-MM-DD, and a blank cell means the page didn't say.
+// `price` is the line's (price times quantity, before tax). `cardtotal` is what the card paid; `total` includes the gift
+// card part, `giftcard`, which is positive. An entry's `amount` is signed like a transaction.
 const PASTE_COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
 
 const SIGNATURES: [Kind, string[]][] = [
@@ -91,6 +93,8 @@ const MAX_CELL = 20_000;
 // Far past any real order, and each is stored with work that grows with the square of these.
 const MAX_ORDER_ROWS = 1_000;
 const MAX_ORDER_REFUNDS = 100;
+// A preview has a few pages of one order, and each is stored over the one before.
+const MAX_ORDER_PAGES = 20;
 const TOO_LARGE = "This order file is far larger than any order history, so it wasn't read.";
 
 const headersOf = (text: string) => (parseCsvRows(text.slice(0, 10_000), ",")[0] ?? []).map(norm);
@@ -240,6 +244,7 @@ const ITEM_COLUMNS = ["order", "product", "name", "quantity", "price", "shipment
 
 function pasted(table: Table, out: RetailFile) {
   const count = counter(MAX_ORDER_ROWS);
+  const countPages = counter(MAX_ORDER_PAGES);
   const orders = new Map<string, RetailOrder>();
   const bad = new Set<string>();
   const wholeFoods = new Set<string>();
@@ -257,6 +262,7 @@ function pasted(table: Table, out: RetailFile) {
       required(ref || null, "order number");
       count(ref);
       if (what === "order") {
+        countPages(ref);
         const order = emptyOrder(ref, day(get("date"), "order date"));
         order.cardTotal = optional(get("cardtotal"), "card total");
         order.total = optional(get("total"), "total");
@@ -265,9 +271,11 @@ function pasted(table: Table, out: RetailFile) {
         order.shipping = optional(get("shipping"), "shipping");
         order.cancelled = get("cancelled") === "1";
         order.digital = /^D\d\d-/i.test(ref);
-        order.raw.push(kept(ORDER_COLUMNS));
+        order.raw.push({ ...kept(ORDER_COLUMNS), cancelled: order.cancelled ? "1" : "" });
         orders.set(page, order);
       } else if (what === "item") {
+        // Its order row was already listed.
+        if (bad.has(page)) continue;
         const order = required(orders.get(page), "order of an item");
         const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
         const name = required(get("name") || null, "item name");
@@ -360,8 +368,8 @@ function zipRefunds(table: Table, out: RetailFile, day: (s: string) => string | 
 }
 
 /**
- * Reads an Amazon export: the Request Your Data zip, one of its CSVs, or one of the Order History Reporter extension's
- * two CSVs. Returns null when the file is none of these, so it can be read as something else. Throws a plain Error for a
+ * Reads an Amazon export (the Request Your Data zip, one of its CSVs, or one of the Order History Reporter extension's
+ * two CSVs) or the CSV of pasted pages. Returns null when the file is none of these, so it can be read as something else. Throws a plain Error for a
  * zip that can't be read or holds no order files.
  */
 export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailFile | null {
