@@ -52,15 +52,15 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
 /** For whoever runs the server: the last backup didn't work, until one does. */
 function BackupFailed({ open }: { open: () => void }) {
   const serverOwner = !!useContext(UserContext)?.serverOwner;
-  const [failed, setFailed] = useState(false);
+  const [trouble, setTrouble] = useState<string>();
   useEffect(() => {
-    if (serverOwner) api.backups().then((r) => setFailed(!!r.server?.lastError), () => {});
+    if (serverOwner) api.backups().then((r) => setTrouble(r.server?.lastError ? "The last backup failed." : r.server?.incomplete ? "The last backup left a household out." : undefined), () => {});
   }, [serverOwner]);
-  if (!serverOwner || !failed) return null;
+  if (!serverOwner || !trouble) return null;
   return (
     <p className={cn(TEXT, "tw:rounded-lg tw:bg-warning-soft tw:px-4 tw:py-2 tw:text-warning")}>
       <Button variant="link" className={cn(LINK, "tw:text-warning tw:underline")} onClick={open}>
-        The last backup failed.
+        {trouble}
       </Button>
     </p>
   );

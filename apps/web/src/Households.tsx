@@ -39,10 +39,14 @@ export function HouseholdSwitcher() {
   );
 }
 
-/** Households on the Settings page (board Households.dc.html): who shares each one, and new, clone, debug bundle, rename, daily sync, remove. */
+/** A starting name for a household opened from this file: "gmoney-Home-2026-12-22.gmoney" gives "Home". */
+const nameFor = (file: string) =>
+  file.endsWith(".gz") ? "Debug bundle" : file.replace(/\.[^.]*$/, "").replace(/^gmoney-/, "").replace(/-\d{4}-\d{2}-\d{2}( \(\d+\))?$/, "");
+
+/** Households on the Settings page (board Households.dc.html): who shares each one, and new, clone, open a file, rename, daily sync, remove. */
 export function HouseholdsCard({ notify }: { notify: Notify }) {
   const { data, load } = useHouseholds();
-  const [mode, setMode] = useState<"" | "new" | "clone" | "bundle">("");
+  const [mode, setMode] = useState<"" | "new" | "clone" | "file">("");
   const [name, setName] = useState("");
   const [withConnections, setWithConnections] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,7 +95,7 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
                 <b>{h.name}</b> {h.id === data.current && <span className="pill">Open now</span>}
                 {h.origin && (
                   <div className="sub">
-                    {h.origin.startsWith("clone:") ? `Copy of ${data.households.find((x) => x.id === h.origin!.slice(6))?.name ?? "a removed household"}` : h.origin === "bundle" ? "From a debug bundle" : ""}
+                    {h.origin.startsWith("clone:") ? `Copy of ${data.households.find((x) => x.id === h.origin!.slice(6))?.name ?? "a removed household"}` : h.origin === "bundle" ? "From a debug bundle" : h.origin === "file" ? "From a file" : ""}
                   </div>
                 )}
               </div>
@@ -153,15 +157,15 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
               <button className="link" onClick={() => (setMode("clone"), setName(`${cur.name} (copy)`))}>
                 Clone {cur.name}
               </button>
-              <button className="link" onClick={() => (setMode("bundle"), setName("Debug bundle"))}>
-                Open a debug bundle
+              <button className="link" onClick={() => (setMode("file"), setName(""))}>
+                Open a file
               </button>
             </>
           )}
         </div>
       ) : (
         <div className="card">
-          <b>{mode === "clone" ? `Clone ${cur.name}` : mode === "new" ? "Start a new household" : "Open a debug bundle"}</b>
+          <b>{mode === "clone" ? `Clone ${cur.name}` : mode === "new" ? "Start a new household" : "Open a file"}</b>
           <div className="row">
             <input className="grow" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
@@ -177,7 +181,18 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
                 : "The copy keeps every account and transaction but no bank links, so it never syncs: a safe place to experiment."}
             </p>
           )}
-          {mode === "bundle" && <input ref={fileRef} type="file" accept=".gz,application/gzip" />}
+          {mode === "file" && (
+            <input
+              ref={fileRef}
+              type="file"
+              aria-label="A gmoney file or debug bundle"
+              accept=".gmoney,.db,.gz,application/gzip"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f && !name.trim()) setName(nameFor(f.name));
+              }}
+            />
+          )}
           <div className="buttons">
             <button className="link" onClick={() => setMode("")}>
               Cancel
@@ -190,8 +205,8 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
                 else if (mode === "new") attempt(() => api.newHousehold(name));
                 else {
                   const f = fileRef.current?.files?.[0];
-                  if (!f) return notify("Choose a debug bundle file first (.db.gz).", "trouble");
-                  attempt(() => api.openBundle(f, name));
+                  if (!f) return notify("Choose a gmoney file or a debug bundle first.", "trouble");
+                  attempt(() => api.openFile(f, name));
                 }
               }}
             >

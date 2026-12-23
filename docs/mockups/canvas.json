@@ -351,6 +351,20 @@
       "w": 1330,
       "h": 1200,
       "title": "Settings on a phone"
+    },
+    "AmazonPaste.dc.html": {
+      "h": 1120,
+      "title": "Amazon orders: pasting pages",
+      "w": 1384,
+      "x": 61970,
+      "y": 0
+    },
+    "CostcoReceipts.dc.html": {
+      "h": 860,
+      "title": "Costco receipts",
+      "w": 1200,
+      "x": 63434,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -453,7 +467,9 @@
     "AmazonOrdersCompact.dc.html",
     "SettingsBanks.dc.html",
     "SettingsSections.dc.html",
-    "SettingsPhone.dc.html"
+    "SettingsPhone.dc.html",
+    "AmazonPaste.dc.html",
+    "CostcoReceipts.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

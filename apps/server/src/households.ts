@@ -1,10 +1,10 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
-import { Backups, BackupError, BUILD, HouseholdError, ProviderStore, scopeAtLeast, roleAtLeast, UsersError, type Role, MigrationGuardError, type MigrationIssue, type Households, type Secrets, type Users } from "@gmoney/core";
+import { Backups, BackupError, BUILD, isDatabaseFile, HouseholdError, ProviderStore, scopeAtLeast, roleAtLeast, UsersError, type Role, MigrationGuardError, type MigrationIssue, type Households, type Secrets, type Users } from "@gmoney/core";
 import { createApi } from "./app.ts";
 import { Claim } from "./auth/claim.ts";
 import { BAD_ORIGIN_MESSAGE, checkOrigin, insecureRefused } from "./auth/origin.ts";
@@ -15,6 +15,27 @@ import { checkTokenFormat } from "@gmoney/core";
 import { currentSession, requireAuth, userOf, type Auth } from "./auth/session.ts";
 
 export const HOUSEHOLD_COOKIE = "gmoney_household";
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
+const MAX_BUNDLE_BYTES = 200 * 1024 * 1024;
+
+/** Streams a request's body to a new file only this server reads. Null, having stopped reading, once it passes `max`. */
+async function saveBody(req: Request, path: string, max: number): Promise<number | null> {
+  let size = 0;
+  const over = new Error("too big");
+  const counted = new Transform({
+    transform(chunk, _enc, done) {
+      size += chunk.length;
+      done(size > max ? over : null, chunk);
+    },
+  });
+  try {
+    await pipeline(req.body ? Readable.fromWeb(req.body as any) : Readable.from([]), counted, createWriteStream(path, { mode: 0o600, flags: "wx" }));
+  } catch (e) {
+    if (e === over) return null;
+    throw e;
+  }
+  return size;
+}
 
 const usersStatus = (code: UsersError["code"]) => {
   if (code === "forbidden") return 403;
@@ -58,7 +79,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   const apiFor = (id: string) => {
     let a = apis.get(id);
     if (!a) {
-      a = createApi(households.ledger(id), secrets, { onRaw: opts.onRaw, refreshWaiting: households.get(id).origin !== "bundle",
+      a = createApi(households.ledger(id), secrets, { onRaw: opts.onRaw, refreshWaiting: households.get(id).origin !== "bundle", name: () => households.get(id).name,
         people: (userId, viewer) => {
           // A bare "user" is from before there was a sign-in, or the command line: the server owner's.
           const who = userId ?? users.owner()?.id;
@@ -263,16 +284,26 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     choose(c, h.id);
     return c.json(h);
   });
-  app.post(
-    "/households/bundle",
-    sessionOnly,
-    bodyLimit({ maxSize: 200 * 1024 * 1024, onError: (c) => c.json({ error: "That bundle is over 200 MB." }, 413) }),
-    async (c) => {
-      const h = households.openBundle(new Uint8Array(await c.req.arrayBuffer()), c.req.query("name") ?? "", newFor(userOf(c).userId));
+  // A gmoney file or a debug bundle, told apart by its first bytes, opened as a new household.
+  app.post("/households/bundle", sessionOnly, async (c) => {
+    const tooBig = () => c.json({ error: "That file is over 500 MB, or a debug bundle over 200 MB." }, 413);
+    if (Number(c.req.header("content-length") ?? 0) > MAX_FILE_BYTES) return tooBig();
+    const dir = mkdtempSync(join(households.dataDir, ".opening-"));
+    try {
+      const path = join(dir, "upload");
+      const size = await saveBody(c.req.raw, path, MAX_FILE_BYTES);
+      if (size === null) return tooBig();
+      const name = c.req.query("name") ?? "";
+      let h;
+      if (isDatabaseFile(path)) h = households.openFile(path, name, newFor(userOf(c).userId));
+      else if (size > MAX_BUNDLE_BYTES) return tooBig();
+      else h = households.openBundle(new Uint8Array(readFileSync(path)), name, newFor(userOf(c).userId));
       choose(c, h.id);
       return c.json(h);
-    },
-  );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   app.patch("/households/:id", sessionOnly, async (c) => {
     const id = owned(userOf(c).userId, c.req.param("id"));
     return c.json(households.update(id, await body(c), newFor(userOf(c).userId)));
@@ -325,7 +356,8 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   });
 
   // ---------- backups ----------
-  // They cross households, so they are here. No answer names a household: they speak of backups.
+  // They cross households, so they are here. Errors speak of backups, never households; the list names a
+  // left-out household only to its own people.
 
   const runsServer = (userId: string) => users.owner()?.id === userId;
   const serverOnly: MiddlewareHandler = async (c, next) =>
@@ -342,10 +374,19 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     }
     const owns = !!open && roleAtLeast(users.roleIn(me, open), "owner");
     if (!server && !owns) throw new HouseholdError("Only an owner of this household can do that.", "owner_only");
-    const list = (await backups.list())
-      .filter((b) => server || b.households.includes(open!))
-      .map((b) => ({ id: b.id, at: b.at, kind: b.kind, canRestore: owns && !b.deleted && b.households.includes(open!), downloadedAt: b.downloadedAt, deleted: b.deleted, ...(server && !b.deleted ? { bytes: b.bytes } : {}) }));
-    return c.json({ backups: list, ...(server ? { server: { ...backups.settings(), sameDisk: backups.sameDisk(), keyFile: backups.keyFile(), running: backups.running, lastError: backups.lastError() } } : {}) });
+    const all = await backups.list();
+    // What a backup left out, naming only households the reader is in. The server owner also learns how many others.
+    const readable = new Map(mine(me).filter((h) => server || h.id === open).map((h) => [h.id, h.name]));
+    const leftOut = (ids: string[]) => {
+      const names = ids.flatMap((id) => readable.get(id) ?? []);
+      return { names, others: server ? ids.length - names.length : 0 };
+    };
+    const newest = all.find((b) => !b.deleted);
+    const list = all
+      .filter((b) => server || b.households.includes(open!) || b.missing.includes(open!))
+      .map((b) => ({
+        ...(b.missing.some((id) => server || id === open) ? { missing: leftOut(b.missing) } : {}), id: b.id, at: b.at, kind: b.kind, canRestore: owns && !b.deleted && b.households.includes(open!), downloadedAt: b.downloadedAt, deleted: b.deleted, ...(server && !b.deleted ? { bytes: b.bytes } : {}) }));
+    return c.json({ backups: list, ...(server ? { server: { ...backups.settings(), sameDisk: backups.sameDisk(), keyFile: backups.keyFile(), running: backups.running, lastError: backups.lastError(), incomplete: newest?.missing.length ? { at: newest.at, ...leftOut(newest.missing) } : null } } : {}) });
   });
   app.post("/backups", sessionOnly, serverOnly, async (c) => {
     const b = await backups.make("manual");
@@ -379,7 +420,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     // Refused here, before anything is touched: from the restore call below, the household is offline and its API goes.
     if (backups.running) return c.json({ error: "A backup or restore is already running. Try again when it's done.", code: "busy" }, 409);
     const api = apis.get(id);
-    if (api?.busy()) return c.json({ error: "This household is syncing with the bank. Try again when it's done.", code: "busy" }, 409);
+    if (api?.busy()) return c.json({ error: "This household is syncing with the bank or making a download. Try again when it's done.", code: "busy" }, 409);
     let restored = false;
     try {
       // Takes the household offline before it first waits, so no sync or change can start after the check above.

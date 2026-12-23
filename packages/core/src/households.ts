@@ -2,10 +2,11 @@
 // The first install's ledger.db is the first household, so nothing moves on upgrade.
 // No login yet, so anyone who can reach the app can switch households; roles come with login.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { openDb, openDbRaw } from "./db.ts";
+import { openDb, openDbRaw, openDbReadOnly } from "./db.ts";
+import { cleanOutsideDatabase, SQLITE_HEADER } from "./export.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
 import { Ledger } from "./ledger.ts";
 
@@ -17,7 +18,7 @@ export interface Household {
   /** Sync bank connections daily. Clones start with this off. */
   autoSync: boolean;
   createdAt: string;
-  /** Where it came from: "clone:<id>" or "bundle" */
+  /** Where it came from: "clone:<id>", "bundle" or "file" (a gmoney file) */
   origin?: string;
 }
 
@@ -52,7 +53,7 @@ export class Households {
       : [{ id: "home", name: "Home", file: "ledger.db", autoSync: true, createdAt: new Date().toISOString() }];
     if (!existsSync(this.registry)) {
       // A listed household always has a file, so a missing one later means it was lost, never that it's new.
-      touch(join(dataDir, this.list_[0]!.file));
+      makeDatabase(join(dataDir, this.list_[0]!.file));
       this.save();
     }
   }
@@ -85,12 +86,32 @@ export class Households {
 
   /**
    * Takes a household offline while its file is replaced: its ledger is closed, and until the returned function is called
-   * every attempt to open it fails with "restoring".
+   * every attempt to open it fails with "restoring". With `untouched`, closing doesn't write the -wal into the file: it
+   * may be damaged, and has to be kept as it is.
    */
-  hold(id: string): () => void {
+  hold(id: string, opts: { untouched?: boolean } = {}): () => void {
     this.get(id);
     this.requireNotHeld(id);
-    this.open_.get(id)?.db.close();
+    const open = this.open_.get(id);
+    if (open) {
+      // While a read-only connection has the database too, the ledger's isn't the last, so closing it checkpoints
+      // nothing; and a read-only one never does.
+      const path = join(this.dataDir, this.get(id).file);
+      let other: ReturnType<typeof openDbReadOnly> | undefined;
+      try {
+        if (opts.untouched && existsSync(path) && statSync(path).size > 0) {
+          other = openDbReadOnly(path);
+          other.prepare("SELECT 1 FROM sqlite_master").get();
+        }
+      } catch {
+        /* damaged: it holds its place all the same */
+      }
+      try {
+        open.db.close();
+      } finally {
+        other?.close();
+      }
+    }
     this.open_.delete(id);
     this.held_.add(id);
     return () => void this.held_.delete(id);
@@ -107,7 +128,8 @@ export class Households {
   /** The path of a household's file, which must be there: opening a missing one would start an empty ledger in its place. */
   private fileOf(id: string): string {
     const path = join(this.dataDir, this.get(id).file);
-    if (!existsSync(path)) throw new HouseholdError("This household's data file is missing. Restore it from a backup.", "missing");
+    // An empty file is as good as none: opening it would pass for a new household and hide what was lost.
+    if (!existsSync(path) || statSync(path).size === 0) throw new HouseholdError("This household's data file is missing. Restore it from a backup.", "missing");
     return path;
   }
 
@@ -149,7 +171,7 @@ export class Households {
   create(name: string, opts: NewHousehold = {}): Household {
     const h = this.add(name, {}, opts);
     this.undoing(h, opts, () => {
-      touch(join(this.dataDir, h.file));
+      makeDatabase(join(this.dataDir, h.file));
       this.ledger(h.id);
     });
     return h;
@@ -182,31 +204,58 @@ export class Households {
     } catch {
       throw new HouseholdError("That isn't a gmoney debug bundle (it isn't a .gz file).");
     }
-    if (bytes.subarray(0, 16).toString("latin1") !== "SQLite format 3\u0000") throw new HouseholdError("That isn't a gmoney debug bundle (no database inside).");
-    const h = this.add(name, { origin: "bundle", autoSync: false }, opts);
-    const path = join(this.dataDir, h.file);
+    if (bytes.subarray(0, 16).toString("latin1") !== SQLITE_HEADER) throw new HouseholdError("That isn't a gmoney debug bundle (no database inside).");
+    const broken = "That bundle's database couldn't be opened as a gmoney household.";
+    // Unpacked beside the other households, checked and stripped like a gmoney file (a crafted one could hold anything),
+    // and only then listed.
+    const staged = join(this.dataDir, `.opening-${randomUUID()}.db`);
+    try {
+      writeFileSync(staged, bytes, { mode: 0o600 });
+      this.checkOutside(staged, broken);
+      markDev(staged);
+      return this.adopt(staged, name, { origin: "bundle", autoSync: false }, opts, broken);
+    } finally {
+      for (const ext of ["", "-wal", "-shm"]) rmSync(staged + ext, { force: true });
+    }
+  }
+
+  /** Refuses a database from outside that isn't safely gmoney's, and strips what could connect or share. */
+  private checkOutside(path: string, refusal: string) {
+    try {
+      cleanOutsideDatabase(path);
+    } catch (e) {
+      console.warn("[households] refused a file:", (e as Error).message);
+      // A full disk isn't the file's fault.
+      if (/database or disk is full/i.test((e as Error).message)) throw new HouseholdError("There isn't enough disk space to open that file.");
+      throw new HouseholdError(refusal);
+    }
+  }
+
+  /** Lists a checked database as a new household and moves it into place. */
+  private adopt(path: string, name: string, extra: Partial<Household>, opts: NewHousehold, refusal: string): Household {
+    const h = this.add(name, extra, opts);
     this.undoing(h, opts, () => {
-      writeFileSync(path, bytes, { mode: 0o600 });
+      renameSync(path, join(this.dataDir, h.file));
       try {
-        const raw = openDbRaw(path);
-        try {
-          if (!raw.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw new Error("not a gmoney database");
-        } finally {
-          raw.close();
-        }
-        markDev(path);
-        // A bundle from a newer or different server may need a decision (shown on the decision screen); only a file
-        // that isn't a gmoney database at all is turned away.
+        // A file from a newer or different version may need a decision, shown on the decision screen.
         const r = this.open(h.id);
-        if ("ledger" in r) {
-          r.ledger.listAccounts();
-          r.ledger.db.exec("UPDATE ai_features SET enabled = 0; UPDATE ai_providers SET api_key_enc = NULL;");
-        }
+        if ("ledger" in r) r.ledger.listAccounts();
       } catch {
-        throw new HouseholdError("That bundle's database couldn't be opened as a gmoney household.");
+        throw new HouseholdError(refusal);
       }
     });
     return h;
+  }
+
+  /**
+   * A gmoney file (or any gmoney database) opened as a new household. `path` is a copy the caller made inside the data
+   * folder; it is checked and stripped of bank links and models before the household is listed, then moved into place.
+   * Unlike a bundle it isn't dev data, and daily sync is on.
+   */
+  openFile(path: string, name: string, opts: NewHousehold = {}): Household {
+    const refused = "That file couldn't be opened as a gmoney household.";
+    this.checkOutside(path, refused);
+    return this.adopt(path, name, { origin: "file" }, opts, refused);
   }
 
   update(id: string, patch: { name?: string; autoSync?: boolean }, opts: Pick<NewHousehold, "among"> = {}): Household {
@@ -296,10 +345,12 @@ export class Households {
   }
 }
 
-/** An empty file is an empty database, which the first open migrates. */
-function touch(path: string) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, "", { flag: "a" });
+/**
+ * A household's file has something in it from the start (a database with no tables yet), so that an empty file always
+ * means something went wrong. A file that already has data is left alone.
+ */
+function makeDatabase(path: string) {
+  if (!existsSync(path) || statSync(path).size === 0) openDbRaw(path).close();
 }
 
 /** Clones and bundles are disposable copies: mark them dev data so a dev build migrates them without asking. */

@@ -28,6 +28,8 @@ canvas without changing the files here.
 | `AmazonDetails.dc.html` | **Built**, with "Not this order" under it. The Order section in the details panel |
 | `AmazonPhone.dc.html` | **Built.** The same three on a phone |
 | `AmazonOrders.dc.html`, `AmazonOrdersCompact.dc.html`, `AmazonOrdersMore.dc.html` | Built. The list of imported orders in comfortable and compact rows, how to reach it, and the phone |
+| `AmazonPaste.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-paste-store-orders/`). Pasting Amazon's pages: the import dialog, the preview, adding prices to an order, a charge for part of an order |
+| `CostcoReceipts.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-costco-receipts/`). A pasted Costco receipt, choosing categories item by item, and the list of orders with two stores |
 | `TopBar.dc.html` | The bar above every screen: undo and redo, sync status, the household and the View only chip, later search; the signed-in user's menu |
 | `SignIn.dc.html` | Getting in: securing the connection first, claiming a new server, creating the owner, signing in, and the plain-HTTP banner |
 | `People.dc.html` | Settings, People (only whoever runs the server): who can sign in, inviting someone, handing the invite over by QR code, link or code, removing someone, resetting someone's sign-in |

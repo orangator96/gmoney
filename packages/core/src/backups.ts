@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import * as tar from "tar-stream";
 import { BUILD } from "./build.ts";
-import { copyDatabase, openDb, openDbRaw, q, type Db, type Row } from "./db.ts";
+import { copyDatabase, openDb, openDbRaw, openDbReadOnly, q, type Db, type Row } from "./db.ts";
 import type { Households, Household } from "./households.ts";
 import { checkMigrations, migrate, MigrationGuardError } from "./migrate.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -29,6 +29,8 @@ export interface BackupManifest {
   /** False when the key comes from GMONEY_SECRET_KEY: restoring elsewhere needs that too. */
   keyFile: boolean;
   households: { id: string; file: string; size: number }[];
+  /** Ids of households left out because their data was damaged or missing */
+  missing?: string[];
 }
 export interface BackupEntry {
   id: string;
@@ -36,6 +38,8 @@ export interface BackupEntry {
   kind: BackupKind;
   /** Ids of the households it holds */
   households: string[];
+  /** Ids of households it should hold and doesn't: their data was damaged or missing */
+  missing: string[];
   /** Absent once deleted */
   bytes?: number;
   keyFile?: boolean;
@@ -191,11 +195,11 @@ export class Backups {
   async list(): Promise<BackupEntry[]> {
     const downloads = this.users.backupDownloads();
     const files = await this.files();
-    const kept: BackupEntry[] = files.map((f) => ({ id: f.id, at: f.at, kind: f.kind, households: f.households.map((h) => h.id), bytes: f.bytes, keyFile: f.keyFile, downloadedAt: downloads.get(f.id) ?? null, deleted: false }));
+    const kept: BackupEntry[] = files.map((f) => ({ id: f.id, at: f.at, kind: f.kind, households: f.households.map((h) => h.id), missing: f.missing ?? [], bytes: f.bytes, keyFile: f.keyFile, downloadedAt: downloads.get(f.id) ?? null, deleted: false }));
     const cutoff = this.now().getTime() - DELETED_SHOWN_MS;
     const gone = this.state()
       .deleted.filter((d) => Date.parse(d.deletedAt) > cutoff && !files.some((f) => f.id === d.id))
-      .map((d) => ({ id: d.id, at: d.at, kind: d.kind, households: d.households, downloadedAt: downloads.get(d.id) ?? null, deleted: true }));
+      .map((d) => ({ id: d.id, at: d.at, kind: d.kind, households: d.households, missing: [], downloadedAt: downloads.get(d.id) ?? null, deleted: true }));
     return [...kept, ...gone].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   }
 
@@ -236,6 +240,8 @@ export class Backups {
     };
     sweep(this.dir, /^\.tmp-/);
     for (const dir of [this.households.dataDir, join(this.households.dataDir, "households")]) sweep(dir, /\.(restoring|before-restore)(-wal|-shm)?$/);
+    // A download being written, or a file being opened (with its -wal), when the process stopped.
+    for (const dir of [this.households.dataDir, join(this.households.dataDir, "households")]) sweep(dir, /^\.(export|opening)-/);
   }
 
   // ---------- making one ----------
@@ -278,11 +284,11 @@ export class Backups {
     }
   }
 
-  /** Makes a backup and records how it went. `skip` is a household whose missing file is why this one is made. */
-  private async record(kind: BackupKind, skip?: string): Promise<BackupEntry> {
+  /** Makes a backup and records how it went. */
+  private async record(kind: BackupKind): Promise<BackupEntry> {
     let made: BackupEntry;
     try {
-      made = await this.create(kind, skip);
+      made = await this.create(kind);
     } catch (e) {
       console.error("[backups] a backup failed:", e);
       const message = reason(e);
@@ -301,11 +307,20 @@ export class Backups {
   private async prune(kind: BackupKind, justMade: string) {
     if (kind === "manual") return;
     const keep = kind === "daily" ? this.state().keep : RESTORE_KEPT;
-    const same = (await this.files()).filter((f) => f.kind === kind);
-    for (const f of same.slice(keep)) if (f.id !== justMade) this.delete(f);
+    const all = await this.files();
+    const listed = new Set(this.households.list().map((h) => h.id));
+    // Oldest first. The only backup still holding a household stays whatever its age: while that household's file is
+    // damaged or missing, newer backups leave it out.
+    for (const f of all.filter((x) => x.kind === kind).slice(keep).reverse()) {
+      if (f.id === justMade) continue;
+      const onlyCopy = f.households.some((h) => listed.has(h.id) && !all.some((o) => o !== f && o.households.some((x) => x.id === h.id)));
+      if (onlyCopy) continue;
+      this.delete(f);
+      all.splice(all.indexOf(f), 1);
+    }
   }
 
-  private async create(kind: BackupKind, skip?: string): Promise<BackupEntry> {
+  private async create(kind: BackupKind): Promise<BackupEntry> {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
       chmodSync(this.dir, 0o700);
@@ -331,19 +346,29 @@ export class Backups {
       };
       const entries = [await copy(usersDb, "users.db")];
       const households: (Household & { size: number })[] = [];
+      const missing: string[] = [];
       for (const h of listed) {
         const from = join(data, h.file);
-        if (!existsSync(from)) {
-          // Removed while this ran, or the household being restored because its file is gone.
-          if (h.id === skip || !this.households.list().some((x) => x.id === h.id)) continue;
-          throw new BackupError("a household's data file is missing", "failed");
+        const gone = () => !this.households.list().some((x) => x.id === h.id);
+        // An emptied file is a valid empty database to SQLite, and no household's file is empty.
+        if (!hasData(from)) {
+          if (!gone()) missing.push(h.id); // else removed while this ran
+          continue;
         }
-        const e = await copy(from, h.file);
-        entries.push(e);
-        households.push({ ...h, size: statSync(e.path).size });
+        try {
+          const e = await copy(from, h.file);
+          entries.push(e);
+          households.push({ ...h, size: statSync(e.path).size });
+        } catch (e) {
+          // A damaged household mustn't stop everyone else's backup. Anything else (a full disk) fails the whole one.
+          if (!damaged(from)) throw e;
+          console.error(`[backups] left a household out, its database is damaged (${h.id}):`, e);
+          if (!gone()) missing.push(h.id);
+        }
       }
+      // Left-out households stay in the list, so a server started from this backup says their data is missing.
       const registry = join(work, "households.json");
-      writeFileSync(registry, JSON.stringify(households.map(({ size: _size, ...h }) => h), null, 2) + "\n", { mode: 0o600 });
+      writeFileSync(registry, JSON.stringify(listed.filter((h) => this.households.list().some((x) => x.id === h.id)), null, 2) + "\n", { mode: 0o600 });
       entries.push({ name: "households.json", path: registry });
       const key = this.keyPath();
       if (key) entries.push({ name: "secret.key", path: key });
@@ -351,13 +376,14 @@ export class Backups {
       const manifest: BackupManifest = {
         format: 1, id, at: at.toISOString(), kind, build: `${BUILD.channel} ${BUILD.commit}`, keyFile: !!key,
         households: households.map((h) => ({ id: h.id, file: h.file, size: h.size })),
+        ...(missing.length ? { missing } : {}),
       };
       const archive = join(work, "archive");
       await writeArchive(archive, manifest, entries);
       const path = join(this.dir, `gmoney-backup-${id}.tar.gz`);
       sync(archive);
       renameSync(archive, path);
-      return { id, at: manifest.at, kind, households: manifest.households.map((h) => h.id), bytes: statSync(path).size, keyFile: manifest.keyFile, downloadedAt: null, deleted: false };
+      return { id, at: manifest.at, kind, households: manifest.households.map((h) => h.id), missing, bytes: statSync(path).size, keyFile: manifest.keyFile, downloadedAt: null, deleted: false };
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -390,7 +416,7 @@ export class Backups {
     return this.locked(async () => {
       const h = this.households.get(householdId);
       // Offline before the first wait, so nothing starts writing between the request and the swap.
-      const release = this.households.hold(householdId);
+      const release = this.households.hold(householdId, { untouched: true });
       const path = join(this.households.dataDir, h.file);
       const copy = `${path}.restoring`;
       try {
@@ -401,8 +427,8 @@ export class Backups {
         mkdirSync(dirname(path), { recursive: true });
         await unpack(backup.path, entry.file, copy);
         this.prepare(copy, path);
-        await this.record("restore", householdId);
-        this.swap(path, copy);
+        const before = await this.record("restore");
+        this.swap(path, copy, before.missing.includes(householdId) ? `${path}.damaged-${before.id}` : undefined);
       } finally {
         removeDatabase(copy);
         release();
@@ -425,7 +451,7 @@ export class Backups {
       throw broken();
     }
     try {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get()) throw broken();
+      if (!hasTables(db)) throw broken();
       if (checkMigrations(db).issues.some((i) => i.kind === "newer" || i.kind === "diverged"))
         throw new BackupError("That backup is from a newer or different version of gmoney, so nothing was changed.", "failed");
       try {
@@ -443,11 +469,14 @@ export class Backups {
     sync(copy);
   }
 
-  /** At every moment the household's file is the whole old database or the whole new one. */
-  private swap(path: string, copy: string) {
+  /**
+   * At every moment the household's file is the whole old database or the whole new one. With `aside`, the old one is
+   * damaged and no backup holds it: it isn't opened again, and it and its -wal are kept under that name for good.
+   */
+  private swap(path: string, copy: string, aside?: string) {
     const before = `${path}.before-restore`;
     const step = this.opts.onSwapStep ?? (() => {});
-    if (existsSync(path)) {
+    if (!aside && existsSync(path)) {
       const db = openDbRaw(path);
       try {
         db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -458,6 +487,9 @@ export class Backups {
       if (existsSync(`${path}-wal`)) throw new BackupError("Something else has this household open (the gmoney command, perhaps), so nothing was changed.", "failed");
     }
     const had = existsSync(path);
+    if (had && aside) {
+      for (const ext of ["", "-wal"]) if (existsSync(path + ext)) linkSync(path + ext, aside + ext);
+    }
     if (!had) {
       // The database is gone but a stopped process left its -wal: opened beside the new file, its old pages would be
       // written into it. Set aside, not deleted.
@@ -470,6 +502,7 @@ export class Backups {
     try {
       step("linked");
       rmSync(`${path}-shm`, { force: true });
+      if (aside) rmSync(`${path}-wal`, { force: true }); // kept under `aside`
       renameSync(copy, path);
       renamed = true;
       try {
@@ -486,6 +519,8 @@ export class Backups {
         if (had) renameSync(before, path);
         else rmSync(path, { force: true });
       }
+      // The old -wal goes back beside its file.
+      if (aside && existsSync(`${aside}-wal`) && !existsSync(`${path}-wal`)) linkSync(`${aside}-wal`, `${path}-wal`);
       rmSync(before, { force: true });
       console.error("[backups] a restore failed and was undone:", e);
       throw new BackupError("The restore failed, so the household is as it was.", "failed");
@@ -503,9 +538,10 @@ function sanitize(db: Db, current: string) {
   let features = new Map<string, Row>();
   let sources = new Map<string, Row>();
   let settings: Row[] | undefined;
-  if (existsSync(current)) {
-    const now = openDbRaw(current);
+  if (hasData(current)) {
+    let now: Db | undefined;
     try {
+      now = openDbReadOnly(current);
       features = new Map(q.all(now, "SELECT * FROM ai_features").map((f) => [f.feature as string, f]));
       sources = new Map(q.all(now, "SELECT * FROM data_sources").map((s) => [s.id as string, s]));
       settings = q.all(now, "SELECT key, value FROM ai_settings");
@@ -513,7 +549,7 @@ function sanitize(db: Db, current: string) {
       // A database too old to have these tables, or unreadable: nothing in it counts, so everything goes off.
       console.warn("[backups] couldn't read the household as it is now, so its AI features and bank links are dropped:", (e as Error).message);
     } finally {
-      now.close();
+      now?.close();
     }
   }
   db.exec("BEGIN");
@@ -576,6 +612,36 @@ function quickCheck(path: string) {
     if (rows.length !== 1 || Object.values(rows[0]!)[0] !== "ok") throw new BackupError("a database failed its check", "failed");
   } finally {
     db.close();
+  }
+}
+
+/** Whether a file is there with something in it. */
+function hasData(path: string) {
+  return existsSync(path) && statSync(path).size > 0;
+}
+
+/** Whether this is a gmoney database, not just a valid file. */
+function hasTables(db: Db) {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+}
+
+/** SQLite result codes that say the database can't be read as one: ERROR, IOERR (a bad sector), CORRUPT, CANTOPEN, NOTADB. */
+const BAD_DATABASE = new Set([1, 10, 11, 14, 26]);
+
+/**
+ * Asked after a copy failed: is it the database itself that is bad? Reads only the original, so a failing backup folder
+ * or a full disk isn't taken for damage. A busy database isn't either.
+ */
+function damaged(path: string) {
+  let db: Db | undefined;
+  try {
+    db = openDbReadOnly(path);
+    const rows = db.prepare("PRAGMA quick_check").all() as Row[];
+    return rows.length !== 1 || Object.values(rows[0]!)[0] !== "ok";
+  } catch (e) {
+    return BAD_DATABASE.has(((e as { errcode?: number }).errcode ?? 0) & 0xff);
+  } finally {
+    db?.close();
   }
 }
 

@@ -480,8 +480,10 @@ sign-ins stay as they are, and no other household changes. gmoney makes a backup
 removed or turns an AI feature back on. Bank rows from the time in between come back at the next sync, to review again;
 files imported since need importing again. Today's AI switches and how long AI text is kept stay as they are now.
 
-While any household's data file is damaged or missing, scheduled backups fail and nobody can restore from the app, since a
-restore makes a backup first. Recover that one household by hand, below.
+A household whose data file is damaged or missing is left out of new backups, and Settings and Today say so. The others are
+backed up and restored as usual, and cleanup never deletes the last backup that still holds that household. The app can't
+open a household in that state yet, so restore it from the newest backup that has it, as under
+[Recover one household by hand](#recover-one-household-by-hand).
 
 ### Keep backups on another disk
 
@@ -498,13 +500,13 @@ loses both. In the stack, mount a folder on another disk and point gmoney at it.
 
 ### Recover one household by hand
 
-Use this when the app can't restore it. `households.json` in the data folder shows each household's file: `ledger.db` for the
-first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. For the first
-household:
+Use this if the app can't restore it. `households.json` in the data folder shows each household's file: `ledger.db` for the
+first, `households/<id>.db` for the others. Stop gmoney, put that one file back from a backup, and start it. The commands
+below first move the old file and its `-wal` and `-shm` aside, with `.old` and the time added, so nothing is lost. For the first household:
 
 ```bash
 docker stop gmoney
-docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'rm -f /data/ledger.db-wal /data/ledger.db-shm && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
+docker run --rm -v gmoney-data:/data -v "$PWD":/in:ro busybox sh -c 'for f in /data/ledger.db /data/ledger.db-wal /data/ledger.db-shm; do [ ! -e $f ] || mv $f $f.old-$(date +%s); done && tar -xzf /in/gmoney-backup-2026-03-10-060000-daily.tar.gz -C /data ledger.db && chown 1000:1000 /data/ledger.db'
 docker start gmoney
 ```
 
@@ -529,6 +531,31 @@ container still holds its volume: if Docker refuses, remove the container (in Po
 after unpacking. Use your own container and volume names (`docker ps -a` and `docker volume ls` show them). Running from
 source, unpack into an empty folder and start with `GMONEY_DATA` set to it.
 
+## Download your data
+
+Under **Settings → Backups and data**, everyone in a household can download it, as it is at that moment:
+
+| Format | Holds | Who |
+|---|---|---|
+| gmoney file (`.gmoney`) | The household's whole database: every bank record as received, rules, history. No bank links, saved AI models or AI call log, and every AI feature off. It is an ordinary SQLite database | Owners, signed in (never an API token) |
+| CSV | Transactions of all accounts, or one. The Transactions screen's download button gives exactly the rows its list shows | Every role; also a read token |
+| JSON | Accounts, categories, payees, rules and transactions | Every role; also a read token |
+
+To open a gmoney file, use **Settings → Households → Open a file** (up to 500 MB). It becomes a new household of yours and
+never replaces one. It has no bank links, and connecting a bank in it makes new accounts, as in a clone without connections.
+
+**CSV** columns: `Date, Account, Payee, Category, Memo, Amount, Status, Approved, Transfer account, Bank description,
+Transaction ID`. UTF-8 with a byte order mark. Dates are YYYY-MM-DD and amounts signed dollars. A split is one line per
+part, sharing the transaction's ID; if the bank changed the amount after it was split, one more line holds the difference.
+Status is Uncleared, Cleared, Reconciled or Pending. A text cell starting with `=`, `+`, `-`, `@`, a tab or a return gets a
+leading `'`, so a spreadsheet doesn't run it as a formula. The amounts add up to each account's balance. Over the API it is
+`GET /api/export/csv`, which takes the transaction list's filters and `account=<id>`.
+
+**JSON** (`GET /api/export/json`) is one object: `format` (`"gmoney"`), `version` (1), `exportedAt`, `household`, and the
+lists `accounts`, `categories`, `payees`, `rules` and `transactions`. Amounts are whole cents, ids are gmoney's own, a
+category's `parentId` gives the tree, and a transaction holds its `splits`. Deleted rows are left out, and so are Amazon
+orders (the gmoney file has them). A new field keeps the version; a changed or removed one raises it.
+
 ## Households and clones
 
 Each household keeps its own accounts, transactions and bank connections in a separate database file (the first one is the
@@ -539,7 +566,7 @@ in the bar at the top of the screen. Each browser remembers which household it h
 |---|---|
 | Clone | A full copy to try things on. Without connections it never syncs; with them it shares the same SimpleFIN link but syncs only when you click Sync now (daily sync starts off). |
 | Start a new household | A new household with nothing in it, yours alone until you add someone |
-| Open a debug bundle | A scrubbed bundle becomes a household of its own, to reproduce a problem next to the real data |
+| Open a file | A gmoney file, or a scrubbed debug bundle to reproduce a problem next to the real data, becomes a household of its own |
 | Remove | Moves the database file to `households/removed` in the data folder, so it can still be recovered by hand |
 
 **Roles:** an owner can do everything; a member can work with the money but not connect banks, set up AI features, make

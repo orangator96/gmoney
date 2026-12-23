@@ -834,6 +834,13 @@ export interface Backup {
   downloadedAt: string | null;
   deleted: boolean;
   bytes?: number;
+  /** Households it left out because their data was damaged or missing */
+  missing?: LeftOut;
+}
+/** Names only of households you're in; `others` counts the rest, for whoever runs the server. */
+export interface LeftOut {
+  names: string[];
+  others: number;
 }
 export interface BackupServer {
   every: "day" | "week" | "off";
@@ -842,6 +849,8 @@ export interface BackupServer {
   keyFile: boolean;
   running: boolean;
   lastError: { at: string; message: string } | null;
+  /** The newest backup left households out */
+  incomplete?: ({ at: string } & LeftOut) | null;
 }
 export interface Backups {
   backups: Backup[];
@@ -857,6 +866,21 @@ export async function fetchBackup(id: string): Promise<{ blob: Blob; name: strin
     throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
   }
   return { blob: await res.blob(), name: `gmoney-backup-${id}.tar.gz` };
+}
+
+/** Fetches a download and saves it under the server's name for it. Fetched, not linked, so a refusal can be read. */
+export async function saveDownload(path: string): Promise<void> {
+  const res = await fetch(`/api${path}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401 && body.code === "signed_out") notifySignedOut();
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "gmoney-download";
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 export const api = {
@@ -932,7 +956,7 @@ export const api = {
   newHousehold: (name: string) => call<Household>("/households", { method: "POST", body: JSON.stringify({ name }) }),
   cloneHousehold: (id: string, name: string, includeConnections: boolean) =>
     call<Household>(`/households/${id}/clone`, { method: "POST", body: JSON.stringify({ name, includeConnections }) }),
-  openBundle: (file: File, name: string) => call<Household>(`/households/bundle?name=${encodeURIComponent(name)}`, { method: "POST", body: file }),
+  openFile: (file: File, name: string) => call<Household>(`/households/bundle?name=${encodeURIComponent(name)}`, { method: "POST", body: file }),
   updateHousehold: (id: string, patch: { name?: string; autoSync?: boolean }) => call<Household>(`/households/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   removeHousehold: (id: string) => call<{ ok: true }>(`/households/${id}`, { method: "DELETE" }),
   members: (id: string) => call<Member[]>(`/households/${id}/members`),

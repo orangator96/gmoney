@@ -114,6 +114,8 @@ export function TabsRow(p: {
   compact: boolean;
   onDensity: (compact: boolean) => void;
   shortcuts: Ref<ShortcutsHandle>;
+  /** Downloads the rows the list shows; absent while it shows none. */
+  onDownload?: () => void;
   /** A tracking account's own list, where nothing is ever uncategorized. */
   tracking: boolean;
 }) {
@@ -140,6 +142,13 @@ export function TabsRow(p: {
               </Button>
             )}
           </>
+        )}
+        {p.onDownload && (
+          <Button variant="icon" size="control" aria-label="Download these transactions (CSV)" title="Download these transactions (CSV)" onClick={p.onDownload}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+            </svg>
+          </Button>
         )}
         <RowHeight compact={p.compact} onDensity={p.onDensity} comfortableTitle="Comfortable: the bank's description under each payee" compactTitle="Compact: one line per row; the bank's description shows on hover" />
         <Shortcuts ref={p.shortcuts} list={SHORTCUTS} />
