@@ -4,11 +4,12 @@ import { matchRetail } from "./retail-match.ts";
 import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
-import { recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
+import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
 import { linkTransfer, TRANSFER_SIDE_ADDED } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
 import { undoAction } from "./undo.ts";
+import { bankRecordCount, hasHistoryRecord, isHistorySource } from "./history-records.ts";
 import { payeeAsTyped, setPayeeOn } from "./set-payee.ts";
 import { isTracking, onBudgetByDefault, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, renameCategory, setCategoryHidden } from "./categories.ts";
@@ -16,6 +17,7 @@ import { applyAiCommand } from "./ai.ts";
 import { setImportCategories } from "./import-categories.ts";
 import { mergePayees } from "./payee-merge.ts";
 import { applyChanges } from "./bulk-edit.ts";
+import { keptByUndo } from "./history-import.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
 
@@ -127,12 +129,25 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // Duplicate: keep the older transaction (it may carry the user's edits) and fold the new one into it.
       const keep = tx(s.other_transaction_id);
       const drop = tx(s.transaction_id);
+      // Whose copy is whose, read before the records move. A copy that only another app knows never changes what a
+      // bank says; when the other way round or neither is from a bank, the newer row's facts are copied as today.
+      const dropHistory = hasHistoryRecord(db, drop.id) && bankRecordCount(db, drop.id) === 0;
+      const keepBank = bankRecordCount(db, keep.id) > 0;
+      const historyInvolved = dropHistory || (hasHistoryRecord(db, keep.id) && !keepBank);
       for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", drop.id)) {
         ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "accepted" }, "record.relinked");
       }
-      const patch: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
-      if (!drop.pending && keep.cleared === "uncleared") patch.cleared = "cleared";
-      ledger.updateRow("transactions", keep.id, patch, "transaction.bank_updated");
+      if (!(dropHistory && keepBank)) {
+        const patch: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
+        if (!drop.pending && keep.cleared === "uncleared") patch.cleared = "cleared";
+        // Splits that no longer add up are flagged, as for a bank's change.
+        const splits = historyInvolved ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id) : [];
+        if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {
+          patch.needs_review = "split_mismatch";
+          patch.approved = 0;
+        }
+        ledger.updateRow("transactions", keep.id, patch, "transaction.bank_updated");
+      }
       // The row going away may be one side of a transfer: the kept row takes the link over, or frees the other side.
       const peerId = drop.transfer_peer_id;
       ledger.updateRow("transactions", drop.id, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
@@ -206,8 +221,9 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "unmatch": {
       const rec = q.get(db, "SELECT * FROM imported_records WHERE id = ?", cmd.recordId);
       if (!rec || !rec.transaction_id) throw new CommandError("Record not found", "not_found");
-      const others = q.get(db, "SELECT COUNT(*) AS n FROM imported_records WHERE transaction_id = ? AND id != ?", rec.transaction_id, rec.id) as Row;
-      if (others.n === 0) throw new CommandError("This transaction has only one bank record; there is nothing to unmatch");
+      // Another app's copy split off would become a second row for the same money.
+      if (isHistorySource(rec.source)) throw new CommandError("This came from your imported history, not your bank. Undo that import instead.");
+      if (bankRecordCount(db, rec.transaction_id, rec.id) === 0) throw new CommandError("This transaction has only one bank record; there is nothing to unmatch");
       const id = ledger.id();
       const now = ledger.now();
       ledger.insertRow(
@@ -580,8 +596,7 @@ function checkCents(v: unknown, nonzero: boolean) {
 
 /** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
 function requireHandEntered(db: Db, t: Row) {
-  const records = q.get(db, "SELECT COUNT(*) AS n FROM imported_records WHERE transaction_id = ?", t.id) as Row;
-  if (!t.manual || records.n > 0) throw new CommandError("This came from your bank, so the bank owns its date and amount.");
+  if (!t.manual || bankRecordCount(db, t.id) > 0) throw new CommandError("This came from your bank, so the bank owns its date and amount.");
   if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");
 }
 
@@ -658,7 +673,10 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
   return { deleted: true, transactions: txs.filter((t) => !t.deleted).length, wasLinked: links.length > 0 };
 }
 
-/** Revert everything a batch did, newest first, except transactions the user has since edited. */
+/**
+ * Revert everything a batch did, newest first, except what the user has since made their own. A bank import keeps the
+ * rows they edited; a history import keeps them whole (history-import.ts, keptByUndo).
+ */
 function undoBatch(ledger: Ledger, batchId: string) {
   const db = ledger.db;
   const batch = q.get(db, "SELECT * FROM import_batches WHERE id = ?", batchId);
@@ -667,17 +685,36 @@ function undoBatch(ledger: Ledger, batchId: string) {
   prepareRetailUndo(ledger, batchId);
   const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
   const fromStore = String(batch.source).startsWith("retail:");
+  const history = isHistorySource(batch.source);
+  const isKept = history ? keptByUndo(db, batch, events) : null;
+  // Read before the records go, so accounts where the batch only matched rows are put right too.
+  const accounts = q
+    .all(db, "SELECT DISTINCT account_id FROM transactions WHERE created_batch_id = ? OR id IN (SELECT transaction_id FROM imported_records WHERE batch_id = ?)", batchId, batchId)
+    .map((a) => a.account_id as string);
+  const openedHere = history
+    ? q.all(db, "SELECT id, account_id FROM transactions WHERE created_batch_id = ? AND is_starting_balance = 1 AND deleted = 0", batchId)
+    : [];
   let reverted = 0;
-  let kept = 0;
   const keptTx = new Set<string>();
   const removedTx: string[] = [];
   for (const e of events) {
     const data = e.data ? JSON.parse(e.data) : null;
     const u = data?.undo;
     if (!u) continue;
+    const pk: string = u.pk ?? "id";
     // A bank import's order matches are put back afterwards, with checks (restoreReleased).
     if (!fromStore && (u.table === "retail_charges" || u.table === "retail_charge_items")) continue;
-    if (u.table === "transactions") {
+    if (isKept) {
+      const tx = transactionOf(db, u);
+      if (tx && isKept(tx)) {
+        keptTx.add(tx);
+        continue;
+      }
+      // The day a kept starting balance covers from stays with it.
+      if (u.table === "accounts" && openedHere.some((sb) => sb.account_id === u.id && isKept(sb.id as string))) continue;
+      // A name the user has since pointed elsewhere is theirs now.
+      if (u.table === "payee_aliases" && u.op === "insert" && q.get(db, "SELECT payee_id FROM payee_aliases WHERE key = ?", u.id)?.payee_id !== data.payee_id) continue;
+    } else if (u.table === "transactions") {
       const cur = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
       if (cur?.user_touched) {
         keptTx.add(u.id);
@@ -691,17 +728,23 @@ function undoBatch(ledger: Ledger, batchId: string) {
       }
       else if (u.table === "payees") continue; // payees are harmless to keep and may be referenced
       else if (u.table === "proposals") q.run(db, "DELETE FROM proposals WHERE id = ? AND status = 'open'", u.id); // a Keep separate outlives the import
-      else q.run(db, `DELETE FROM ${u.table} WHERE id = ?`, u.id);
+      else q.run(db, `DELETE FROM ${u.table} WHERE ${pk} = ?`, u.id);
     } else if (u.op === "update") {
       const cols = Object.keys(u.before);
-      if (cols.length) q.run(db, `UPDATE ${u.table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, ...cols.map((c) => u.before[c]), u.id);
+      const bump = history && u.table === "transactions" ? ", version = version + 1" : "";
+      if (cols.length) q.run(db, `UPDATE ${u.table} SET ${cols.map((c) => `${c} = ?`).join(", ")}${bump} WHERE ${pk} = ?`, ...cols.map((c) => u.before[c]), u.id);
     } else if (u.op === "delete") {
       const cols = Object.keys(u.row);
       q.run(db, `INSERT INTO ${u.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => u.row[c]));
     }
     reverted++;
   }
-  kept = keptTx.size;
+  const kept = keptTx.size;
+  // Another app's note on a row this takes away would call it already imported, and it would never come back.
+  if (!history) for (const id of removedTx) q.run(db, "DELETE FROM imported_records WHERE transaction_id = ? AND source LIKE 'history:%'", id);
+  // Marked before the starting balances are put right, which look at what has been undone.
+  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
+  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
   // Links made after the import (by the user, or by a later sync) aren't in this batch's events:
   // free the other side of any transfer, and close suggestions, that point at a row the undo removed.
   for (const id of removedTx) {
@@ -709,13 +752,23 @@ function undoBatch(ledger: Ledger, batchId: string) {
     releaseTransaction(ledger, id);
   }
   // Rows the undo kept (the user had touched them) still count, so the restored starting balances may be off.
-  for (const a of q.all(db, "SELECT DISTINCT account_id FROM transactions WHERE created_batch_id = ? OR id IN (SELECT transaction_id FROM imported_records WHERE batch_id = ?)", batchId, batchId)) {
-    recomputeStartingBalance(ledger, a.account_id as string);
+  for (const a of accounts) recomputeStartingBalance(ledger, a);
+  // An account that lost the history's opening balance and has a bank's balance gets one from that. No batch, so it
+  // isn't taken for the history's.
+  for (const sb of openedHere) {
+    const account = ledger.getAccount(sb.account_id as string);
+    if (account?.bank_balance != null) ensureStartingBalance(ledger, null, account.id, account.bank_balance, undefined, account.bank_balance_date ?? undefined);
   }
   if (!fromStore) restoreReleased(ledger, [...events].reverse());
-  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
-  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept });
   return { reverted, kept };
+}
+
+/** The transaction a recorded change belongs to: the row itself, or the one its split, record or question hangs on. */
+function transactionOf(db: Db, u: Row): string | null {
+  if (u.table === "transactions") return u.id;
+  if (u.table !== "splits" && u.table !== "imported_records" && u.table !== "proposals" && u.table !== "match_suggestions") return null;
+  const row = q.get(db, `SELECT transaction_id FROM ${u.table} WHERE id = ?`, u.id);
+  return (row?.transaction_id as string | undefined) ?? null;
 }
 
 /**

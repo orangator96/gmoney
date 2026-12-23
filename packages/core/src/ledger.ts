@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { openDb, q, type Db, type Row } from "./db.ts";
 import { descriptionKey } from "./payee.ts";
 import { runImport } from "./importer.ts";
+import { historyAccounts, importHistory, planHistory } from "./history-import.ts";
 import { subscribeRetailMatch } from "./retail-match.ts";
 import { rowOrder, transactionOrder, type TransactionOrder } from "./retail-view.ts";
 import { linkTransfer } from "./transfers.ts";
@@ -19,7 +20,8 @@ import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
-import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery } from "./types.ts";
+import { isHistorySource } from "./history-records.ts";
+import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -288,6 +290,20 @@ export class Ledger {
 
   importBatch(opts: ImportOptions): ImportSummary {
     return runImport(this, opts);
+  }
+
+  /** What `importHistory` would do with another app's history, writing nothing (history-import.ts). */
+  planHistory(input: HistoryInput): HistoryPlan {
+    return planHistory(this, input);
+  }
+
+  importHistory(input: HistoryInput): HistoryResult {
+    return importHistory(this, input);
+  }
+
+  /** Which account each name in an earlier history import of `origin` went to. */
+  historyAccounts(origin: string): { accountId: string; name: string }[] {
+    return historyAccounts(this.db, origin);
   }
 
   undoLastImport(): { batchId: string | null; reverted: number; kept: number } {
@@ -777,7 +793,7 @@ function decorate(ledger: Ledger, t: Row): TransactionView {
     user_touched: !!t.user_touched,
     payee_by_user: payeeSetByUser(ledger, t.id),
     manual: !!t.manual,
-    hand_entered: !!t.manual && records.length === 0,
+    hand_entered: !!t.manual && records.every((r) => isHistorySource(r.source as string)),
     deleted: !!t.deleted,
     tracking: !!t.tracking,
     to_review: !!t.to_review,
