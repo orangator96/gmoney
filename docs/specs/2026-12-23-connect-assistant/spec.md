@@ -39,8 +39,9 @@ Under `/api/auth`, so a Bearer token can never reach them (403 `session_required
 
 - `GET /api/auth/assistants`: anyone signed in. `{ on, locked, shares: [{ id, label, example }] }`. `shares` is worked out from the tools an outside assistant with
   "Read and suggest" gets, plus "Household names", so a new tool can't be left off the list.
+  "Household names" (id `households`, example "Home") is added in this route, not to `DATA_CLASSES`, which is for gmoney's own features.
 - `PUT /api/auth/assistants` `{ on }`: only whoever runs the server, else 403 `forbidden`. 409 `locked` when `GMONEY_MCP=0`. It says the state wanted, so two pages can't
-  flip it back and forth, and needs no version.
+  flip it back and forth, and needs no version. `on` must be a real boolean, else 400. Setting the state it already has stores the choice but logs nothing.
 
 `mcpEnabled()` takes `users` and is the only place that decides. The start log says whether it's on and why.
 
@@ -48,18 +49,19 @@ Under `/api/auth`, so a Bearer token can never reach them (403 `session_required
 
 After Features, before Test results and Activity, which lists assistants' calls as it does now. It shows even with no model connected: it doesn't need one.
 
-- **The switch** is only shown to whoever runs the server. It asks nothing: no data leaves until someone gives an assistant a token.
+- **The switch** is only shown to whoever runs the server. It asks nothing: only an assistant that someone gave a token can read anything. Switching back on
+  lets earlier tokens in again at once.
 - **Connect** shows while it's on, for everyone signed in, since tokens are personal.
 - **Manage tokens** goes to Sign-in and tokens. The full list stays there, because scripts use tokens too.
 - **What it shares** opens in place, as for the features. "Never sent" here is account numbers, bank links and keys: unlike gmoney's own features, an
   assistant does get household names and ids.
-- Off, for someone who doesn't run the server: "Off. Only whoever runs this server can switch it on."
+- Off, for someone who doesn't run the server: "Off. Only whoever runs this server can switch it on.", in place of Manage tokens.
 
 ### Connect
 
 The New token dialog, opened for an assistant: titled "Connect an assistant", named "Claude Code" to start with, and without Read and write, which gives an
 assistant nothing more than Read and suggest but would let its token change everything through the REST API. Read only is chosen, 90 days, as now.
-Households is left out when there is only one.
+Households is left out when there is only one; the token then covers all the person's households, new ones too, as the first choice does today.
 
 Then "Copy it now", as tabs: **Claude Code** has the command, **Other** the address and the token. No curl line here. The address is the one the
 page was opened on. The dialog closes only with Done, as today, so the token isn't lost by a stray click.
@@ -76,7 +78,7 @@ As on the board: Connect takes the full width under the name; the dialogs fill t
 
 ### States
 
-Nothing shows until the first answer arrives. If the switch fails, it goes back and the reason is in a toast. The 409 also reloads the block.
+Nothing shows until the first answer arrives, or if it fails, like the token list. If the switch fails, it goes back and the reason is in a toast. The 409 also reloads the block.
 
 ## Decided against
 
