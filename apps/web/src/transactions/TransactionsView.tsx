@@ -465,7 +465,8 @@ export function TransactionsView(p: {
   // Keyboard, while no field has focus.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
-    if (notForTable(e)) return;
+    // While the Move dialog is sending, its controls are off and focus falls to the page: still not the list's keys.
+    if (notForTable(e) || moving) return;
     const i = rows.findIndex((t) => t.id === cursor);
     const t = rows[i] ?? pinnedRows.find((r) => r.id === cursor);
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;

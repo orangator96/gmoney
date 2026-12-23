@@ -56,3 +56,33 @@ it("counts the rows that aren't loaded by their reason", async () => {
   expect(await screen.findByText("3 stay where they are")).toBeTruthy();
   expect(screen.getByText("2 more")).toBeTruthy();
 });
+
+it("drops a late answer for an account that is no longer chosen", async () => {
+  const waiting = new Map<string | null, (r: MovePreview) => void>();
+  vi.stubGlobal("fetch", (_url: string, init: { body: string }) => new Promise((done) => waiting.set(JSON.parse(init.body).accountId, (r) => done(new Response(JSON.stringify(r))))));
+  const run = vi.fn(async (_cmd: unknown) => ({}));
+  render(<MoveDialog ids={["a"]} rows={[row("a", "Corner Grocer")]} accounts={[...accounts, account("sav", "Savings")]} closedAccounts={[]} full={false} run={run} onClose={() => {}} onMoved={() => {}} />);
+  const answer = (version: number): MovePreview => ({ rows: [{ id: "a", version }], refused: [], possibleDuplicates: 0, accounts: [] });
+  waiting.get(null)!(answer(1));
+  const to = await screen.findByRole("combobox", { name: "To" });
+  fireEvent.change(to, { target: { value: "card" } });
+  fireEvent.change(to, { target: { value: "sav" } });
+  waiting.get("sav")!(answer(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toHaveProperty("disabled", false));
+  waiting.get("card")!(answer(3));
+  await new Promise((r) => setTimeout(r, 20));
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  expect(run.mock.calls[0]![0]).toEqual({ type: "moveTransactions", rows: [{ id: "a", version: 2 }], accountId: "sav" });
+});
+
+it("keeps Move off when the preview fails", async () => {
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) =>
+    JSON.parse(init.body).accountId
+      ? new Response(JSON.stringify({ error: "That account is closed" }), { status: 400 })
+      : new Response(JSON.stringify({ rows: [{ id: "a", version: 1 }], refused: [], possibleDuplicates: 0, accounts: [] })),
+  );
+  render(<MoveDialog ids={["a"]} rows={[row("a", "Corner Grocer")]} accounts={accounts} closedAccounts={[]} full={false} run={vi.fn()} onClose={() => {}} onMoved={() => {}} />);
+  fireEvent.change(await screen.findByRole("combobox", { name: "To" }), { target: { value: "card" } });
+  expect(await screen.findByText("That account is closed")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Move" })).toHaveProperty("disabled", true);
+});

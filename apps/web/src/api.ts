@@ -410,10 +410,9 @@ export interface TxPage {
   next: string | null;
 }
 
-/** The facts the approve and categorize rules need about a row; resolved server-side for whole searches. */
 export type MoveRefusal = "synced" | "history" | "reconciled" | "pending" | "starting_balance" | "linked" | "counted" | "merged" | "question" | "already_there" | "undone_there";
 
-/** Why a row stays where it is, in words: a copy of the core's (`test/web-types.test.ts` keeps them the same). */
+/** Why a row stays where it is, in words: a copy of the core's (`test/move-words.test.ts` keeps them the same). */
 export const MOVE_REFUSALS: Record<MoveRefusal, string> = {
   synced: "Synced from the bank",
   history: "From an imported history",
@@ -437,6 +436,7 @@ export interface MovePreview {
   accounts: { id: string; name: string; before: number; after: number }[];
 }
 
+/** The facts the approve and categorize rules need about a row; resolved server-side for whole searches. */
 export interface SelectionRow {
   id: string;
   version: number;
