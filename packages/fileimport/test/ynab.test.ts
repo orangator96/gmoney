@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Ledger, openDb, q } from "@gmoney/core";
 import { FileImports, makeDebugBundle, parseYnab, scrubFile } from "../src/index.ts";
+import { money, ynabDecimal } from "../src/ynab.ts";
 
 // Made-up registers in the shape the spec assumes.
 const HEADER = ["Account", "Flag", "Date", "Payee", "Category Group/Category", "Category Group", "Category", "Memo", "Outflow", "Inflow", "Cleared"];
@@ -175,6 +176,12 @@ describe("what a review found", () => {
   it.each([["1.250 KD", "0.000 KD", -125], ["KD12.500", "KD0.000", -1250], ["1,250 TND", "0,000 TND", -125], ["1 234,567", "0,000", -123457]])("reads three decimals as decimals: %s", (out, zero, cents) => {
     const text = ["Account\tDate\tPayee\tCategory Group/Category\tOutflow\tInflow", `Girokonto\t25.03.2024\tKiosk\t\t${out}\t${zero}`].join("\n");
     expect(parseYnab(text)!.accounts[0].rows[0].amount).toBe(cents);
+  });
+
+  it("never guesses at a slash, and takes a symbol's dot off with the symbol", () => {
+    for (const cell of ["$12,500/75", "12,500/75$"]) expect(money(cell, ynabDecimal([cell, "0/00"]))).toBeNull();
+    expect(money("kr.500", ynabDecimal(["kr.500", "kr.0"]))).toBe(50000);
+    expect(money("0,50 د.ك.", ynabDecimal(["0,50 د.ك.", "0,00 د.ك."]))).toBe(50);
   });
 
   it("scrubs such amounts so they still read", () => {

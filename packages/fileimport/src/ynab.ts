@@ -223,7 +223,7 @@ export function parseYnab(text: string, dateFormat?: DateFormat): YnabFile | nul
 }
 
 /** The number without the currency sign or code, on whichever side and however spaced. */
-const bareAmount = (text: string) => text.replace(/[^\d.,\-+()]+/g, " ").trim().replace(/^[.,] /, "").replace(/ [.,]$/, "");
+const bareAmount = (text: string) => text.replace(/\p{L}+\.?/gu, " ").replace(/[^\d.,\-+()]+/g, " ").trim().replace(/^[.,] /, "").replace(/ [.,]$/, "");
 
 /**
  * The plan's decimal mark. The sign is taken off first: after the number it would hide the decimals, and a comma
@@ -243,6 +243,8 @@ export function ynabDecimal(cells: (string | undefined)[]): Decimal {
 /** An amount with whatever currency sign or code the plan uses. An empty cell is zero; unreadable is null. */
 export function money(text: string | undefined, decimal: Decimal): number | null {
   if (!text?.trim()) return 0;
+  // A slash as the decimal mark isn't read: dropping it would make the amount a hundred times too large.
+  if (/\d\s*\/\s*\d/.test(text)) return null;
   const direct = parseAmount(text, decimal);
   if (direct !== null) return direct;
   const bare = bareAmount(text);
