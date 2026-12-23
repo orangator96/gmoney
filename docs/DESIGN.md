@@ -216,6 +216,12 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    (no model) names each new row from the amount, the schedule, the raw words and the direction of money, only when it is
    sure, and learns only from names a person set or approved (`packages/core/src/payee-split.ts`,
    `docs/specs/2026-12-22-payee-learning/`). Nothing is approved.
+9. Cash from an ATM is one payee, "ATM Withdrawal", so a category learned at one machine applies at all of them. A bank
+   often describes such a row with only a terminal number and a town, and says what it was in another field (SimpleFIN's
+   payee or memo, OFX's TRNTYPE), or in words at the start of the description. Money in, fees and rebates don't count.
+   Waiting rows imported earlier are renamed after the next import, outside its batch (so undoing that import can't strip
+   the category from a row approved since), not by a migration. A CSV's extra columns aren't read, only its description.
+   Merging "ATM Withdrawal" into another payee moves the rows there are; the next withdrawal is "ATM Withdrawal" again.
 
 
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`; YNAB first) is its own path, not

@@ -105,6 +105,26 @@ export function payeeNameFromDescription(description: string): string {
     .join(" ");
 }
 
+export const ATM_PAYEE = "ATM Withdrawal";
+/** How banks word cash taken from an ATM, at the start of whichever field says it. */
+const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL ((AT|FROM) )?(AN )?ATM)\b/i;
+/** Words that make a row about an ATM something else than cash taken out. */
+export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
+
+/**
+ * A payee the row states outright, ahead of the name read from its description; null to use the description.
+ * `raw` is what the source sent. Only cash from an ATM for now: said in words by the description or the source's
+ * payee, name or memo, or by an OFX file's TRNTYPE (`type`).
+ */
+export function bankPayeeName(row: { description: string; amount: number; raw?: unknown }): string | null {
+  if (row.amount >= 0) return null;
+  const r = (row.raw && typeof row.raw === "object" ? row.raw : {}) as Record<string, unknown>;
+  const fields = [row.description, r.payee, r.name, r.memo].filter((v): v is string => typeof v === "string");
+  if (fields.some((v) => ATM_NOT_CASH.test(v))) return null;
+  const atm = String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => ATM_WITHDRAWAL.test(v));
+  return atm ? ATM_PAYEE : null;
+}
+
 const TRANSFER_PATTERNS = [
   /\bTRANSFER\b/,
   /\bXFER\b/,

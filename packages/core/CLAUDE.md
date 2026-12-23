@@ -135,6 +135,15 @@ interface change.
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
   from it was accepted.
 
+**Payees the bank states** (`bankPayeeName` in `payee.ts`)
+- Comes before the name read from the description, after the user's rename of it (`payee_aliases`) and a rule's payee.
+  Today only ATM withdrawals ("ATM Withdrawal"); a wider use of the source's own payee belongs in that function.
+- It reads each source's raw fields (`payee`, `name`, `memo`, OFX `type`) and the description, never a bank's name.
+- Only that payee's history guesses such a row's category (`onePayee`), so towns don't keep their own.
+- `nameAtmWithdrawals` runs after every import, so rows stored before are renamed while they wait, and only if nobody
+  named them or typed them in. It is its own action, outside the batch: undoing an import leaves the names.
+  Anything that renames waiting rows goes through `reguessWaiting`, which asks `bankPayeeOf`.
+
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the
   usual one and the chooser names each row. Look a description up only through `PayeeLookup`, one per batch or re-guess run.

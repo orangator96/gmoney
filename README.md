@@ -275,6 +275,8 @@ picker, Tab fills in the highlighted category so you can type a subcategory afte
 
 ## Payee names
 
+Cash taken from an ATM is named **ATM Withdrawal** when the bank says so, so one category covers every machine.
+
 Renaming a payee teaches gmoney that the bank's description means that name, and renames the other rows waiting for review
 with it. When one description covers two payees (wages and repaid expenses from one employer, say), change one of the
 renamed rows back. The others go back too, and from then on gmoney picks between the two names for each new row from its

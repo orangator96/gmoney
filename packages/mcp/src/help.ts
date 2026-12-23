@@ -76,6 +76,7 @@ export const HELP_TOPICS = {
   payees: {
     title: "Payee names",
     text: [
+      "Cash taken from an ATM is named 'ATM Withdrawal' when the bank says that's what it was.",
       "Open a transaction's details (D key) and click the **Payee** to rename it. gmoney remembers the bank's description means that name and renames the other rows waiting for review. Changing one of them back splits the two names apart.",
       "When a new payee looks like one you have, the row asks \"Same as …?\": **Merge** them or keep them separate.",
       "There is no page listing all payees yet.",
