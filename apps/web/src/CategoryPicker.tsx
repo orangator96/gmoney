@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { categoryLabel as pathOf, shortCategoryLabel, type Category } from "./api.ts";
+import { Icon } from "./Icons.tsx";
 import { checkNewCategory, parseNewCategory, splitPath, underOptions, type NewCategory } from "./categoryPaths.ts";
 
 export type PickOpts = { approve: boolean; next?: boolean };
@@ -91,6 +92,8 @@ export function CategoryPicker(p: {
   onSkip?: (next: boolean) => void;
   /** Also offer "Transfer to/from <account>" for each of these accounts, after the categories. */
   transfer?: TransferChoice;
+  /** Leads to Settings, Categories. Only where the picker is changing a row. */
+  manage?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [hi, setHi] = useState(0);
@@ -140,6 +143,8 @@ export function CategoryPicker(p: {
     p.onPick(null, opts, newParent ? { parentId, name, newParent } : { parentId, name });
   };
   const choose = (i: number, opts: PickOpts) => {
+    // Past the last option sits "Manage categories", reached with the arrows.
+    if (p.manage && i === total) return p.manage();
     if (i === options.length && canNew && parsed) {
       // A path that names one parent skips the "Under:" step.
       if (parsed.resolved) create(parsed.parentId, parsed.name, opts);
@@ -175,7 +180,7 @@ export function CategoryPicker(p: {
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             // Down from the top goes to the first category; Up picks out "Uncategorized".
-            setHi(e.key === "ArrowDown" ? Math.min(total - 1, hi + 1) : Math.max(0, hi - 1));
+            setHi(e.key === "ArrowDown" ? Math.min(total - (p.manage ? 0 : 1), hi + 1) : Math.max(0, hi - 1));
             setMoved(true);
           } else if (e.key === "Enter") untouched ? (p.onSkip ?? p.onClose)(false) : choose(hi, { approve: !e.shiftKey });
           else if (e.key === "Tab" && !e.shiftKey) untouched ? (p.onSkip ?? p.onClose)(true) : tab();
@@ -211,6 +216,12 @@ export function CategoryPicker(p: {
         {total === 0 && <li className="none">No category matches</li>}
       </ul>
       {error && <div className="picker-error" role="alert">{error}</div>}
+      {p.manage && (
+        <button type="button" className={hi === total ? "picker-manage hi" : "picker-manage"} onClick={p.manage}>
+          <Icon name="settings" size={14} />
+          Manage categories
+        </button>
+      )}
       <div className="picker-keys">
         <kbd>Enter</kbd> pick and approve · <kbd>Tab</kbd> complete, again for next row · <kbd>Shift</kbd>+<kbd>Enter</kbd> pick only
       </div>

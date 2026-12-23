@@ -288,6 +288,10 @@ with it. When one description covers two payees (wages and repaid expenses from 
 renamed rows back. The others go back too, and from then on gmoney picks between the two names for each new row from its
 amount, its schedule and its words, using the usual one when it isn't sure.
 
+Settings → Payees lists every payee with the bank descriptions renamed to it. Rename one there, merge several into one,
+hide those you no longer use, and answer the look-alikes. A transaction's payee list ends with **Manage payees**, and its
+category list with **Manage categories**.
+
 ## Your own categories
 
 Settings → Categories is a tree you shape yourself, as deep as you like: add, rename, reorder, move under another

@@ -762,7 +762,7 @@ describe("on a phone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Corner Grocer" }));
     const details = within(screen.getByRole("dialog", { name: "Transaction details" }));
     fireEvent.click(details.getByRole("button", { name: "Corner Grocer" }));
-    expect(fireEvent.keyDown(details.getByRole("textbox", { name: "Payee" }), { key: "Escape" })).toBe(false);
+    expect(fireEvent.keyDown(details.getByRole("combobox", { name: "Payee" }), { key: "Escape" })).toBe(false);
     fireEvent.click(details.getByRole("button", { name: "Back" }));
 
     fireEvent.click(bar().getByRole("button", { name: "Menu" }));

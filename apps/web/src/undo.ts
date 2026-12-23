@@ -161,6 +161,10 @@ const LABELS: Record<string, string> = {
   applyCategoryScheme: "Applied a category template",
   applyChanges: "Applied changes from Glen",
   dismissOrderMatch: "Took off an order",
+  renamePayee: "Renamed a payee",
+  mergePayees: "Merged payees",
+  setPayeesHidden: "Changed payees' visibility",
+  keepPayeesApart: "Kept payees separate",
 };
 export const labelFor = (cmd: Record<string, unknown>) => LABELS[String(cmd.type)] ?? "Changed";
 

@@ -15,11 +15,11 @@ Spec: [spec.md](spec.md). Two pull requests, in this order.
 
 ## 2. Screen
 
-- [ ] The Payees section: list, tabs, details
-- [ ] Merge dialog, rename to a name that exists, look-alikes, hide
-- [ ] The shared payee list in the row, details and add row; Manage payees and Manage categories
-- [ ] Phone
-- [ ] Undo labels for the new commands (`labelFor`, `apps/web/src/undo.ts`)
-- [ ] Test 8; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `apps/web/CLAUDE.md`, `docs/agents/ui.md` (Settings' width, the Manage link), `README.md`, `packages/mcp/src/help.ts`,
+- [x] The Payees section: list, tabs, details
+- [x] Merge dialog, rename to a name that exists, look-alikes, hide
+- [x] The shared payee list in the row, details and add row; Manage payees and Manage categories
+- [x] Phone
+- [x] Undo labels for the new commands (`labelFor`, `apps/web/src/undo.ts`)
+- [x] Test 8; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [x] `apps/web/CLAUDE.md`, `docs/agents/ui.md` (Settings' width, the Manage link), `README.md`, `packages/mcp/src/help.ts`,
   `docs/mockups/README.md` (built); tick the item in `BACKLOG.md`

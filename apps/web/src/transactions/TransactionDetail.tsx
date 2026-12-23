@@ -1,3 +1,5 @@
+import { go } from "../route.ts";
+import { PayeeInput } from "../payees/PayeeInput.tsx";
 import { useCanEdit } from "../access.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { auth } from "../auth.ts";
@@ -352,50 +354,23 @@ function Raw({ value }: { value: unknown }) {
 
 function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }) {
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(t.payee ?? "");
-  const cancelled = useRef(false);
-  useEffect(() => setText(t.payee ?? ""), [t.payee, t.id]);
   useEffect(() => setEditing(false), [t.id]);
-  const save = () => {
+  const save = (payee: string) => {
     setEditing(false);
-    if (cancelled.current) {
-      cancelled.current = false;
-      return;
-    }
-    if (text.trim() && text !== t.payee)
-      run({ type: "setPayee", id: t.id, version: t.version, payee: text }, (res) => renamedNote(t.bank_description, res));
+    if (payee.trim() && payee !== t.payee)
+      run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => renamedNote(t.bank_description, res));
   };
   return (
     <Field label="Payee">
       {editing ? (
-        <input
-          autoFocus
-          aria-label="Payee"
-          className="tw:h-7 tw:w-full tw:min-w-0 tw:py-0"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur(); // one save path: blur
-            else if (e.key === "Escape") {
-              cancelled.current = true;
-              setText(t.payee ?? "");
-              setEditing(false);
-              e.preventDefault(); // a dialog around it stays open
-              e.stopPropagation();
-            }
-          }}
-        />
+        <PayeeInput key={t.id} current={t.payee ?? ""} onSave={save} onCancel={() => setEditing(false)} />
       ) : readOnly ? (
         <span className="tw:px-2">{payeeName(t)}</span>
       ) : (
         <button
           type="button"
           className={cn(CONTROL, SETTLED)}
-          onClick={() => {
-            cancelled.current = false; // an earlier Escape unmounted the input without a blur to reset it
-            setEditing(true);
-          }}
+          onClick={() => setEditing(true)}
           title="Click to rename"
         >
           <span className="tw:truncate">{payeeName(t)}</span>
@@ -466,6 +441,10 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
             if (id !== t.category_id || t.category_source !== "user") run({ type: "categorize", id: t.id, version: t.version, categoryId: id });
           }}
           onClose={() => setPicking(false)}
+          manage={() => {
+            setPicking(false);
+            go({ kind: "settings", section: "categories", id: t.category_id ?? undefined });
+          }}
           transfer={{
             accounts: transferAccounts(accounts, t.account_id),
             outflow: t.amount < 0,

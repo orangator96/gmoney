@@ -2,6 +2,7 @@ import { categoryLabel as pathOf, money, shortCategoryLabel, type Account, type 
 import { useCanEdit } from "../access.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
+import { go } from "../route.ts";
 import { cn } from "../ui/cn.ts";
 import { markOf, SourceMark } from "./SourceMark.tsx";
 import { splitGuess } from "./StoreOrder.tsx";
@@ -97,6 +98,10 @@ export function CategoryCell(p: {
           onPick={(id, opts, create) => p.onPick(id, opts, create)}
           onClose={() => p.onPicking(false)}
           onSkip={p.onSkip}
+          manage={() => {
+            p.onPicking(false);
+            go({ kind: "settings", section: "categories", id: t.category_id ?? undefined });
+          }}
           transfer={{ accounts: transferAccounts(p.accounts, t.account_id), outflow: t.amount < 0, onPick: p.onTransfer }}
         />
       )}

@@ -74,7 +74,7 @@ export function FunnelButton(p: { label: string; on: boolean; open: boolean; dis
 }
 
 /** The popover frame: closes on Escape or a click outside (without applying), applies on Enter. */
-function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; onApply: () => void; canApply: boolean; onClear: () => void; note?: string; children: ReactNode }) {
+export function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; onApply: () => void; canApply: boolean; onClear: () => void; note?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;

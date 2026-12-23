@@ -81,7 +81,7 @@ export const HELP_TOPICS = {
     title: "Categories",
     text: [
       "Set a row's category by clicking it, or press C, then type to filter. A new name can be created right there.",
-      "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions.",
+      "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
     ],
   },
   payees: {
@@ -90,7 +90,7 @@ export const HELP_TOPICS = {
       "gmoney uses the bank's own payee when it says more than the description does. Cash from an ATM is named 'ATM Withdrawal'.",
       "Open a transaction's details (D key) and click the **Payee** to rename it. gmoney remembers the bank's description means that name and renames the other rows waiting for review. Changing one of them back splits the two names apart.",
       "When a new payee looks like one you have, the row asks \"Same as …?\": **Merge** them or keep them separate.",
-      "There is no page listing all payees yet.",
+      "**Settings** → **Payees** lists them all with their bank descriptions. Click one to rename it, see its transactions, **Merge…** it or **Hide** it; tick several to merge or hide them together. **Look-alikes** asks about names that seem to be one place, and **Hidden** holds those you put away. **Manage payees** at the end of a row's payee list goes there.",
     ],
   },
   "undo": {
@@ -162,7 +162,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports and charts, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, a payees page, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budgets, reports and charts, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

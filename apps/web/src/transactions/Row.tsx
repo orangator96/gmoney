@@ -1,3 +1,4 @@
+import { PayeeInput } from "../payees/PayeeInput.tsx";
 import { NewTag } from "./NewTag.tsx";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { money, parseMoney, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
@@ -112,9 +113,7 @@ export const Row = memo(function Row(p: {
     },
   });
   const [editingPayee, setEditingPayee] = useState(false);
-  const [payee, setPayee] = useState(t.payee ?? "");
-  useEffect(() => setPayee(t.payee ?? ""), [t.payee]);
-  const savePayee = () => {
+  const savePayee = (payee: string) => {
     setEditingPayee(false);
     if (payee.trim() && payee !== t.payee)
       run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => renamedNote(t.bank_description, res));
@@ -159,10 +158,10 @@ export const Row = memo(function Row(p: {
             <DateText t={t} editable={editable} onEdit={() => begin("date")} />
           )}
         </td>
-        <td className={cn(cell, "payee tw:overflow-hidden")}>
+        <td className={cn(cell, "payee", !editingPayee && "tw:overflow-hidden")}>
           <div className="tw:flex tw:items-center tw:gap-2">
             {editingPayee ? (
-              <input autoFocus aria-label="Payee" className="tw:h-7 tw:w-full tw:py-0" value={payee} onChange={(e) => setPayee(e.target.value)} onBlur={savePayee} onKeyDown={(e) => e.key === "Enter" && savePayee()} />
+              <PayeeInput current={t.payee ?? ""} onSave={savePayee} onCancel={() => setEditingPayee(false)} />
             ) : !canEdit ? (
               <div className={cn("tw:min-w-0 tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
                 {payeeName(t)}

@@ -265,6 +265,20 @@ export interface PayeeInfo {
   name: string;
   n: number;
   defaultCategoryId: string | null;
+  version: number;
+  hidden: boolean;
+  /** The date of its last transaction. */
+  lastUsed: string | null;
+  /** The bank descriptions that are renamed to it. */
+  descriptions: string[];
+}
+
+/** Two payees whose names look like one place: `from` is the one to merge away. */
+export interface LookalikePair {
+  from: { id: string; name: string; version: number; n: number };
+  into: { id: string; name: string; version: number; n: number };
+  kind: string;
+  score: number;
 }
 
 /** What a transactions list is filtered by (the server's TransactionQuery). */
@@ -1000,6 +1014,7 @@ export const api = {
   categorySchemes: () => call<CategoryScheme[]>("/category-schemes"),
   /** Every payee with its row count and the category of its latest categorized row. */
   payees: () => call<PayeeInfo[]>("/payees"),
+  payeeLookalikes: () => call<LookalikePair[]>("/payees/lookalikes"),
   /** One account for its details panel: every field, its connections and file imports. 404 when it doesn't exist. */
   accountDetail: (id: string) => call<AccountDetail>(`/accounts/${encodeURIComponent(id)}/detail`),
   /** The row, what each source downloaded for it, and its history. 404 when the row doesn't exist. */
