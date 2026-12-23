@@ -7,6 +7,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
+import { PHONE } from "../src/layout.ts";
 import { formatRoute } from "../src/route.ts";
 import type { Account, Category, Review, State, Tx } from "../src/api.ts";
 
@@ -29,6 +30,7 @@ let commands: Record<string, any>[];
 let detailHistory: object[];
 /** What the server adds to a command's result. */
 let commandResult: object;
+let undoable: boolean;
 
 const state: State = {
   seq: 1,
@@ -52,7 +54,7 @@ function answer(path: string, body: any): unknown {
   if (path === "/ai") return { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
   if (path === "/commands") {
     commands.push(body);
-    return { result: { id: "new", version: body.version + 1, ...commandResult }, actionId: "a", undoable: false };
+    return { result: { id: "new", version: body.version + 1, ...commandResult }, actionId: "a", undoable };
   }
   if (path === "/commands/batch") {
     commands.push(...body.commands);
@@ -67,6 +69,7 @@ beforeEach(() => {
   commands = [];
   detailHistory = [];
   commandResult = {};
+  undoable = false;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
@@ -183,6 +186,38 @@ it.each([
   fireEvent.change(box, { target: { value: "Corner Market" } });
   fireEvent.keyDown(box, { key: "Enter" });
   expect(await screen.findByText(text, { selector: ".toast span" })).toBeTruthy();
+});
+
+const renameFirst = async () => {
+  rows = rows.map((t) => ({ ...t, bank_description: "CORNER GROCER" }));
+  await open();
+  fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
+  const box = screen.getByRole("textbox", { name: "Payee" });
+  fireEvent.change(box, { target: { value: "Corner Market" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+};
+
+it("says it shorter on a phone", async () => {
+  commandResult = { followed: 2, split: false };
+  // The table stays (the phone's list is another component): only the wording asks the window, when the answer comes.
+  rows = rows.map((t) => ({ ...t, bank_description: "CORNER GROCER" }));
+  await open();
+  const media = window.matchMedia.bind(window);
+  fireEvent.click(screen.getByText("Corner Grocer", { selector: "button" }));
+  const box = screen.getByRole("textbox", { name: "Payee" });
+  fireEvent.change(box, { target: { value: "Corner Market" } });
+  vi.spyOn(window, "matchMedia").mockImplementation((q) => (q === PHONE ? ({ ...media(q), matches: true } as MediaQueryList) : media(q)));
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(await screen.findByText("Renamed this and 2 waiting", { selector: ".toast span" })).toBeTruthy();
+});
+
+it("names a rename simply when it's undone", async () => {
+  commandResult = { followed: 2, split: false };
+  undoable = true;
+  await renameFirst();
+  const toast = await screen.findByText("Renamed this and 2 waiting for review", { selector: ".toast span" });
+  fireEvent.click(within(toast.parentElement!).getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Undid: Renamed the payee")).toBeTruthy();
 });
 
 it("answers a possible duplicate, a look-alike payee and a rule idea", async () => {
