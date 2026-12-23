@@ -256,7 +256,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   // The report's settings as its address holds them, the person's local `today`, `before=1` for the running total and
   // `detail=1` for payees, amounts per interval and the whole report's totals.
   api.get("/reports/in-and-out", (c) => {
-    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category") });
+    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category"), payees: c.req.query("payees"), chart: c.req.query("chart") });
     const today = c.req.query("today");
     return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1", detail: c.req.query("detail") === "1" }));
   });

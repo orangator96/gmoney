@@ -90,8 +90,10 @@ export function InAndOut(p: {
   const [picked, setPicked] = useState<string | null>(null);
   const period = phone ? report?.periods.find((x) => x.from === picked) : undefined;
   const one = useReport(period ? { accounts: p.settings.accounts, categoryId: p.settings.categoryId, dates: { from: period.from, to: period.to } } : null, p.seq, false, true);
-  // What the lists and the table are about: nothing until a tapped interval's own report is in.
-  const shown = period ? (one.current ? one.report : undefined) : report;
+  // What the lists and the table are about: nothing until a tapped interval's own report is in, or until the report is
+  // of the category now chosen.
+  const ofChosen = (r: MoneyReport | undefined) => (r && r.categoryId === (p.settings.categoryId ?? null) ? r : undefined);
+  const shown = period ? (one.current ? ofChosen(one.report) : undefined) : ofChosen(report);
   // What is pointed at in the ring or its list; the chart and the table show it too.
   const [over, setOver] = useState<string | null>(null);
   const change = (patch: Partial<ReportSettings>) => {
@@ -187,7 +189,7 @@ export function InAndOut(p: {
       />
     );
 
-  const totals = period ? { in: period.in, out: period.out, net: period.in - period.out } : report?.totals;
+  const totals = period ? { in: period.in, out: period.out, net: period.in - period.out } : ofChosen(report)?.totals;
   let figures = totals && (
     <>
       <Figure label="In" cents={totals.in} dot="tw:bg-success" open={() => list("in")} />
@@ -198,7 +200,7 @@ export function InAndOut(p: {
   if (totals && categoryName && report) {
     const amount = totals[side];
     const months = monthsCounted(period?.from ?? report.from, period?.to ?? report.to, localToday());
-    const whole = period ? one.report?.whole : report.whole;
+    const whole = shown?.whole;
     const stat = (label: string, value: string, title?: string) => (
       <div>
         <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
@@ -215,8 +217,8 @@ export function InAndOut(p: {
       </>
     );
   }
-  const chart = report && (
-    <InOutChart periods={report.periods} interval={report.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={lit?.periods} />
+  const chart = report && ofChosen(report) && (
+    <InOutChart periods={report.periods} interval={report.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
   );
   const empty = shown && shown.counted === 0;
   const ringCard = shown && (
@@ -304,14 +306,14 @@ export function InAndOut(p: {
               <Card className="tw:flex tw:flex-col tw:gap-3 tw:p-4">
                 <div className="tw:flex tw:justify-between tw:gap-2">{figures}</div>
                 <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
-                <div ref={chartBox}>{chart}</div>
+                <div ref={chartBox} className="tw:min-h-[116px]">{chart}</div>
               </Card>
             ) : (
               <Card className="tw:min-w-0 tw:flex-1 tw:flex-row tw:gap-6 tw:p-6">
                 <div className="tw:flex tw:w-40 tw:flex-none tw:flex-col tw:justify-center tw:gap-4">{figures}</div>
                 <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-3">
                   <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} className="tw:self-end" />
-                  <div ref={chartBox}>{chart}</div>
+                  <div ref={chartBox} className="tw:min-h-[232px]">{chart}</div>
                 </div>
               </Card>
             )}
@@ -321,7 +323,7 @@ export function InAndOut(p: {
           {period && <h2 className="tw:m-0 tw:text-xs tw:font-semibold tw:text-muted-foreground">{periodName(period, report.interval)}</h2>}
           {period && one.failed && <p role="alert" className="tw:m-0 tw:text-destructive">{one.failed}</p>}
           {!shown ? (
-            !one.failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>
+            !failed && !one.failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>
           ) : empty ? (
             <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>
           ) : (

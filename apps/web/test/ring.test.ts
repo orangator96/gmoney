@@ -56,6 +56,15 @@ describe("what is at a level, and its payees", () => {
     expect(payeePieces(r, "out", own!)).toMatchObject([{ label: "Stall", list: { exactCategory: true } }]);
   });
 
+  it("draws three payees as they are, and folds the fourth into the last piece", () => {
+    const pieces = (n: number) => {
+      const r = report([line("a", "A", 100 * n, { payees: Array.from({ length: n }, (_, i) => line(`p${i}`, `P${i}`, 100)) })]);
+      return payeePieces(r, "out", slices(levelItems(r, "out"))[0]!)!.map((p) => p.label);
+    };
+    expect(pieces(3)).toEqual(["P0", "P1", "P2"]);
+    expect(pieces(4)).toEqual(["P0", "P1", "2 more"]);
+  });
+
   it("has none where a payee is below zero", () => {
     const r = report([line("a", "A", 50, { payees: [line("p1", "Shop", 80), line("p2", "Refunder", -30)] })]);
     expect(payeePieces(r, "out", slices(levelItems(r, "out"))[0]!)).toBeNull();
