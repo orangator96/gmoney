@@ -423,10 +423,12 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
       <span className="tw:px-2">
         Split into {t.splits.length} · {t.splits.map((x) => x.category ?? "?").join(" · ")}
         {onSplit && (
-          <button className="link" onClick={onSplit}>
+          <>
             {" "}
-            Edit
-          </button>
+            <button className="link" onClick={onSplit}>
+              Edit
+            </button>
+          </>
         )}
       </span>
     );
