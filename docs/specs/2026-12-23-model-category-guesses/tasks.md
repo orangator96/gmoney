@@ -6,11 +6,11 @@ Spec: [spec.md](spec.md). Three pull requests, in this order. Sonnet builds; Opu
 
 Not reachable from the screen yet: the feature stays `available: false` until step 3, and tests switch it on.
 
-- [ ] Core: `rowsForModel` with the checks shared with `proposeOne`; the `ai_asked` migration; limits for the `feature` origin; `follow` in `setAiFeature`
-- [ ] ai: the feature, the lookup of a followed model, the request builder and answer check
-- [ ] Server: the job after changes, its progress and Stop, the preview, the state line
-- [ ] Bundle rule, export, backup, clone
-- [ ] Tests 1 to 7, 10 and 12; `CLAUDE.md` of core, ai, server and fileimport; `docs/DESIGN.md`
+- [x] Core: `rowsForModel` with the checks shared with `proposeOne`; the `ai_asked` migration; limits for the `feature` origin; `follow` in `setAiFeature`
+- [x] ai: the feature, the lookup of a followed model, the request builder and answer check
+- [x] Server: the job after changes, its progress and Stop, the preview, the state line
+- [x] Bundle rule, export, backup, clone
+- [x] Tests 1 to 7, 10 and 12; `CLAUDE.md` of core, ai, server and fileimport; `docs/DESIGN.md`
 
 ## 2. Testing models (eval, ai, server, CLI; Opus review)
 

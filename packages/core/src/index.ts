@@ -26,11 +26,12 @@ export { DATE_PRESETS, BY_CHOICES, MAX_BARS, MAX_POINTS, type DatePresetId, type
 export { bankBalances, type BankBalance } from "./bank-balances.ts";
 export { type BankCheck, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./reconcile.ts";
 export { accountBalanceSeries, SERIES_MAX_DAYS, SERIES_MAX_MONTHS, type BalanceGranularity, type BalancePoint, type BalanceSeries } from "./balances.ts";
-export { listAiFeatures, listAiSettings, aiSetting, logAiCall, pruneAiCalls, listAiCalls, getAiCall, aiUsage, startEvalRun, addEvalResult, finishEvalRun, discardEvalRun, listEvalRuns, listEvalResults, type AiCallRow, type EvalRunRow, type EvalResultRow } from "./ai.ts";
+export { FOLLOWS_ASK, recordAsked, listAiFeatures, listAiSettings, aiSetting, logAiCall, pruneAiCalls, listAiCalls, getAiCall, aiUsage, startEvalRun, addEvalResult, finishEvalRun, discardEvalRun, listEvalRuns, listEvalResults, type AiCallRow, type EvalRunRow, type EvalResultRow } from "./ai.ts";
 export { Users, UsersError, INVITE_MS, makeInviteCode, ROLE_RANK, roleAtLeast, capScope, isPersonActor, parseActor, makeToken, checkTokenFormat, scopeAtLeast, TOKEN_SCOPES, TOKEN_EXPIRY_DAYS, MAX_ACTIVE_TOKENS, TOKEN_TOUCH_MS, type TokenScope, type TokenInfo, type TokenAuth, checkUserName, hashToken, SESSION_REMEMBER_MS, SESSION_PLAIN_MS, RESET_CODE_MS, RECOVERY_CODE_COUNT, VISIT_GAP_MS, makeRecoveryCode, normalizeRecovery, type User, type Role, type PasskeyInput, type PasskeyInfo, type SessionRow, type AuthLogKind, type Member, type InviteInfo, type NeedsOwner } from "./users.ts";
 export { USERS_MIGRATIONS } from "./users-migrations.ts";
 export { ProviderStore, type ProviderInput } from "./providers.ts";
-export { proposer, listProposals, cleanProposalText, staleReason, type ProposalView } from "./proposals.ts";
+export { proposer, listProposals, cleanProposalText, staleReason, featureSuggestionRoom, type ProposalView } from "./proposals.ts";
+export { rowsForModel, categoryExamples, type ModelRow, type RowsForModel, type CategoryExample } from "./rows-for-model.ts";
 export { SimilarModel, SIMILAR, featuresOf, similarModel, similarBuilds, type SimilarInput, type SimilarExplanation, type TrainingRow } from "./similar.ts";
 export { categorize, payeeDefault, defaultOf, type CategoryGuess } from "./categorize.ts";
 export { compareGuesses, type GuessWay, type WayResult } from "./compare-guesses.ts";

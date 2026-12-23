@@ -23,13 +23,14 @@ import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
 import { listProposals, type ProposalView } from "./proposals.ts";
+import { rowsForModel, type ModelRow, type RowsForModel } from "./rows-for-model.ts";
 import { showPayee } from "./payee-hidden.ts";
 import { payeeList, type Payee } from "./payee-list.ts";
 import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
-import { CommandError, ConflictError, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -164,6 +165,11 @@ export class Ledger {
     const more = rows.length > limit;
     const events = rows.slice(0, limit).map(toEvent);
     return { events, latest: this.latestSeq(), more };
+  }
+
+  /** Whether any event of these types was written after `seq`. */
+  wroteSince(seq: number, types: string[]): boolean {
+    return !!q.get(this.db, `SELECT 1 AS x FROM events WHERE seq > ? AND type IN (${types.map(() => "?").join(", ")}) LIMIT 1`, seq, ...types);
   }
 
   /** A durable subscriber: remembers the last event it handled and catches up after restarts. */
@@ -645,6 +651,11 @@ export class Ledger {
     return { review: n(TO_REVIEW), uncategorized: n(UNCATEGORIZED) };
   }
 
+  /** Rows waiting for review with no category that a model could guess (rows-for-model.ts). Read only. */
+  rowsForModel(opts: RowsForModel = {}): ModelRow[] {
+    return rowsForModel(this, opts);
+  }
+
   /** Assistant proposals (proposals.ts), newest first; `status` defaults to open. Read only. */
   listProposals(opts: { status?: string; limit?: number } = {}): ProposalView[] {
     return listProposals(this, opts);
@@ -669,7 +680,7 @@ export class Ledger {
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
-      proposals: this.listProposals({ limit: 1000 }).filter((p) => p.kind !== "payee_merge").length,
+      proposals: n("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge'"),
       toReview: this.transactionCounts().review,
     };
   }
@@ -697,7 +708,7 @@ export class Ledger {
       changedByBank: pick("t.changed_by_bank = 1"),
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
-      proposals: this.listProposals({ limit: 1000 }),
+      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }),
     };
   }
 

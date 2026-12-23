@@ -20,6 +20,10 @@ interface change.
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
   its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
   similar model is built without it (never cached).
+- **For a model that guesses categories** (`rows-for-model.ts`): `rowsForModel` (waiting rows a suggestion would be taken
+  for, by the same checks as `proposeOne` in `takesCategorySuggestion`, without pending and hand-entered ones),
+  `categoryExamples`, `featureSuggestionRoom`, and `recordAsked`, which writes the `ai_asked` log directly, outside undo.
+  `Ledger.wroteSince` answers whether events of given types came after a point.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
@@ -285,6 +289,10 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
+features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
+a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.
+
 **Transfers waiting for their other side** (`transfer-wait.ts`, `transfer-search.ts`)
 - A payment app's name is not transfer wording (`isPaymentApp`, not in `TRANSFER_PATTERNS`), so such a row never waits
   by itself; it does count toward a pair with a matching row. Nothing links without asking unless `mayAutoLink` says so:
@@ -305,7 +313,8 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   restart it. Don't copy through a household's live connection, which may be closed under it.
 - Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
   throws `restoring`. Anything cached around that ledger must be dropped afterwards.
-- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+- The restored copy is sanitized before the swap (`sanitize`). A feature that follows Ask Glen is compared by the provider
+  it resolves to, not its own empty one. A new table or column that holds a credential, a link or a
   permission to share needs its rule there.
 - The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
   file must never meet the new one.
@@ -323,7 +332,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - `csvExport` and `jsonExport` are synchronous generators: drain one without awaiting and it holds one moment. They are
   also where a new column of a transaction, account or category goes if people should get it (adding a JSON field keeps
   `JSON_VERSION`).
-- `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, AI features off, `VACUUM`). A new table
+- `writeGmoneyFile` and `cleanOutsideDatabase` share one stripping step (`EMPTIED`, which includes the `ai_asked` log; AI features off; `VACUUM`). A new table
   or column that holds a credential, a link or a permission to share needs its rule there, as well as in backups' `sanitize`.
 - A file from outside, or a debug bundle, is checked and stripped before `Households` lists it: tables and indexes only,
   judged by each schema row's SQL, not its `type`; and every one written exactly as the file's recorded migrations write

@@ -504,3 +504,33 @@ describe("restoring a household", () => {
     expect(rows.moved).toMatchObject({ enabled: 0, consent_provider_id: null });
   });
 });
+
+describe("restoring a feature that follows Ask Glen", () => {
+  const set = (feature: string, over: object) => {
+    const L = households.ledger("home");
+    const version = q.get(L.db, "SELECT version FROM ai_features WHERE feature = ?", feature)?.version as number | undefined;
+    L.execute({ type: "setAiFeature", feature, version, manifestVersion: 1, ...over } as any, "user");
+  };
+  const where = (location: "network" | "cloud") => ({ providerLocation: location, providerEpoch: 1, consent: true });
+  const row = (feature: string) => q.get(households.ledger("home").db, "SELECT enabled, model, consent_provider_id FROM ai_features WHERE feature = ?", feature)!;
+  const setUp = async () => {
+    set("ask", { providerId: "cloud", model: "old", enabled: true, ...where("cloud") });
+    set("categorize", { follow: true, followed: "cloud", enabled: true, ...where("cloud") });
+    return make().make();
+  };
+
+  it("switches it off when Ask Glen has moved since the backup", async () => {
+    const made = await setUp();
+    set("ask", { providerId: "home-model", model: "tiny", enabled: true, ...where("network") });
+    await make().restore(made.id, "home");
+    expect(row("categorize")).toMatchObject({ enabled: 0, consent_provider_id: null });
+  });
+
+  it("keeps it on with today's model when the provider is the same, even with Ask Glen off", async () => {
+    const made = await setUp();
+    set("ask", { model: "new", enabled: false });
+    await make().restore(made.id, "home");
+    expect(row("categorize")).toMatchObject({ enabled: 1, consent_provider_id: "cloud" });
+    expect(row("ask")).toMatchObject({ enabled: 0, model: "new" });
+  });
+});

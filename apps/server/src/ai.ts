@@ -1,9 +1,10 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, pruneAiCalls, type Command, type Ledger, type Secrets } from "@gmoney/core";
-import { AiError, AiRunner, ask, askPreview, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
 import { SHIPPED_BENCHMARKS, rateModel, runSuite } from "@gmoney/eval/ai";
+import { createGuessJob, type GuessJobOptions } from "./guess-job.ts";
 
 const ACTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -42,13 +43,21 @@ export interface AiRouteOptions {
   householdName?: (id: string, viewerId: string) => string;
   /** The server's owner, who may remove a shared provider. */
   serverOwnerId?: () => string | undefined;
+  /** The category guess job's timing (tests). */
+  guesses?: GuessJobOptions;
 }
 
 /** Routes under /api/ai for one household. Provider routes act for the signed-in user. */
 export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOptions) {
   const ai = new Hono();
   const store = opts.providers;
-  const runner = new AiRunner(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, providers: store, householdId: opts.householdId, previews: { ask: () => askPreview() } });
+  // The request the next guesses would send; with no row waiting, one about a made-up purchase.
+  const categorizePreview = (l: Ledger) => {
+    const waiting = guessQuestions(l.rowsForModel()).slice(0, GUESS_BATCH);
+    return guessRequest(l, waiting.length ? waiting : [{ description: "SQ *BLUE BOTTLE 0412", payee: "Blue Bottle Coffee", amount: -475, ids: [] }]).request;
+  };
+  const runner = new AiRunner(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, providers: store, householdId: opts.householdId, previews: { ask: () => askPreview(), categorize: categorizePreview } });
+  const guesses = createGuessJob(ledger, runner, opts.guesses);
   const me = (c: Context) => {
     const id = (c.env as { userId?: string } | undefined)?.userId;
     if (!id) throw new CommandError("Sign in first", "not_found");
@@ -65,6 +74,15 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     return ledger.execute(cmd, actorOf(c), h);
   };
 
+  const guessView = (r: Record<string, any> | undefined, uses: { providerId: string | null; model: string | null }, provider: Record<string, any> | undefined) => {
+    const { running, line } = guesses.state();
+    const version = FEATURES.find((f) => f.id === FOLLOWS_ASK)!.manifestVersion;
+    // Following isn't consent: when Ask Glen moves to a cloud service this wasn't allowed to use, guessing pauses.
+    const paused = !!r?.enabled && !!provider && provider.location === "cloud" && !consented(r, provider, version);
+    const notAsked = uses.providerId && uses.model ? { feature: FOLLOWS_ASK, providerId: uses.providerId, model: uses.model } : undefined;
+    return { running, line: paused ? `Paused: ${provider!.name} isn't allowed yet` : line, paused, waiting: ledger.rowsForModel({ notAsked }).length };
+  };
+
   const view = (userId: string) => {
     const rows = new Map(listAiFeatures(ledger).map((f) => [f.feature as string, f]));
     // Models worth trying with each provider, so a person who just pasted a key isn't left guessing names.
@@ -73,8 +91,10 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
       providers,
       features: FEATURES.map((d) => {
         const r = rows.get(d.id);
-        const label = r?.provider_id ? store.label(r.provider_id, opts.householdId) : undefined;
-        const p = r?.provider_id ? store.get(r.provider_id) : undefined;
+        // What it uses, which for category guesses may be Ask Glen's.
+        const uses = featureModel(ledger, d.id);
+        const label = uses.providerId ? store.label(uses.providerId, opts.householdId) : undefined;
+        const p = uses.providerId ? store.get(uses.providerId) : undefined;
         const provider = p && store.usableIn(p, opts.householdId) ? p : undefined;
         return {
           id: d.id, name: d.name, purpose: d.purpose, trigger: d.trigger, available: d.available, note: d.note ?? null,
@@ -82,9 +102,13 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
           enabled: !!r?.enabled, providerId: r?.provider_id ?? null, model: r?.model ?? null, version: r?.version ?? null,
           providerName: label?.name ?? null, providerSharedBy: label?.sharedBy ?? null,
           // A provider that stopped being usable here (unshared, or removed) is not switched off; the row says so.
-          providerUnavailable: !!r?.provider_id && !provider,
-          rating: ratingFor(d.id, r?.provider_id ?? null, r?.model ?? null),
-          consented: !!provider && r?.consent_provider_id === provider.id && r?.consent_manifest_version === d.manifestVersion && r?.consent_provider_epoch === provider.consent_epoch,
+          providerUnavailable: !!uses.providerId && !provider,
+          rating: ratingFor(d.id, uses.providerId, uses.model),
+          consented: !!provider && !!r && consented(r, provider, d.manifestVersion),
+          // With `follows`, `providerId` and `model` above are empty and these are Ask Glen's. Allow sends `providerId` and `consentEpoch` back.
+          follows: uses.follows,
+          uses: { providerId: uses.providerId, model: uses.model, consentEpoch: (provider?.consent_epoch as number | undefined) ?? null, location: (provider?.location as string | undefined) ?? null },
+          ...(d.id === FOLLOWS_ASK ? { guesses: guessView(r, uses, provider) } : {}),
         };
       }),
       neverSent: NEVER_SENT,
@@ -198,23 +222,29 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     if (!def) throw new CommandError("Unknown feature", "not_found");
     const b = await body(c);
     if (b.enabled && !def.available) throw new CommandError(`${def.name} isn't available yet.`);
+    const current = listAiFeatures(ledger).find((f) => f.feature === def.id);
+    // `follow` hands the choice back to Ask Glen; consent without it for a follower keeps following.
+    const follow = b.follow === true;
+    if (follow && def.id !== FOLLOWS_ASK) throw new CommandError("Only category guesses can use Ask Glen's model");
+    const providerId = follow ? null : b.providerId === undefined ? undefined : b.providerId;
+    const model = follow ? null : b.model;
+    const ownProvider = providerId === undefined ? current?.provider_id : providerId;
+    const ownModel = model === undefined ? current?.model : model;
+    const follows = def.id === FOLLOWS_ASK && !ownProvider && !ownModel;
+    const asks = follows ? featureModel(ledger, "ask") : null;
+    const pid: string | null = (follows ? asks!.providerId : ownProvider) ?? null;
+    const usedModel: string | null = (follows ? asks!.model : ownModel) ?? null;
     {
       // Advice, never a block: switching on a pair rated Not recommended asks once.
-      const cur = listAiFeatures(ledger).find((f) => f.feature === def.id);
-      const pid = b.providerId === undefined ? cur?.provider_id : b.providerId;
-      const model = b.model === undefined ? cur?.model : b.model;
-      const rating = b.enabled ? ratingFor(def.id, pid ?? null, model ?? null) : null;
+      const rating = b.enabled ? ratingFor(def.id, pid, usedModel) : null;
       if (rating?.rating === "not_recommended" && b.acceptRating !== true) {
         return c.json({ error: `This model is rated Not recommended for ${def.name}. ${rating.why} Turn it on anyway?`, code: "not_recommended", rating }, 409);
       }
     }
     // Re-check where the chosen provider is before deciding whether consent is needed.
-    const providerId = b.providerId === undefined ? undefined : b.providerId;
-    const current = listAiFeatures(ledger).find((f) => f.feature === def.id);
-    const pid = providerId ?? current?.provider_id;
     let p = pid ? store.get(pid) : undefined;
     // A household can only pick a provider offered to this person: theirs, or shared with everyone (or the one it already uses).
-    if (p && providerId !== undefined && providerId !== current?.provider_id && !(p.owner_user_id === userId || p.shared)) p = undefined;
+    if (p && providerId && providerId !== current?.provider_id && !(p.owner_user_id === userId || p.shared)) p = undefined;
     if (p && !store.usableIn(p, opts.householdId)) p = undefined;
     if (providerId && !p) throw new CommandError("Provider not found", "not_found");
     if (p) {
@@ -225,12 +255,26 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
       }
     }
     if ((b.enabled || b.consent === true) && pid && !p) throw new CommandError("The model this feature used isn't shared with this household any more. Choose another.", "provider_unavailable");
+    // A follower's permission is for the provider the dialog showed. Ask Glen may have moved since, so it says which.
+    if (follows && b.consent === true && (!p || b.consentProviderId !== p.id || b.consentEpoch !== p.consent_epoch)) {
+      return c.json({ error: "Ask Glen's model changed since you were asked. Check it and allow again.", code: "consent_stale" }, 409);
+    }
+    const before = await runner.ready(def.id);
     const r = run(c, {
       type: "setAiFeature", feature: def.id, version: current ? Number(b.version ?? current.version) : undefined,
-      enabled: b.enabled, providerId, model: b.model, options: b.options, consent: b.consent === true, manifestVersion: def.manifestVersion,
+      enabled: b.enabled, providerId, model, options: b.options, consent: b.consent === true, follow: follows && (follow || b.consent === true || !!current), followed: follows ? p?.id : undefined, manifestVersion: def.manifestVersion,
       providerLocation: p?.location, providerEpoch: p?.consent_epoch,
     });
+    // Switching on, permission and a change of model each start a job; so does Ask Glen's change, when followed.
+    const after = await runner.ready(FOLLOWS_ASK);
+    const changed = def.id === FOLLOWS_ASK ? JSON.stringify(before) !== JSON.stringify(after) : def.id === "ask" && featureModel(ledger, FOLLOWS_ASK).follows && (b.providerId !== undefined || b.model !== undefined);
+    if (changed && after.state === "ready") guesses.poke();
     return c.json({ ...r, ...view(userId) });
+  });
+  ai.delete("/features/:id/job", (c) => {
+    if (c.req.param("id") !== FOLLOWS_ASK) throw new CommandError("Unknown job", "not_found");
+    guesses.stop();
+    return c.json(view(me(c)));
   });
   ai.get("/features/:id/preview", (c) => c.json(runner.preview(c.req.param("id"))));
 
@@ -426,5 +470,5 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     });
   });
 
-  return { ai, runner };
+  return { ai, runner, guesses };
 }
