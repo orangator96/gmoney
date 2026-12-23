@@ -62,6 +62,8 @@ const TAX = new RegExp(`^TAX\\s+${AMOUNT}(\\s*-)?$`, "i");
 const TOTAL = new RegExp(`^\\**\\s*TOTAL\\s+${AMOUNT}(\\s*-)?$`, "i");
 const PAID = new RegExp(`^([^:$]*?)\\s+${AMOUNT}(\\s*-)?$`);
 const CARD = /visa|master ?card|debit|credit|amex|american express|discover/i;
+/** Named like a card, but no card paid it. */
+const NOT_CARD = /store credit|reward|rebate/i;
 const SHOP_CARD = /shop ?card|costco cash|gift ?card/i;
 /** Something that looks like money: a line with one that isn't understood means the receipt wasn't. */
 const HOLDS_AMOUNT = /\d\.\d\d(?!\d)/;
@@ -105,12 +107,19 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
     } else if (HOLDS_AMOUNT.test(line) && (items.length > 0 || subtotal !== null)) return fail("receipt");
   }
 
-  const date = /\b(\d\d)\/(\d\d)\/(\d{4})\b/.exec(lines.find((l) => /Whse|Trn/i.test(l) && /\d\d\/\d\d\/\d{4}/.test(l)) ?? all);
   const whse = /Whse\s*:?\s*(\d+)/i.exec(all)?.[1];
   const trm = /Trm\s*:?\s*(\d+)/i.exec(all)?.[1];
   const trn = /Trn\s*:?\s*(\d+)/i.exec(all)?.[1];
+  // A second receipt in the same copy would be dropped without a word.
+  const second = lines.filter((l) => SUBTOTAL.test(l)).length > 1 || new Set([...all.matchAll(/Trn\s*:?\s*(\d+)/gi)].map((m) => m[1])).size > 1;
+  // Only the dates on the receipt itself, from its first item to just under its register line: a page around it can
+  // show others. They must agree.
+  const first = lines.findIndex((l) => ITEM.test(l));
+  const register = lines.findIndex((l) => /Trn\s*:?\s*\d/i.test(l));
+  const dates = new Set(lines.slice(Math.max(first, 0), register + 3).flatMap((l) => l.match(/\b\d\d\/\d\d\/\d{4}\b/g) ?? []));
+  const date = dates.size === 1 ? /(\d\d)\/(\d\d)\/(\d{4})/.exec([...dates][0]) : null;
   if (total === 0) return fail("zero");
-  if (subtotal === null || total === null || !date || !whse || !trm || !trn) return fail("receipt");
+  if (second || subtotal === null || total === null || !date || !whse || !trm || !trn) return fail("receipt");
 
   // Lines of one item number are one item, and only then are discounts taken off.
   const merged = new Map<string, CostcoItem>();
@@ -129,7 +138,7 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
   const sum = paid.reduce((s, p) => s + p.amount, 0) - change;
   if (!list.length || list.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + tax !== total || sum !== total || (tax !== 0 && !list.some((i) => i.taxed))) return fail("receipt");
 
-  const cards = paid.filter((p) => CARD.test(p.how) && !SHOP_CARD.test(p.how) && p.amount > 0);
+  const cards = paid.filter((p) => CARD.test(p.how) && !SHOP_CARD.test(p.how) && !NOT_CARD.test(p.how) && p.amount > 0);
   return {
     order: "",
     date: `${date[3]}-${date[1]}-${date[2]}`,
@@ -153,14 +162,50 @@ const isProduct = (l: Link) => /\.product\./i.test(l.href);
 const SIGNED = "([-+−]?\\s?\\$\\s?\\d[\\d,]*\\.\\d\\d)";
 const signed = (text: string) => (/[-−]/.test(text) ? -cents(text) : cents(text));
 
+const DATE = "(?:\\d{1,2}/\\d{1,2}/\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? +\\d{1,2}, +\\d{4})";
+function isoDate(written: string): string {
+  const numeric = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(written);
+  if (numeric) return `${numeric[3]}-${numeric[1].padStart(2, "0")}-${numeric[2].padStart(2, "0")}`;
+  const [, month, d, year] = /^([a-z]+)\.? +(\d{1,2}), +(\d{4})$/i.exec(written)!;
+  return day(month, d, year);
+}
+
+/**
+ * The day the order was placed: the one its label names. Without the label, the only date above the items; a page also
+ * shows when things arrive, so two different ones can't be told apart.
+ */
+function orderDate(rest: string, head: string): string | null {
+  const labelled = new RegExp(`Order(?:ed)? +(?:Placed|Date)(?: +on)?\\s*:?\\s*(${DATE})`, "i").exec(rest)?.[1];
+  if (labelled) return isoDate(labelled);
+  const all = new Set((head.match(new RegExp(`\\b${DATE}`, "gi")) ?? []).map(isoDate));
+  return all.size === 1 ? [...all][0] : null;
+}
+
+const OTHER_WAY = /\b(shop ?card|gift ?card|costco cash|pay ?pal|store credit|affirm)\b|\brewards?\b[^\n$]{0,40}\n?\s*[-−]?\s?\$\s?\d/i;
+
+/**
+ * Only an order the card paid whole can be read: what else was used isn't known well enough. Links are left out, so a
+ * menu's "Shop Cards" or an item that is a gift card says nothing; and a card shown with another amount didn't pay it all.
+ */
+function paidAnotherWay(text: string, start: number, links: Link[], total: number): boolean {
+  let own = "";
+  let from = start;
+  for (const l of links.filter((x) => x.end > start).sort((a, b) => a.start - b.start)) {
+    own += `${text.slice(from, Math.max(l.start, from))}\n`;
+    from = Math.max(from, l.end);
+  }
+  own += text.slice(from);
+  const cards = own.matchAll(new RegExp(`(?:visa|master ?card|amex|american express|discover|debit)\\b[^$\\n]{0,40}\\n?(?:Amount\\s*:?\\s*)?${SIGNED}`, "gi"));
+  return OTHER_WAY.test(own) || [...cards].some((m) => signed(m[1]) !== total);
+}
+
 function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   // Everything above the order's number is menus.
   const start = text.search(/Order Number/i);
   const order = /Order Number\s*:?\s*#?\s*(\d{6,20})\b/i.exec(text)?.[1];
   const rest = text.slice(start);
-  const numeric = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(rest);
-  const named = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? +(\d{1,2}), +(\d{4})/i.exec(rest);
-  const date = numeric && (!named || numeric.index < named.index) ? `${numeric[3]}-${numeric[1].padStart(2, "0")}-${numeric[2].padStart(2, "0")}` : named && day(named[1], named[2], named[3]);
+  const firstProduct = links.find((l) => l.start >= start && isProduct(l))?.start ?? text.length;
+  const date = orderDate(rest, text.slice(start, firstProduct));
   if (!order || !date) return fail("unreadable");
 
   const products = links.filter((l) => l.start >= start && isProduct(l));
@@ -187,13 +232,13 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   const totalAt = sub ? new RegExp(`\\bTotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(tail.slice(sub.index + sub[0].length)) : null;
   if (!sub || !totalAt) return fail(items.length || products.length ? "noTotal" : "unreadable");
   if (!items.length) return fail("unreadable");
-  if (/\b(shop|gift) ?card\b[^\n$]{0,40}\n?\s*[-−]?\$\s?\d/i.test(rest)) return fail("payment");
 
   const between = tail.slice(sub.index + sub[0].length, sub.index + sub[0].length + totalAt.index);
   const lines = [...between.matchAll(new RegExp(`([^$]*?)\\s*${SIGNED}`, "g"))].map((m) => ({ label: m[1].toLowerCase(), amount: signed(m[2]) }));
   const subtotal = signed(sub[1]);
   const total = signed(totalAt[1]);
   if (total <= 0) return fail("zero");
+  if (paidAnotherWay(text, start, links, total)) return fail("payment");
   if (!added || items.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + lines.reduce((s, x) => s + x.amount, 0) !== total) return fail("order");
   const named_ = (re: RegExp) => lines.filter((x) => re.test(x.label)).reduce((s, x) => s + x.amount, 0);
   return {

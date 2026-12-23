@@ -35,7 +35,7 @@ export function SplitEditor(p: Props) {
     };
   }, [p.t.id, p.t.version, suggested]);
   if (order === undefined) return <div className="split tw:text-muted-foreground">Loading…</div>;
-  if (order?.byItem && !byAmount) return <ItemSplit t={p.t} order={order} categories={p.categories} batch={p.batch} byAmount={() => setByAmount(true)} onDone={p.onDone} />;
+  if (order?.byItem && !byAmount) return <ItemSplit key={`${order.chargeId}:${order.version}:${p.t.version}`} t={p.t} order={order} categories={p.categories} batch={p.batch} byAmount={() => setByAmount(true)} onDone={p.onDone} />;
   return <AmountSplit {...p} />;
 }
 

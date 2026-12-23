@@ -66,6 +66,8 @@ describe("a receipt", () => {
       { subtotal: "38.96" },
       { total: "40.26" },
       { paid: ["Cobrand VISA 40.00"] },
+      // A discount larger than its item
+      { items: [...ITEMS, "300003 / 1000002 11.00-"], subtotal: "27.97", total: "29.25", paid: ["VISA 29.25"] },
       { extra: ["MYSTERY CHARGE 1.00"] },
       // A discount that names no item, and one whose word fits two
       { items: [...ITEMS, "300003 / 9999999 1.00-"], subtotal: "37.97" },
@@ -74,6 +76,26 @@ describe("a receipt", () => {
       { items: ITEMS.map((l) => l.replace(/ Y$/, " N")) },
     ] as Receipt[])
       expect(problem(receipt(bad)), JSON.stringify(bad)).toBe(COSTCO_PROBLEMS.receipt);
+  });
+
+  it("merges one item's lines before taking its discount off", () => {
+    const copy = read(receipt({ items: ["1000001 SOAP 4.00 N", "1000001 SOAP 4.00 N", "300001 / 1000001 6.00-", "1000002 SPONGE 1.00 Y"], subtotal: "3.00", tax: "0.10", total: "3.10", paid: ["VISA 3.10"] }));
+    expect(copy.items.map((i) => [i.product, i.quantity, i.price])).toEqual([["1000001", 2, 200], ["1000002", 1, 100]]);
+  });
+
+  it("takes change off cash, and counts neither cash nor store credit as the card", () => {
+    const text = receipt({ paid: ["CASH 50.00"] }).replace("Change 0.00", "Change 9.75");
+    expect(read(text)).toMatchObject({ total: 4025, cardTotal: 0 });
+    expect(read(receipt({ paid: ["STORE CREDIT 4.00", "VISA 36.25"] }))).toMatchObject({ cardTotal: 3625, payments: [] });
+  });
+
+  it("takes the receipt's own date, and refuses one that shows two", () => {
+    expect(read(`Showing 06/20/2026 - 12/20/2026\n${receipt()}`).date).toBe("2026-12-20");
+    expect(problem(receipt().replace("Whse:1", "12/19/2026 Whse:1"))).toBe(COSTCO_PROBLEMS.receipt);
+  });
+
+  it("is refused when a second receipt is in the same copy", () => {
+    expect(problem(`${receipt()}\n${receipt().replace("Trn:333", "Trn:334")}`)).toBe(COSTCO_PROBLEMS.receipt);
   });
 
   it("is refused with a total that isn't above zero", () => {
@@ -113,6 +135,26 @@ describe("a Costco.com order", () => {
     expect(readCostcoPage(page([]), "")).toEqual({ problem: COSTCO_PROBLEMS.noTotal });
     expect(readCostcoPage(page([["Subtotal", "$50.00"], ["Total", "$58.00"]]), "")).toEqual({ problem: COSTCO_PROBLEMS.order });
     expect(readCostcoPage(page(LINES, "<div>Shop Card</div><div>$5.00</div>"), "")).toEqual({ problem: COSTCO_PROBLEMS.payment });
+  });
+
+  it("refuses every other way of paying, with an amount or without", () => {
+    for (const more of [
+      "<div>Costco Shop Card ending in 9999</div><div>Amount</div><div>$5.00</div><div>Visa ending 4321</div><div>$53.00</div>",
+      "<div>Payment Method</div><div>Costco Shop Card</div>",
+      "<div>PayPal</div><div>$58.00</div>",
+      "<div>2% Reward</div><div>$5.00</div>",
+      "<div>Visa ending 4321</div><div>$38.00</div>",
+    ])
+      expect(readCostcoPage(page(LINES, more), ""), more).toEqual({ problem: COSTCO_PROBLEMS.payment });
+    // A menu's link and a card shown with the whole total say nothing.
+    expect(readCostcoPage(page(LINES, `${link("/shop-cards.html", "Gift Cards")}<div>Visa ending 4321</div><div>$58.00</div>`), "")).toHaveProperty("total", 5800);
+  });
+
+  it("takes the day the order was placed, not the day it arrives", () => {
+    const arriving = page().replace("<div>Order Placed December 18, 2026</div>", "<div>Arriving January 5, 2027</div><div>Order Placed December 18, 2026</div>");
+    expect(readCostcoPage(arriving, "")).toHaveProperty("date", "2026-12-18");
+    expect(readCostcoPage(arriving.replace("Order Placed ", ""), "")).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+    expect(readCostcoPage(page().replace("Order Placed ", ""), "")).toHaveProperty("date", "2026-12-18");
   });
 
   it("asks for the page itself when only its text was copied", () => {
