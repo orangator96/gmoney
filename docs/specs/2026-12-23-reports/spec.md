@@ -45,7 +45,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
     drawn. The stored choice stays, and the label names the interval drawn.
 - **Category** (for Glen, step 5; `category=<id>` in the address): the report for one category and those under it, shown as a chip that can be taken off.
 - **One owner:** the core turns presets, intervals and limits into days. The answer holds the resolved days, the interval drawn, and which intervals are allowed and why not.
-  The web app only has labels and sends presets by name; the register's own `DatePreset` stays as it is. `test/web-types.test.ts` keeps the names in step.
+  The web app only has labels and sends presets by name; the register's own `DatePreset` stays a separate list, which gains Year to date and All. `test/web-types.test.ts` keeps the names in step.
 - **The address holds them**, so a report can be linked, reloaded and gone back to:
   `/reports/in-and-out?dates=last-6-months&accounts=on-budget&by=week`, `dates=2026-07-01..2026-09-15`, `accounts=<id>,<id>`. `route.ts` alone reads
   and writes it, and it is the first route that keeps its own query. A change replaces the entry, so Back leaves the report. A value it can't read falls back to the default.

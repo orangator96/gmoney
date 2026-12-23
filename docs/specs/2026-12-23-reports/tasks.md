@@ -22,7 +22,7 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 - [x] Test 6; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
 - [x] `apps/web/CLAUDE.md`, `routing.md`, `README.md`, `packages/mcp/src/help.ts`
 
-## 3. Tiles on Today (`users.db`, server, web; Opus review)
+## 3. Tiles on Today (core, `users.db`, server, web; Opus review)
 
 - [ ] The preset Year to date (`year-to-date`), and "All" as the label of `all-time`, in the core, the address and the labels, here and in Transactions' dates; tests 4 and 6 for them, and its period before
 - [ ] Migration, the settings routes, `last`

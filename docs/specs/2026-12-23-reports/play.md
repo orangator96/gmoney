@@ -38,5 +38,5 @@ On In and out (inside a category and on the large ring too) and Money flow: a pl
 
 1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.
 2. Settling, for both ways of playing. Which step is used: 1, 2, 10, 62 and 63 days, 3 and 4 months, a range that ends after today.
-3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment, and each column adds up to the one before it, with a refund in an inner category and from a payee.
+3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment, and each parent's streams to the next column add up to it, or it has none, with a refund in an inner category and from a payee.
 4. Changing the speed keeps the position.
