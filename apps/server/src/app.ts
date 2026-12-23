@@ -1,9 +1,13 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
+import { closeSync, createReadStream, fstatSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import { BundleError, FileImports, ImportError, MAX_RETAIL_BYTES, RetailImports, makeDebugBundle, type Choices, type DebugBundle } from "@gmoney/fileimport";
 import { bodyLimit } from "hono/body-limit";
 import { AiError } from "@gmoney/ai";
@@ -14,7 +18,7 @@ const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
 const SESSION_ONLY_COMMANDS = new Set(["deleteAccount"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
-export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/];
+export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/];
 const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
@@ -37,10 +41,11 @@ function timeZoneOr(name: string | undefined): string {
  * /api/stream server-sent events, which carry new sequence numbers.
  */
 
-export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
+export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** The household's name, for the names of its downloads. */ name?: () => string; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
   let connecting = 0;
+  let exporting = 0;
   /** How to close each live stream; `restored` tells its tab first that the household was put back to an earlier state. */
   const streams = new Set<(restored: boolean) => Promise<void>>();
   // The household app puts the caller's role on the env (never a header). Without it (a bare ledger API) there are no
@@ -420,12 +425,83 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return c.json({ n, parts, sha256: b.sha256, data: b.bytes.subarray(n * PART, (n + 1) * PART).toString("base64") });
   });
 
+  // ---------- downloads (docs/specs/2026-12-22-backups-and-downloads, Phase B) ----------
+  const householdName = () => opts.name?.() ?? "household";
+  /** Letters, digits and dashes only, so it is safe as a file name and in a header. */
+  const slug = (name: string) => name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "gmoney";
+  /**
+   * `write` makes the file in a private folder beside the household's database; it is sent from an open file already
+   * removed from the disk, so nothing is left behind however the download ends.
+   */
+  const download = async (c: Context, type: string, parts: string[], ext: string, write: (path: string) => unknown) => {
+    const headers = {
+      "Content-Type": type,
+      "Content-Disposition": `attachment; filename="${["gmoney", ...parts.map(slug), localDay()].join("-")}.${ext}"`,
+      "Cache-Control": "no-store",
+    };
+    if (c.req.method === "HEAD") return c.body(null, 200, headers);
+    const location = ledger.db.location();
+    const dir = mkdtempSync(join(location ? dirname(location) : tmpdir(), ".export-"));
+    let fd: number;
+    try {
+      const path = join(dir, "file");
+      await write(path);
+      fd = openSync(path, "r");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    try {
+      const size = fstatSync(fd).size;
+      return c.body(Readable.toWeb(createReadStream("", { fd })) as ReadableStream, 200, { ...headers, "Content-Length": String(size) });
+    } catch (e) {
+      closeSync(fd);
+      throw e;
+    }
+  };
+  /** Written in one go, without awaiting, so it holds the household at one moment. */
+  const writeAll = (path: string, chunks: Iterable<string>) => {
+    const fd = openSync(path, "wx", 0o600);
+    try {
+      for (const chunk of chunks) writeFileSync(fd, chunk);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  // The same query as the list, so the file holds exactly the rows the list counts.
+  api.get("/export/csv", async (c) => {
+    const query = queryFromParams(c);
+    const picked = [...new Set([...(query.accountId ? [query.accountId] : []), ...(query.accountIds ?? [])])];
+    const accounts = picked.map((id) => ledger.getAccount(id));
+    if (accounts.includes(undefined)) return c.json({ error: "There's no account with that id.", code: "not_found" }, 404);
+    const parts = [householdName(), ...(accounts.length === 1 ? [String(accounts[0]!.name)] : [])];
+    return download(c, "text/csv; charset=utf-8", parts, "csv", (path) => writeAll(path, csvExport(ledger.db, query)));
+  });
+  api.get("/export/json", (c) =>
+    download(c, "application/json; charset=utf-8", [householdName()], "json", (path) =>
+      writeAll(path, jsonExport(ledger.db, { household: householdName(), exportedAt: new Date().toISOString() })),
+    ),
+  );
+  api.get("/export/file", async (c) => {
+    // It holds every bank record as received and the whole history: only for someone signed in.
+    if (viaToken(c)) return c.json({ error: "That needs you signed in to gmoney itself, not an API token.", code: "session_required" }, 403);
+    return download(c, "application/vnd.sqlite3", [householdName()], "gmoney", async (path) => {
+      const location = ledger.db.location();
+      if (!location) throw new Error("There is no file to copy.");
+      exporting++;
+      try {
+        await writeGmoneyFile(location, path);
+      } finally {
+        exporting--;
+      }
+    });
+  });
+
   api.post("/batches/:id/undo", (c) => c.json(ledger.execute({ type: "undoBatch", batchId: c.req.param("id") }, actorOf(c))));
 
   return {
     api,
-    /** A bank is being synced or connected, so the household's file mustn't be replaced now. */
-    busy: () => syncing.size > 0 || connecting > 0,
+    /** A bank is being synced or connected, or the database is being copied, so its file mustn't be replaced now. */
+    busy: () => syncing.size > 0 || connecting > 0 || exporting > 0,
     /** Closes every live stream, before this API is dropped. */
     async end(restored: boolean) {
       await Promise.all([...streams].map((close) => close(restored)));

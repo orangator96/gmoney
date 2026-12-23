@@ -119,7 +119,7 @@ ledger core touches the database.
 - **Households.** Each household is its own SQLite file, listed in `households.json` in the data folder. Households can
   be cloned (with or without bank connections), and a debug bundle can be opened as a household. Who belongs to which
   household is in `users.db` (beside `households.json`): a `memberships` table of user, household id and role (owner,
-  member, view-only). The first claim gives the owner every household; create, clone and "open a debug bundle" make the
+  member, view-only). The first claim gives the owner every household; create, clone and "open a file" make the
   person who did it its only owner; removing a household deletes its memberships. A household added by hand or copied in,
   one `users.db` has never seen (`known_households`), goes to the first owner at the next start; one that someone owns,
   or used to own, is never handed over. Households are private from each other, the server owner included: one you're not
@@ -456,6 +456,7 @@ choice.
 | Choice | Why |
 |---|---|
 | The server owner can make a one-time reset link for someone who can't sign in (Settings → People) | A lost password is far likelier than misuse. It is one of two ways the server owner can reach a private household through the app (the other is a backup), so it can't happen unnoticed: a link replaces every way in and all API tokens, the person sees a banner while it's waiting, and Settings lists every use. |
+| A downloaded gmoney file is the household's database with bank links, models and the AI call log taken out and AI off, rewritten so nothing deleted stays in it. A file opened here is stripped the same way before it is listed, and refused if it holds a trigger, view or virtual table | The file travels between people and servers. It must not carry a way to someone's bank, and one made to do harm could otherwise sync a stranger's link or plant a model address on this server |
 | A backup holds every household and the key, and only the server owner can download it; each download is logged first and shown to every household owner, even after the backup is deleted | A backup that left private households out would fail the people in them, and the server owner can already copy the files from disk. Making it visible keeps the app's promise honest. |
 | A household whose database is damaged or missing is left out of new backups, which say so; its file is never changed, and cleanup keeps the last backup that holds it | Failing the whole backup left every other household with no backups and no restores. |
 | Restore is per household, by that household's owner, and never turns on anything that shares data or reconnects a removed bank | Rolling back someone else's money isn't the server owner's to do, and an old file must not undo a later choice to share less. `users.db` is never restored, so removed people and old passwords don't come back. |

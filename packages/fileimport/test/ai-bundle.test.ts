@@ -66,6 +66,6 @@ describe("households and AI settings", () => {
     // The bundle drops keys and keeps the switch as it was; opening it as a household turns every feature off.
     const opened = H.openBundle(b.bytes, "From bundle");
     expect(enabled(H, opened.id)).toBe(0);
-    expect(keyOf(H, opened.id)).toBeNull();
+    expect(keyOf(H, opened.id)).toBeUndefined(); // the saved model itself is gone
   });
 });

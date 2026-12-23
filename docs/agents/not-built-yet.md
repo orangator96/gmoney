@@ -12,7 +12,7 @@ the budget engine, investments, long-term planning. Design detail that exists is
 - **Running it elsewhere:** Litestream copies to S3, cloud deploy templates, a managed host (PikaPods-style) that keeps the app
   updated for people who aren't technical.
 - **Settings in the app** for everything that is an environment variable today (`images-and-deploy.md`).
-- **Exports, an Excel live feed.**
+- **Excel and QIF exports, choosing dates for a CSV, an Excel live feed.** CSV, JSON and the gmoney file are built.
 - **Receipts and HSA tracking.** Documents live in a content-addressed folder next to the database, encrypted, copied to the same
   bucket as Litestream. Email receipts come through a dedicated IMAP mailbox with one-time auto-forwarding. HSA receipt tracking is a
   priority module, with no HSA-specific tables. Modules add labels, JSON metadata and typed links to the core; their tables use
