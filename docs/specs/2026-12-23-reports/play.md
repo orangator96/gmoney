@@ -1,0 +1,38 @@
+# Motion, and Play
+
+Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026 from a working drawing, `docs/mockups/reports-motion.html` (open it in a browser; made-up numbers). It settles how things move. Where its
+look differs, the boards are right.
+
+## Motion
+
+- When dates, accounts or a category change, or a report opens, shapes and figures glide from what they were to what they are: 300 to 500ms, slow at both ends. A new change starts from where things are now.
+- Choosing a category: its slice grows into the whole ring, then splits into what's inside; the bars become that category's. Coming back runs the other way.
+- **At rest every number is real.** Figures in between are only ever seen moving.
+- With `prefers-reduced-motion`, nothing glides: every change is one step.
+- Nothing waits for motion: a click during it works, and the new page's text is there for a screen reader at once.
+
+## Play
+
+On In and out (inside a category and on the large ring too) and Money flow: a play button, a bar to drag, and *Adding up* or *One at a time*. Not on tiles or What changed.
+
+- **It plays the report's own dates**, whatever they are, up to today, step by step through the interval drawn. A range with fewer than 4 intervals plays by day; a single day has no player. For playing by day the page asks for the report once more with `by=day`, and
+  the bars are days while it plays. At more than 62 days it plays by week.
+- **Smooth:** one position moves at a constant speed from start to end, and the bar and every chart read it on each frame. The length is 0.9 seconds a step (1.1 one at a time), at least 6 and at most 16 seconds.
+  - *Adding up:* the finished intervals and the matching part of the next one. Its bars fill from pale to solid.
+  - *One at a time:* each interval holds for a third of its time, then glides into the next. The others' bars are pale.
+- **Dragging** follows the finger with a short glide. On letting go, on pause and when switching between the two, it settles on the nearest whole interval.
+- The label under the bar names the days shown: "to Aug 31", or "Aug 1–31". At the end the report is back as it was, and pressing play starts over.
+- **Steady:** while playing, the scale is that of the largest moment, and the order, colors and what is in "Other" are those of the whole range. The ring is a gray circle when nothing was spent.
+- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal.
+- In Money flow small light dots run along the streams while it plays, and stop with it.
+- Clicking a bar still shows that interval's list; the player doesn't change that. The position isn't in the address. Changing the dates ends playing.
+- It plays from the report it already has: `periods` on every line and payee ([ring.md](ring.md)). No requests while it moves.
+- **Keyboard and screen readers:** the bar is a slider whose value is its label, arrow keys move one interval, and Play and Pause are one button that changes its name. Steps aren't announced while it plays.
+- **Reduced motion:** Play shows one interval a second, without gliding.
+- It must stay smooth on a phone: 60 frames a second is the aim, at 62 intervals. React doesn't render on each frame; the shapes are changed directly.
+
+## Tests
+
+1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.
+2. Settling, for both ways of playing. Which step is used: 1, 2, 10, 62 and 63 days, 3 and 4 months, a range that ends after today.
+3. The two sides of Money flow are equal at 50 positions of generated data with refunds.
