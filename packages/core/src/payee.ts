@@ -71,10 +71,6 @@ export function descriptionKey(description: string): string {
 const BILLING_PHRASES = ["ONLINE PAYMENT", "ONLINE PMT", "BILL PAYMENT", "BILL PAY", "AUTO PAY", "AUTOPAY", "BILLPAY", "EPAY", "PAYMENT", "PMT", "PYMT", "RECURRING"].map((p) => p.split(" "));
 
 /**
- * A readable payee name from a description: "SQ *BLUE BOTTLE COFFEE #12" -> "Blue Bottle Coffee". Only the name
- * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
- */
-/**
  * Some banks spell out an ACH entry after the name ("... TYPE: ... CO: ... NAME: ... ACH Trace Number: ..."). The
  * labels, the person named there and the numbers aren't who was paid. Two labels or more, so a stray one stays.
  */
@@ -89,6 +85,10 @@ function beforeAchLabels(description: string): string {
 /** First words of two-word city names ("SAN FRANCISCO", "LOS ANGELES", "ST LOUIS"), left behind when the key drops "City ST". */
 export const CITY_STARTS = new Set(["SAN", "SANTA", "LOS", "LAS", "NEW", "ST", "SAINT", "FORT", "FT", "EL", "MT", "BATON", "CORPUS"]);
 
+/**
+ * A readable payee name from a description: "SQ *BLUE BOTTLE COFFEE #12" -> "Blue Bottle Coffee". Only the name
+ * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
+ */
 export function payeeNameFromDescription(full: string): string {
   const description = beforeAchLabels(full);
   const words = descriptionKey(description).split(" ");
@@ -126,7 +126,7 @@ export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHA
 
 /** Words that say how money moved, never who it went to. */
 const GENERIC_PAYEE = new Set(
-  "PURCHASE DEBIT CREDIT CARD CHECKCARD POS ACH ATM PAYMENT PMT WITHDRAWAL DEPOSIT TRANSFER XFER CHECK ONLINE MOBILE ELECTRONIC TRANSACTION MISCELLANEOUS MISC POINT OF SALE VISA MASTERCARD FEE UNKNOWN OTHER INST AUTH PENDING RECURRING BILL PAY DIRECT BANK BANKING INTERNET PHONE EXTERNAL WEB THANK YOU CHECKING SAVINGS ACCOUNT ACCT THE TO FROM".split(" "),
+  "PURCHASE DEBIT CREDIT CARD CHECKCARD POS ACH ATM PAYMENT PMT WITHDRAWAL DEPOSIT CASHOUT TRANSFER XFER CHECK ONLINE MOBILE ELECTRONIC TRANSACTION MISCELLANEOUS MISC POINT OF SALE VISA MASTERCARD FEE UNKNOWN OTHER INST AUTH PENDING RECURRING BILL PAY DIRECT BANK BANKING INTERNET PHONE EXTERNAL WEB THANK YOU CHECKING SAVINGS ACCOUNT ACCT THE TO FROM".split(" "),
 );
 /** Payment processors and wallets: not who was paid when the description names someone else. */
 const SERVICE = "PAYPAL|PP|SQUARE|SQ|VENMO|ZELLE|CASH APP|APPLE PAY|GOOGLE PAY|STRIPE|TOAST|TST|KLARNA|AFFIRM|AFTERPAY";
@@ -147,7 +147,9 @@ function usablePayee(payee: string, full: string): string | null {
   // Cut off in the middle of a word ("Lantern Noodle Ho"); a missing plural "s" isn't that.
   const last = words[words.length - 1];
   if (!described.includes(last) && !described.includes(`${last}S`) && described.some((w) => w.startsWith(last))) return null;
-  if (SERVICE_ONLY.test(words.join(" ")) && plainWords(description.toUpperCase().replace(SERVICE_ANY, " ")).some((w) => !GENERIC_PAYEE.has(w))) return null;
+  // Who the description names, once ids and the place are gone, apart from the service itself.
+  const others = () => plainWords(payeeNameFromDescription(description).toUpperCase().replace(SERVICE_ANY, " ")).filter((w) => !GENERIC_PAYEE.has(w) && !/\d/.test(w));
+  if (SERVICE_ONLY.test(words.join(" ")) && others().length) return null;
   // Capitals only, or a processor's "*" in front: tidy it the way a description is.
   return stated === stated.toUpperCase() || stated.includes("*") ? payeeNameFromDescription(stated) : stated;
 }

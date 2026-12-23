@@ -372,3 +372,14 @@ describe("debug bundle with a source's own categories", () => {
     expect(setting.label).not.toBe("Empower");
   });
 });
+
+describe("a learned bank payee in a bundle", () => {
+  it("keeps its key's prefix and scrubs the name", () => {
+    const l = new Ledger(openDb(":memory:"));
+    const payee = l.ensurePayee("Zanzibar Quokka");
+    q.run(l.db, "INSERT INTO payee_aliases (key, payee_id) VALUES ('bank:ZANZIBAR QUOKKA', ?)", payee);
+    const key = q.get(open(makeDebugBundle(l, { seed: "s" }).bytes).db, "SELECT key FROM payee_aliases")!.key as string;
+    expect(key).toMatch(/^bank:/);
+    expect(key).not.toContain("ZANZIBAR");
+  });
+});

@@ -29,7 +29,7 @@ export function payeeAsTyped(ledger: Ledger, typed: string): string {
  * Changing such a row back to the bank's name teaches only its description.
  * `followed` is how many other rows got another payee; `split` whether the description covers more than one.
  */
-export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: number, opts: { learn?: boolean; changeBack?: boolean } = {}) {
+export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: number, opts: { learn?: boolean; changeBack?: boolean; teachBank?: boolean } = {}) {
   const db = ledger.db;
   const name = payee.trim();
   if (!name) throw new CommandError("Payee can't be empty");
@@ -38,7 +38,7 @@ export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: numbe
   const alias = key ? q.get(db, "SELECT payee_id, split_at FROM payee_aliases WHERE key = ?", key) : undefined;
   // Asked before the write below, which makes this a row a person named.
   const back = key && alias && !alias.split_at && opts.changeBack !== false ? findChangeBack(ledger, t, key, alias.payee_id, payeeId) : null;
-  const stated = key && !back && !alias?.split_at ? bankPayeeOf(db, t.id, t.amount) : null;
+  const stated = key && !back && !alias?.split_at && opts.teachBank !== false ? bankPayeeOf(db, t.id, t.amount) : null;
   const bank = stated ? bankPayee(db, stated) : null;
   // Only when the bank's payee is where the row's name came from, not a description's own rename or a rule.
   const teach = bank && payeeId !== t.payee_id && t.payee_id === bank.id && !(bank.renamed && payeeId === payeeIdByName(db, stated!)) ? stated! : null;
@@ -55,7 +55,7 @@ export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: numbe
     // Learn the rename: this cleaned bank description now means this payee. A split one keeps its usual payee.
     if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
     else if (back) {
-      putBack(ledger, back, t.id, payeeId, changed);
+      putBack(ledger, back, key, t.id, payeeId, changed);
       ledger.updateRow("payee_aliases", key, { payee_id: payeeId, split_at: ledger.now() }, "payee.alias_learned", { pk: "key" });
     } else if (!alias.split_at && alias.payee_id !== payeeId) ledger.updateRow("payee_aliases", key, { payee_id: payeeId, split_at: null }, "payee.alias_learned", { pk: "key" });
     if (teach) learnBankPayee(ledger, teach, payeeId);

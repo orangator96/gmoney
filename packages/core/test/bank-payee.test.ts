@@ -35,6 +35,10 @@ describe("which of the bank's payees are used", () => {
     ["TRADER JOES 552", "Trader Joe", "Trader Joe"],
     ["VENMO PAYMENT 1029", "Venmo", "Venmo"],
     ["PAYPAL INST XFER", "PayPal", "PayPal"],
+    ["VENMO PAYMENT 1029 NEW YORK NY", "Venmo", "Venmo"],
+    ["PAYPAL INST XFER SAN JOSE CA", "PayPal", "PayPal"],
+    ["PAYPAL INST XFER WEB ID: PAYPALSI77", "PayPal", "PayPal"],
+    ["VENMO CASHOUT", "Venmo", "Venmo"],
   ])("%s / %s", (description, payee, expected) => expect(of(description, payee)).toBe(expected));
   it.each([
     ["CORNER MARKET", undefined],
@@ -52,9 +56,49 @@ describe("which of the bank's payees are used", () => {
 });
 
 describe("naming from the bank's payee", () => {
+  it("a rule's payee wins, and an approved row stays when its bank payee is renamed", () => {
+    run({ type: "createRule", pattern: "RIVERTON", payee: "Riverton Shop" } as Command);
+    sync(tx(A, "Corner Market"), tx(B, "Corner Market"), tx(C, "Corner Market"));
+    expect(name(B)).toBe("Riverton Shop");
+    run({ type: "approve", id: row(C).id, version: row(C).version });
+    rename(A, "Market");
+    expect([name(B), name(C)]).toEqual(["Riverton Shop", "Corner Market"]);
+  });
+
+  it("a bulk change renames nothing outside its list and teaches no bank payee", () => {
+    sync(tx(A, "Corner Market"), tx(B, "Corner Market"), tx(C, "Corner Market"));
+    const change = (description: string, to: string) => ({ id: row(description).id, payee: { from: "Corner Market", to } });
+    run({ type: "applyChanges", changes: [change(A, "Lunch"), change(B, "Dinner")] } as Command);
+    expect([name(A), name(B), name(C)]).toEqual(["Lunch", "Dinner", "Corner Market"]);
+    expect(q.all(L.db, "SELECT 1 FROM payee_aliases WHERE key LIKE 'bank:%'")).toEqual([]);
+  });
+
+  it("changing one of two rows of a description back leaves other descriptions", () => {
+    sync(tx(A, "Corner Market"), tx(A, "Corner Market", -1600), tx(B, "Corner Market"));
+    const two = () => L.listTransactions({ accountId: acct }).filter((t) => t.bank_description === A);
+    const [first, second] = two();
+    run({ type: "setPayee", id: first.id, version: first.version, payee: "Market" });
+    const now = L.getTransaction(second.id)!;
+    run({ type: "setPayee", id: second.id, version: now.version, payee: "Corner Market" });
+    expect(name(B)).toBe("Market");
+  });
+
+  it("a merge leaves what a rename already taught", () => {
+    sync(tx(A, "Corner Market"), tx(B, "Corner Market"), tx("BOOK NOOK"));
+    rename(A, "Market");
+    rename(B, "Corner Market");
+    const from = q.get(L.db, "SELECT * FROM payees WHERE name = 'Corner Market'")!;
+    run({ type: "mergePayees", id: from.id, version: from.version, intoId: row("BOOK NOOK").payee_id! });
+    sync(tx(C, "Corner Market"));
+    expect(name(C)).toBe("Market");
+  });
+
   it("falls back to the description, and a description's rename wins", () => {
     sync(tx(A, "Corner Market"), tx("FUEL STOP", "Purchase"), tx("BOOK NOOK"));
     expect([name(A), name("FUEL STOP"), name("BOOK NOOK")]).toEqual(["Corner Market", "Fuel Stop", "Book Nook"]);
+    rename("FUEL STOP", "Gas");
+    sync(tx("FUEL STOP", "Corner Market", -1600));
+    expect(L.listTransactions({ accountId: acct }).filter((t) => t.bank_description === "FUEL STOP").map((t) => t.payee)).toEqual(["Gas", "Gas"]);
   });
 
   it("uses the bank payee's history first, then the description-named payee's", () => {

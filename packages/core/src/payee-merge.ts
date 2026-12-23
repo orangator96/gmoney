@@ -1,5 +1,5 @@
 import { q } from "./db.ts";
-import { bankPayeeOf, learnBankPayee, reguessWaiting } from "./categorize.ts";
+import { bankAliasKey, bankPayeeOf, learnBankPayee, reguessWaiting } from "./categorize.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { CommandError, ConflictError } from "./types.ts";
@@ -53,7 +53,8 @@ export function mergePayees(ledger: Ledger, cmd: { id: string; version: number; 
 
   ledger.deleteRow("payees", from.id, "payee.merged", { extra: { into_id: into.id } });
 
-  if (stated) learnBankPayee(ledger, stated, into.id);
+  // Unless a rename already said what it means (one that pointed at the merged payee has moved with the aliases above).
+  if (stated && !q.get(db, "SELECT 1 FROM payee_aliases WHERE key = ?", bankAliasKey(stated))) learnBankPayee(ledger, stated, into.id);
 
   // Rows waiting for review pick up the target's default category.
   for (const key of keys) reguessWaiting(ledger, { onlyKey: key });

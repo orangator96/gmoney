@@ -151,7 +151,8 @@ interface change.
 - A source's payee is used only when it says more than the description: not missing, generic words, a code, cut off
   mid-word, or a payment service when the description names someone else. Judged per row; never list banks.
 - A rename of a row named this way also writes a `bank:<NAME>` alias (no description key has small letters). Changing a
-  follower back to the bank's name teaches only its description. Merging the payee away learns it too.
+  follower back to the bank's name teaches only its description. Merging the payee away learns it, unless a rename
+  already did. A bulk change never teaches one (`teachBank`), and `putBack` restores only the changed description.
 - The bank payee's own category history comes first, then the description-named payee's (`merchantHistory`).
 - Rows stored earlier keep their names, apart from ATM withdrawals: a re-guess uses the bank's payee only on a row that
   arrived under it (`followsBank`). Don't widen that without the count on real data.
