@@ -1110,6 +1110,17 @@ describe("the list of imported orders", () => {
     localStorage.clear();
   });
 
+  it("filters totals to an exact amount", async () => {
+    windowWidth(1440);
+    await openOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Filter by total" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Exactly" }), { target: { value: "38.51" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/ }));
+    expect(screen.getByText("Board game")).toBeTruthy();
+    expect(screen.queryByText("Dish soap")).toBeNull();
+    expect(screen.getByText("Total: $38.51")).toBeTruthy();
+  });
+
   it("finds an amount as the register does", async () => {
     windowWidth(1440);
     await openOrders();

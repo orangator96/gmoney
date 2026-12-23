@@ -50,7 +50,7 @@ export const HELP_TOPICS = {
   "find-transactions": {
     title: "Search and filter transactions",
     text: [
-      "On **Transactions**, the search box (/ key) looks in payee, bank description, memo, category and amount. Each column header has a filter for dates, payee, category, account or amount, and **Clear filters** removes them.",
+      "On **Transactions**, the search box (/ key) looks in payee, bank description, memo, category and amount. Each column header has a filter for dates, payee, category, account or amount (a range, or an exact figure under **Exactly**), and **Clear filters** removes them.",
       "The tabs are **To review**, **All**, **Uncategorized** and **Transfers**. Click an account in the sidebar to see only that account. **Today** shows what needs you.",
     ],
   },

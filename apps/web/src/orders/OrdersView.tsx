@@ -333,5 +333,6 @@ function chipText(f: OrderFilters, c: Column): string {
   if (c === "charge") return f.charge === "matched" ? "Matched" : "No match";
   if (c === "date") return dateText(f.date!);
   const { min, max } = f.total!;
+  if (min !== undefined && min === max) return money(min);
   return [min !== undefined ? `at least ${money(min)}` : "", max !== undefined ? `at most ${money(max)}` : ""].filter(Boolean).join(", ");
 }
