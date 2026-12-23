@@ -742,13 +742,14 @@ Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an 
 the **G** key opens it too when no field has focus. Type a question in plain words, such as "how much did we spend on
 dining out in October?" or "what was my biggest charge this year?". Glen looks things up with the same read-only tools
 an outside assistant gets (below), so every total comes from a tool that adds up exactly, never from the model's own
-arithmetic. Under each answer you see the transactions it cites (click one to open its details), which tools ran, which
+arithmetic. It also answers how to do something in gmoney ("where do I download a copy of my data?") from short help topics that ship
+with the app, and says when gmoney can't do it yet. Under each answer you see the transactions it cites (click one to open its details), which tools ran, which
 kinds of data went to the model, and which model answered and where it runs. Links and images in a reply are removed.
 The conversation lives in that browser tab only.
 
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
-size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about forty
+size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about fifty
 questions about a made-up household (no data of yours is sent) and keeps the result under How it's doing, next to the
 benchmarks that ship with the app. The same test runs from the command line with `pnpm gmoney ai eval`. The project's
 maintainer refreshes the published benchmarks with `pnpm gmoney ai benchmark`, which writes `packages/eval/ai-benchmarks.json` (shipped in the image) and

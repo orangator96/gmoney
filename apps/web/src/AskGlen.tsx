@@ -28,6 +28,7 @@ const TOOL_LABEL: Record<string, string> = {
   spending_summary: "spending totals",
   net_change: "income and spending",
   propose_changes: "the changes to suggest",
+  app_help: "gmoney's help",
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

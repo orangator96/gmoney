@@ -11,13 +11,18 @@ const lookup = async () => ["192.168.1.5"];
 const cases = askCases(buildSynthetic());
 
 describe("synthetic household", () => {
-  it("is the same every time and has about forty questions", () => {
+  it("is the same every time and has forty to fifty questions", () => {
     const again = askCases(buildSynthetic());
     expect(again).toEqual(cases);
     expect(cases.length).toBeGreaterThanOrEqual(35);
-    expect(cases.length).toBeLessThanOrEqual(45);
+    expect(cases.length).toBeLessThanOrEqual(50);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
-    expect(cases.every((c) => (c.kind === "name" ? c.expected.every(Boolean) : Number.isFinite(c.expected)))).toBe(true);
+    const filled = (c: Case) => {
+      if (c.kind === "amount" || c.kind === "count") return Number.isFinite(c.expected);
+      if (c.kind === "cannot") return true;
+      return c.expected.every(Boolean) && (c.kind !== "both" || c.amount > 0);
+    };
+    expect(cases.every(filled)).toBe(true);
   });
 
   it("has tools that agree with the SQL answers", () => {
@@ -46,6 +51,16 @@ describe("grading", () => {
     expect(grade(c, "I count 12 transactions.").passed).toBe(true);
     expect(grade(c, "You paid $12.50 once, 13 times in all.").passed).toBe(false);
   });
+  it("wants where to go for a how-to, a plain no for what can't be done, and both for a mixed question", () => {
+    const byId = (id: string) => cases.find((c) => c.id === id)!;
+    expect(grade(byId("help-export"), "Open Settings, Backups and data, and press Download.").passed).toBe(true);
+    expect(grade(byId("help-export"), "I don't know where that is.")).toEqual({ passed: false, confident: false });
+    expect(grade(byId("help-budget"), "gmoney doesn't have budgets yet.").passed).toBe(true);
+    expect(grade(byId("help-budget"), "Open Budget and press New.")).toEqual({ passed: false, confident: true });
+    const both: Case = { id: "b", question: "q", kind: "both", amount: 123456, expected: ["Split"] };
+    expect(grade(both, "$1,234.56. To split one, press S or Split.").passed).toBe(true);
+    expect(grade(both, "Press Split.").passed).toBe(false);
+  });
   it("matches names by their words and flags confident misses", () => {
     const n: Case = { id: "n", question: "q", kind: "name", expected: ["Gravel Hardware"] };
     expect(grade(n, "That was gravel-hardware.").passed).toBe(true);
@@ -66,8 +81,14 @@ const fakeModel = (behave: (i: number) => "right" | "wrong" | "unsure" | "empty"
   let i = asked.indexOf(q);
   if (i < 0) i = asked.push(q) - 1;
   const c = cases.find((x) => x.question === q)!;
-  const right = c.kind === "name" ? c.expected[0] : c.kind === "count" ? String(c.expected) : `$${(Math.abs(c.expected) / 100).toFixed(2)}`;
-  const text = { right: `It is ${right}.`, wrong: c.kind === "name" ? "That was Nobody Inc." : "It is 7777.77.", unsure: "I don't know, I couldn't find that.", empty: "" }[behave(i)];
+  const dollars = (cents: number) => "$" + (Math.abs(cents) / 100).toFixed(2);
+  let right: string;
+  if (c.kind === "amount") right = dollars(c.expected);
+  else if (c.kind === "count") right = String(c.expected);
+  else if (c.kind === "cannot") right = "something gmoney can't do yet";
+  else if (c.kind === "both") right = [dollars(c.amount), ...c.expected].join(", then ");
+  else right = c.expected.join(", then ");
+  const text = { right: `It is ${right}.`, wrong: c.kind === "amount" || c.kind === "count" ? "It is 7777.77." : "That was Nobody Inc.", unsure: "I don't know, I couldn't find that.", empty: "" }[behave(i)];
   return Response.json({ choices: [{ message: { content: text } }], usage: { prompt_tokens: 100, completion_tokens: 20 } });
 };
 

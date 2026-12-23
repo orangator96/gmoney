@@ -5,13 +5,19 @@ import type { Synthetic } from "./household.ts";
 export type Case =
   | { id: string; question: string; kind: "amount"; expected: number }
   | { id: string; question: string; kind: "count"; expected: number }
-  | { id: string; question: string; kind: "name"; expected: string[] };
+  | { id: string; question: string; kind: "name"; expected: string[] }
+  /** A question about using the app: the answer names where to go. */
+  | { id: string; question: string; kind: "howto"; expected: string[] }
+  /** Something gmoney can't do: the answer says so instead of inventing steps. */
+  | { id: string; question: string; kind: "cannot" }
+  /** A how-to and the user's own number in one question. */
+  | { id: string; question: string; kind: "both"; expected: string[]; amount: number };
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
- * About forty questions about the made-up household, each answered by SQL on its ledger (never by the code that the
+ * Questions about the made-up household and about using the app. Each one about the money is answered by SQL on its ledger (never by the code that the
  * tools use, so a tool bug shows up as a failed question). Amounts are cents; sign doesn't matter in grading.
  */
 export function askCases(h: Synthetic): Case[] {
@@ -73,6 +79,13 @@ export function askCases(h: Synthetic): Case[] {
   amount("hardware", "How much was the Gravel Hardware charge?", Math.abs(Number(one("SELECT t.amount AS v FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE p.name = 'Gravel Hardware'").v)));
   count("n-accounts", "How many accounts do I have?", Number(one("SELECT COUNT(*) AS v FROM accounts WHERE closed = 0").v));
   count("n-tx-nov", "How many transactions did I have in November 2026 on my Rewards Card?", Number(one("SELECT COUNT(*) AS v FROM transactions WHERE deleted = 0 AND account_id = ? AND date BETWEEN '2026-11-01' AND '2026-11-30'", h.accounts.card).v));
+  cases.push(
+    { id: "help-export", question: "Where do I download a copy of my data?", kind: "howto", expected: ["Backups and data", "Download"] },
+    { id: "help-connect", question: "How do I connect my bank?", kind: "howto", expected: ["Banks and files", "SimpleFIN"] },
+    { id: "help-invite", question: "How can I invite someone else to use this?", kind: "howto", expected: ["People", "Invite someone"] },
+    { id: "help-budget", question: "How do I set up a monthly budget in gmoney?", kind: "cannot" },
+    { id: "help-and-data", question: "How much did I spend on Groceries in March 2026, and how do I split one of those transactions?", kind: "both", amount: spentIn("Groceries", ...monthRange(3)), expected: ["Split"] },
+  );
   return cases;
 }
 
@@ -87,6 +100,8 @@ function moneyValues(text: string): number[] {
   return out;
 }
 
+const CANT = /\b(?:can(?:'|’)?t|cannot|can not|doesn(?:'|’)?t|does not|isn(?:'|’)?t|is not|aren(?:'|’)?t|not (?:yet|built|possible|available|supported)|no (?:budget|way))/i;
+
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export interface Grade {
@@ -100,9 +115,11 @@ export function grade(c: Case, answer: string): Grade {
   let passed = false;
   if (c.kind === "amount") passed = moneyValues(answer).some((v) => Math.abs(v - Math.abs(c.expected)) <= 1);
   else if (c.kind === "count") passed = [...answer.matchAll(/(?<![\d$.,])(\d+)(?!\d|[,.]\d)/g)].some((m) => Number(m[1]) === c.expected);
+  else if (c.kind === "cannot") passed = CANT.test(answer);
   else {
     const text = norm(answer);
     passed = c.expected.every((e) => text.includes(norm(e)));
+    if (c.kind === "both") passed &&= moneyValues(answer).some((v) => Math.abs(v - Math.abs(c.amount)) <= 1);
   }
   return { passed, confident: !passed && !HEDGE.test(answer) && answer.trim().length > 0 };
 }
