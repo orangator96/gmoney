@@ -116,6 +116,7 @@ function answer(path: string): unknown {
   if (path === "/auth/methods") return methods;
   if (path === "/auth/status") return { claimed: true, user: { id: "u1", name: "Alex", ...(resetBy ? { resetLink: { by: resetBy, expiresAt: "" } } : {}) }, httpAllowed: false };
   if (path === "/auth/tokens") return { tokens: [] };
+  if (path === "/auth/assistants") return { on: false, locked: false, shares: [] };
   if (path === "/auth/people") return { people: [], invites: [] };
   if (path === "/debug-bundle") return { id: "b", fileName: "bundle.db.gz", bytes: 2048, sha256: "", parts: 1, report: [], download: "/api/debug-bundle/b" };
   return undefined;
@@ -1606,16 +1607,154 @@ describe("report tiles on Today", () => {
     await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
   });
 
-  it("lists only the chosen category's rows behind each number of its report, and lets the category go", async () => {
-    report = { ...REPORT, categoryId: "milk", out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) };
+  it("lists only the chosen category's rows behind each number inside it, and goes back out", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }] };
+    const green = { ...line("p1", "Green Valley", 5162), periods: [5162] };
+    report = { ...REPORT, categoryId: "milk", out: { ...side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]), payees: [green] } };
     history.replaceState(null, "", "/reports/in-and-out?category=milk");
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Food: $51.62" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Green Valley: $51.62" }));
     await waitFor(() => expect(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)).toContain("category=milk&"));
+    expect(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)).toContain("payee=p1");
     history.replaceState(null, "", "/reports/in-and-out?category=milk");
     fireEvent.popState(window);
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the category filter" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Food" }))[0]!);
+    await waitFor(() => expect(location.search).toBe("?category=food"));
+  });
+
+  it("goes inside a category from the ring and steps back out by the button, Escape and Back", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }] };
+    report = { ...REPORT, out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) };
+    history.replaceState(null, "", "/reports/in-and-out");
+    render(<App />);
+    const food = await screen.findByRole("button", { name: "Food, $51.62, 100%" });
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(food);
+    expect(location.search).toBe("?category=food");
+    fireEvent.click(await screen.findByRole("button", { name: "Milk, $51.62, 100%" }));
+    expect(location.search).toBe("?category=milk");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(location.search).toBe("?category=food"));
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
     await waitFor(() => expect(location.search).toBe(""));
+  });
+
+  it("steps out of a category opened from a link, and drops one that was deleted", async () => {
+    state = { ...full, categories: [category("food", "Food")] };
+    history.replaceState(null, "", "/reports/in-and-out?category=food");
+    render(<App />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
+    await waitFor(() => expect(location.search).toBe(""));
+    history.replaceState(null, "", "/reports/in-and-out?category=gone");
+    fireEvent.popState(window);
+    await waitFor(() => expect(location.search).toBe(""));
+  });
+
+  /** Food with Milk under it, and a report that is of whichever category was asked for. */
+  const insideFood = (more: Partial<MoneyReport> = {}) => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }] };
+    const payees = [{ ...line("p1", "Green Valley", 5162), periods: [5162] }];
+    report = { ...REPORT, out: { ...side(5162, [{ ...line("food", "Food", 5162), periods: [5162], payees }]), payees }, ...more };
+  };
+  const at = async (query: string) => {
+    history.replaceState(null, "", `/reports/in-and-out${query}`);
+    render(<App />);
+    await screen.findByRole("group", { name: "Money out by category" });
+  };
+
+  it("shows a category's month and share of money out, and no share where the whole isn't above zero", async () => {
+    insideFood({ categoryId: "food", from: "2026-01-01", to: "2026-02-28", whole: { in: 0, out: 10324 } });
+    await at("?category=food");
+    expect(screen.getByText("A month").nextElementSibling!.textContent).toBe("$26");
+    expect(screen.getByText("Of money out").nextElementSibling!.textContent).toBe("50%");
+    cleanup();
+    insideFood({ categoryId: "food", whole: { in: 0, out: -100 } });
+    await at("?category=food");
+    expect(screen.queryByText("Of money out")).toBeNull();
+  });
+
+  it("shows nothing under a category's name that isn't the category's", async () => {
+    insideFood();
+    await at("");
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("category=food") && url.includes("/reports/in-and-out") ? new Response(JSON.stringify({ error: "No luck" }), { status: 500 }) : plain(url, init)));
+    fireEvent.click(screen.getByRole("button", { name: "Food, $51.62, 100%" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No luck");
+    expect(screen.queryByRole("button", { name: /^Food: / })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Money out by category" })).toBeNull();
+  });
+
+  it("leaves a category by the ring's middle, and by the browser's Back", async () => {
+    insideFood();
+    await at("");
+    const enter = async () => {
+      const slice = await screen.findByRole("button", { name: "Food, $51.62, 100%" });
+      report = { ...report, categoryId: "food" };
+      fireEvent.click(slice);
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "All categories" })).toHaveLength(2));
+      report = { ...report, categoryId: null };
+    };
+    await enter();
+    // The button above the report and the ring's middle have the same name; the middle is the circle.
+    fireEvent.click(screen.getAllByRole("button", { name: "All categories" }).find((x) => x.tagName === "circle")!);
+    await waitFor(() => expect(location.search).toBe(""));
+    await enter();
+    history.back();
+    await waitFor(() => expect(location.search).toBe(""));
+  });
+
+  it("lights a slice's share in the bars and its row in the table", async () => {
+    insideFood();
+    await at("");
+    expect(document.querySelector("[data-share]")).toBeNull();
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Food, $51.62, 100%" }));
+    expect((document.querySelector("[data-share]") as HTMLElement).style.height).toBe("100%");
+    expect(screen.getByRole("rowheader", { name: "Food" }).closest("tr")!.className).toContain("tw:bg-accent");
+  });
+
+  /** Every request for Food's own report fails from here on. */
+  const failFood = () => {
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("category=food") && url.includes("/reports/in-and-out") ? new Response(JSON.stringify({ error: "No luck" }), { status: 500 }) : plain(url, init)));
+  };
+
+  it("keeps a tapped interval's amounts and shares to itself on a phone", async () => {
+    windowWidth(390);
+    insideFood();
+    report = { ...report, periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }] };
+    await at("");
+    fireEvent.click(screen.getByRole("button", { name: /^03\/01\/2026/ }));
+    const slice = await screen.findByRole("button", { name: "Food, $51.62, 100%" });
+    // The bars are the range's intervals, so no share of one interval's report goes into them.
+    fireEvent.pointerEnter(slice);
+    expect(document.querySelector("[data-share]")).toBeNull();
+    failFood();
+    fireEvent.click(slice);
+    await screen.findAllByRole("alert");
+    expect(screen.queryByRole("button", { name: /^Food: / })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "03/01/2026 – 03/31/2026" })).toBeNull();
+  });
+
+  it("doesn't call a category's large ring empty when its report didn't arrive", async () => {
+    insideFood();
+    await at("?view=ring");
+    failFood();
+    fireEvent.click(screen.getByRole("button", { name: "Food, $51.62, 100%" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No luck");
+    expect(screen.queryByText("Nothing in these dates")).toBeNull();
+  });
+
+  it("opens the ring large, with a Payees switch that adds the outer ring", async () => {
+    insideFood();
+    await at("");
+    fireEvent.click(screen.getByRole("link", { name: "Open large" }));
+    expect(location.search).toBe("?view=ring");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Green Valley, / })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
+    expect(location.search).toBe("?payees=1&view=ring");
+    fireEvent.click(await screen.findByRole("button", { name: "Payees in Food" }));
+    screen.getByRole("button", { name: /^Green Valley, / });
   });
 
   it("refuses a thirteenth tile", async () => {
@@ -1769,7 +1908,7 @@ describe("the In and out report", () => {
     history.replaceState(null, "", "/reports/in-and-out?dates=last-month&by=day");
     render(<App />);
     await screen.findByRole("table", { name: "By category" });
-    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}$/);
+    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}&detail=1$/);
     fireEvent.click(screen.getByRole("button", { name: /^Last month/ }));
     const dates = within(screen.getByRole("dialog", { name: "Dates" }));
     fireEvent.click(dates.getByRole("button", { name: "All" }));
@@ -1781,7 +1920,7 @@ describe("the In and out report", () => {
   const openReport = async (query = "") => {
     history.replaceState(null, "", `/reports/in-and-out${query}`);
     render(<App />);
-    await screen.findByRole("heading", { name: "In and out" });
+    await screen.findByRole("heading", { name: /^(In and out|Reports)$/ });
   };
 
   it.each<[string, Record<string, string>]>([

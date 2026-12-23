@@ -26,8 +26,10 @@ export function InOutChart(p: {
   height: number;
   selected?: string | null;
   still?: boolean;
-  /** Money out alone, for one category's tile. */
+  /** Money out alone, for one category. */
   outOnly?: boolean;
+  /** What one thing pointed at came to in each interval, shown inside the bar of money out. */
+  share?: number[];
   onSelect?: (from: string | null) => void;
 }) {
   const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => (p.outOnly ? [x.out] : [x.in, x.out]))));
@@ -49,8 +51,14 @@ export function InOutChart(p: {
     return () => watch.disconnect();
   }, []);
   const labels = axisLabels(p.periods, p.interval, width);
-  const bar = (cents: number, color: string) =>
-    cents > 0 && <span className={cn("tw:block tw:min-w-0 tw:flex-1 tw:rounded-t-[4px]", color)} style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} />;
+  const bar = (cents: number, color: string, part?: number) =>
+    cents > 0 && (
+      <span className="tw:relative tw:block tw:min-w-0 tw:flex-1" style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }}>
+        <span className={cn("tw:absolute tw:inset-0 tw:rounded-t-[4px]", color, p.share && "tw:opacity-30")} />
+        {/* A share below zero has nothing to draw. */}
+        {part !== undefined && part > 0 && <span data-share className={cn("tw:absolute tw:inset-x-0 tw:bottom-0", color)} style={{ height: `${Math.min(1, part / cents) * 100}%` }} />}
+      </span>
+    );
   return (
     <div
       role={p.still ? "img" : "group"}
@@ -80,13 +88,13 @@ export function InOutChart(p: {
               style={{ left: `${((at + 0.5) / p.periods.length) * 100}%`, transform: `translateX(-${((at + 0.5) / p.periods.length) * 100}%)` }}
             >
               <span className="tw:font-semibold">{periodName(told, p.interval)}</span>
-              <span>In {money(told.in)}</span>
+              {!p.outOnly && <span>In {money(told.in)}</span>}
               <span>Out {money(told.out)}</span>
             </div>
           )}
           <div className="tw:absolute tw:inset-0 tw:flex">
-            {p.periods.map((x) => {
-              const text = `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`;
+            {p.periods.map((x, i) => {
+              const text = `${periodName(x, p.interval)}: ${p.outOnly ? "" : `in ${money(x.in)}, `}out ${money(x.out)}`;
               if (p.still)
                 return (
                   <span key={x.from} className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-end tw:justify-center tw:gap-0.5 tw:px-px">
@@ -111,8 +119,8 @@ export function InOutChart(p: {
                     p.selected && p.selected !== x.from && "tw:opacity-45",
                   )}
                 >
-                  {bar(x.in, "tw:bg-success")}
-                  {bar(x.out, "tw:bg-spend")}
+                  {!p.outOnly && bar(x.in, "tw:bg-success")}
+                  {bar(x.out, "tw:bg-spend", p.share?.[i])}
                 </button>
               );
             })}

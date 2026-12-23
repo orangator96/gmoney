@@ -14,7 +14,7 @@ it("gives a Claude Code command that adds gmoney for every folder", async () => 
     const body = url.includes("households") ? { current: "home", households: [] } : init?.method === "POST" ? made : { tokens: [] };
     return new Response(JSON.stringify(body));
   });
-  render(<ApiTokensSettings notify={() => {}} />);
+  render(<ApiTokensSettings notify={() => {}} connectAssistant={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "New token" }));
   fireEvent.change(screen.getByPlaceholderText("Claude on my laptop"), { target: { value: "Laptop" } });
   fireEvent.click(screen.getByRole("button", { name: "Make token" }));

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, listAiFeatures, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
@@ -250,14 +250,18 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   // What each way of guessing would pick for the row, for testing the guessers. It changes nothing.
   api.get("/transactions/:id/guesses", (c) => {
     const guesses = ledger.compareGuesses(c.req.param("id"));
-    return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
+    if (!guesses) return c.json({ error: "not found" }, 404);
+    // Whether Ask is offered on the model's line: category guesses are on and there's something to guess.
+    const ask = guesses.length > 0 && listAiFeatures(ledger).some((f) => f.feature === "categorize" && !!f.enabled);
+    return c.json({ guesses, ask });
   });
   api.post("/transactions/:id/ask-guess", askGuess);
-  // The report's settings as its address holds them, the person's local `today`, and `before=1` for the running total.
+  // The report's settings as its address holds them, the person's local `today`, `before=1` for the running total and
+  // `detail=1` for payees, amounts per interval and the whole report's totals.
   api.get("/reports/in-and-out", (c) => {
-    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category") });
+    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category"), payees: c.req.query("payees"), chart: c.req.query("chart") });
     const today = c.req.query("today");
-    return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1" }));
+    return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1", detail: c.req.query("detail") === "1" }));
   });
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));

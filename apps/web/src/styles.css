@@ -15,6 +15,8 @@
   --pos: #2f6b3a;
   /* Money out in a chart: beside --pos, a red can't be told apart by some people. */
   --spend: #b9791a;
+  /* The ring of spending: six colors in this order, and the gray of "Other". */
+  --slice-1: #257de0; --slice-2: #f47230; --slice-3: #00b894; --slice-4: #f2a600; --slice-5: #ee7fac; --slice-6: #008a17; --slice-other: #a9a28f;
   --warn: #9a5b00;
   --warn-soft: #fbefd9;
   --info-soft: #e7edf6;
@@ -47,6 +49,7 @@
     --neg: #e2877b;
     --pos: #8fcf98;
     --spend: #c98f1c;
+    --slice-1: #338ced; --slice-2: #e76624; --slice-3: #00a888; --slice-4: #d28e05; --slice-5: #e24d8b; --slice-6: #0aac23; --slice-other: #77746a;
     --warn: #e0b060;
     --warn-soft: #3a2f1c;
     --info-soft: #22293a;
@@ -624,6 +627,9 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .api-token-dialog .choice .sub { display: block; }
 .api-token-dialog .secret-row { display: flex; gap: 8px; margin: 6px 0; }
 .api-token-dialog .secret { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.api-token-dialog textarea.secret { resize: none; overflow-wrap: anywhere; field-sizing: content; }
+.phone-full > .modal.api-token-dialog { overflow: auto; }
+.api-token-dialog .secret-row > button { align-self: flex-start; }
 .api-token-dialog .q { font-weight: 600; margin-top: 12px; }
 .api-token-dialog .danger { background: var(--neg); border-color: var(--neg); }
 .source-mark.order { background: var(--accent); color: var(--bg); }

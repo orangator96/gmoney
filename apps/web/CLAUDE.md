@@ -30,6 +30,11 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   tile under one of Glen's answers: it loads its own numbers, names the preset while that still means the days asked
   about and shows those days after, and pins the preset. A report about one category (`categoryId`) is named for it,
   draws money out alone, and every list behind its numbers is filtered to it.
+  The page asks for `detail`. `ring.ts` is what the ring draws (slices, percentages, the payees around them, months
+  counted) as plain functions, and `Ring.tsx` draws it, small beside the bars or large (`view=ring`). What is pointed at
+  lives in `InAndOut`, since the chart and the table show it too. Going inside a category and opening the large ring add a
+  history entry; `WayBack`, Escape and the ring's middle go Back when `cameFrom` says the entry before is that page, and
+  replace otherwise. The six slice colors (`--slice-1`…) are for slices only.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
@@ -41,6 +46,15 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
   is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
 
+- Settings → AI is `AISettings.tsx` (models, the feature rows, Activity) with its parts in `src/settings/`: `TestResults.tsx`
+  (the one place a model is tested), `evalRun.ts` (follows the test running on the server from outside any component),
+  `ModelPicker.tsx` and `aiText.tsx`. Category guesses follows Ask Glen when `follows`, so read `uses` for what it runs on;
+  Allow on a follower sends back the provider and consent epoch the dialog showed. The page polls only while the job is
+  `running` or `due`, never because rows are waiting (they stay waiting after Stop or a failure). A model change on a
+  feature that's on sends `enabled: true`, so the server asks about a Not recommended model. The rows sit in a
+  `fieldset` disabled for non-owners, so anything they may open must not be a `<button>`.
+- `settings/Assistants.tsx` is "Connect your own assistant" on that page. The token dialogs it shares with Sign-in and
+  tokens are `TokenDialogs.tsx`; they stay locked until Done, since a token is shown once.
 - `src/settings/` is the Settings page: `SettingsPage.tsx` (the strip of sections), a file per section that had none of its own, and the parts
   they're built from. A section is one or more `Block`s (a heading with its actions over one bordered box of `Row`s, `Block.tsx`); a row's extra
   actions go in `RowMenu.tsx`. The Imports table (`Imports.tsx`) reuses the register's parts in `src/table/` and `Filters.tsx`.

@@ -42,6 +42,7 @@ help once go in a `title`.
 | Selected row, add row | `sidebar-accent` |
 | Money out, money in, pending money | `destructive`, `success`, `muted-foreground` |
 | Money out and money in as bars in a chart | `spend` (`--spend`), `success`: a red beside green can't be told apart by some people |
+| The ring's slices, largest first, and "Other" | `slice-1` to `slice-6` (`--slice-1`…), `slice-other`. Used for slices only, with a list of names beside them |
 | Pending, a warning | `warning` on `--warn-soft` (add it as `warning-soft`) |
 | Outline of a field or a guess | new `input`: `--field: #b9ae93`, dark `#6a6b60` |
 
