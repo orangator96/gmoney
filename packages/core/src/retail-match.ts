@@ -170,19 +170,32 @@ function pickItems(list: Row[], claimed: Set<string>, amount: number, card: numb
   const rest = list.filter((i) => !claimed.has(i.id));
   if (card === value) return rest.length === list.length ? list.map((i) => i.id) : [];
   if (!rest.length || !priced(list)) return [];
-  // Items' own totals are what the card was charged only when no gift card paid part; else prices are scaled to it.
-  const totals = list.every((i) => i.total != null) && (gift === 0 || (gift == null && card == null));
-  if (!totals && !list.every((i) => i.amount != null)) return [];
+  // Items' own prices are what the card was charged only when no gift card paid part; else they're scaled to its share.
+  const full = gift === 0 || (gift == null && card == null);
+  const picked = oneFit(list, claimed, value, card, !full);
+  if (full || amount < 0) return picked;
+  // Money can come back to the card at an item's full price or at the card's share of it: both readings must agree.
+  const atFullPrice = oneFit(list, claimed, value, card == null ? null : card + (gift ?? 0), false);
+  return picked.join() === atFullPrice.join() ? picked : [];
+}
+
+/**
+ * The one shipment or set of items that adds up to `value`. Each item counts at its own total, or, when `scale` is set
+ * or it has none, at its share of `paid` by price.
+ */
+function oneFit(list: Row[], claimed: Set<string>, value: number, paid: number | null, scale: boolean): string[] {
+  const rest = list.filter((i) => !claimed.has(i.id));
+  const totals = !scale && list.every((i) => i.total != null);
   if (totals && rest.every((i) => i.shipment_ref)) {
     const whole = [...new Set(rest.map((i) => i.shipment_ref as string))]
       .map((ref) => list.filter((i) => i.shipment_ref === ref))
       .filter((part) => part.every((i) => !claimed.has(i.id)) && part.reduce((s, i) => s + i.total, 0) === value);
     if (whole.length === 1) return whole[0].map((i) => i.id);
   }
-  if (rest.length > SUBSET_ITEMS) return [];
+  if (rest.length > SUBSET_ITEMS || (!totals && !list.every((i) => i.amount != null))) return [];
   const sum = list.reduce((s, i) => s + (i.amount ?? 0), 0);
-  if (!totals && (card == null || sum <= 0)) return [];
-  const estimate = (i: Row) => (totals ? (i.total as number) : ((i.amount as number) * card!) / sum);
+  if (!totals && (paid == null || sum <= 0)) return [];
+  const estimate = (i: Row) => (totals ? (i.total as number) : ((i.amount as number) * paid!) / sum);
   const fits = new Map<string, Row[]>();
   for (const set of subsets(rest, 1, rest.length)) {
     if (Math.abs(set.reduce((s, i) => s + estimate(i), 0) - value) > (totals ? 0 : PER_ITEM * set.length)) continue;
@@ -190,6 +203,35 @@ function pickItems(list: Row[], claimed: Set<string>, amount: number, card: numb
     if (fits.size > 1) return [];
   }
   return [...fits.values()][0]?.map((i) => i.id) ?? [];
+}
+
+/**
+ * The listed payments still unexplained once the accepted charges have taken theirs. Each accepted bank row takes one
+ * it could have been, chosen so that the rows still open can have as many of the others as possible.
+ */
+function unpaid(dates: string[], taken: string[], open: string[], days: number): string[] {
+  const could = (entry: string, row: string) => dayDiff(entry, row) >= 0 && dayDiff(entry, row) <= days;
+  const rows = [...taken, ...open];
+  const holder: (number | undefined)[] = dates.map(() => undefined);
+  // Augmenting paths: a row that has an entry keeps one, so the accepted rows, taken first, all stay explained.
+  const place = (row: number, seen: Set<number>): boolean =>
+    dates.some((date, i) => {
+      if (seen.has(i) || !could(date, rows[row])) return false;
+      seen.add(i);
+      if (holder[i] !== undefined && !place(holder[i]!, seen)) return false;
+      holder[i] = row;
+      return true;
+    });
+  rows.forEach((_, row) => place(row, new Set()));
+  const used = new Set(holder.flatMap((row, i) => (row !== undefined && row < taken.length ? [i] : [])));
+  // An accepted row no listed day explains still stands for one payment: the latest before it.
+  taken.forEach((on, row) => {
+    if (holder.includes(row)) return;
+    const free = dates.map((_, i) => i).filter((i) => !used.has(i));
+    const best = free.findLast((i) => dates[i] <= on) ?? free[0];
+    if (best !== undefined) used.add(best);
+  });
+  return dates.filter((_, i) => !used.has(i));
 }
 
 /** Items another live charge of the same kind (paid, or given back) already names. */
@@ -399,23 +441,20 @@ function matchRetailer(ledger: Ledger, retailer: string, names: string[]): Ambig
       const accepted = chargesOfOrder(db, o.id).filter((c) => c.state === "accepted");
       for (const amount of amounts) {
         const days = amount < 0 ? WINDOW.entry : WINDOW.refund;
-        const dates = card.filter((e) => e.amount === amount).map((e) => e.date as string);
+        const listedOn = card.filter((e) => e.amount === amount).map((e) => e.date as string);
         // The store's export may list the same refunds, maybe on another day: they are linked as these.
         const rows = amount > 0 ? reported.filter((r) => r.order_id === o.id && r.amount === amount).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
         const taken = accepted.filter((c) => c.amount === amount);
-        for (const c of taken) {
-          // The payment an accepted charge explains is the latest one listed before its bank row. (A refund the export
-          // reported carries the export's own date.)
-          const on = q.get(db, "SELECT date FROM transactions WHERE id = ?", c.transaction_id)!.date as string;
-          const at = dates.findLastIndex((d) => d <= on);
-          if (dates.length) dates.splice(Math.max(at, 0), 1);
-        }
+        const mine = txs.filter((t) => t.amount === amount && allowed([o.id], t) && (amount > 0 || rightCard(o.last4, t)));
+        // By the bank row's date: a refund the export reported carries the export's own.
+        const on = taken.map((c) => q.get(db, "SELECT date FROM transactions WHERE id = ?", c.transaction_id)!.date as string);
+        const dates = unpaid(listedOn, on.sort(), mine.map((t) => t.date).sort(), days);
         const need = explained(db, o, amount) - taken.length;
         const claims = Array.from({ length: Math.max(need, 0) }, (_, i) => ({ date: dates[i] ?? (rows[i]?.date as string | undefined), chargeId: rows[i]?.id as string | undefined }))
           .filter((c): c is { date: string; chargeId: string | undefined } => !!c.date)
           .sort((a, b) => a.date.localeCompare(b.date));
-        const fitting = txs
-          .filter((t) => t.amount === amount && allowed([o.id], t) && (amount > 0 || rightCard(o.last4, t)) && claims.some((c) => inWindow(c.date, t, days)))
+        const fitting = mine
+          .filter((t) => claims.some((c) => inWindow(c.date, t, days)))
           .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
         // Equal payments of one order are interchangeable: with as many bank rows, they pair in date order.
         const paired = fitting.length === claims.length && claims.every((c, i) => inWindow(c.date, fitting[i], days));

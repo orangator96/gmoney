@@ -326,4 +326,35 @@ describe("the Transactions page", () => {
     approve(l, b);
     expect(orderMatched(l.db, id)).toBe(true);
   });
+
+  it("keeps an accepted refund through redo after the order's items were replaced under an earlier suggestion", () => {
+    const { l, bank, load, category } = setup();
+    const refund = [{ orderRef: "111-1", date: "2026-03-10", amount: 450 }];
+    load([page("111-1", 3000, priced(list, 2000, 1000))], [], refund);
+    const first = bank(450, "2026-03-11");
+    const full = priced(list, 2000, 1000).map((i) => ({ ...i, total: i.amount! + 100 }));
+    load([page("111-1", 3200, full)], [paidBy("111-1", 450, { date: "2026-03-10" })], refund);
+    l.execute({ type: "categorize", id: first, version: tx(l, first).version, categoryId: category("Home") }, "user", "first");
+    l.execute({ type: "undoAction", actionId: "first" }, "user", "undo");
+    l.execute({ type: "undoAction", actionId: "undo" }, "user", "redo");
+    expect(live(l).map((c) => [c.transaction_id, c.state])).toEqual([[first, "accepted"]]);
+  });
+
+  it("names no item for a refund that could be an item's full price or the card's share of it", () => {
+    const { l, bank, load } = setup();
+    const back = bank(1000, "2026-03-11");
+    load([page("111-1", 3000, priced(list, 2000, 1000).map((i) => ({ ...i, total: i.amount })), 1500)], [paidBy("111-1", 1000, { date: "2026-03-10" })]);
+    expect([live(l).map((c) => c.transaction_id), paid(l, back)]).toEqual([[back], []]);
+  });
+
+  it("leaves the other of two equal refunds its suggestion when the first is accepted", () => {
+    const { l, bank, load } = setup();
+    const a = bank(500, "2026-03-20");
+    const b = bank(500, "2026-03-22");
+    load([page("111-1", 3000, priced(list, 2000, 1000))], [paidBy("111-1", 500, { date: "2026-03-10" }), paidBy("111-1", 500, { date: "2026-03-20" })]);
+    expect(live(l)).toHaveLength(2);
+    approve(l, a);
+    load([listed("111-2", 700, names("Pen"))]);
+    expect(live(l).map((c) => c.transaction_id).sort()).toEqual([a, b].sort());
+  });
 });
