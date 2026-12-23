@@ -18,16 +18,20 @@ Board: `docs/mockups/PayeeQuestion.dc.html`. **Build the screen only after the o
 
 ## Behaviour
 
-Nothing here asks a question first: a name waits in To review with the rest of the row, so approving is the check.
+Nothing here asks a question first: a name waits in To review with the rest of the row, so approving is the check. There is no
+button for "rename only this one": it was turned down as one more thing on screen for a rare case, since changing a row back says
+the same.
 
 1. **Renaming a row** works as today: the other rows waiting for review with the same cleaned description follow, except those a person named, and the description
    now means the new payee. Approved rows don't change.
-2. **The toast offers "Only this one"** beside Undo when the rename reached other waiting rows, or when any other row with that description has a
-   different payee (approved ones, say). It puts the waiting rows back as they were and marks the description as *split*: it has a usual payee (the
-   one the others have) and more than one name.
-3. **Renaming one of those rows back** to the name it had before means the same as "Only this one", for whoever missed the toast.
+2. **Changing a followed row back** to the name it had before the rename splits the description: it has a usual payee (the typed one) and more
+   than one name. The row renamed first is the odd one and keeps its name. The other waiting rows go back, and approved rows never change.
+3. **So does changing back a row that arrived under the new name.** With every earlier row approved there is nothing to follow, so
+   this also counts when the row got its name on import from the learned description, no person has named it, and the typed name is one
+   that other rows with the description have (approved ones included). Other waiting rows imported under the new name go to the typed
+   one too.
 4. **A split description:** each new row with it is named by the chooser below. A rename in either direction changes only that row, teaches the chooser, and
-   renames the waiting rows it now reads differently. "Only this one" isn't offered again.
+   renames the waiting rows it now reads differently.
 5. **When the chooser isn't sure, the row gets the usual payee.** Nothing is ever approved.
 
 ## Design
@@ -38,28 +42,29 @@ One migration: `payee_aliases.split_at TEXT` (null: one payee). `payee_id` of a 
 
 ### Commands
 
-- `setPayee` keeps its shape and, on a description that isn't split, its effect. Its result gains `followed`, how many other rows got the new payee (not the
-  ones where only the category guess moved, which `alsoUpdated` counts too), and `onlyThis`, true when `followed` is over 0 or another row with the description,
-  not deleted, has a different payee. A change of capitals only gives 0 and false.
-  `onlyThis` is also false when the description is split, including by this call, and when renames of the same row end at the name they began with (X to Y to X). On a split description it leaves the alias alone and re-guesses the waiting rows.
-- New `onlyThisPayee { id, version }`, for the renamed row.
-  - *Which renames:* the row's last standing `transaction.payee_set`, and the ones right before it on the same row (X to Y, then a typo fixed, Y to Z). They count as one.
-  - *Which rows:* those whose payee one of these renames' actions changed (a standing `transaction.reguessed` whose `after` has `payee_id`). A row's *earlier* values are the
-    ones before the first of these actions that touched it.
+- `setPayee` keeps its shape and, on a description that isn't split, its effect. Its result gains `followed`, how many other rows got
+  another payee (not the ones where only the category guess moved, which `alsoUpdated` counts too), and `split`, whether the
+  description covers more than one payee. A change of capitals only gives 0. On a split description it leaves the alias alone and
+  re-guesses the waiting rows.
+- Changing back (behaviours 2 and 3) is part of the `setPayee` that does it, so one Undo takes all of it back:
+  - *Recognised* on an unsplit description, on a row no person has named. Either the row's last standing payee change is a
+    `transaction.reguessed` in a rename's action and the typed name is what it held before, or it is the import's (or the bank
+    update's) with `payee_by: "alias"`, the row still has the learned payee, and another row with the description has the typed one.
+  - *Which renames:* that rename and the ones right before it on the same row (X to Y, then a typo fixed, Y to Z). They count as one.
+    For a row that arrived later, it is the last rename of a row that has the learned payee.
+  - *Which rows:* those whose payee one of these renames' actions changed (a standing `transaction.reguessed` whose `after` has
+    `payee_id`). A row's *earlier* values are the ones before the first of these actions that touched it.
   - *Payee:* goes back to the earlier one if the row is unapproved, not named by a person, and still has the renamed row's payee.
-  - *Category guess* (category, source, confidence): on the rows whose payee goes back, returns to the earlier one unless a person set it since. If the
-    earlier one was an assistant's (`model`), the proposal that one of these actions superseded opens again, or the guess would have none (`retail-settle.ts` takes the same care).
-  - Then the alias gets the usual payee and `split_at` now, and the waiting rows are re-guessed, which may refresh their category guesses.
-  - The usual payee is the most common one among the rows put back. If there are none, it is the most common payee, other than the renamed row's, among the
-    description's rows, not deleted. Ties: the lower id. With no such payee, if the usual payee would be the renamed row's own, or if the description is already split, it is a
-    `CommandError`.
-  - It is one undoable action of its own. The rename keeps its own Undo. Rows put back get the event `transaction.payee_restored`, and the history line "Payee
-    put back to X".
-- `setPayee` does the same as part of its own action (behaviour 3) when the row got its payee from such a rename, no person has named it since, and the
-  typed name is its earlier payee. The row a person renamed first is the odd one, and the usual payee is the typed name.
+  - *Category guess* (category, source, confidence): on the rows whose payee goes back, and the row typed into, returns to the
+    earlier one unless a person set it since. If the earlier one was an assistant's (`model`), the proposal that one of these actions
+    superseded opens again (`proposal.reopened`), or the guess is none.
+  - Then the alias gets the typed payee and `split_at`, and the waiting rows are re-guessed, which may refresh their category guesses.
+  - An earlier payee merged away since is read as the payee it was merged into, or failing that the typed one.
+  - Every alias write records `split_at`, so undoing an older rename is refused once the description has split.
+  - Rows put back get the event `transaction.payee_restored`, and the history line "Payee put back to X".
 - `applyChanges` (Ask Glen's bulk changes) from now on renames only the rows in its list: it learns the description only when no
-  row outside the list has it with another payee (`learn: false` otherwise, as it already does for mixed names). On a split description it leaves
-  the alias alone and re-guesses nothing.
+  row outside the list has it with another payee (`learn: false` otherwise, as it already does for mixed names). It never splits a
+  description, and on a split one it leaves the alias alone and re-guesses nothing.
 
 ### The chooser
 
@@ -76,7 +81,7 @@ A row whose payee a person set keeps it everywhere: `reguessWaiting` and `regues
   Before that, leave out each old row whose share for the usual payee, scored against the rest, is under 0.8; repeat until nothing changes, at most 5 times.
 - Anything else, such as a name the chooser gave that nobody has reviewed, doesn't count, so it can't teach itself.
 
-`trial.mjs` in this folder is the reference for the arithmetic. Each payee in the evidence gets a score, the sum of the natural logs of:
+Each payee in the evidence gets a score, the sum of the natural logs of:
 
 | Signal | Value |
 | --- | --- |
@@ -92,7 +97,7 @@ A row whose payee a person set keeps it everywhere: `reguessWaiting` and `regues
 - The best payee wins if its share of the total is 0.8 or more and it has at least 2 evidence rows. Otherwise the usual payee. If all the
   evidence has one payee, it is that one.
 
-Tried on made-up histories (`node docs/specs/2026-12-22-payee-learning/trial.mjs`), naming each row from the ones before it, once two odd rows have been
+Tried on made-up histories (`packages/core/test/payee-split.test.ts`), naming each row from the ones before it, once two odd rows have been
 named. "Old half unsorted" is the real case: the first half all carries the usual name, right or wrong.
 
 | History | Others found, all labels right | Others found, old half unsorted | Usual rows misnamed |
@@ -104,7 +109,8 @@ named. "Old half unsorted" is the real case: the first half all carries the usua
 | Nothing tells them apart | 2% | 2% | 3% |
 | Checks, each with its own name | 0% | 0% | 0% |
 
-Without the schedule, the first two fall to about a third and a fifth. The trial leaves out "money in or out".
+Without the schedule, the first two fall to about a third and a fifth. The histories are all money in, so they don't exercise
+"money in or out".
 
 ### Traps
 
@@ -121,29 +127,32 @@ Without the schedule, the first two fall to about a third and a fifth. The trial
 
 ## The screen
 
-Only the toast changes; there is no new line, dialog or mark in the list or the details panel.
+Only the toast's words change; there is no new button, line, dialog or mark in the list or the details panel.
 
-- Texts: "Renamed this and 49 waiting for review" ("49 waiting" on a phone); "Renamed. New ones will follow" when none waited; "Renamed" on a split
-  description; "Only this one renamed" after the button. Each has Undo.
-- Two buttons at most, 44px tall under a finger. A toast with "Only this one" stays as long as one with Undo does today.
+- Texts: "Renamed this and 49 waiting for review" ("49 waiting" on a phone); "Renamed. New ones will follow" when none waited;
+  "Renamed" on a split description. Each has Undo.
 
 ## Acceptance criteria
 
-1. Renaming a row on a description that isn't split reaches the same rows as before this change. `onlyThis` is false when no other row has or had another payee,
-   and for a change of capitals.
-2. `onlyThis` is true when a waiting row followed, and when only approved rows have another payee. `followed` leaves out rows where only the category guess moved.
-3. `onlyThisPayee` puts back the payee of every row the rename moved, except those approved or named by hand since, and keeps a category a person set since. An
-   assistant's guess comes back with its proposal open. After X to Y to Z on one row, the others go back to X. The next import that fits the usual payee gets the usual name.
-4. Renaming a moved row back does the same, also after X to Y to Z. Renaming the first row back does not split: the others follow, as today.
-5. Port the generators and seeds of `trial.mjs` to `packages/core/test/payee-split.test.ts` and run them through the real chooser, both columns: within 5 points of
-   the table for the others found, no usual row misnamed in the first four and the last, no more than 5% in the fifth.
+1. Renaming a row on a description that isn't split reaches the same rows as before this change.
+2. `followed` leaves out rows where only the category guess moved.
+3. Changing a followed row back puts back the payee of every row the rename moved, except those approved or named by hand since, and
+   keeps a category a person set since. An assistant's guess comes back with its proposal open. It also works after X to Y to Z on the
+   first row. The next import that fits the usual payee gets the usual name.
+4. Changing the first row back does not split: the others follow, as today. With only approved paychecks, rename one reimbursement,
+   import a paycheck and change it back: the description is split, with the paycheck name as the usual one.
+5. The generators and seeds of the trial run through the real chooser in `packages/core/test/payee-split.test.ts`, both columns:
+   within 5 points of the table for the others found, no usual row misnamed in the first four and the last, no more than 5% in the fifth.
 6. A name the chooser gave isn't evidence until reviewed, and a row is never evidence about itself. A waiting row named by hand keeps its
-   payee and its own category history through `reguessWaiting` and `reguessTransaction`.
+   payee through `reguessWaiting` and `reguessTransaction`, and on a split description its own category history.
 7. After a second odd row is renamed, waiting rows like it follow; approved rows and rows named by hand don't.
 8. The two payees keep separate category histories.
-9. Undo and redo of `setPayee` (with and without the split) and `onlyThisPayee` restore every row and the alias exactly. A stale version gives 409 and writes nothing.
-10. A bulk change renames no row outside its list, and leaves the alias of a split description alone.
-11. An import with no split description runs no extra scan. The scorecard stays at zero errors at `--every 1/2/3/5`.
+9. Undo and redo of `setPayee` (with and without the split) restore every row and the alias exactly. A stale version gives 409 and
+   writes nothing.
+10. A bulk change renames no row outside its list, and leaves the alias of a split description alone. Nor does the category
+    refresh that follows it rename rows of a split description. Rows a bulk change swept along with its first rename count as
+    followed, so changing one of those back puts the others back.
+11. An import with no split description runs no extra scan. The scorecard stays as on `main` at `--every 1/2/3/5`.
 12. The debug bundle, export, backup and migration tests cover the new column.
 13. The screen matches the board at 1440 and 390px, light and dark, and works by keyboard alone.
 

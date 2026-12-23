@@ -528,6 +528,8 @@ function phrase(b: HistoryBody): string {
   switch (b.kind) {
     case "payee_set":
       return `renamed the payee to “${b.payee}”`;
+    case "payee_restored":
+      return `payee put back to “${b.payee}”`;
     case "categorized":
       return b.category ? `categorized as ${b.category}` : "cleared the category";
     case "category_moved":
@@ -609,6 +611,8 @@ export function sentence(e: HistoryEntry): ReactNode {
         <>Payee named “{e.payee}” by {e.rulePattern ? <>your rule {mono(e.rulePattern)}</> : "a rule"}</>
       ) : e.how === "alias" ? (
         `Payee set to “${e.payee}”, a name you gave this description before`
+      ) : e.how === "learned" ? (
+        `Payee guessed from similar rows: “${e.payee}”`
       ) : e.how === "name" ? (
         `Payee named “${e.payee}” from the bank's description`
       ) : (
@@ -687,6 +691,8 @@ export function sentence(e: HistoryEntry): ReactNode {
       return "Brought back";
     case "payee_set":
       return `${you} renamed the payee to “${e.payee}”`;
+    case "payee_restored":
+      return `Payee put back to “${e.payee}”`;
     case "categorized":
       return e.category ? `${you} set the category to ${e.category}` : `${you} cleared the category`;
     case "category_moved":

@@ -149,7 +149,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 | `accounts` | Name, type (checking, savings, credit, cash, investment, loan, other) and a kind within it (`subtype`: 401(k), Roth IRA, mortgage...; the investment kinds say how it's taxed), on budget or tracking only, the bank's name (`institution`, copied from a synced account's connection), last four digits, notes, opened and closed dates (a closed account leaves the sidebar and is reopened from Settings), card and loan terms (credit limit in cents, interest rate in thousandths of a percent, payment due day), the bank's reported balance, sort order. Edited in the account details panel (`updateAccount`), opened from the account's page, the sidebar's Edit mode (⋯) or Settings → Closed accounts. Deleted there too (`deleteAccount`, after typing its name; signed-in sessions only, never an API token): the account and every transaction, split, imported record, file profile and bank link go in one undoable action, and a transfer's other side goes back to waiting. A bank that still shares a deleted account brings it back as a new one on the next sync |
 | `transactions` | Bank-owned, user-owned and core-owned fields as above; transfer peer; review flags |
 | `splits` | Parts of a transaction across categories; always sum to the transaction |
-| `payees`, `payee_aliases` | Readable payee names (versioned, so a merge checks the version it was shown) and the cleaned bank descriptions learned to map to them |
+| `payees`, `payee_aliases` | Readable payee names (versioned, so a merge checks the version it was shown) and the cleaned bank descriptions learned to map to them; `split_at` marks a description that covers more than one payee |
 | `categories` | A tree of any depth (`parent_id`, `sort`, `hidden`, `role`, `version`); any category can hold transactions, splits and rules. `role = 'ready_to_assign'` marks the category starting balances use. Create, rename, move, hide and delete (merging what used it) are commands; budget levels and labels come with the budget engine |
 | `imported_records` | Every row each source reported, as received, with its fingerprint and the transaction it matched |
 | `match_suggestions` | Possible duplicates and transfers waiting for the user, with scores and reasons |
@@ -211,6 +211,12 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    saying why. An account the file already goes to keeps its type; when the guess differs, the preview says so in a note
    and never asks. Each account in the file is remembered by a hash of its name (`import_profiles`), so the next export
    goes to the same accounts with no questions.
+8. One description can cover two payees (wages and repaid expenses from one employer). Changing back a row that a rename
+   moved, or one that arrived under the new name, marks the description split: it keeps a usual payee, and a local chooser
+   (no model) names each new row from the amount, the schedule, the raw words and the direction of money, only when it is
+   sure, and learns only from names a person set or approved (`packages/core/src/payee-split.ts`,
+   `docs/specs/2026-12-22-payee-learning/`). Nothing is approved.
+
 
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`; YNAB first) is its own path, not
 the importer. It has both complete lists in hand and settles pairs together: same amount with alike names, then groups
@@ -488,7 +494,8 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
-| Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. "Only this one" in the toast covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
+| Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. Changing one row back covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
+| An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
