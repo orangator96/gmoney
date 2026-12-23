@@ -49,7 +49,8 @@ it is imported separately: an import holds one store.
 The **Order Details page** is the one page to copy. It is mostly menus and footer links, so the reader starts at the "Order
 Number" line and takes only:
 
-- the order number and date;
+- the order number, and the date a label of its own gives as the day it was placed ("Order Placed", "Order Date" and the
+  like). A date without one is never taken, since a page shows arrival and pickup days too;
 - `Subtotal`, `Shipping`, `Tax` and `Total`, each with its amount on the next line;
 - the items: a link to a `.product.` page with the full name, then `Item` and its number, the price, `Quantity`, and the
   item's own `Total`. The name and number are repeated below each item and count once.

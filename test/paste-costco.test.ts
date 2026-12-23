@@ -146,22 +146,28 @@ describe("a Costco.com order", () => {
       "<div>Visa ending 4321</div><div>$38.00</div>",
       "<div>Visa</div><div>ending in 4321</div><div>Exp 01/28</div><div>$38.00</div>",
       "<div>Shop Cards</div><div>-$5.00</div>",
+      "<div>Shop Cards</div><div>ending in 9999</div><div>-$20.00</div><div>Visa ending in 4321</div>",
     ])
       expect(readCostcoPage(page(LINES, more), ""), more).toEqual({ problem: COSTCO_PROBLEMS.payment });
     // A menu's link and a card shown with the whole total say nothing.
     expect(readCostcoPage(page(LINES, `${link("/shop-cards.html", "Gift Cards")}<div>Visa ending 4321</div><div>$58.00</div>`), "")).toHaveProperty("total", 5800);
   });
 
-  it("takes the day the order was placed, not the day it arrives", () => {
+  it("takes only the day a label says the order was placed", () => {
     const arriving = page().replace("<div>Order Placed December 18, 2026</div>", "<div>Arriving January 5, 2027</div><div>Order Placed December 18, 2026</div>");
     expect(readCostcoPage(arriving, "")).toHaveProperty("date", "2026-12-18");
-    expect(readCostcoPage(arriving.replace("Order Placed ", ""), "")).toHaveProperty("date", "2026-12-18");
-    expect(readCostcoPage(arriving.replace("Order Placed ", "").replace("Arriving", "Updated"), "")).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
-    expect(readCostcoPage(page().replace("Order Placed ", ""), "")).toHaveProperty("date", "2026-12-18");
-    // The label may stand above the order's number, or name the weekday.
-    const above = page().replace("<div>Order Number 1234567890</div><div>Order Placed December 18, 2026</div>", "<div>Order Placed Fri, December 18, 2026</div><div>Order Number 1234567890</div><div>Arriving January 5, 2027</div>");
+    // The label may stand above the order's number, name the weekday, or be worded another way.
+    const above = page().replace("<div>Order Number 1234567890</div><div>Order Placed December 18, 2026</div>", "<div>Ordered on Fri, December 18, 2026</div><div>Order Number 1234567890</div><div>Arriving January 5, 2027</div>");
     expect(readCostcoPage(above, "")).toHaveProperty("date", "2026-12-18");
-    expect(readCostcoPage(page().replace("Order Placed", "Arriving"), "")).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+    for (const unlabelled of ["December 18, 2026", "Arriving January 3, 2027 - January 5, 2027", "Get it by 1/5/2027"])
+      expect(readCostcoPage(page().replace("Order Placed December 18, 2026", unlabelled), ""), unlabelled).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+  });
+
+  it("reads a card named above the items or the totals", () => {
+    const card = "<div>Visa ending in 4321</div>";
+    expect(readCostcoPage(page().replace("<div>Subtotal</div>", `${card}<div>Subtotal</div>`), "")).toHaveProperty("total", 5800);
+    expect(readCostcoPage(page().replace("Order Placed December 18, 2026</div>", `Order Placed December 18, 2026</div>${card}`), "")).toHaveProperty("total", 5800);
+    expect(readCostcoPage(page(LINES, `${card}<div>Free delivery over $75.00</div>`), "")).toHaveProperty("total", 5800);
   });
 
   it("asks for the page itself when only its text was copied", () => {
