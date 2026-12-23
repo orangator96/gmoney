@@ -65,7 +65,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 - No bar for zero. Money out below zero (refunds) has no bar and a minus amount.
 - To start with, In and out is pinned at full width, This month, On budget. A person who removes every tile keeps none. At most 12.
 - **Stored** per person and household in `users.db`, so every device shows the same. Table `report_settings` (`user_id`, `household_id`, `last` and
-  `tiles` as JSON, `updated_at`), like `visits`: a migration, removed with the person or household. `last` is what the sidebar's Reports opens. The
+  `tiles` as JSON, `updated_at`), like `visits`: a migration, removed with the person or household. `last` is what the sidebar's Reports opens, from step 6 on without a chosen category. The
   server checks the JSON's shape. `PUT` writes only the fields it's sent, so remembering `last` on a phone never touches the tiles. A view-only
   member can save theirs (`PERSONAL_WRITES` in the server); an API token can't. For `tiles` the newest save wins. Delete the rows where `visits` rows are deleted: `removeMember`, `removeUser`, `forgetHousehold`.
 - In the web app a report is an entry in one list: id, name, page, tile, default settings. Today, pinning and Glen know only that list.

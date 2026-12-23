@@ -43,23 +43,24 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 - [ ] The Ask Glen eval before and after (needs a reachable model)
 - [x] `packages/mcp/CLAUDE.md`, `packages/ai/CLAUDE.md`, `help.ts`, `docs/DESIGN.md`
 
-## 6. The ring, and going inside a category (core, web; Opus review)
+## 6. The ring, and going inside a category (core, server, web; Opus review)
 
+- [ ] `payees` and `chart` in the core's `ReportSettings`, `parseReportSettings` (it drops what it doesn't know) and the address; the visuals `stacked` and `flow` and the report `money-flow` in the server's check of tiles; `last` without a category; "More than 62 bars"
 - [ ] `detail` in `moneyReport` and its route (payees, amounts per interval, the whole); `"none"` in `payeeIds`
 - [ ] The ring's card, pointing, choosing a category, payees at the deepest level
 - [ ] The way back out, in place of the category chip: the row that sticks, the ring's middle, Back, Escape; checked on a phone's size, scrolled down
 - [ ] The large page (`view=ring`), history entries, phone
-- [ ] The Payees switch and the outer ring; `payees` in a report's settings, the address and the server's check
+- [ ] The Payees switch and the outer ring
 - [ ] The six colors in `styles.css`, `tailwind.css` and `docs/agents/ui.md`
 - [ ] `ring.md`'s tests; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `packages/core/CLAUDE.md`, `apps/web/CLAUDE.md`, `routing.md`, `help.ts`
+- [ ] `packages/core/CLAUDE.md`, `apps/server/CLAUDE.md`, `apps/web/CLAUDE.md`, `routing.md`, `help.ts`
 
-## 6b. Stacked bars (server's check, web; Sonnet review)
+## 6b. Stacked bars (web; Sonnet review)
 
-- [ ] The switch, the bars, going inside, phone; `chart` in a report's settings, the address and the server's check
+- [ ] The switch, the bars, going inside, phone
 - [ ] The tile's visual `stacked`, and pinning it
 - [ ] `stacked-bars.md`'s tests; the same comparison with the boards
-- [ ] `apps/web/CLAUDE.md`, `apps/server/CLAUDE.md`, `README.md`, `help.ts`
+- [ ] `apps/web/CLAUDE.md`, `README.md`, `help.ts`
 
 ## 7. Money flow (web; Sonnet review)
 
