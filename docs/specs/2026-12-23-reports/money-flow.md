@@ -17,7 +17,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
   all of its categories' transactions. "Not spent", "More out than in" and the middle open nothing.
 - **Accounts aren't in the picture.** The Accounts setting already shows one account's flow, and splitting each category by account would repeat the same names on thin streams.
 - **Phone:** everything together, then categories. Tapping one shows what is inside it, with a link to its transactions (`category=<id>`, a history entry). Payers aren't shown.
-- **Tile:** half (the default) or full width; no quarter, and the tile settings hide Show and "By". Not spent, the three largest categories and Other; full width adds payers. A row by itself on a phone.
+- **Tile:** half (the default) or full width; no quarter, and the tile settings hide Show and "By". Not spent, the three largest categories and Other, which holds Uncategorized too, here only; full width adds payers. A row by itself on a phone.
 - **Reports** gets tabs under its title, one per report; dates and accounts stay when switching. The title becomes "Reports". "By" and a chosen category don't apply here and stay as they were on In and out.
 - **Screen readers and print:** a table with the same names and amounts, visually hidden.
 - **Core:** `payees` from [ring.md](ring.md); everything else is there.
