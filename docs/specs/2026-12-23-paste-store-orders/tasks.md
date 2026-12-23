@@ -14,7 +14,7 @@ screens are merged.
 - [x] `packages/core/CLAUDE.md`: entries are evidence, not links; the new rival and undo rules.
 
 ## File parser
-- [ ] The rows a paste sends, read by `parseRetailFile`.
+- [x] The rows a paste sends, read by `parseRetailFile`.
 
 ## Web
 - [ ] Check what Safari and Firefox put on the clipboard.
