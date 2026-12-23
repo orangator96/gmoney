@@ -5,7 +5,7 @@
 Letting an outside assistant (Claude Code, any MCP client) connect is a switch in Settings, AI, next to a button that makes its token and shows what
 to copy. Today it takes `GMONEY_MCP=1` on the server, which is easy to miss, and the token is made on another page.
 
-Board: `docs/mockups/ConnectAssistant.dc.html`, not approved yet. It is drawn on the AI page of `GuessModel.dc.html`.
+Board: `docs/mockups/ConnectAssistant.dc.html`, approved. It is drawn on the AI page of `GuessModel.dc.html`.
 
 ## The switch and `GMONEY_MCP`
 

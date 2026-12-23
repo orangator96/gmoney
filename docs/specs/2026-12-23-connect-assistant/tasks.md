@@ -1,6 +1,6 @@
 # Tasks
 
-Spec: [spec.md](spec.md). Two pull requests, in this order, once the board is approved. Sonnet builds.
+Spec: [spec.md](spec.md). Two pull requests, in this order. Sonnet builds.
 
 ## 1. The switch (core, server; Opus review: sign-in and a migration)
 
