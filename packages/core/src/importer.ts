@@ -237,12 +237,13 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   //    under its other date (purchaseDayMatch), which goes before a match on dates that are only near.
   const bought = row.pending ? undefined : purchaseDayMatch(ctx, accountId, row, key);
   const fit = bought?.fit && !bought.fit.tied ? bought.fit : undefined;
-  // Another row of this batch is dated like it, so this one doesn't take it.
-  const candidates = findCandidates(ctx, accountId, row, key).filter((c) => !(c.kind === "cross-source" && bought?.claimed.has(c.tx.id)));
+  const candidates = findCandidates(ctx, accountId, row, key);
   const best = candidates[0];
   const second = candidates[1];
   const interchangeable = !!second && equivalent(best.tx, second.tx);
-  const sure = !!best && best.score >= MATCH.autoScore && (!second || interchangeable || best.score - second.score >= MATCH.uniqueMargin);
+  // Another row of this batch is dated like it, so this one doesn't take it. It stays a candidate, as a rival.
+  const claimed = best?.kind === "cross-source" && !!bought?.claimed.has(best.tx.id);
+  const sure = !!best && !claimed && best.score >= MATCH.autoScore && (!second || interchangeable || best.score - second.score >= MATCH.uniqueMargin);
   // A row of its own from an undone import comes back (D) before any purchase day is looked at.
   const own = ownUndone(ctx, accountId, row.externalId, fingerprint);
   if (fit && !own && !(sure && (best.kind !== "cross-source" || best.tx.date === row.date))) return joinByPurchase(ctx, accountId, row, fingerprint, fit);
@@ -886,8 +887,8 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   // so its bank matches and later bank changes leave the starting balance alone, as recomputeStartingBalance does.
   if (!tx.manual) {
     const from = q.get(ctx.ledger.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", tx.account_id)?.f as string | null | undefined;
-    // A date that crosses the start of the coverage can't be put right by a difference in amounts.
-    if (from && tx.date < from !== row.date < from) ctx.staleBalance.add(tx.account_id);
+    // A date that moves from before the coverage to inside it can't be put right by a difference in amounts.
+    if (from && tx.date < from && row.date >= from) ctx.staleBalance.add(tx.account_id);
     else {
       const wasPosted = !tx.pending;
       const isPosted = !row.pending;

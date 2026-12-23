@@ -144,11 +144,13 @@ interface change.
   days before the posting. With none known it only asks (`askAcrossSources`, also for a row that just posted).
 - A purchase fit is *blocked* when another row of the batch is dated like that transaction, and *taken* when this source
   already has a row on it that fits it less well (`takenFit`). Neither is matched: a new row asks about it.
+  A claimed transaction still counts as a rival for a date match, so an unclear one isn't made silently.
 - A purchase-day match ends dated the day it posted, whichever source came first. A plain date match within 3 days still
   takes the later import's date. Stage B must not stop at another source's row the batch already matched, or a real
   purchase is lost.
-- A date that moves across the start of the bank's coverage (`starting_balance_from`) means the starting balance is
-  worked out again (`staleBalance`), not adjusted by a difference.
+- A date that moves from before the start of the bank's coverage (`starting_balance_from`) to inside it means the
+  starting balance is worked out again (`staleBalance`), not adjusted by a difference. A move the other way isn't: the
+  bank's balance already held that row.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
