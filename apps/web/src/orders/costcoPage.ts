@@ -161,6 +161,8 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
 // Only the layout the spec records is read: anything else in the parts that matter is refused, never worked out.
 
 const isProduct = (l: Link) => /\.product\./i.test(l.href);
+/** By the host alone: costco.com.mx and the like are other countries' sites. */
+const isCostcoCom = (href: string) => /(^|\.)costco\.com$/i.test(new URL(href, "https://www.costco.com").hostname);
 const SIGNED = "([-+−]?\\s?\\$\\s?\\d[\\d,]*\\.\\d\\d)";
 const signed = (text: string) => (/[-−]/.test(text) ? -cents(text) : cents(text));
 const MONEY = new RegExp(`^${SIGNED}$`);
@@ -246,7 +248,7 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   const after = lines[sum.next]?.start ?? text.length;
   const products = links.filter((l) => l.start >= after && isProduct(l));
   // Another country's site would give another money.
-  if (products.some((l) => /costco\.(?!com\b)/i.test(l.href))) return fail("payment");
+  if (products.some((l) => !isCostcoCom(l.href))) return fail("payment");
   const items: CostcoItem[] = [];
   let added = true;
   let lastItemEnd = 0;

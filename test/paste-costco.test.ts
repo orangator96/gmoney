@@ -223,6 +223,8 @@ describe("a Costco.com order", () => {
   it("refuses a Shop Card or money off anywhere in the order, and another country's site", () => {
     const [lamp, pens] = [product("111", "Desk lamp", "$20.00", 2, "$40.00"), product("222", "Box of pens", "$10.00", 1, "$10.00")];
     for (const items of [lamp + lines("Shop Card") + pens, lamp + lines("-$5.00") + pens]) expect(problemOf(page({ items }))).toBe(COSTCO_PROBLEMS.payment);
-    expect(problemOf(page().replaceAll("www.costco.com/thing", "www.costco.ca/thing"))).toBe(COSTCO_PROBLEMS.payment);
+    for (const host of ["www.costco.ca", "www.costco.com.mx", "www.costco.com.au"])
+      expect(problemOf(page().replaceAll("www.costco.com/thing", `${host}/thing`)), host).toBe(COSTCO_PROBLEMS.payment);
+    expect(readCostcoPage(page().replaceAll("/thing.product", "/thing-costco.product"), "")).toMatchObject({ total: 5800 });
   });
 });

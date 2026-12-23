@@ -49,7 +49,7 @@ it is imported separately: an import holds one store.
 Built. Between the order's "Total" and the first item only a delivered shipment's progress lines may stand, so a Shop Card
 shown there is refused, and every "Item" number after the totals must be one of the items read. An order not yet delivered
 shows other lines there and is refused until one has been checked. A "Shop Card" or an amount off anywhere from the order's
-number to its last item is refused too. The real page's copied HTML hasn't been checked in a browser: if its rows run
+number to its last item is refused too, as are items linked anywhere but costco.com. The real page's copied HTML hasn't been checked in a browser: if its rows run
 together on one line, the copy is refused, not misread.
 
 The **Order Details page** is the one page to copy. It is mostly menus and footer links, so the reader starts at the "Order
