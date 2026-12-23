@@ -56,19 +56,21 @@ export function MoneyFlow(p: {
   const { report, failed, current } = useReport(asked, p.seq, false, true);
   // Only a report of the category now chosen shows under its name.
   const shown = report && report.categoryId === (p.settings.categoryId ?? null) ? report : undefined;
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  // What is open in the lists under the chart, at the level it was opened on: the browser's Back changes the level too.
+  const [openedAt, setOpened] = useState<{ level?: string; keys: ReadonlySet<string> }>({ keys: new Set() });
+  const opened = openedAt.level === p.settings.categoryId ? openedAt.keys : new Set<string>();
   const to = (categoryId: string | undefined): Route => ({ kind: "report", report: "money-flow", settings: { ...p.settings, categoryId } });
-  const { category, chosen, name, inside, up, upLabel } = useCategory({ ...p, to, moving: () => setOpened(new Set()) });
+  const { category, chosen, name, inside, up, upLabel } = useCategory({ ...p, to, moving: () => setOpened({ keys: new Set() }) });
   const side: Side = chosen?.role === "ready_to_assign" ? "in" : "out";
   const change = (patch: Partial<ReportSettings>) => {
-    setOpened(new Set());
+    setOpened({ keys: new Set() });
     p.onSettings({ ...p.settings, ...patch });
   };
 
   const open = (filter: Filter) => shown && p.openList({ from: shown.from, to: shown.to, accountIds: shown.accountIds, categoryIds: shown.categoryId ? [shown.categoryId] : undefined, ...filter });
   const list = (counted: ReportList["counted"]) => open({ counted });
   const choose = (s: Stream) => {
-    if (s.members) setOpened(new Set(opened.has(s.key) ? [...opened].filter((k) => k !== s.key) : [...opened, s.key]));
+    if (s.members) setOpened({ level: category, keys: new Set(opened.has(s.key) ? [...opened].filter((k) => k !== s.key) : [...opened, s.key]) });
     else if (s.categoryId) inside(s.categoryId);
     else if (s.list) open(s.list);
   };
@@ -85,7 +87,7 @@ export function MoneyFlow(p: {
   const payees = withPayees ? payeeColumn(shown!, side, flow.right, Math.floor(height / PAYEE_LINE)) : [];
   const all = flow ? [...flow.left, ...flow.right, ...payees] : [];
   // A phone draws no left side, so what only stands there is said in words.
-  const unsaid = phone && !category ? (flow?.left ?? []).filter((s) => s.kind === "gap" || s.key.endsWith(":refunded")) : [];
+  const unsaid = phone && !category ? (flow?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key.endsWith(":refunded")) : [];
 
   const figures = shown && !category && (
     <>

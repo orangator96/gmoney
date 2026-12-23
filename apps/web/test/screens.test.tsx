@@ -1925,6 +1925,55 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("button", { name: /^Acme Corp/ })).toBeNull();
   });
 
+  it("lists on a phone a refund that is inside the left side's Other", async () => {
+    windowWidth(390);
+    insideFood();
+    const refunds = [{ ...line("trip", "Travel", -10) }, { ...line("shop", "Shopping", -20) }];
+    report = { ...report, totals: { in: 100000, out: 5132, net: 94868 }, in: side(100000, [line("rta", "Ready to Assign", 100000)]), out: side(5132, [line("food", "Food", 5162), ...refunds]) };
+    report.in.payees = [line("acme", "Acme Corp", 100000)];
+    await flowAt();
+    const list = within(screen.getByRole("list", { name: "Also" }));
+    expect(list.getByRole("button", { name: /^Travel, refunded/ })).toBeTruthy();
+    expect(list.getByRole("button", { name: /^Shopping, refunded/ })).toBeTruthy();
+  });
+
+  /** A Money flow tile over income from Acme Corp and five categories, one of them with four inside. */
+  const flowTile = async (width: "half" | "full", settings: object = {}) => {
+    state = { ...full, categories: [category("food", "Food")] };
+    const kids = ["Milk", "Eggs", "Bread", "Jam", "Tea"].map((n, i) => ({ ...line(n.toLowerCase(), n, 4000 - i * 500), parentId: "food" }));
+    const tops = ["Rent", "Fuel", "Fun", "Pets"].map((n, i) => line(n.toLowerCase(), n, 9000 - i * 500));
+    report = {
+      ...REPORT,
+      categoryId: (settings as { categoryId?: string }).categoryId ?? null,
+      totals: { in: 100000, out: 43000, net: 57000 },
+      in: side(100000, [line("rta", "Ready to Assign", 100000)]),
+      out: side(43000, [line("food", "Food", 13000), ...tops, ...kids]),
+    };
+    report.in.payees = [line("acme", "Acme Corp", 100000)];
+    savedReports = { for: "home/u1", last: null, tiles: [{ id: "f", report: "money-flow", visual: "flow", width, settings }] };
+    await open();
+  };
+
+  it("draws who paid in a full Money flow tile only", async () => {
+    await flowTile("full");
+    expect(await screen.findByRole("img", { name: /Acme Corp \$1,000.00/ })).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
+    cleanup();
+    windowWidth(390);
+    await flowTile("full");
+    expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
+  });
+
+  it("names a tile pinned inside a category for it, with the three largest inside and Other", async () => {
+    await flowTile("half", { categoryId: "food" });
+    const card = within(await screen.findByRole("group", { name: /^Food, / }));
+    const drawn = (await card.findByRole("img", { name: /Milk/ })).getAttribute("aria-label")!;
+    expect(drawn).toBe("Milk $40.00; Eggs $35.00; Bread $30.00; Other (2) $45.00");
+    card.getAllByTitle("$430.00");
+  });
+
   it("pins Money flow, draws its tile, and opens the report from it", async () => {
     insideFood();
     await flowAt("?dates=last-month");

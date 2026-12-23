@@ -59,7 +59,7 @@ function sides(report: MoneyReport) {
   const incoming: Item[] = [
     ...(report.in.payees ?? []).map((p) => ({ key: `payer:${p.id ?? "none"}`, label: p.name, cents: p.total, periods: [], list: { categoryIds: inIds, payees: [{ id: p.id ?? "none", name: p.name }], counted: "in" as const } })),
     ...levelItems(report, "in").filter((i) => i.key.startsWith("in:")),
-    ...(report.in.uncategorized ? [{ key: "uncategorized", label: "Uncategorized", cents: report.in.uncategorized.total, periods: [], list: { categoryIds: ["uncategorized"], counted: "in" as const } }] : []),
+    ...(report.in.uncategorized ? [{ key: "uncategorized:in", label: "Uncategorized", cents: report.in.uncategorized.total, periods: [], list: { categoryIds: ["uncategorized"], counted: "in" as const } }] : []),
   ];
   const outgoing = levelItems({ ...report, categoryId: null }, "out");
   const stream = (i: Item, kind: Stream["kind"], label = i.label): Stream => ({ key: i.key, label, cents: Math.abs(i.cents), kind, categoryId: i.categoryId, list: i.list ?? (i.categoryId ? { categoryIds: [i.categoryId], counted: "out" } : undefined), payeesOf: i.payeesOf });
@@ -87,14 +87,25 @@ export function topFlow(report: MoneyReport, most: { payers: number; categories:
   return { left: l, right: r };
 }
 
+/** A tile's room: the three largest, and everything else together. One alone keeps its name: "Other (1)" says nothing. */
+function threeAndOther(streams: Stream[]): Stream[] {
+  const all = streams.flatMap((s) => s.members ?? [s]);
+  const groupable = all.filter((s) => !isUncategorized(s)).sort(bySize);
+  const named = groupable.slice(0, all.length === 4 && groupable.length === 4 ? 4 : 3);
+  const rest = all.filter((s) => !named.includes(s));
+  return [...named, ...(rest.length ? [{ key: "other", label: `Other (${rest.length})`, cents: total(rest), kind: rest[0]!.kind, members: rest }] : [])];
+}
+
 /** The tile: not spent, the three largest categories, and everything else together. */
 export function tileFlow(report: MoneyReport): Flow {
   const { left, right } = topFlow(report, { payers: 3, categories: Infinity });
-  const spare = right.filter((s) => s.kind === "spare");
-  const all = right.filter((s) => s.kind !== "spare").flatMap((s) => s.members ?? [s]);
-  const named = all.filter((s) => !isUncategorized(s)).sort(bySize).slice(0, 3);
-  const rest = all.filter((s) => !named.includes(s));
-  return { left, right: [...spare, ...named, ...(rest.length ? [{ key: "other", label: `Other (${rest.length})`, cents: total(rest), kind: "out" as const, members: rest }] : [])] };
+  return { left, right: [...right.filter((s) => s.kind === "spare"), ...threeAndOther(right.filter((s) => s.kind !== "spare"))] };
+}
+
+/** A tile from inside a category, with its three largest. With a line below zero there are only `lines` to list. */
+export function tileInside(report: MoneyReport, side: Side): { flow: Flow | null; lines: Stream[] } {
+  const { flow, lines } = insideFlow(report, side, Infinity);
+  return { flow: flow && { left: [], right: threeAndOther(flow.right) }, lines };
 }
 
 /**

@@ -44,6 +44,12 @@ describe("money flow's streams", () => {
     for (const s of [...flow.left, ...flow.right]) expect(s.cents).toBeGreaterThan(0);
   });
 
+  it("gives every stream its own key, uncategorized money on both sides too", () => {
+    const flow = topFlow(report({ payers: [acme], categories: [food], inUncategorized: 50, outUncategorized: 70 }));
+    const all = [...flow.left, ...flow.right].map((s) => s.key);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
   it("names what wasn't spent, what went out beyond what came in, and what crossed over", () => {
     expect(keys(topFlow(report({ payers: [acme], categories: [food] })).right)).toEqual(["Not spent", "Food"]);
     const short = topFlow(report({ payers: [line("b", "Blue Heron", -700)], categories: [line("trip", "Travel", -500), food] }));
@@ -80,6 +86,11 @@ describe("money flow's streams", () => {
     const flow = tileFlow(report({ payers: [acme], categories, outUncategorized: 9000 }));
     expect(keys(flow.right)).toEqual(["Not spent", "C5", "C4", "C3", "Other (3)"]);
     expect(total(flow.right)).toBe(total(flow.left));
+  });
+
+  it("names a fourth category in the tile rather than an Other of one", () => {
+    const categories = [4, 3, 2, 1].map((n) => line(`c${n}`, `C${n}`, n * 1000));
+    expect(keys(tileFlow(report({ categories })).right)).toEqual(["C4", "C3", "C2", "C1"]);
   });
 
   const under = (id: string, name: string, cents: number, payees: ReportLine[], parentId: string | null = null, more: Partial<ReportLine> = {}) => line(id, name, cents, { parentId, payees, ...more });

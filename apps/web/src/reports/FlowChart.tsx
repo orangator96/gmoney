@@ -102,7 +102,7 @@ export function FlowChart(p: {
       height={at.height + 8}
       viewBox={`0 -4 ${p.width} ${at.height + 8}`}
       role={p.still ? "img" : "group"}
-      aria-label={p.still ? p.flow.right.map((s) => `${s.label} ${money(s.cents)}`).join("; ") : "Where the money came from and went"}
+      aria-label={p.still ? [...left, ...p.flow.right].map((s) => `${s.label} ${money(s.cents)}`).join("; ") : "Where the money came from and went"}
       className={cn("tw:block tw:overflow-visible tw:text-[13px] tw:tabular-nums", p.still && "tw:pointer-events-none")}
     >
       {left.map((s, i) => {

@@ -9,7 +9,7 @@ import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Modal } from "../ui/modal.tsx";
-import { insideFlow, tileFlow, type Flow } from "./flow.ts";
+import { tileFlow, tileInside, type Flow } from "./flow.ts";
 import { FlowChart } from "./FlowChart.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
@@ -103,7 +103,7 @@ function FlowDrawn({ tile, report, side }: { tile: ReportTile; report: MoneyRepo
   const category = tile.settings.categoryId;
   let flow: Flow | null;
   if (category) {
-    const inside = insideFlow(report, side, 3);
+    const inside = tileInside(report, side);
     // The category itself stands on the left of its three largest and Other.
     flow = inside.flow;
     if (!flow)
