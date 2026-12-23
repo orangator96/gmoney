@@ -1,0 +1,328 @@
+// Reads a page of Amazon's that the user copied and pasted (docs/specs/2026-12-23-paste-store-orders). Everything is
+// read by labels and the shapes of links, never class names, and only the fields matching needs: names of people,
+// addresses and card digits are never read. The copied page never leaves the browser; `pasteCsv` writes what was read
+// as the rows the server takes (packages/fileimport, `PASTE_COLUMNS`: keep the two in step).
+
+export interface PasteItem {
+  product: string;
+  name: string;
+  quantity: number;
+  /** The line's price (times quantity), in cents; null when the page doesn't say */
+  price: number | null;
+  shipment: string;
+}
+
+export interface PasteOrder {
+  order: string;
+  date: string;
+  cardTotal: number | null;
+  total: number | null;
+  giftCard: number | null;
+  tax: number | null;
+  shipping: number | null;
+  cancelled: boolean;
+  items: PasteItem[];
+}
+
+export interface PasteEntry {
+  order: string;
+  date: string;
+  /** Signed like a transaction */
+  amount: number;
+  paidWith: "card" | "giftcard";
+}
+
+export interface PasteSkipped {
+  order: string;
+  reason: string;
+}
+
+export interface AmazonPage {
+  kind: "orders" | "order" | "transactions";
+  orders: PasteOrder[];
+  entries: PasteEntry[];
+  skipped: PasteSkipped[];
+  /** One order's own page whose prices don't add up to its total, so they were left out */
+  pricesOff: boolean;
+}
+
+/** What the paste was: a page, nothing to do with Amazon (null), or a page that can't be used, with why. */
+export type PasteResult = AmazonPage | { problem: "plain" | "unreadable" } | null;
+
+const ORDER = /\b(\d{3}-\d{7}-\d{7}|D\d\d-\d{7}-\d{7})\b/;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DATE = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? +(\\d{1,2}), +(\\d{4})";
+const MONEY = "[-+−]? ?\\$ ?[\\d,]+\\.\\d\\d";
+
+const day = (month: string, d: string, year: string) => `${year}-${String(MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1).padStart(2, "0")}-${d.padStart(2, "0")}`;
+const cents = (text: string) => {
+  const value = Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
+  return /[-−]/.test(text) ? -value : value;
+};
+
+// ---- the copied HTML as one run of text, with where each link is in it ----
+
+interface Link {
+  start: number;
+  end: number;
+  href: string;
+  text: string;
+}
+interface Flat {
+  text: string;
+  links: Link[];
+}
+
+const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIELDSET|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|SECTION|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/;
+
+function flatten(html: string): Flat {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const links: Link[] = [];
+  let text = "";
+  const line = () => {
+    if (text && !text.endsWith("\n")) text = `${text.trimEnd()}\n`;
+  };
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      const piece = (node.textContent ?? "").replace(/\s+/g, " ");
+      if (piece.trim()) text += text && !/\s$/.test(text) && /^\s/.test(piece) ? piece : piece.trimStart();
+      else if (piece && text && !/\s$/.test(text)) text += " ";
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = node as Element;
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) return;
+    const block = BLOCK.test(el.tagName);
+    if (block) line();
+    const start = text.length;
+    el.childNodes.forEach(walk);
+    const href = el.tagName === "A" ? el.getAttribute("href") : null;
+    if (href) links.push({ start, end: text.length, href, text: text.slice(start).replace(/\s+/g, " ").trim() });
+    if (block) line();
+    else if (el.tagName === "A" || el.tagName === "SPAN") {
+      if (text && !/\s$/.test(text)) text += " ";
+    }
+  };
+  if (doc.body) walk(doc.body);
+  return { text: text.replace(/\u00a0/g, " "), links };
+}
+
+const product = (href: string) => /\/(?:dp|gp\/product)\/([A-Z0-9]{10})\b/i.exec(href)?.[1].toUpperCase() ?? null;
+/** Links to a product that are about it rather than the item bought. */
+const NOT_ITEM = /^(buy it again|view your item|view item|write a product review|.*\breview\b.*|ask .*|get product support|get help with order|share gift receipt|return .*|track package)$/i;
+
+const firstDate = (text: string, after: RegExp) => {
+  const m = new RegExp(`${after.source}[^A-Za-z0-9]{0,40}?${DATE}`, "i").exec(text);
+  return m ? day(m[m.length - 3], m[m.length - 2], m[m.length - 1]) : null;
+};
+
+// ---- the Orders page ----
+
+const STATUS = /^(delivered|arriving|now arriving|out for delivery|shipped|not yet shipped|preparing|on the way|cancelled|canceled|return|refund|replacement|your package|package was|undeliverable|running late)\b.*$/gim;
+
+function ordersPage({ text, links }: Flat): PasteResult {
+  const starts = [...text.matchAll(/order placed/gi)].map((m) => m.index);
+  const orders: PasteOrder[] = [];
+  const skipped: PasteSkipped[] = [];
+  starts.forEach((start, n) => {
+    const end = starts[n + 1] ?? text.length;
+    const block = text.slice(start, end);
+    const mine = links.filter((l) => l.start >= start && l.start < end);
+    const order =
+      /Order ?#\s*((?:\d{3}|D\d\d)-\d{7}-\d{7})/i.exec(block)?.[1] ?? mine.map((l) => /[?&]orderID=([\w-]+)/i.exec(l.href)?.[1]).find((x) => x && ORDER.test(x)) ?? null;
+    // Whole Foods orders are cut off with no names, so there is nothing to show for them.
+    if (mine.some((l) => l.href.includes("/fopo/"))) return void skipped.push({ order: order ?? `wholefoods-${n}`, reason: "wholefoods" });
+    if (!order) return void skipped.push({ order: "", reason: "Couldn't read an order's number" });
+    const date = firstDate(block, /order placed/);
+    const totalText = new RegExp(`\\bTotal\\b\\s*(${MONEY})`, "i").exec(block)?.[1];
+    if (!date) return void skipped.push({ order, reason: "Couldn't read the order's date" });
+
+    // The deliveries: each starts at its heading, and what is above the first belongs to none.
+    const heads = [...block.matchAll(STATUS)];
+    const parts = heads.length ? heads.map((h, i) => ({ from: start + h.index, to: start + (heads[i + 1]?.index ?? block.length), cancelled: /^cancell?ed/i.test(h[0]) })) : [{ from: start, to: end, cancelled: false }];
+    const cancelled = totalText === undefined && parts.every((p) => p.cancelled);
+    if (totalText === undefined && !cancelled) return void skipped.push({ order, reason: "Couldn't read the order's total" });
+    const items: PasteItem[] = [];
+    for (const part of parts) {
+      if (part.cancelled && !cancelled) continue;
+      const inside = mine.filter((l) => l.start >= part.from && l.start < part.to);
+      const shipment = inside.map((l) => /[?&]shipmentId=([\w-]+)/i.exec(l.href)?.[1]).find(Boolean) ?? "";
+      // One product is linked from its picture and its name: the longest text is the name.
+      const names = new Map<string, string>();
+      for (const l of inside) {
+        const id = product(l.href);
+        if (id && !NOT_ITEM.test(l.text) && l.text.length > (names.get(id)?.length ?? 0)) names.set(id, l.text);
+      }
+      for (const [id, name] of names) items.push({ product: id, name, quantity: 1, price: null, shipment });
+    }
+    if (!items.length && !cancelled) return void skipped.push({ order, reason: "Couldn't read the order's items" });
+    const total = totalText === undefined ? null : cents(totalText);
+    orders.push({ order, date, cardTotal: cancelled ? null : total, total: null, giftCard: null, tax: null, shipping: null, cancelled, items });
+  });
+  return { kind: "orders", orders, entries: [], skipped, pricesOff: false };
+}
+
+// ---- one order's own page: "Order Details" or the invoice ----
+
+/** Where the page goes on to things that weren't bought. */
+const SUGGESTIONS = /^(customers (who )?(also )?(bought|viewed)|recommended|related to|frequently bought|inspired by|buy it again|you might also like)/im;
+
+function orderPage({ text: full, links }: Flat): PasteResult {
+  const cut = SUGGESTIONS.exec(full)?.index ?? full.length;
+  const text = full.slice(0, cut);
+  const order = /Order ?#\s*:?\s*((?:\d{3}|D\d\d)-\d{7}-\d{7})/i.exec(text)?.[1] ?? ORDER.exec(text)?.[1];
+  const date = firstDate(text, /order(?:ed)? (?:placed|on)/);
+  const from = text.search(/Item(?:\(s\))? Subtotal/i);
+  const grand = new RegExp(`Grand Total:?\\s*(${MONEY})`, "i").exec(text);
+  if (!order || !date || from < 0 || !grand || grand.index < from) return { problem: "unreadable" };
+
+  const lines = [...text.slice(from, grand.index).matchAll(new RegExp(`([^$]*?)\\s*(${MONEY})`, "g"))].map((m) => ({ label: m[1].replace(/\s+/g, " ").replace(/^\W+|[\s:]+$/g, "").toLowerCase(), amount: cents(m[2]) }));
+  const subtotal = lines[0]?.amount;
+  const signed = lines.slice(1).filter((l) => !l.label.includes("total before tax"));
+  const paid = cents(grand[1]);
+  const summed = subtotal !== undefined && subtotal + signed.reduce((s, l) => s + l.amount, 0) === paid;
+  const named = (re: RegExp) => signed.filter((l) => re.test(l.label)).reduce((s, l) => s + l.amount, 0);
+  const gift = Math.abs(named(/gift card/));
+
+  // Each item is its link and then its price; a product's picture and name link it twice.
+  const found: { product: string; name: string; at: number; price: number | null }[] = [];
+  const products = links.filter((l) => l.start < cut && product(l.href) && !NOT_ITEM.test(l.text));
+  products.forEach((l, i) => {
+    const id = product(l.href)!;
+    const last = found[found.length - 1];
+    if (last && last.product === id && last.price === null) {
+      if (l.text.length > last.name.length) last.name = l.text;
+    } else found.push({ product: id, name: l.text, at: l.end, price: null });
+    const cur = found[found.length - 1];
+    let next = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
+    if (from >= l.end && from < next) next = from;
+    const price = new RegExp(MONEY).exec(text.slice(l.end, next));
+    if (price) cur.price = cents(price[0]);
+  });
+  const items = found.filter((f) => f.name);
+  if (!items.length) return { problem: "unreadable" };
+
+  const quantities = items.map(() => 1);
+  let sum = items.reduce((s, i) => s + (i.price ?? Number.NaN), 0);
+  // With one item, a subtotal that is a whole multiple of its price says how many were bought.
+  if (items.length === 1 && subtotal !== undefined && items[0].price && sum !== subtotal && subtotal % items[0].price === 0) {
+    quantities[0] = subtotal / items[0].price;
+    sum = subtotal;
+  }
+  const adds = summed && sum === subtotal;
+  const shipment = (at: number) => /[?&]shipmentId=([\w-]+)/i.exec(links.find((l) => l.start >= at && l.start < cut && /shipmentId=/i.test(l.href))?.href ?? "")?.[1] ?? "";
+  const shipments = links.filter((l) => /shipmentId=/i.test(l.href)).length;
+  return {
+    kind: "order",
+    pricesOff: !adds,
+    orders: [
+      {
+        order,
+        date,
+        cardTotal: summed ? null : paid,
+        total: summed ? paid + gift : null,
+        giftCard: summed ? gift : null,
+        tax: summed ? named(/\btax\b/) : null,
+        shipping: summed ? named(/shipping|delivery/) : null,
+        cancelled: false,
+        items: items.map((i, n) => ({
+          product: i.product,
+          name: i.name,
+          quantity: quantities[n],
+          price: adds ? i.price! * quantities[n] : null,
+          shipment: shipments ? shipment(i.at) : "",
+        })),
+      },
+    ],
+    entries: [],
+    skipped: [],
+  };
+}
+
+// ---- the list of payments ----
+
+/** One payment or refund is five lines: date and merchant, what paid, order number, amount, status. */
+function transactionsPage(plain: string): PasteResult {
+  const lines = plain.split(/\r?\n/).map((l) => l.replace(/\u00a0/g, " ").trim()).filter(Boolean);
+  const dated = new RegExp(`^${DATE}`, "i");
+  const starts = lines.flatMap((l, i) => (dated.test(l) ? [i] : []));
+  const entries: PasteEntry[] = [];
+  const skipped: PasteSkipped[] = [];
+  let found = 0;
+  starts.forEach((start, n) => {
+    const rows = lines.slice(start, Math.min(starts[n + 1] ?? lines.length, start + 8));
+    const at = rows.findIndex((l) => /^Order ?#/i.test(l));
+    const amount = rows.find((l) => new RegExp(`^${MONEY}$`).test(l));
+    if (at < 0 || !amount) return;
+    found++;
+    const refs = rows.filter((l) => /^Order ?#/i.test(l)).flatMap((l) => l.replace(/^Order ?#/i, "").split(",").map((x) => x.trim()));
+    const order = refs[0];
+    if (refs.length > 1) return void skipped.push({ order: "", reason: "A payment for several orders" });
+    // A Whole Foods purchase has another kind of number.
+    if (!new RegExp(`^${ORDER.source}$`).test(order)) return void skipped.push({ order, reason: "wholefoods" });
+    const status = rows[rows.indexOf(amount) + 1] ?? "";
+    if (!/^(charged|refunded)$/i.test(status)) return void skipped.push({ order, reason: "A payment that hasn't gone through yet" });
+    const [, month, d, year] = dated.exec(rows[0])!;
+    const value = Math.abs(cents(amount));
+    entries.push({ order, date: day(month, d, year), amount: /^refunded$/i.test(status) ? value : -value, paidWith: rows.some((l) => /gift card/i.test(l)) ? "giftcard" : "card" });
+  });
+  return found ? { kind: "transactions", orders: [], entries, skipped, pricesOff: false } : null;
+}
+
+/** What was on the clipboard, if it is one of Amazon's pages. */
+export function readAmazonPage(html: string, plain: string): PasteResult {
+  const flat = html ? flatten(html) : null;
+  const all = `${flat?.text ?? ""}\n${plain}`;
+  const own = /Item(?:\(s\))? Subtotal/i.test(all) && /Grand Total/i.test(all);
+  const list = /order placed/i.test(all) && /Order ?#\s*(?:\d{3}|D\d\d)-\d{7}-\d{7}/i.test(all);
+  const hasLinks = !!flat?.links.some((l) => product(l.href) || /[?&]orderID=|\/fopo\//i.test(l.href));
+  if (own || list) {
+    // Plain text has lost every link, so neither the products nor the shipments can be told.
+    if (!flat || !hasLinks) return { problem: "plain" };
+    const page = own ? orderPage(flat) : ordersPage(flat);
+    return page && "kind" in page && !page.orders.length && !page.skipped.length ? { problem: "unreadable" } : page;
+  }
+  // The list of payments needs no links.
+  return /Order ?#/i.test(all) && /^(Charged|Refunded|Pending)$/im.test(all) ? transactionsPage(plain || flat!.text) : null;
+}
+
+const COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
+const decimal = (value: number | null) => (value === null ? "" : (value / 100).toFixed(2));
+
+/**
+ * Every page of one preview as one CSV. Pages can overlap, so an order's page that repeats is written once, and each
+ * line of the list of payments as often as the page that shows it most often does.
+ */
+export function pasteCsv(pages: AmazonPage[]): string {
+  const rows: Record<string, string>[] = [];
+  const orders = new Set<string>();
+  const entries = new Map<string, PasteEntry[]>();
+  const skipped = new Set<string>();
+  pages.forEach((page) => {
+    for (const o of page.orders) {
+      const key = JSON.stringify(o);
+      if (orders.has(key)) continue;
+      orders.add(key);
+      const n = String(orders.size);
+      rows.push({
+        gmoneypaste: "order", page: n, order: o.order, date: o.date, cardtotal: decimal(o.cardTotal), total: decimal(o.total), giftcard: decimal(o.giftCard),
+        tax: decimal(o.tax), shipping: decimal(o.shipping), cancelled: o.cancelled ? "1" : "",
+      });
+      for (const i of o.items) rows.push({ gmoneypaste: "item", page: n, order: o.order, product: i.product, name: i.name, quantity: String(i.quantity), price: decimal(i.price), shipment: i.shipment });
+    }
+    const mine = new Map<string, PasteEntry[]>();
+    for (const e of page.entries) {
+      const key = `${e.order}|${e.date}|${e.amount}|${e.paidWith}`;
+      mine.set(key, [...(mine.get(key) ?? []), e]);
+    }
+    for (const [key, list] of mine) if (list.length > (entries.get(key)?.length ?? 0)) entries.set(key, list);
+    for (const s of page.skipped) skipped.add(JSON.stringify(s));
+  });
+  for (const e of [...entries.values()].flat()) rows.push({ gmoneypaste: "entry", order: e.order, date: e.date, amount: decimal(e.amount), paidwith: e.paidWith });
+  for (const s of skipped) {
+    const { order, reason } = JSON.parse(s) as PasteSkipped;
+    rows.push({ gmoneypaste: "skipped", order, reason });
+  }
+  const cell = (c: string) => (/[",\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
+  return [COLUMNS, ...rows.map((r) => COLUMNS.map((c) => r[c] ?? ""))].map((r) => r.map(cell).join(",")).join("\n") + "\n";
+}
