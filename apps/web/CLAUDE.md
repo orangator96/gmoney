@@ -67,7 +67,9 @@ Transactions add row, add form, filter popovers and picker still take their look
   sent as CSV rows: keep its columns in step with `PASTE_COLUMNS` in `packages/fileimport`. The copied page, names,
   addresses and card digits never leave the browser. The paste handler in `App.tsx` asks it before the bank-table path,
   and it also takes pastes while the order preview or the dialog of pages is open. Each preview keeps its pages and sends
-  them all as one upload. `test/paste-pages.test.ts` holds the made-up pages.
+  them all as one upload. `test/paste-pages.test.ts` holds the made-up pages. Traps the reader guards against: "Buy it
+  again" is a button on each item as well as a suggestions heading, a quantity is only worked out when no other price stands
+  among the items, and only real delivery headings split an order.
 - A toast's Undo takes an action id, or a function for what isn't an action (an order import).
 
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare

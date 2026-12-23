@@ -64,7 +64,10 @@ describe("the Orders page", () => {
   it("asks for the page itself when only its text was copied, and says when it can't read it", () => {
     expect(readAmazonPage("", "Order placed\nDecember 9, 2026\nOrder # 111-0000001-0000001")).toEqual({ problem: "plain" });
     const moved = `<div>Order placed</div><div>Order # 111-0000001-0000001</div>${a("/dp/B000000001", "Cat litter")}`;
-    expect(read(moved).skipped).toEqual([{ order: "111-0000001-0000001", reason: "Couldn't read the order's date" }]);
+    expect(readAmazonPage(moved, "")).toEqual({ problem: "unreadable" });
+    expect(read(moved + ordersHtml.replaceAll("0000001-0000001", "0000008-0000008")).skipped[0]).toEqual({ order: "111-0000001-0000001", reason: "Couldn't read the order's date" });
+    const renamed = "Transactions\nDecember the 12th\nVisa\nOrder #111-0000001-0000001\n-$1.00\nCharged";
+    expect(readAmazonPage("", renamed)).toEqual({ problem: "unreadable" });
   });
 
   it("leaves other pastes alone", () => {
@@ -110,5 +113,44 @@ describe("the list of payments", () => {
     const twice = read("", `${payments}\nDec 12, 2026·AMZN\nVisa••••0000\nOrder #111-0000001-0000001\n-$29.41\nCharged`);
     expect(parsed(once, twice, once).entries.filter((e) => e.amount === -2941)).toHaveLength(2);
     expect(parsed(once, once).entries).toHaveLength(2);
+  });
+});
+
+describe("buttons, suggestions and lines that look like headings", () => {
+  const again = (id: string) => a(`/dp/${id}`, "Buy it again");
+  const lines: [string, string][] = [["Item(s) Subtotal:", "$30.00"], ["Grand Total:", "$30.00"]];
+  const rows = bought("B000000001", "Cat litter", "$10.00") + again("B000000001") + `<div><span>Buy it again</span></div>` + bought("B000000002", "Sticky notes", "$20.00") + again("B000000002");
+
+  it("keeps every item of a page with a Buy it again button under each, above or below the summary", () => {
+    for (const html of [invoice("", lines) + rows, invoice(rows, lines)]) {
+      const page = read(html);
+      expect([page.pricesOff, page.orders[0].items.map((i) => [i.name, i.quantity, i.price])]).toEqual([false, [["Cat litter", 1, 1000], ["Sticky notes", 1, 2000]]]);
+    }
+  });
+
+  it("works out no quantity when another price stands among the items", () => {
+    const page = read(invoice(bought("B000000001", "Cat litter", "$10.00") + "<div>Sticky notes</div><div>$20.00</div>", lines));
+    expect([page.pricesOff, page.orders[0].items.map((i) => i.quantity)]).toEqual([true, [1]]);
+  });
+
+  it("leaves suggested products off the last order", () => {
+    for (const heading of ["Buy it again", "Recommended for you"]) {
+      const page = read(`${header("111-0000001-0000001", "December 9, 2026", "$5.00")}${delivery("Delivered", item("B000000001", "Cat litter"))}<h2>${heading}</h2>${item("B000000009", "Scoop")}`);
+      expect(page.orders[0].items.map((i) => i.name)).toEqual(["Cat litter"]);
+    }
+  });
+
+  it("keeps a cancelled delivery out, and a delivery whole", () => {
+    const html = [
+      header("111-0000001-0000001", "December 9, 2026", "$5.00"),
+      delivery("Delivered", item("B000000001", "Cat litter") + "<div>Return or replace items: through January 9</div>" + item("B000000002", "Replacement filter"), "Ab1"),
+      delivery("Cancelled", "<div>Refund issued</div>" + item("B000000003", "Replacement lid")),
+    ].join("");
+    expect(read(html).orders[0].items.map((i) => [i.name, i.shipment])).toEqual([["Cat litter", "Ab1"], ["Replacement filter", "Ab1"]]);
+  });
+
+  it("takes what paid from its own line", () => {
+    const text = "Transactions\nDec 12, 2026·AMZN\nVisa••••0000\nOrder #111-0000001-0000001\n-$1.00\nCharged\nNext Page\nGift Cards";
+    expect(read("", text).entries.map((e) => e.paidWith)).toEqual(["card"]);
   });
 });

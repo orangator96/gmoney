@@ -1244,6 +1244,20 @@ describe("a pasted Amazon page", () => {
     await vi.waitFor(() => expect(uploads().map((u) => u.includes("add=up"))).toEqual([false, true]));
   });
 
+  it("keeps a preview of dropped files when a page can't be added to it", async () => {
+    upload = { ...UPLOAD, fileNames: ["orders.csv"] };
+    await open();
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["x"], "orders.csv")] } });
+    await preview();
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.startsWith("/api/retail/import?") ? (asked.push(url), Promise.resolve(new Response(JSON.stringify({ error: "That upload has expired. Drop the files in again.", code: "not_found" }), { status: 404 }))) : fetched(url, init));
+    paste(ordersPage("111-0000001-0000001"));
+    expect(await screen.findByText("That upload has expired. Drop the files in again.")).toBeTruthy();
+    expect(uploads()).toHaveLength(2);
+    await preview();
+  });
+
   it("applies one order's prices at once, with a way back", async () => {
     upload = { ...UPLOAD, added: 0, updated: 1, priced: 2 };
     await open();

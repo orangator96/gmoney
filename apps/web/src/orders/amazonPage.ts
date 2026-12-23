@@ -71,6 +71,8 @@ interface Link {
 interface Flat {
   text: string;
   links: Link[];
+  /** Where the page's headings start */
+  headings: number[];
 }
 
 const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIELDSET|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|SECTION|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/;
@@ -78,6 +80,7 @@ const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIELDSET|FOOTE
 function flatten(html: string): Flat {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const links: Link[] = [];
+  const headings: number[] = [];
   let text = "";
   const line = () => {
     if (text && !text.endsWith("\n")) text = `${text.trimEnd()}\n`;
@@ -95,6 +98,7 @@ function flatten(html: string): Flat {
     const block = BLOCK.test(el.tagName);
     if (block) line();
     const start = text.length;
+    if (/^H[1-6]$/.test(el.tagName)) headings.push(start);
     el.childNodes.forEach(walk);
     const href = el.tagName === "A" ? el.getAttribute("href") : null;
     if (href) links.push({ start, end: text.length, href, text: text.slice(start).replace(/\s+/g, " ").trim() });
@@ -104,7 +108,7 @@ function flatten(html: string): Flat {
     }
   };
   if (doc.body) walk(doc.body);
-  return { text: text.replace(/\u00a0/g, " "), links };
+  return { text: text.replace(/\u00a0/g, " "), links, headings };
 }
 
 const product = (href: string) => /\/(?:dp|gp\/product)\/([A-Z0-9]{10})\b/i.exec(href)?.[1].toUpperCase() ?? null;
@@ -116,16 +120,33 @@ const firstDate = (text: string, after: RegExp) => {
   return m ? day(m[m.length - 3], m[m.length - 2], m[m.length - 1]) : null;
 };
 
+/** Headings under which a page goes on to things that weren't bought. */
+const SUGGESTIONS = /^(customers (who )?(also )?(bought|viewed)|recommended|related to|frequently bought|inspired by|buy it again|you might also like)/gim;
+
+const inside = (links: Link[], at: number) => links.some((l) => at >= l.start && at < l.end);
+
+/** Where the suggestions begin, at or after `from`. "Buy it again" is also a button on each item, so only as a heading. */
+function suggestionsAt({ text, links, headings }: Flat, from: number): number {
+  for (const m of text.matchAll(SUGGESTIONS)) {
+    if (m.index < from || inside(links, m.index)) continue;
+    if (/^buy it again/i.test(m[0]) && !headings.some((h) => Math.abs(h - m.index) <= 1)) continue;
+    return m.index;
+  }
+  return text.length;
+}
+
 // ---- the Orders page ----
 
-const STATUS = /^(delivered|arriving|now arriving|out for delivery|shipped|not yet shipped|preparing|on the way|cancelled|canceled|return|refund|replacement|your package|package was|undeliverable|running late)\b.*$/gim;
+/** A delivery's heading. "Return or replace items" and "Refund issued" are lines inside a delivery, not headings. */
+const STATUS = /^(delivered|arriving|now arriving|out for delivery|shipped|not yet shipped|preparing|on the way|cancelled|canceled|returned|return (complete|received|started|requested)|replacement (ordered|shipped|delivered|arriving)|your package|package was|undeliverable|running late)\b.*$/gim;
 
-function ordersPage({ text, links }: Flat): PasteResult {
+function ordersPage(page: Flat): PasteResult {
+  const { text, links } = page;
   const starts = [...text.matchAll(/order placed/gi)].map((m) => m.index);
   const orders: PasteOrder[] = [];
   const skipped: PasteSkipped[] = [];
   starts.forEach((start, n) => {
-    const end = starts[n + 1] ?? text.length;
+    const end = Math.min(starts[n + 1] ?? text.length, suggestionsAt(page, start));
     const block = text.slice(start, end);
     const mine = links.filter((l) => l.start >= start && l.start < end);
     const order =
@@ -138,18 +159,20 @@ function ordersPage({ text, links }: Flat): PasteResult {
     if (!date) return void skipped.push({ order, reason: "Couldn't read the order's date" });
 
     // The deliveries: each starts at its heading, and what is above the first belongs to none.
-    const heads = [...block.matchAll(STATUS)];
+    const heads = [...block.matchAll(STATUS)].filter((h) => !links.some((l) => product(l.href) && start + h.index >= l.start && start + h.index < l.end));
     const parts = heads.length ? heads.map((h, i) => ({ from: start + h.index, to: start + (heads[i + 1]?.index ?? block.length), cancelled: /^cancell?ed/i.test(h[0]) })) : [{ from: start, to: end, cancelled: false }];
+    // A delivery with a heading this doesn't know can come first: its items aren't lost.
+    if (!parts[0].cancelled) parts[0].from = start;
     const cancelled = totalText === undefined && parts.every((p) => p.cancelled);
     if (totalText === undefined && !cancelled) return void skipped.push({ order, reason: "Couldn't read the order's total" });
     const items: PasteItem[] = [];
     for (const part of parts) {
       if (part.cancelled && !cancelled) continue;
-      const inside = mine.filter((l) => l.start >= part.from && l.start < part.to);
-      const shipment = inside.map((l) => /[?&]shipmentId=([\w-]+)/i.exec(l.href)?.[1]).find(Boolean) ?? "";
+      const within = mine.filter((l) => l.start >= part.from && l.start < part.to);
+      const shipment = within.map((l) => /[?&]shipmentId=([\w-]+)/i.exec(l.href)?.[1]).find(Boolean) ?? "";
       // One product is linked from its picture and its name: the longest text is the name.
       const names = new Map<string, string>();
-      for (const l of inside) {
+      for (const l of within) {
         const id = product(l.href);
         if (id && !NOT_ITEM.test(l.text) && l.text.length > (names.get(id)?.length ?? 0)) names.set(id, l.text);
       }
@@ -164,11 +187,9 @@ function ordersPage({ text, links }: Flat): PasteResult {
 
 // ---- one order's own page: "Order Details" or the invoice ----
 
-/** Where the page goes on to things that weren't bought. */
-const SUGGESTIONS = /^(customers (who )?(also )?(bought|viewed)|recommended|related to|frequently bought|inspired by|buy it again|you might also like)/im;
-
-function orderPage({ text: full, links }: Flat): PasteResult {
-  const cut = SUGGESTIONS.exec(full)?.index ?? full.length;
+function orderPage(page: Flat): PasteResult {
+  const { text: full, links } = page;
+  const cut = suggestionsAt(page, 0);
   const text = full.slice(0, cut);
   const order = /Order ?#\s*:?\s*((?:\d{3}|D\d\d)-\d{7}-\d{7})/i.exec(text)?.[1] ?? ORDER.exec(text)?.[1];
   const date = firstDate(text, /order(?:ed)? (?:placed|on)/);
@@ -204,8 +225,12 @@ function orderPage({ text: full, links }: Flat): PasteResult {
 
   const quantities = items.map(() => 1);
   let sum = items.reduce((s, i) => s + (i.price ?? Number.NaN), 0);
-  // With one item, a subtotal that is a whole multiple of its price says how many were bought.
-  if (items.length === 1 && subtotal !== undefined && items[0].price && sum !== subtotal && subtotal % items[0].price === 0) {
+  // With one item, a subtotal that is a whole multiple of its price says how many were bought. Not when another price
+  // stands among the items: that may be an item this couldn't see.
+  const first = products[0]?.start ?? 0;
+  const among = first < from ? text.slice(first, from) : text.slice(first);
+  const alone = (among.match(new RegExp(MONEY, "g"))?.length ?? 0) === 1;
+  if (alone && items.length === 1 && subtotal !== undefined && items[0].price && sum !== subtotal && subtotal % items[0].price === 0) {
     quantities[0] = subtotal / items[0].price;
     sum = subtotal;
   }
@@ -264,9 +289,13 @@ function transactionsPage(plain: string): PasteResult {
     if (!/^(charged|refunded)$/i.test(status)) return void skipped.push({ order, reason: "A payment that hasn't gone through yet" });
     const [, month, d, year] = dated.exec(rows[0])!;
     const value = Math.abs(cents(amount));
-    entries.push({ order, date: day(month, d, year), amount: /^refunded$/i.test(status) ? value : -value, paidWith: rows.some((l) => /gift card/i.test(l)) ? "giftcard" : "card" });
+    // Only the line that says what paid: the merchant, and whatever follows the status, can name gift cards too.
+    const giftCard = rows.slice(1, at).some((l) => /gift card/i.test(l));
+    entries.push({ order, date: day(month, d, year), amount: /^refunded$/i.test(status) ? value : -value, paidWith: giftCard ? "giftcard" : "card" });
   });
-  return found ? { kind: "transactions", orders: [], entries, skipped, pricesOff: false } : null;
+  if (found) return { kind: "transactions", orders: [], entries, skipped, pricesOff: false };
+  // An order number on a line of its own is Amazon's list, not a bank's table: its layout changed.
+  return lines.some((l) => new RegExp(`^Order ?#\\s*${ORDER.source}$`, "i").test(l)) ? { problem: "unreadable" } : null;
 }
 
 /** What was on the clipboard, if it is one of Amazon's pages. */
@@ -280,11 +309,14 @@ export function readAmazonPage(html: string, plain: string): PasteResult {
     // Plain text has lost every link, so neither the products nor the shipments can be told.
     if (!flat || !hasLinks) return { problem: "plain" };
     const page = own ? orderPage(flat) : ordersPage(flat);
-    return page && "kind" in page && !page.orders.length && !page.skipped.length ? { problem: "unreadable" } : page;
+    const nothing = page && "kind" in page && !page.orders.length && !page.skipped.some((s) => s.reason === "wholefoods");
+    return nothing ? { problem: "unreadable" } : page;
   }
   // The list of payments needs no links.
   return /Order ?#/i.test(all) && /^(Charged|Refunded|Pending)$/im.test(all) ? transactionsPage(plain || flat!.text) : null;
 }
+
+export const PASTED_ORDERS_NAME = "Pasted from Amazon.csv";
 
 const COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
 const decimal = (value: number | null) => (value === null ? "" : (value / 100).toFixed(2));

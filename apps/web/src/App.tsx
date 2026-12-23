@@ -31,7 +31,7 @@ import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
-import { pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
+import { PASTED_ORDERS_NAME, pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
@@ -488,9 +488,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
       }
       const open = ordersRef.current;
       const pages = [...(open ? pasted.current : []), result];
-      const file = () => new File([pasteCsv(pages)], "Pasted from Amazon.csv", { type: "text/csv" });
-      // An upload kept too long is gone; the pages are all still here.
-      const preview = await api.uploadOrders(file(), open?.token).catch((e) => (open ? api.uploadOrders(file()) : Promise.reject(e)));
+      const file = () => new File([pasteCsv(pages)], PASTED_ORDERS_NAME, { type: "text/csv" });
+      // An upload kept too long is gone. If it only held pastes, the pages are all still here and it is made again; a
+      // preview with the export's files in it is left as it is.
+      const pastesOnly = open?.fileNames.every((n) => n === PASTED_ORDERS_NAME);
+      const preview = await api.uploadOrders(file(), open?.token).catch((e) => (pastesOnly && e instanceof ApiError && e.body?.code === "not_found" ? api.uploadOrders(file()) : Promise.reject(e)));
       if (!preview) throw new Error("Couldn't read this page. Amazon may have changed it.");
       setChoosingOrders(false);
       const off = pages.some((p) => p.pricesOff);
