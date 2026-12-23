@@ -1,0 +1,70 @@
+# Reconcile
+
+Board: [docs/mockups/Reconcile.dc.html](../../mockups/Reconcile.dc.html). Design: `docs/DESIGN.md` ("Reconciling").
+
+## Balance history (first pull request)
+
+"When it went off" needs the balance the bank reported on each day; only the latest is kept today.
+
+New table `bank_balances`: `id`, `account_id`, `date` (the balance's own date), `balance` (cents, ledger sign),
+`observed_at`, `batch_id`. Unique on (`account_id`, `date`, `balance`): a sync that repeats a balance adds nothing.
+
+- The importer records one wherever it sets `accounts.bank_balance` (sync and file import), so a balance a file's
+  settings make it skip is not recorded either.
+- It is the bank's record: never edited, not part of undo. A row whose batch was undone is ignored; a later report of
+  the same balance takes over its `batch_id`.
+- The migration seeds one row per account from `accounts.bank_balance` when it has a date. There is no other history.
+- Deleting an account deletes its rows with `deleteRow`, so undoing the deletion brings them back.
+- Export includes them; the debug bundle scrubs `balance` as an amount and `date` as a date.
+
+## What agrees
+
+For an account with a bank balance B dated D (not investments):
+
+- **cleared total**: rows that are posted and not uncleared, dated on or before D. If it equals B, or the total of all
+  such rows of any date does, the account **agrees**.
+- Otherwise it is **off**, by (posted total − B), the figure the sidebar's "≠ bank" already uses. If the posted total
+  equals B and only the cleared total doesn't, the answer is "these rows entered by hand are in the bank's total":
+  mark them cleared, then reconcile.
+- Rows still uncleared when it agrees are listed as waiting for the bank and left alone.
+
+## Reconciling
+
+The existing `reconcile` command (cleared, posted rows through a date become `reconciled`) gains a `balance` field: it
+is refused when the cleared total through that date is no longer that number, so nothing changes under the user's feet.
+
+A reconciled row keeps today's locks: amount, date and cleared can't change, it can't be deleted, and a bank change to
+amount or date waits as a question. Payee, category, splits and memo stay editable.
+
+Undo is the ordinary one (one action, Ctrl+Z or the toast). It puts the rows back to cleared. Undoing a file import
+must treat a reconciled row as one a person kept.
+
+## When it went off
+
+A pure read in core (`reconcile.ts`). A stored balance b dated d **agrees** when gmoney's posted total matches it
+through d or through d−1, leaving out rows that first appeared after `observed_at` (a bank's balance is often struck
+before the day's last rows post). The panel shows the last agreeing date and the first date of the unbroken run of
+disagreeing ones; the suspects are the rows dated between them. With no agreeing balance it says the history starts too
+late, and every unreconciled row is a suspect.
+
+## Likely causes
+
+With x = posted total − B, checked in this order, suspects first. Nothing is changed by looking.
+
+1. A row of exactly x that has a look-alike (same amount within 3 days): **here twice**. Action: show the two.
+2. A row entered by hand, still uncleared, near a bank row whose amount differs from it by x: **typed differently**
+   (noted as swapped digits when x divides by 9). Action: use the bank's amount, which merges the hand row into the
+   bank row, keeping the user's payee, category and memo.
+3. Pending rows adding up to −x: **the bank is counting pending charges**. Nothing to do.
+4. A bank change waiting on a reconciled row, or a hidden or merged row of amount −x: **changed or removed**.
+5. A row of x/2: **sign the wrong way round**. A row of x alone: **exactly the size**.
+6. Otherwise: a transaction of exactly x looks to be missing.
+
+The panel lists what was checked and found nothing.
+
+## Later, not in these pull requests
+
+- Line-by-line comparison with a statement file (the board's "Add a statement file").
+- The adjustment. The board promises a list under Reports and an offer to swap it for the real fix later; neither
+  exists. Waiting on a decision.
+- Accounts with no bank balance (kept by hand): no Reconcile yet; the board doesn't cover typing a balance.
