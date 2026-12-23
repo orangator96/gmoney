@@ -73,6 +73,7 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   ignore is asked once per source (`packages/core/CLAUDE.md`).
 - **Every column of every table needs a rule in `RULES`** (`bundle.ts`). One without a rule stops the bundle, so a migration that adds a column
   adds its rule. Category names are `text`, since users write them. New event data keys need covering too.
+- `ai_asked` (which rows a model was asked about) keeps its ids; it holds no text.
 - The bundle never records its scale factor or date shift, and never contains credentials or `users.db`.
 - Bundles are made with `gmoney debug-bundle`, in Settings → Troubleshooting, or with `POST /api/debug-bundle`, then
   `GET /api/debug-bundle/:id` (whole) or `/part/:n` (base64 JSON pieces a browser script can fetch).

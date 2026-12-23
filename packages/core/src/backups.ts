@@ -1,6 +1,7 @@
 // Backups of the whole data folder, and restoring one household from one (docs/specs/2026-12-22-backups-and-downloads).
 // A backup is a gzipped tar laid out like the data folder, so recovering by hand is unpacking it. Its manifest holds
 // ids, files and sizes, never a name or a person.
+import { FOLLOWS_ASK } from "./ai.ts";
 import { createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, chmodSync, openSync, fsyncSync, closeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -554,11 +555,22 @@ function sanitize(db: Db, current: string) {
   }
   db.exec("BEGIN");
   try {
-    for (const f of q.all(db, "SELECT * FROM ai_features")) {
+    const restored = q.all(db, "SELECT * FROM ai_features");
+    // A follower has no provider of its own: what it would share with is Ask Glen's, in the backup and today.
+    const asked = restored.find((f) => f.feature === "ask")?.provider_id;
+    const ask = features.get("ask");
+    for (const f of restored) {
       const now = features.get(f.feature as string);
-      const same = !!now?.enabled && !!f.enabled && ["provider_id", "consent_provider_id", "consent_provider_epoch", "consent_manifest_version"].every((k) => now[k] === f[k]);
-      if (same) q.run(db, "UPDATE ai_features SET model = ?, options = ? WHERE feature = ?", now!.model, now!.options, f.feature);
-      else q.run(db, "UPDATE ai_features SET enabled = 0, consent_provider_id = NULL, consent_provider_epoch = NULL, consent_manifest_version = NULL, consented_at = NULL WHERE feature = ?", f.feature);
+      const follows = f.feature === FOLLOWS_ASK && !f.provider_id && !f.model;
+      const same =
+        !!now?.enabled && !!f.enabled &&
+        ["provider_id", "consent_provider_id", "consent_provider_epoch", "consent_manifest_version"].every((k) => now[k] === f[k]) &&
+        (!follows || (!now.model && !!asked && ask?.provider_id === asked));
+      if (same) {
+        q.run(db, "UPDATE ai_features SET model = ?, options = ? WHERE feature = ?", now!.model, now!.options, f.feature);
+        // A follower uses today's model, even with Ask Glen off and so otherwise left as the backup had it.
+        if (follows) q.run(db, "UPDATE ai_features SET model = ? WHERE feature = 'ask'", ask!.model);
+      } else q.run(db, "UPDATE ai_features SET enabled = 0, consent_provider_id = NULL, consent_provider_epoch = NULL, consent_manifest_version = NULL, consented_at = NULL WHERE feature = ?", f.feature);
     }
     // Today's switches and retention, so nothing turned off comes back on.
     if (settings) applySettings(db, settings);

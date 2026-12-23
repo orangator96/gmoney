@@ -54,13 +54,8 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (!item || (item.kind !== "category" && item.kind !== "split") || typeof item.transactionId !== "string") return skip("invalid", "That suggestion isn't a category, a split or a rule.");
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", item.transactionId);
   if (!t) return skip("not_found", "There's no transaction with that id.");
-  if (t.approved) return skip("already_approved", "The user already approved this transaction.");
-  if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
-  if (t.is_starting_balance) return skip("starting_balance", "A starting balance isn't categorized by suggestion.");
-  if (t.transfer_peer_id || t.transfer_like || isWaiting(t.transfer_state) || t.transfer_state === "suggested") {
-    return skip("transfer", "This looks like a transfer between accounts; only the user's rules categorize those.");
-  }
-  if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is already split.");
+  const never = closedToSuggestions(db, t);
+  if (never) return never;
 
   // The payload, checked and normalized, and the key that makes an identical repeat a no-op.
   let categoryId: string | null = null;
@@ -97,7 +92,7 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (item.kind === "category" && open.some((p) => p.kind === "split")) return skip("already_proposed", "A split is already suggested for this transaction.");
   const hasModelGuess = item.kind === "category" && t.category_source === "model" && sameKind.length > 0;
   if (t.category_id && !hasModelGuess) return skip("has_category", "This transaction already has a category.");
-  if (q.get(db, "SELECT 1 FROM proposals WHERE kind = ? AND transaction_id = ? AND status = 'dismissed' AND origin_kind != 'order' LIMIT 1", item.kind, t.id)) {
+  if (dismissedBefore(db, t.id, item.kind)) {
     return skip("dismissed_before", "The user dismissed this kind of suggestion for this transaction.");
   }
   if (sameKind.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested this for the transaction.");
@@ -133,16 +128,53 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   return { status: "created", id };
 }
 
+/** What the row is rules a suggestion out: approved, tracking only, a starting balance, a transfer or a split. */
+function closedToSuggestions(db: Db, t: Row): ProposalResult | null {
+  if (t.approved) return skip("already_approved", "The user already approved this transaction.");
+  if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
+  if (t.is_starting_balance) return skip("starting_balance", "A starting balance isn't categorized by suggestion.");
+  if (t.transfer_peer_id || t.transfer_like || isWaiting(t.transfer_state) || t.transfer_state === "suggested") {
+    return skip("transfer", "This looks like a transfer between accounts; only the user's rules categorize those.");
+  }
+  if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is already split.");
+  return null;
+}
+
+const dismissedBefore = (db: Db, txId: string, kind: string) =>
+  !!q.get(db, "SELECT 1 FROM proposals WHERE kind = ? AND transaction_id = ? AND status = 'dismissed' AND origin_kind != 'order' LIMIT 1", kind, txId);
+
+/**
+ * Whether a category suggestion for this row, which has no category, would be taken: the same checks `proposeOne` makes,
+ * and no open category or split suggestion on it already.
+ */
+export function takesCategorySuggestion(ledger: Ledger, t: Row): boolean {
+  const db = ledger.db;
+  return (
+    !t.category_id &&
+    !closedToSuggestions(db, t) &&
+    !onPurposeUncategorized(ledger, t.id) &&
+    !q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND status = 'open' AND kind IN ('category', 'split') LIMIT 1", t.id) &&
+    !dismissedBefore(db, t.id, "category")
+  );
+}
+
+/** How many more suggestions a feature of gmoney's own may leave open. */
+export function featureSuggestionRoom(db: Db, name: string): number {
+  const open = (q.get(db, "SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind = 'feature' AND origin_name = ?", name) as Row).n as number;
+  return Math.max(0, PROPOSAL_LIMITS.openPerFeature - open);
+}
+
 const LIMIT_MESSAGE = "Too many suggestions are waiting or were made today; the user needs to review some first.";
 
 /** The per-origin, per-household and per-day caps; `mine` is a replacement of this origin's own open proposal, which adds none. */
 function overLimit(ledger: Ledger, origin: CleanOrigin, mine: boolean): boolean {
   const db = ledger.db;
   const count = (sql: string, ...a: unknown[]) => (q.get(db, sql, ...a) as Row).n as number;
+  if (origin.kind === "feature") return !mine && featureSuggestionRoom(db, origin.name) === 0;
   const today = ledger.now().slice(0, 10);
   return (
     (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind = ? AND origin_name = ?", origin.kind, origin.name) >= PROPOSAL_LIMITS.openPerOrigin) ||
-    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind != 'order'") >= PROPOSAL_LIMITS.openPerHousehold) ||
+    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind NOT IN ('order', 'feature')") >= PROPOSAL_LIMITS.openPerHousehold) ||
     count("SELECT COUNT(*) AS n FROM proposals WHERE origin_kind = ? AND origin_name = ? AND created_at >= ?", origin.kind, origin.name, today) >= PROPOSAL_LIMITS.perOriginPerDay
   );
 }
@@ -448,7 +480,7 @@ export interface ProposalView {
 export function listProposals(ledger: Ledger, opts: { status?: string; limit?: number } = {}): ProposalView[] {
   const db = ledger.db;
   const status = opts.status ?? "open";
-  const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 200), 1000));
+  const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 200), PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature));
   const rows = status === "all" ? q.all(db, "SELECT * FROM proposals ORDER BY created_at DESC, rowid DESC LIMIT ?", limit) : q.all(db, "SELECT * FROM proposals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", status, limit);
   const paths = categoryPaths(db);
   return rows.map((p) => ({

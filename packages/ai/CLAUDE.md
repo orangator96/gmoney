@@ -7,6 +7,10 @@ limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Te
 
 ## Interface (`src/index.ts`)
 
+- **Category guesses** (`categorize.ts`): `guessQuestions` (rows alike are one question), `guessRequest` (categories and
+  examples by short number, never an id) and `readGuesses` (anything but a listed number is no guess).
+  `featureModel` (`following.ts`) is the one lookup of the provider and model a feature uses. `RateLimits` waits out a rate
+  limit, for tests and jobs alike. `AiRunner.ready` says whether a call would go out, without making or logging one.
 - **In:** `AiRunner.call(feature, request)`, with the data classes the request carries.
 - **Out:** the model's answer, tokens used, where it ran and a log id. **Errors:** `AiError` with a code.
 - **Changes:** one call log entry, and provider usage once a call is sent.
@@ -15,6 +19,8 @@ limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Te
 
 - **Every model call goes through `AiRunner`.** It refuses when the feature is off, a cloud provider lacks consent, a limit is reached or
   undeclared data is included, and it scrubs text before it leaves.
+- A feature row with no provider and no model follows Ask Glen (only `categorize` may). Following isn't consent: permission
+  is per feature and provider, so moving Ask Glen to a cloud service pauses its followers until they're allowed.
 - AI is optional and off by default, and only ever suggests. Sums come from tools, never from the model.
 - Whether a provider is on the network or in the cloud is decided from its address on every save and call.
 - Loading Settings → AI never waits long on the network: `detectOllama` asks every candidate at once, and the `/api/ai`
