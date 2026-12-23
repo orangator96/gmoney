@@ -778,6 +778,8 @@ Key design points (see the design doc for the full reasoning):
 - **Details panel.** Press **D** (or use the small details button at the end of a row) to see a transaction's details:
   your version, editable in place (payee, category, memo), next to exactly what each source downloaded, and a history
   built only from the recorded events (`GET /api/transactions/:id/detail`). A click on a row only moves the cursor.
+  **Compare guesses** there shows what each way of guessing picks for the row and which one was used, without changing it
+  (`GET /api/transactions/:id/guesses`).
 - **Clients stay in sync** with `GET /api/changes?since=<seq>` plus server-sent events on `/api/stream`.
   Durable subscribers inside the server, such as transfer-pattern learning, catch up from their own position in the log.
 - **Undo and redo.** Every event of one user action shares an `action_id`; `undoAction` reverses it (and redo reverses the

@@ -113,6 +113,17 @@ export interface CategoryScheme {
   tree: SchemeNode[];
 }
 
+export type GuessWay = "rule" | "inflow" | "history" | "imported" | "similar" | "model" | "order";
+export interface WayResult {
+  way: GuessWay;
+  categoryId: string | null;
+  used: boolean;
+  confidence?: number;
+  similarCount?: number;
+  why?: "no_match" | "no_history" | "off" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
+  detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
+}
+
 /** "Food › Dining out › Coffee" */
 export const categoryLabel = (c: Category) => c.path.join(" › ");
 
@@ -764,6 +775,8 @@ export const api = {
   accountDetail: (id: string) => call<AccountDetail>(`/accounts/${encodeURIComponent(id)}/detail`),
   /** The row, what each source downloaded for it, and its history. 404 when the row doesn't exist. */
   transactionDetail: (id: string) => call<TransactionDetail>(`/transactions/${encodeURIComponent(id)}/detail`),
+  /** What each way of guessing would pick for one row (the details panel's "Compare guesses"). */
+  transactionGuesses: (id: string) => call<{ guesses: WayResult[] }>(`/transactions/${encodeURIComponent(id)}/guesses`),
   /** The options of one column's filter with counts, within everything else in the query. */
   facets: (column: FacetColumn, query: TxQuery) => {
     const qs = txQueryParams(query);
