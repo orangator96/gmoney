@@ -221,8 +221,15 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
   mark). With any part unknown it is a solid box with no mark, like any empty one; that category reads "Uncategorized",
   and in a split it comes first ("Uncategorized · Household · Pets"), so
   cutting the label short never hides it.
-- Approving accepts, the split editor opens pre-filled, and dismissing works as for any proposal. There are no retail
-  accept or dismiss commands. While a part has no category, approving opens the editor instead.
+- Approving accepts, the split editor opens pre-filled, and dismissing works as for any proposal. There is no retail
+  accept command. While a part has no category, approving opens the editor instead.
+- **"Not this order"** is a quiet text link at the bottom of the details panel's Order section, with no confirmation
+  (Undo covers it), hidden from view-only people. It exists because nothing else dismisses a category or split
+  suggestion in the app, and one item with no category has no proposal at all. Its command,
+  `dismissOrderMatch { chargeId, version }`, is one undoable action: it dismisses any open order suggestion, unlinks
+  the charge and remembers the order and transaction pair so they're never paired again; the order is open again, and
+  the matcher runs, so another order may be suggested. It works after approval too: the link and what that approval
+  taught go, and the user's category, split and memos stay. Dismissing an order proposal uses the same code.
 - The split editor (`AmazonSplit`) shows each part's item names beside its category and keeps them as that part's memo
   when it saves (today it saves no memos). Its button to add a part reads "+ Add", for every split.
 - Accepting, dismissing and learning happen inside the user's own action, not in a subscriber, so one undo takes all of
@@ -240,8 +247,14 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
 - Events: `retail.imported`, `retail.matched`, `retail.accepted`, `retail.dismissed`, mapped in `history.ts`
   ("Matched to Amazon order 112-…", "Split from Amazon order") and read through `eventStands`, so undone ones drop out.
   Their data keys get scrub rules.
-- API: `POST /api/retail/import` (through the existing file-import staging), `GET /api/retail/orders?status=`, and the
-  transaction detail response gains `order`.
+- API: `POST /api/retail/import?name=&tz=&add=` takes one file as the body and previews everything under that upload
+  (`add` is the token, so the extension's two files make one import; a file that isn't an order file answers
+  `not_orders`, and the screen reads it as a bank file), then `POST /api/retail/import/:token/commit`.
+  `GET /api/retail/orders?status=open|matched|ignored|cancelled`. The transaction detail response gains `order`, and
+  every transaction row `store_order` (the item names, and whether the match is still a suggestion).
+- An upload is at most 100 MB (the zip holds folders gmoney never reads). It is parsed when it arrives and only what
+  was read is kept. Each order CSV is held to 30 MB, each cell to 20,000 characters, and one order to 1,000 rows and
+  100 refunds.
 - Import preview (`AmazonImport`): the date range; counts of new, updated, already here and cancelled orders; the
   newest orders; and, when a gift card paid part of any, the gift card account offer with "Add a gift card account"
   chosen (once that account is built). Afterwards: "Imported 90 orders · 61 charges to review" with Undo, or "Nothing

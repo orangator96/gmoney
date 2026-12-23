@@ -330,6 +330,27 @@
       "w": 1440,
       "x": 53126,
       "y": 0
+    },
+    "SettingsBanks.dc.html": {
+      "x": 56000,
+      "y": 0,
+      "w": 1440,
+      "h": 1180,
+      "title": "Settings: Banks and files"
+    },
+    "SettingsSections.dc.html": {
+      "x": 57520,
+      "y": 0,
+      "w": 1440,
+      "h": 1720,
+      "title": "Settings: the other sections"
+    },
+    "SettingsPhone.dc.html": {
+      "x": 59040,
+      "y": 0,
+      "w": 1330,
+      "h": 1200,
+      "title": "Settings on a phone"
     }
   },
   "createdOnFiles": {
@@ -429,7 +450,10 @@
     "BackupsStates.dc.html",
     "AmazonOrders.dc.html",
     "AmazonOrdersMore.dc.html",
-    "AmazonOrdersCompact.dc.html"
+    "AmazonOrdersCompact.dc.html",
+    "SettingsBanks.dc.html",
+    "SettingsSections.dc.html",
+    "SettingsPhone.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

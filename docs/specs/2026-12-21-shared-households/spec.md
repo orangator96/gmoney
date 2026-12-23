@@ -131,9 +131,9 @@ Decided in this spec:
   lists each user's households and roles, and still does: someone with a shell can see those names anyway. The CLI
   gets nothing new in this slice. "Encryption at rest" (BACKLOG) is what could change this later, with a key per household;
   it isn't designed here. Copy in the app (exact):
-  - Creating a household, and under the member list of a household with one member: "Only people you add can see this
-    household in gmoney. Whoever runs this server can still read its files outside the app."
-  - Settings → People: "You can add and remove people. You can't see or open their households in gmoney."
+  - Creating a household, and under the member list of a household with one member: "You choose who joins this
+    household. Whoever runs this server can still read its files and backups." (changed with backups)
+  - Settings → People: "You can add and remove people. Their own households aren't shown to you, but backups include them."
 - **Adding a household of your own later**: Settings → Households has "Start a new household" (today's "Start empty", renamed) for
   everyone, whatever their role in the open household. It asks for a name and makes them its only owner.
 - **A user with no household** (the third person on day one): `GET /households` answers `{ current: null, households: [] }`,

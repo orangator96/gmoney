@@ -52,7 +52,7 @@ export function PeopleSettings({ notify }: { notify: Notify }) {
       <div className="people-head">
         <div className="grow">
           <h2>People</h2>
-          <p className="hint">You can add and remove people. You can't see or open their households in gmoney.</p>
+          <p className="hint">You can add and remove people. Their own households aren't shown to you, but backups include them.</p>
         </div>
         <button className="primary" onClick={() => setInviting(true)}>
           Invite someone

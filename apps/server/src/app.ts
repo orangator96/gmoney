@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
-import { BundleError, FileImports, ImportError, makeDebugBundle, type Choices, type DebugBundle } from "@gmoney/fileimport";
+import { BundleError, FileImports, ImportError, MAX_RETAIL_BYTES, RetailImports, makeDebugBundle, type Choices, type DebugBundle } from "@gmoney/fileimport";
 import { bodyLimit } from "hono/body-limit";
 import { AiError } from "@gmoney/ai";
 import { AI_ONLY_COMMANDS, createAiRoutes, type AiRouteOptions } from "./ai.ts";
@@ -19,6 +19,18 @@ export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/];
 const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
 
+const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
+
+/** The zone the client named, if it is one; the server's own otherwise. */
+function timeZoneOr(name: string | undefined): string {
+  try {
+    if (name) return new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone;
+  } catch {
+    // not a zone
+  }
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 /**
  * The HTTP API over the ledger core. Apps read through GET routes and change data only
  * by POSTing commands. Clients stay current with /api/changes?since=<seq> plus the
@@ -28,6 +40,9 @@ const SESSION_ONLY = { error: "Deleting an account needs you signed in to the ap
 export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: FetchLike; lookup?: (host: string) => Promise<string[]>; onRaw?: (raw: unknown) => void; refreshWaiting?: boolean; reguessDelayMs?: number; ai?: Pick<AiRouteOptions, "providers" | "householdId" | "householdName" | "serverOwnerId">; /** A person's name as `viewer` should read it, null for themselves. No id: the server's owner. */ people?: (userId: string | undefined, viewer: string) => string | null; /** Records a signed-in person's look at Today and gives the visit before it (Users.recordVisit). */ visit?: (userId: string) => { previous: string | null } } = {}) {
   const api = new Hono();
   const syncing = new Set<string>();
+  let connecting = 0;
+  /** How to close each live stream; `restored` tells its tab first that the household was put back to an earlier state. */
+  const streams = new Set<(restored: boolean) => Promise<void>>();
   // The household app puts the caller's role on the env (never a header). Without it (a bare ledger API) there are no
   // roles. Registered before every route, so a new one is covered without anyone remembering to.
   api.use("*", async (c, next) => {
@@ -41,6 +56,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     await next();
   });
   const files = new FileImports(ledger);
+  const orderFiles = new RetailImports(ledger);
   // Once per start: rows still waiting for review pick up anything this version guesses or names better. Skipped
   // for a debug bundle, whose rows should stay as they were when it was made; a failure here never blocks the app.
   if (opts.refreshWaiting !== false) {
@@ -283,9 +299,18 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       const off = ledger.onCommit((seq) => {
         if (open) stream.writeSSE({ event: "seq", data: String(seq) }).catch(() => {});
       });
+      const end = async (restored: boolean) => {
+        open = false;
+        off();
+        streams.delete(end);
+        if (restored) await stream.writeSSE({ event: "restored", data: "" }).catch(() => {});
+        await stream.close();
+      };
+      streams.add(end);
       stream.onAbort(() => {
         open = false;
         off();
+        streams.delete(end);
       });
       await stream.writeSSE({ event: "seq", data: String(ledger.latestSeq()) });
       while (open) {
@@ -297,6 +322,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       }
       open = false;
       off();
+      streams.delete(end);
     }),
   );
 
@@ -305,9 +331,14 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.post("/sources/simplefin", async (c) => {
     const { setupToken, name } = (await c.req.json()) as { setupToken: string; name?: string };
     if (!setupToken) return c.json({ error: "Paste the setup token from SimpleFIN Bridge" }, 400);
-    const id = await connectSimplefin(ledger, secrets, setupToken, { name, fetch: opts.fetch });
-    const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
-    return c.json({ id, firstSync: first });
+    connecting++;
+    try {
+      const id = await connectSimplefin(ledger, secrets, setupToken, { name, fetch: opts.fetch });
+      const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
+      return c.json({ id, firstSync: first });
+    } finally {
+      connecting--;
+    }
   });
 
   api.post("/sources/:id/sync", async (c) => {
@@ -345,6 +376,21 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.get("/import/categories", (c) => c.json(ledger.listImportCategories()));
   api.get("/import/reminders", (c) => c.json(files.reminders()));
 
+  // ---------- store orders (docs/specs/2026-12-16-retail-orders) ----------
+  // Upload one order file as the request body, with its name in ?name= and the browser's time zone in ?tz=. A second
+  // file of the same export goes to the same upload with ?add=<token>. The answer previews everything uploaded so far.
+  api.post("/retail/import", bodyLimit({ maxSize: MAX_RETAIL_BYTES, onError: (c) => c.json({ error: "This file is over 100 MB, which is more than any order history should be." }, 413) }), async (c) => {
+    const name = (c.req.query("name") ?? "upload").slice(0, 200);
+    const preview = orderFiles.add(new Uint8Array(await c.req.arrayBuffer()), name, { timeZone: timeZoneOr(c.req.query("tz")), addTo: c.req.query("add") || undefined });
+    return preview ? c.json(preview) : c.json({ error: "This isn't an Amazon order file.", code: "not_orders" }, 400);
+  });
+  api.post("/retail/import/:token/commit", (c) => c.json(orderFiles.commit(c.req.param("token"), { actor: actorOf(c) })));
+  api.get("/retail/orders", (c) => {
+    const status = c.req.query("status");
+    if (status && !ORDER_STATUSES.includes(status)) return c.json({ error: `status must be one of ${ORDER_STATUSES.join(", ")}` }, 400);
+    return c.json(listRetailOrders(ledger.db, { status: status as RetailOrderStatus | undefined }));
+  });
+
   // Debug bundle: a scrubbed copy of the database for reproducing a problem. Kept in memory for 30 minutes so it
   // can be downloaded whole, or read in base64 parts by something that can only fetch text (a browser script).
   const bundles = new Map<string, DebugBundle & { at: number }>();
@@ -378,6 +424,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   return {
     api,
+    /** A bank is being synced or connected, so the household's file mustn't be replaced now. */
+    busy: () => syncing.size > 0 || connecting > 0,
+    /** Closes every live stream, before this API is dropped. */
+    async end(restored: boolean) {
+      await Promise.all([...streams].map((close) => close(restored)));
+    },
     /** Run any source whose last successful sync was before today. Used by the scheduler. */
     async syncDue(today = localDay()) {
       const results = [];

@@ -125,6 +125,13 @@ interface change.
   merge, or are forgotten when there is nowhere to move them.
 - Whether an order is matched is never stored: `orderMatched` works it out from accepted charges. `status` holds only
   what someone sets (`ignored`).
+- "These two don't go together" has one path (`unpair` in `retail-settle.ts`), for a dismissed order proposal and for
+  the `dismissOrderMatch` command, which also takes an accepted match off: it forgets what accepting taught, leaves
+  the row's category and splits, and runs the matcher.
+- A dismissed pair outlives the row becoming a transfer; it goes only with the row or the order.
+- One transaction holds one live charge: any other on it is a rival. An undo that leaves two on one runs the matcher.
+- What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
+  and each row's `store_order`. Read only.
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
   from it was accepted.
 
@@ -141,6 +148,22 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   Approving the row accepts what's proposed (`approve` applies an open split first); choosing otherwise supersedes it. A rule idea has
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
+
+**Backups** (`backups.ts`, `docs/specs/2026-12-22-backups-and-downloads`)
+- Each database is copied by `copyDatabase` on its own connection holding a read snapshot, so writes made meanwhile don't
+  restart it. Don't copy through a household's live connection, which may be closed under it.
+- Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
+  throws `restoring`. Anything cached around that ledger must be dropped afterwards.
+- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+  permission to share needs its rule there.
+- The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
+  file must never meet the new one.
+- A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
+  makes the household.
+- Unpacking reads the archive to its end: gzip's checksum is what catches a flipped bit, which `quick_check` doesn't.
+- Known limit: the backup made before a restore covers every household, so one damaged or missing household file blocks all
+  restores (and scheduled backups). The README has the by-hand way for one household.
+- Errors stored for the screen (`lastError`) never name a household or a path.
 
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a

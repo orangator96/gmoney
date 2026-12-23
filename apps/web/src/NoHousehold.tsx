@@ -53,7 +53,7 @@ function StartHousehold() {
             Name
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <p className="sub">Only people you add can see this household in gmoney. Whoever runs this server can still read its files outside the app.</p>
+          <p className="sub">You choose who joins this household. Whoever runs this server can still read its files and backups.</p>
           {error && <div className="auth-error" role="alert">{error}</div>}
           <button className="primary wide" disabled={busy || !name.trim()}>
             Create household

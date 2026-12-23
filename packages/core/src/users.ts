@@ -55,6 +55,7 @@ export type AuthLogKind =
   | "password_set"
   | "password_removed"
   | "reset_code_created"
+  | "backup_downloaded"
   | "reset_used"
   | "recovery_codes_created"
   | "recovery_code_used"
@@ -942,6 +943,16 @@ export class Users {
   log(kind: AuthLogKind, userId: string | null, data?: Record<string, unknown>, now = new Date()) {
     this.run("INSERT INTO auth_log (ts, user_id, kind, data) VALUES (?, ?, ?, ?)", iso(now), userId, kind, data ? JSON.stringify(data) : null);
   }
+  /** Written before a whole backup is sent, so a download can't happen unnoticed. */
+  logBackupDownload(userId: string, backupId: string, now = new Date()) {
+    this.log("backup_downloaded", userId, { backupId }, now);
+  }
+  /** When each backup that was ever downloaded was last downloaded, by backup id. */
+  backupDownloads(): Map<string, string> {
+    const rows = this.all("SELECT ts, data FROM auth_log WHERE kind = 'backup_downloaded' ORDER BY seq");
+    return new Map(rows.map((r) => [JSON.parse(r.data as string).backupId as string, r.ts as string]));
+  }
+
   authLog(limit = 50) {
     return this.all("SELECT seq, ts, user_id, kind, data FROM auth_log ORDER BY seq DESC LIMIT ?", limit);
   }
