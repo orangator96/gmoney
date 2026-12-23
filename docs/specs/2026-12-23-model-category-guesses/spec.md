@@ -5,7 +5,7 @@
 A model the person picked guesses categories for the rows no built-in way could answer, and a test shows how well each model does it.
 It starts on the model Ask Glen uses. Phase D of `docs/specs/2026-12-17-ai-features`, categories only.
 
-Board: `docs/mockups/GuessModel.dc.html`. **Build it only after the owner approves the board.**
+Board: `docs/mockups/GuessModel.dc.html`, approved.
 
 The switches for similar rows and "Same payee?" are removed separately. Here those two are always on and aren't AI features.
 
