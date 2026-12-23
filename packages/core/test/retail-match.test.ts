@@ -123,7 +123,8 @@ describe("matching store orders", () => {
       order("112-3", 500, [item("Gift", 500)], { giftCard: 500 }),
       order("112-4", 1000, [item("Gone", 1000)], { cancelled: true }),
     ]);
-    expect(charges(l)).toEqual([]);
+    // The approved row is only offered (retail-closest.test.ts).
+    expect(charges(l)).toMatchObject([{ state: "candidate", transaction_id: b }]);
     expect(tx(l, a).category_id).toBeNull();
   });
 

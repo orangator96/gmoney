@@ -3,7 +3,7 @@ import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
 import { fileByItem } from "./retail-split.ts";
-import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory, inStartingBalance } from "./starting-balance.ts";
@@ -601,6 +601,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "dismissProposals": {
       const r = dismissProposals(ledger, cmd);
       matchRetail(ledger); // a dismissed order suggestion frees its charge, as below
+      return r;
+    }
+    case "attachOrder": {
+      const r = attachOrderCharge(ledger, cmd.chargeId, cmd.version);
+      // The order is paid now, so what else was offered for it changes.
+      matchRetail(ledger);
       return r;
     }
     case "dismissOrderMatch": {

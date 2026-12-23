@@ -103,6 +103,22 @@ describe("orders and a transaction's order", () => {
   });
 });
 
+describe("an order offered for an approved charge", () => {
+  it("lists it, gives the detail its possible order, and attaches it over HTTP", async () => {
+    const tx = bank(-3000);
+    q.run(L.db, "UPDATE transactions SET approved = 1 WHERE id = ?", tx);
+    await importBoth();
+    const [open] = (await (await api.request("/retail/orders?status=open")).json()) as any[];
+    expect(open).toMatchObject({ charges: [], closest: [{ transactionId: tx, amount: -3000, approved: true, account: "Card", accountLast4: null }] });
+    const d = (await (await api.request(`/transactions/${tx}/detail`)).json()) as any;
+    expect(d).toMatchObject({ order: null, possibleOrder: { state: "candidate" }, transaction: { possible_order: true, store_order: null } });
+    const { chargeId, version } = d.possibleOrder;
+    expect((await command({ type: "attachOrder", chargeId, version: version + 1 })).status).toBe(409);
+    expect((await command({ type: "attachOrder", chargeId, version })).status).toBe(200);
+    expect(L.transactionDetail(tx)).toMatchObject({ order: { state: "accepted" }, possibleOrder: null });
+  });
+});
+
 describe("what an upload is held to", () => {
   const header = ORDERS.split("\n")[0];
   const refused = async (name: string, body: string, status = 400) => {

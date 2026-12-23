@@ -51,7 +51,7 @@ export function PhoneList(
     </div>
   );
 }
-import { hasOrderNames, OrderNames } from "./StoreOrder.tsx";
+import { hasOrderNames, OrderNames, PossibleOrderMark } from "./StoreOrder.tsx";
 
 export const PhoneRow = memo(function PhoneRow(p: {
   t: Tx;
@@ -102,16 +102,18 @@ export const PhoneRow = memo(function PhoneRow(p: {
           </div>
           {hasOrderNames(t) && <OrderNames t={t} className="tw:text-xs tw:text-muted-foreground" />}
           <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
-            <div className="tw:min-w-0 tw:flex-1">
+            <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2">
               <div
                 className={cn(
-                  "tw:relative tw:w-fit tw:max-w-[200px] tw:[&_button[data-picker-toggle]]:relative tw:[&_button[data-picker-toggle]]:h-7 tw:[&_button[data-picker-toggle]]:after:absolute tw:[&_button[data-picker-toggle]]:after:inset-x-0 tw:[&_button[data-picker-toggle]]:after:-inset-y-2",
+                  "tw:relative tw:w-fit tw:min-w-0 tw:max-w-[200px] tw:[&_button[data-picker-toggle]]:relative tw:[&_button[data-picker-toggle]]:h-7 tw:[&_button[data-picker-toggle]]:after:absolute tw:[&_button[data-picker-toggle]]:after:inset-x-0 tw:[&_button[data-picker-toggle]]:after:-inset-y-2",
                   !boxed && "tw:-ml-[9px]",
                 )}
                 onClick={(e) => e.stopPropagation()}
               >
                 <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
               </div>
+              {/* 26px to the eye and 44px to a finger. */}
+              {t.possible_order && <PossibleOrderMark onOpen={open} className="tw:relative tw:h-[26px] tw:after:absolute tw:after:inset-x-0 tw:after:-inset-y-2.5" />}
             </div>
             <RowBankMark t={t} />
             <span className="tw:text-xs tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums">{showDate(t.date)}</span>

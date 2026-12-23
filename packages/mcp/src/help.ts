@@ -147,6 +147,7 @@ export const HELP_TOPICS = {
     text: [
       "Request your data from Amazon, then drop the zip Amazon sends (or the two CSVs from the Order History Reporter extension) into gmoney, or use **Import a file**. Charges that match an order show what you bought and a suggested split by category. Nothing is filed until you approve; **Not this order** in the details removes a wrong match.",
       "Imported orders are listed on **Store orders**, in the sidebar (in the menu on a phone), with a **No match** tab for ones no charge matched.",
+      "When an order's likely charge was already approved, it shows as a **Closest match** there, and the transaction is marked **Order?**: press **Attach** (nothing on the transaction changes) or **Not this one**.",
       "To get recent orders in without waiting for Amazon, copy a whole page at Amazon and paste it into gmoney on a computer: the Orders page, one order's page, or Transactions (Payments, then Transactions). **Import** on Store orders has links to them. The Orders page gives items and what your card paid, an order's page adds prices, and Transactions adds each charge and refund.",
       "**Needs prices** on Store orders lists the orders a price would help split: open one, copy its page and paste it.",
       "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. It's imported at once, with **Undo**. A copy that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",

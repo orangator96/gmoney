@@ -161,6 +161,8 @@ export interface Tx {
   category_hint?: { label: string; text: string } | null;
   /** A store order matched to the row: what was bought, and whether the match still waits for the user. */
   store_order?: { suggested: boolean; items: string[] } | null;
+  /** A store order is offered for the row, which the user had already decided; the details show it. */
+  possible_order?: boolean;
   memo: string | null;
   bank_description: string | null;
   created_at: string;
@@ -217,7 +219,7 @@ export type HistoryBody =
   | { kind: "proposed"; proposal: string; origin: { name: string; model?: string; retailer?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
   | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
-  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; byItem?: number }
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; byItem?: number; /** `order_accepted`: attached to a row already decided */ attached?: true }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
@@ -257,6 +259,8 @@ export interface TransactionDetail {
   history: HistoryEntry[];
   historyCut?: boolean;
   order?: TransactionOrder | null;
+  /** An order offered to attach (`state: "candidate"`), not a match */
+  possibleOrder?: TransactionOrder | null;
 }
 
 /** Which transactions a list shows (the Transactions screen's tabs). */
@@ -534,6 +538,16 @@ export interface OrderCharge {
   transactionId: string;
   date: string;
   amount: number;
+  /** The account that paid, and its card's last four digits */
+  account: string;
+  accountLast4: string | null;
+}
+
+/** An order's one fit on a charge already decided, offered to attach (the server's `RetailClosestMatch`). Not a match. */
+export interface ClosestCharge extends OrderCharge {
+  chargeId: string;
+  version: number;
+  approved: boolean;
 }
 
 /** One imported order in the list (the server's `RetailOrderListing`). */
@@ -551,6 +565,7 @@ export interface OrderListing {
   status: "open" | "matched" | "ignored" | "cancelled";
   items: OrderItem[];
   charges: OrderCharge[];
+  closest: ClosestCharge[];
   /** A suggested charge that the items' prices would let gmoney split */
   needsPrices: boolean;
   /** The store's list of payments names this order */
@@ -561,7 +576,8 @@ export interface OrderListing {
 export interface TransactionOrder {
   chargeId: string;
   version: number;
-  state: "suggested" | "accepted";
+  /** `candidate` only as a row's `possibleOrder` */
+  state: "suggested" | "accepted" | "candidate";
   /** Present when the row can be filed item by item; `amount` is each item's share of the transaction, signed */
   byItem?: { itemId: string; name: string; quantity: number; amount: number; categoryId: string | null }[];
   orders: {

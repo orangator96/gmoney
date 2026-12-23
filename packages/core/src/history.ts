@@ -428,7 +428,8 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         const receipts = rows.filter(receipt).map((o) => o.date as string);
         const kind = e.type === "retail.matched" ? "order_matched" : e.type === "retail.accepted" ? "order_accepted" : "order_dismissed";
         const byItem = typeof data?.by_item === "number" ? { byItem: data.by_item as number } : {};
-        push(e, { kind, retailer: c.retailer, orders, receipts, ...byItem }, e.type === "retail.matched" ? { by: "gmoney" } : {});
+        const attached = data?.attached ? { attached: true as const } : {};
+        push(e, { kind, retailer: c.retailer, orders, receipts, ...byItem, ...attached }, e.type === "retail.matched" ? { by: "gmoney" } : {});
         break;
       }
       case "batch.undone":

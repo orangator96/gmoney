@@ -29,7 +29,11 @@
   can hold one does what the first Tab does.
 - A suggestion from a store order has its own box mark. A split with a part that has no category has a plain box, names
   that part first, and approving opens the editor. The editor keeps each part's item names as its memo.
-- The details panel fetches again when a row's `store_order` changes: taking an order off may leave the row's version alone.
+- A row with `possible_order` carries a dashed "Order?" mark after its category (the words and box on a phone, the words on
+  a wide table, the box alone where the Category column is narrower). The details panel offers it (`possibleOrder`, Attach or
+  Not this one). It is not the row's order until attached.
+- The details panel fetches again when a row's `store_order` or `possible_order` changes: attaching or taking an order off
+  leaves the row's version alone.
 - Guesses are shown with where they came from: ↺ last time, § a rule, ↧ imported, gold ✦ Glen (a model or similar rows). There is no separate suggestions
   screen; they wait in To review.
 - A new row starts as money out. Typing `+` in the amount picks In and `-` picks Out; the sign isn't kept in the box. Editing a saved row's

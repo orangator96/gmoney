@@ -60,7 +60,8 @@ const NOT_ABOUT_A_TRANSACTION = `
   category.renamed category.reordered category.shown import_categories.created import_categories.updated
   import_category_map.category_moved import_category_map.set import_profile.created import_profile.deleted
   import_profile.deleted_with_account import_profile.updated import_profile.used payee.alias_learned
-  payee.alias_merged payee.created payee.hidden payee.merged payee.renamed payee.shown retail.imported retail_charge.added retail_charge.removed
+  payee.alias_merged payee.created payee.hidden payee.merged payee.renamed payee.shown retail.imported retail_charge.added retail_charge.candidate
+  retail_charge.removed
   retail_charge.updated retail_charge_item.added retail_charge_item.removed retail_entry.added retail_entry.removed retail_item.added retail_item.removed retail_item.updated
   retail_order.added retail_order.updated retail_product.category_moved retail_product.learned retail_product.removed
   rule.category_moved rule.created rule.payee_merged rule.payee_renamed

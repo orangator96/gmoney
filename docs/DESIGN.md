@@ -542,6 +542,7 @@ choice.
 | Why spending changed is worked out from the transactions (how often, how much each time, new payees), not written by an AI model | The reasons add up to the change to the cent, can be opened and checked, and work without AI. Glen repeats them. |
 | A month in progress is compared with the same days of another month | Against a whole month, spending would always look lower until the last day. |
 | Charts move between states, but at rest every number is a real one | Movement shows what turned into what. A figure from halfway between two months would be made up. |
+| An order whose only fitting charge the user already decided is stored as a `candidate` and offered to attach, never linked by itself | Showing "No match" hid an order gmoney could explain. Linking it would change a row the user finished, so they choose. It is a state of its own, left out of everything that asks what is matched, so it takes nothing from another order and the matcher's rules stay as they are. |
 
 ## Decided against
 
