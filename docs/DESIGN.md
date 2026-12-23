@@ -514,6 +514,7 @@ choice.
 | Tracking-only rows are left out of categories, review and totals by reading the account's setting, and nothing is written to them | No migration, rows already waiting leave the queue as soon as the account is switched, nothing they held becomes approved history, and switching back restores it all. A routine review of dividends and fees teaches nothing and hides what does need a decision. |
 | History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
 | Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
+| Only typed rows and rows from a file can move to another account, and a file row's record moves with it | A synced row is the bank's word on whose it is; moving one would leave both accounts off for good. A file's ids are only unique within its account, so a record left behind could make the old account's own file overwrite the moved row or skip one of its own. |
 
 ## Decided against
 

@@ -84,9 +84,12 @@ preview said would move; one that has become refused since then refuses the whol
 ## Screens
 
 - **Move…** in the bar for selected rows, on desktop. It opens the dialog with no account chosen; the button is off until one is.
-- **Account** in the details panel, desktop and phone, for a single row. It shows an outline like any editable value (always on a phone), and opens the same dialog, full screen on a
-  phone. A row that can't move shows the account as plain text, with the reason in its `title`.
-- When every row is refused the dialog lists them and has only Close. While it loads, the totals show "…".
+- **Account** in the details panel, on desktop and phone alike, for a single row. It looks like any settled value (plain text, an outline on hover
+  and focus) with a chevron, and opens the same dialog, full screen on a phone. With this field there, the panel's header shows only the date. View-only people and a
+  starting balance get plain text.
+- A row that can't move opens the dialog too, which names the row and the reason and has only Close. Nothing is said about it in the panel itself: most
+  rows are synced, and a reason on each would be noise.
+- The reasons that don't depend on the other account show as soon as the dialog opens. When every row is refused the dialog lists them and has only Close. While it loads, the totals show "…".
 - Afterwards the toast says "Moved 6 to Riverstone CU Visa" with Undo, and the list stays where it was.
 - History says "You moved it from Everyday Checking to Riverstone CU Visa".
 - Reuse `Modal`, `Button`, `Field`, the native select and the existing toast and duplicate question. No new component.
