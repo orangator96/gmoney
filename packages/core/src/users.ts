@@ -68,6 +68,8 @@ export type AuthLogKind =
   | "member_added"
   | "role_changed"
   | "member_removed"
+  | "assistants_on"
+  | "assistants_off"
   | "member_left"
   | "user_removed";
 
@@ -966,6 +968,29 @@ export class Users {
     const { own, shared } = this.households(userId);
     const aiModels = this.get("SELECT COUNT(*) AS n FROM ai_providers WHERE owner_user_id = ?", userId)!.n as number;
     return { privateHouseholds: own.length, shared, aiModels };
+  }
+
+  // ---------- server settings ----------
+
+  /** The stored switch for outside assistants (`/mcp`); undefined when nobody has used it. */
+  assistantsChoice(): boolean | undefined {
+    const r = this.get("SELECT value FROM server_settings WHERE key = 'mcp'");
+    return r && r.value === "on";
+  }
+  /**
+   * Stores the switch for outside assistants; only whoever runs the server may. `was` is whether they could connect
+   * until now, which the stored choice alone can't say: a change is logged, saying the same thing again isn't.
+   */
+  setAssistants(by: string, on: boolean, was: boolean, now = new Date()) {
+    this.tx(() => {
+      this.requireServerOwner(by);
+      this.run(
+        "INSERT INTO server_settings (key, value, updated_at) VALUES ('mcp', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        on ? "on" : "off",
+        iso(now),
+      );
+      if (on !== was) this.log(on ? "assistants_on" : "assistants_off", by, undefined, now);
+    });
   }
 
   // ---------- log ----------

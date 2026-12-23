@@ -823,7 +823,9 @@ Protocol) straight from your ledger: "how much did I spend on groceries last mon
 with the bank?". It is off by default and strictly read-only: the tools can't categorize, approve, import or change
 anything.
 
-Turn it on by adding `GMONEY_MCP=1` to the stack's environment. Without it, `/mcp` answers 404. An assistant can't sign
+Turn it on by adding `GMONEY_MCP=1` to the stack's environment. Without it, `/mcp` answers 404. `1` is a starting value:
+the server also stores an on or off switch, set by whoever runs it (`PUT /api/auth/assistants`; no screen for it yet),
+and once used that decides. `GMONEY_MCP=0` keeps `/mcp` off whatever was stored. An assistant can't sign
 in with a passkey, so it sends a personal API token instead: in the app, open Settings → API tokens, choose New token
 (a name, what it may do, which households, when it expires), and copy it from the dialog. It is shown once; gmoney keeps
 only a fingerprint. Tokens look like `gm_` followed by 42 letters and digits, and each one can be revoked on its own.
