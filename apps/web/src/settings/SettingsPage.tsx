@@ -77,7 +77,7 @@ export function SettingsPage({ state, notify, reload, pickFile, section, setSect
         {section === "backups" && (
           <div className="tw:flex tw:flex-col tw:gap-8">
             {(serverOwner || owner) && <BackupsSettings notify={notify} />}
-            <DownloadsSettings notify={notify} accounts={[...state.accounts, ...(state.closedAccounts ?? [])]} />
+            <DownloadsSettings notify={notify} accounts={state.accounts} closedAccounts={state.closedAccounts ?? []} />
           </div>
         )}
         {section === "help" && (owner ? <DebugBundle notify={notify} /> : <p className="tw:m-0 tw:text-muted-foreground">Only an owner of this household can make a debug bundle.</p>)}

@@ -4,7 +4,6 @@ import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
 import { merchantHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
-import { LOCAL_AI, localAiOn } from "./local-ai.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
@@ -25,7 +24,7 @@ export interface WayResult {
   confidence?: number;
   similarCount?: number;
   /** why there's no pick */
-  why?: "no_match" | "no_history" | "off" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
+  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion";
   /** what stopped similar */
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
@@ -71,7 +70,6 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
 
 function similarAnswer(ledger: Ledger, id: string, input: SimilarInput): Answer {
   const db = ledger.db;
-  if (!localAiOn(db, LOCAL_AI.similar)) return { categoryId: null, why: "off" };
   const e = similarModelWithout(ledger, id).explain(input, (c) => categoryVisible(db, c));
   if (!e.stopped) return { categoryId: e.categoryId, confidence: e.confidence, similarCount: e.similarCount };
   if (e.stopped === "no_match") return { categoryId: null, why: "no_match" };

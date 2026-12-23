@@ -29,7 +29,7 @@ transactions, in the spirit of YNAB, and grows into net worth, investments, and 
   waits in To review. One categorized row is enough to start a default, and picking a category or approving a row
   refreshes the guesses on that payee's other rows waiting for review (the server runs `reguessPayees` two seconds after the last one,
   so a bulk categorize or a quick run of picks never trips the version checks of the rows it's about to send).
-  The fourth step is a local guess from similar rows (`similar`, `packages/core/src/similar.ts`, Dec 2026, no LLM; switched off in Settings → AI it never guesses, and rows waiting for review lose its guesses in the same undoable action; the look-alike payee check has a switch beside it, `LOCAL_AI` in `packages/core/src/local-ai.ts`, both on unless set to "off" in `ai_settings`):
+  The fourth step is a local guess from similar rows (`similar`, `packages/core/src/similar.ts`, Dec 2026, no LLM; always on, like the look-alike payee check: neither uses a model or sends anything, so they have no switch and aren't listed in Settings → AI. A `similar_guess` or `lookalike_payees` row an older version left in `ai_settings` is ignored):
   multinomial naive Bayes over the user's own training rows (the same rows the payee default counts, the most recent
   50,000) using the description's words, the payee, the account and the sign and size of the amount. It lives in
   memory and is rebuilt from the database when approved rows or accounts change (no migration, cached per database);
@@ -280,7 +280,7 @@ reopened panel never offers an applied preview again.
 Ask Glen answers how-to questions (Dec 2026) from a read tool, `app_help` (`packages/mcp/src/help.ts`): short topics, one
 per task, sent only when asked for. They aren't in the system prompt, which every question would pay for and a small local
 model has little room for. The text is gmoney's own, so the tool carries no data class and asks for no new consent. A
-topic says where something is and what gmoney can't do; answers have no links.
+topic says where something is and what gmoney can't do; answers carry no links of the model's own (the app links the screen names it knows).
 
 Bulk changes through Ask Glen (Dec 2026): asked to change transactions (rename payees, recategorize, set memos,
 approve), Glen calls `propose_changes` (`PLAN_TOOLS` in `packages/mcp/src/tools.ts`, for gmoney's own features only:
@@ -514,6 +514,8 @@ choice.
 | Working rules and decisions live in the repo | Someone who only clones it can work the same way. |
 | Every date is mm/dd/yyyy, typed into one box that also takes shorter forms (no year means the closest one) and rewrites them in full | Shown and typed dates match, nobody has to guess the form, and the person sees how theirs was read. The browser's own date box can't do either, so it only supplies the calendar. |
 | The Bank column marks every row with a letter in a circle: outlined C uncleared, filled C cleared, dashed P pending, a lock when reconciled | Words only for open rows left the column mostly blank, which read as missing information. Hover text and labels say what each letter means. With nothing blank, a first tap on touch now clears or unclears right away. |
+| A bold screen name in Ask Glen's answer links there, from a fixed table in the app | Glen's text still can't carry an address, so a reply can't send anything anywhere. Links written by the model stay stripped. |
+| Store orders is in the sidebar, beside Settings | Reached only from a matched transaction or the import preview, people couldn't find their imported orders again. |
 | Adding by hand keeps the Out and In buttons, starting on Out, and typing + or - in the amount flips them | Most rows typed by hand are spending. The buttons show which way it will go and work on a phone's number pad, which has no + key; the keys save reaching for them. |
 | While adding by hand, details float over the table instead of sitting beside it, and adding again closes them | The add row needs the table's full width. One value in the code decides beside or over; three separate style rules had drifted apart. |
 | In the category picker, Tab first completes the highlighted category, and a second Tab picks and moves on | A subcategory can be typed straight after its parent. Enter stays the one-key pick. |
