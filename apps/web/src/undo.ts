@@ -158,6 +158,7 @@ const LABELS: Record<string, string> = {
   deleteCategory: "Deleted a category",
   applyCategoryScheme: "Applied a category template",
   applyChanges: "Applied changes from Glen",
+  dismissOrderMatch: "Took off an order",
 };
 export const labelFor = (cmd: Record<string, unknown>) => LABELS[String(cmd.type)] ?? "Changed";
 
