@@ -15,7 +15,8 @@ export function money(cents: number): string {
 
 export function projectAccount(a: Record<string, any>) {
   const hasBank = typeof a.bank_balance === "number";
-  const difference = hasBank ? (a.posted_balance as number) - (a.bank_balance as number) : null;
+  // The same answer the app gives (reconcile.ts in core).
+  const check = a.bank_check as { agrees: boolean; difference: number } | null;
   return {
     id: a.id as string,
     name: maskNumbers(String(a.name)),
@@ -30,8 +31,8 @@ export function projectAccount(a: Record<string, any>) {
     lastSyncAt: (a.last_sync_at as string | null) ?? null,
     syncFailed: !!a.sync_failed,
     bank: hasBank ? { balance: a.bank_balance as number, asOf: (a.bank_balance_date as string | null) ?? null } : null,
-    difference,
-    agrees: difference === null ? null : difference === 0,
+    difference: check ? check.difference : null,
+    agrees: check ? check.agrees : null,
   };
 }
 
@@ -120,7 +121,7 @@ export function projectBank(a: Record<string, any>) {
     balance: hasBank ? (a.bank_balance as number) : null,
     asOf: hasBank ? ((a.bank_balance_date as string | null) ?? null) : null,
     ledgerPosted: a.posted_balance as number,
-    difference: hasBank ? (a.posted_balance as number) - (a.bank_balance as number) : null,
+    difference: (a.bank_check as { difference: number } | null)?.difference ?? null,
     historyStored: false,
   };
 }

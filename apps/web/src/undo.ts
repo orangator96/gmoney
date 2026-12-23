@@ -140,6 +140,7 @@ const LABELS: Record<string, string> = {
   unmatch: "Split off a bank record",
   resolveConflict: "Resolved a bank change",
   reconcile: "Reconciled",
+  useBankAmount: "Took the bank's amount",
   createRule: "Created a rule",
   acceptProposal: "Accepted a suggestion from Glen",
   dismissProposals: "Dismissed a suggestion from Glen",

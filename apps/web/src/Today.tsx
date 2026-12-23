@@ -137,7 +137,7 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
                   {a.name}
                 </Button>
                 <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
-                  off by {money(Math.abs(a.posted_balance - a.bank_balance!))}
+                  {a.bank_check!.difference ? `off by ${money(Math.abs(a.bank_check!.difference))}` : "not marked cleared"}
                 </span>
               </li>
             ))}

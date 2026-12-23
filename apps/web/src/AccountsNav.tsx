@@ -210,9 +210,9 @@ function Amount({ cents }: { cents: number }) {
 }
 
 /** The bank can vouch for this account's total: it reported a balance, and it isn't an investment (whose value moves with the market, not only its transactions). */
-export const checkedAgainstBank = (a: Account) => a.bank_balance != null && a.type !== "investment";
-/** gmoney's total doesn't agree with the balance the bank last reported. One rule for the sidebar and Today. */
-export const offFromBank = (a: Account) => checkedAgainstBank(a) && a.bank_balance !== a.posted_balance;
+export const checkedAgainstBank = (a: Account) => a.bank_check != null;
+/** gmoney doesn't agree with the bank. The server decides, by the same rule Reconcile uses. */
+export const offFromBank = (a: Account) => a.bank_check?.agrees === false;
 
 /** "Last synced today at 6:02 AM", "Last synced yesterday", "Last synced Dec 9". The connection records its last
  *  attempt, so a failed one reads "Last tried ..., and it failed". */

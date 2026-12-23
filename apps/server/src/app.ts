@@ -150,6 +150,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));
+  api.get("/accounts/:id/reconcile", (c) => c.json(ledger.reconcileReport(c.req.param("id"))));
   api.get("/accounts/:id/detail", (c) => {
     const d = ledger.accountDetail(c.req.param("id"));
     return d ? c.json(d) : c.json({ error: "not found" }, 404);

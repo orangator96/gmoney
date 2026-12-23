@@ -264,7 +264,7 @@ async function main() {
           "with pending": money(a.balance),
           posted: money(a.posted_balance),
           bank: a.bank_balance == null ? "" : money(a.bank_balance),
-          "off by": a.bank_balance == null || a.bank_balance === a.posted_balance ? "" : money(a.posted_balance - a.bank_balance),
+          "off by": a.bank_check && !a.bank_check.agrees ? money(a.bank_check.difference) : "",
           unapproved: a.unapproved,
         })),
       );

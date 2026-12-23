@@ -20,6 +20,16 @@ beforeEach(() => {
   for (let i = 0; i < 30; i++) st.run(`t${String(i).padStart(2, "0")}`, acct, `2026-11-${String(i + 1).padStart(2, "0")}`, i % 2 ? "COFFEE" : "TEA", NOW, NOW);
 });
 
+describe("reconcile", () => {
+  it("says how an account compares with its bank, and refuses one with no balance", async () => {
+    expect((await api.request(`/accounts/${acct}/reconcile`)).status).toBe(400);
+    L.importBatch({ source: "simplefin:x", accounts: [{ accountId: acct, transactions: [], balance: -3000, balanceDate: "2026-12-01" }] });
+    const r = await api.request(`/accounts/${acct}/reconcile`);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ balance: -3000, check: { agrees: false } });
+  });
+});
+
 describe("comparing guesses", () => {
   it("returns every way's answer for a row, and 404 for an unknown id", async () => {
     const r = await api.request("/transactions/t01/guesses");

@@ -144,7 +144,8 @@ describe("tools", () => {
     expect(c).toMatchObject({ connection: "simplefin", bank: { balance: -20000, asOf: "2026-12-07" }, postedBalance: -20000 + 0, difference: 0, agrees: true });
     L.execute({ type: "addTransaction", accountId: checking, date: "2026-12-08", amount: -100, payee: "Late" } as Command);
     const later = (await call("list_accounts")).json.find((a: any) => a.id === checking);
-    expect(later).toMatchObject({ difference: -100, agrees: false });
+    // Typed in and not at the bank yet: still agrees, as the app says.
+    expect(later).toMatchObject({ difference: 0, agrees: true });
     const m = accounts.find((a: any) => a.id === manual);
     expect(m).toMatchObject({ connection: "manual", bank: null, difference: null, agrees: null });
     const bank = (await call("get_bank_balance", { accountId: checking })).json;

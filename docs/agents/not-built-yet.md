@@ -31,7 +31,6 @@ the budget engine, investments, long-term planning. Design detail that exists is
 - **Download robot:** a Chrome extension with declarative per-bank recipes and hard safety rules, in the user's own browser.
   Never on a server, never with stored bank passwords. And CSV presets shared between installs.
 - **Moving from other apps:** YNAB first, alongside the budget engine; then Actual, Monarch and Quicken (QIF).
-- **Reconcile helper:** the balance history it needs is kept, and core says why an account is off; the screen is in the backlog.
 
 ## The budget engine
 

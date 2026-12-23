@@ -26,6 +26,7 @@ import { SIGNED_IN_EVENT, UserContext } from "./auth.ts";
 import { ResetBanner } from "./ResetBanner.tsx";
 import { AddAccountDialog } from "./AddAccountDialog.tsx";
 import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
+import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
@@ -68,6 +69,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [gate, setGate] = useState<MigrationInfo | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
   const [accountDetails, setAccountDetails] = useState<string | null>(null);
+  const [reconciling, setReconciling] = useState<string | null>(null);
   // Ask Glen's panel, and a transaction one of its answers cited, to open on Transactions.
   const [askOpen, setAskOpen] = useState(false);
   const [openTx, setOpenTx] = useState<{ tx: Tx; n: number } | null>(null);
@@ -802,6 +804,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             run={run}
             batch={batch}
             onAccountDetails={setAccountDetails}
+            onReconcile={setReconciling}
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
@@ -841,6 +844,18 @@ export function App({ joined }: { /** The household just joined by invite, said 
           <div>Drop to import</div>
           <p>QFX, OFX, QBO or CSV files from any bank</p>
         </div>
+      )}
+      {state.accounts.some((a) => a.id === reconciling) && (
+        <ReconcilePanel
+          account={state.accounts.find((a) => a.id === reconciling)!}
+          run={run}
+          batch={batch}
+          open={(id) => {
+            setReconciling(null);
+            api.transactionDetail(id).then((d) => openTransaction(d.transaction), (e) => notify((e as Error).message, "trouble"));
+          }}
+          onClose={() => setReconciling(null)}
+        />
       )}
       {accountDetails && (
         <AccountDetailsDialog

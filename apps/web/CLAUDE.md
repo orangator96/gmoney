@@ -14,6 +14,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 ## Where things are
 
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
+- `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
+  account agrees is the server's `bank_check`; no screen compares balances itself.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
