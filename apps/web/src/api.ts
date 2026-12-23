@@ -773,6 +773,8 @@ export interface AiProvider {
   version: number;
   /** Models are set up once per server: yours, or shared with everyone by someone else. */
   mine: boolean;
+  /** Goes up when the provider moves, so a permission given before no longer counts. */
+  consent_epoch: number;
   shared: boolean;
   shared_by: string | null;
   usable: boolean;
@@ -798,6 +800,11 @@ export interface AiFeature {
   providerSharedBy: string | null;
   /** The provider was unshared or removed: the row says so, nothing is switched off. */
   providerUnavailable: boolean;
+  /** It uses Ask Glen's provider and model, so `providerId` and `model` are null and `uses` has them. */
+  follows: boolean;
+  uses: { providerId: string | null; model: string | null; consentEpoch: number | null; location: string | null };
+  /** Category guesses only: the job that guesses. */
+  guesses?: { running: { done: number; total: number } | null; line: string | null; paused: boolean; waiting: number };
 }
 /** How well a model suits a feature (Good, Okay, Not recommended), and where that came from. */
 export interface AiRating {
@@ -815,6 +822,9 @@ export interface AiEvalMetrics {
   invalid: number;
   /** Part of invalid: questions the model didn't answer in time. Absent on older runs. */
   timedOut?: number;
+  /** Category guesses only: rows with no answer, and the run's time scaled to 100 rows. */
+  noGuess?: number;
+  msPer100?: number;
   p50Ms: number;
   p95Ms: number;
   tokensIn: number;
@@ -833,6 +843,19 @@ export interface AiEvalRun {
   finishedAt: string | null;
   metrics: AiEvalMetrics;
   gmoneyVersion: string | null;
+}
+/** `GET /ai/evals?feature=categorize` also says what your own rows give, and how similar rows do on both sets. */
+export interface AiEvals {
+  runs: AiEvalRun[];
+  benchmarks: { version: number; results: AiBenchmark[] };
+  history?: { rows: number; need: number };
+  withoutModel?: Record<"builtin" | "history", { cases: number; accuracy: number; wrong: number; noGuess: number } | null>;
+}
+/** A wrong category guess from a test, in words. */
+export interface AiMiss {
+  description: string;
+  guess: string | null;
+  right: string | null;
 }
 export interface AiBenchmark {
   class: "small" | "medium" | "large" | "fast-cloud" | "frontier-cloud";
@@ -1080,7 +1103,10 @@ export const api = {
   aiCall: (id: string) => call<AiCall>(`/ai/calls/${id}`),
   setAiRetention: (days: number) => call<AiState>("/ai/settings", { method: "PATCH", body: JSON.stringify({ log_retention_days: days }) }),
   stopAiEval: () => call<{ ok: true }>("/ai/evals/running", { method: "DELETE" }),
-  aiEvals: () => call<{ runs: AiEvalRun[]; benchmarks: { version: number; results: AiBenchmark[] } }>("/ai/evals"),
+  aiEvals: (feature?: string) => call<AiEvals>(`/ai/evals${feature ? `?feature=${feature}` : ""}`),
+  aiEvalMisses: (id: string) => call<{ misses?: AiMiss[] }>(`/ai/evals/${id}`),
+  stopAiGuesses: () => call<AiState>("/ai/features/categorize/job", { method: "DELETE" }),
+  askGuess: (id: string) => call<{ categoryId: string | null; model: string }>(`/transactions/${id}/ask-guess`, { method: "POST" }),
   aiHardware: () => call<AiHardware>("/ai/hardware"),
   aiModels: (id: string) => call<{ models: string[]; info: AiModelInfo[] }>(`/ai/providers/${id}/models`),
   aiProviderSpeed: (id: string, model: string) => call<AiSpeed>(`/ai/providers/${id}/speed`, { method: "POST", body: JSON.stringify({ model }) }),
@@ -1122,7 +1148,7 @@ export const api = {
     return call<{ candidates: TransferCandidate[] }>(`/transactions/${encodeURIComponent(id)}/transfer-candidates?${qs}`);
   },
   /** What each way of guessing would pick for one row (the details panel's "Compare guesses"). */
-  transactionGuesses: (id: string) => call<{ guesses: WayResult[] }>(`/transactions/${encodeURIComponent(id)}/guesses`),
+  transactionGuesses: (id: string) => call<{ guesses: WayResult[]; ask?: boolean }>(`/transactions/${encodeURIComponent(id)}/guesses`),
   /** The options of one column's filter with counts, within everything else in the query. */
   facets: (column: FacetColumn, query: TxQuery) => {
     const qs = txQueryParams(query);

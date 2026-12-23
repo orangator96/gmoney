@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Category, Tx, WayResult } from "../src/api.ts";
+import { RoleContext } from "../src/access.ts";
 import { Guesses, TransactionDetail } from "../src/transactions/index.ts";
 
 afterEach(() => {
@@ -100,4 +101,32 @@ it("is closed again when another row is selected", async () => {
   view.rerender(panel({ ...row, id: "t2" }));
   expect(screen.queryByRole("button", { name: "Hide guesses" })).toBeNull();
   expect(screen.getByRole("button", { name: "Compare guesses" })).toBeTruthy();
+});
+
+it("offers Ask on Glen's line when category guesses are on, and shows the answer with the model", async () => {
+  const fetch = vi.fn(async (url: string, init?: RequestInit) =>
+    init?.method === "POST"
+      ? new Response(JSON.stringify({ categoryId: "dining", model: "tiny-model" }))
+      : new Response(JSON.stringify({ guesses: [{ way: "model", categoryId: null, used: false, why: "not_asked" }], ask: true, url })),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Guesses t={t} categories={categories} />);
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Ask" }));
+  await screen.findByText("tiny-model");
+  expect(line("model")).toContain("Food › Dining outtiny-model");
+  expect(fetch.mock.calls[1]![0]).toContain("/transactions/t1/ask-guess");
+  expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+});
+
+it("shows no Ask to someone who can only view", async () => {
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ guesses: [{ way: "model", categoryId: null, used: false, why: "not_asked" }], ask: true })));
+  render(
+    <RoleContext.Provider value="view-only">
+      <Guesses t={t} categories={categories} />
+    </RoleContext.Provider>,
+  );
+  open();
+  await screen.findByText("Not asked");
+  expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
 });

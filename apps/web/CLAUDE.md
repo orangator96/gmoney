@@ -41,6 +41,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
   is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
 
+- Settings → AI is `AISettings.tsx` (models, the feature rows, Activity) with its parts in `src/settings/`: `TestResults.tsx`
+  (the one place a model is tested), `evalRun.ts` (follows the test running on the server from outside any component),
+  `ModelPicker.tsx` and `aiText.tsx`. Category guesses follows Ask Glen when `follows`, so read `uses` for what it runs on;
+  Allow on a follower sends back the provider and consent epoch the dialog showed.
 - `src/settings/` is the Settings page: `SettingsPage.tsx` (the strip of sections), a file per section that had none of its own, and the parts
   they're built from. A section is one or more `Block`s (a heading with its actions over one bordered box of `Row`s, `Block.tsx`); a row's extra
   actions go in `RowMenu.tsx`. The Imports table (`Imports.tsx`) reuses the register's parts in `src/table/` and `Filters.tsx`.

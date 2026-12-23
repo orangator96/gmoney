@@ -2,21 +2,13 @@ import { gunzipSync } from "node:zlib";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
-import { FEATURES } from "@gmoney/ai";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createApi } from "../src/app.ts";
 import { signedInApp } from "./helpers/auth.ts";
-
-// Switched on by the screen, which isn't built yet.
-const feature = FEATURES.find((f) => f.id === "categorize")!;
-const wasAvailable = feature.available;
-afterAll(() => {
-  feature.available = wasAvailable;
-});
 
 let dir: string;
 let L: Ledger;
@@ -84,7 +76,6 @@ const useForAsk = (providerId: string, model = "tiny", extra: object = {}) => se
 const switchOn = (extra: object = {}) => send("POST", "/ai/features/categorize", { enabled: true, follow: true, ...extra });
 
 beforeEach(async () => {
-  feature.available = true;
   dir = mkdtempSync(join(tmpdir(), "guesses-"));
   L = new Ledger(openDb(join(dir, "ledger.db")));
   const users = Users.memory();
@@ -520,8 +511,7 @@ describe("a household that goes away while its guesses are being made", () => {
 
   /** A household app where `household` is guessing and its model is still thinking. */
   const guessingIn = async (name: "Cabin" | "home") => {
-    feature.available = true;
-    const model = await silentModel();
+      const model = await silentModel();
     const h = signedInApp({ guesses: { delayMs: 5 } });
     let id = "home";
     if (name !== "home") {
