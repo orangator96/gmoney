@@ -185,7 +185,7 @@ const TRANSFER_PATTERNS = [
 
 /**
  * Money sent through a payment app. The name alone says nothing about whether it is a transfer or spending, so it isn't
- * in the patterns above; it counts only as a reason to look for the account the description names.
+ * in the patterns above. It never makes a row wait; it counts toward pairing it with a matching row in another account.
  */
 export function isPaymentApp(description: string): boolean {
   return /\b(VENMO|ZELLE|CASH APP)\b/.test((description || "").toUpperCase());
