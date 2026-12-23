@@ -104,8 +104,9 @@ export function Sidebar(p: {
     );
   }
 
+  // The phone's menu scrolls as one, every account in it: nothing inside may shrink to fit the screen.
   return (
-    <aside className={cn(aside, "tw:px-2 tw:pb-2", p.menu ? "tw:h-full tw:w-[min(320px,85vw)]" : "tw:w-[272px]")}>
+    <aside className={cn(aside, "tw:px-2 tw:pb-2", p.menu ? "tw:h-full tw:w-[min(320px,85vw)] tw:*:flex-none" : "tw:w-[272px]")}>
       {/* 56px, level with the top bar. */}
       <div className="tw:flex tw:h-14 tw:flex-none tw:items-center tw:gap-2 tw:px-2">
         <Logo size={24} />
@@ -123,16 +124,15 @@ export function Sidebar(p: {
           </Button>
         )}
       </div>
-      {/* In a short window only the accounts scroll; the places above and below them stay put. In one too short even
-          for that (a phone held sideways), the whole sidebar scrolls: the minimum height is the two places, the gap
-          and 96px of accounts. */}
-      <nav aria-label="Main" className="tw:flex tw:min-h-[196px] tw:flex-1 tw:flex-col tw:pt-2 tw:pointer-coarse:min-h-[220px]">
+      {/* In a short desktop window only the accounts scroll; the places above and below them stay put. In one too short
+          even for that, the whole sidebar scrolls: the minimum height is the two places, the gap and 96px of accounts. */}
+      <nav aria-label="Main" className={cn("tw:flex tw:flex-col tw:pt-2", !p.menu && "tw:min-h-[196px] tw:flex-1 tw:pointer-coarse:min-h-[220px]")}>
         <div className="tw:flex tw:flex-col tw:gap-1">
           {top.map((t) => (
             <NavItem key={t.label} icon={t.icon} label={t.label} aria={t.aria} badge={t.badge} current={is(t.place)} {...link(t.place)} />
           ))}
         </div>
-        <div className="tw:-mx-2 tw:mt-6 tw:min-h-24 tw:flex-1 tw:overflow-y-auto tw:px-2">
+        <div className={cn("tw:-mx-2 tw:mt-6 tw:px-2", !p.menu && "tw:min-h-24 tw:flex-1 tw:overflow-y-auto")}>
           <AccountsNav accounts={p.accounts} activeId={accountId} link={(id) => link({ account: id })} run={p.run} onAddAccount={p.onAddAccount} onDetails={p.onAccountDetails} />
         </div>
       </nav>

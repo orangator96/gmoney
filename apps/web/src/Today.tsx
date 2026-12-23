@@ -6,6 +6,7 @@ import { useCanEdit } from "./access.ts";
 import { checkedAgainstBank, offFromBank } from "./AccountsNav.tsx";
 import { daysAgo, localToday, relativeDay, showDate } from "./dates.ts";
 import { importedText, mostOverdue, needsFile } from "./freshness.ts";
+import { PHONE, useMedia } from "./layout.ts";
 import { Button } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
 import { cn } from "./ui/cn.ts";
@@ -149,6 +150,9 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
 
 function ConnectionsCard({ state, now, settings, pickFile }: { state: State; now: Date; settings: () => void; pickFile: () => void }) {
   const canEdit = useCanEdit();
+  const phone = useMedia(PHONE);
+  // The status column stays straight: the name beside it is what wraps.
+  const status = "tw:flex-none tw:text-right tw:whitespace-nowrap";
   // An account a connection also syncs never needs a file, so it isn't listed here (Settings still shows it).
   const files = state.fileAccounts.filter((f) => !f.synced);
   const oldest = mostOverdue(files, now);
@@ -164,23 +168,30 @@ function ConnectionsCard({ state, now, settings, pickFile }: { state: State; now
               {s.account_count ? ` (${s.account_count} account${s.account_count === 1 ? "" : "s"})` : ""}
             </span>
             {s.last_error ? (
-              <span className="tw:font-semibold tw:text-warning" title={s.last_error}>
+              <span className={cn(status, "tw:font-semibold tw:text-warning")} title={s.last_error}>
                 Last sync failed
               </span>
             ) : s.last_sync_at ? (
-              <span className={daysAgo(s.last_sync_at, now) > 2 ? "tw:font-semibold tw:text-warning" : "tw:text-success"}>Synced {relativeDay(s.last_sync_at, now)}</span>
+              <span className={cn(status, daysAgo(s.last_sync_at, now) > 2 ? "tw:font-semibold tw:text-warning" : "tw:text-success")}>Synced {relativeDay(s.last_sync_at, now)}</span>
             ) : (
-              <span className="tw:text-muted-foreground">Not synced yet</span>
+              <span className={cn(status, "tw:text-muted-foreground")}>Not synced yet</span>
             )}
           </li>
         ))}
         {files.map((f) => (
           <li key={f.account_id} className={LINE}>
-            <span className="tw:min-w-0">
-              {f.account_name} · file
-              {f.last_through && <span className="tw:text-muted-foreground"> · through {showDate(f.last_through)}</span>}
-            </span>
-            <span className={needsFile(f, now) ? "tw:font-semibold tw:text-warning" : "tw:text-success"}>{importedText(f, now)}</span>
+            {phone ? (
+              <span className="tw:min-w-0">
+                <span className="tw:block">{f.account_name}</span>
+                <span className="tw:block tw:whitespace-nowrap tw:text-muted-foreground">{f.last_through ? `File · through ${showDate(f.last_through)}` : "File"}</span>
+              </span>
+            ) : (
+              <span className="tw:min-w-0">
+                {f.account_name} · file
+                {f.last_through && <span className="tw:text-muted-foreground"> · through {showDate(f.last_through)}</span>}
+              </span>
+            )}
+            <span className={cn(status, needsFile(f, now) ? "tw:font-semibold tw:text-warning" : "tw:text-success")}>{importedText(f, now)}</span>
           </li>
         ))}
       </ul>

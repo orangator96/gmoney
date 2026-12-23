@@ -84,7 +84,7 @@ export const HELP_TOPICS = {
   "undo": {
     title: "Undo and redo",
     text: [
-      "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, redo is in the menu.",
+      "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, undo and redo are in the menu, and undo is in the bar at the top too.",
       "A file import is undone in **Settings** → **Banks and files**, under **Imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
     ],
   },
