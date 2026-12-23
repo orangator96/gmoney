@@ -1,3 +1,4 @@
+import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { notUndone } from "./history-records.ts";
@@ -82,6 +83,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
 
   // Marked before the rows are settled and the starting balances put right, which look at what has been undone.
   q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
+  restoreBankBalances(db, batchId);
 
   const hidden: string[] = [];
   const goneRecords = (id: string) =>

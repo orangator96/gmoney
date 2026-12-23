@@ -1,6 +1,7 @@
 // Downloads of one household (docs/specs/2026-12-22-backups-and-downloads, Phase B): CSV, JSON and the gmoney file, and
 // the cleaning a database file gets on its way out or in. The CSV and JSON readers are synchronous generators that page
 // through rows: running one to its end without awaiting reads the household at one moment.
+import { bankBalances } from "./bank-balances.ts";
 import { closeSync, openSync, readSync } from "node:fs";
 import { categoryPaths, listCategories } from "./categories.ts";
 import { copyDatabase, openDbRaw, q, type Db, type Row } from "./db.ts";
@@ -120,6 +121,8 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
       institution: a.institution, notes: a.notes, openedOn: a.opened_on, closedOn: a.closed_on, creditLimit: a.credit_limit,
       interestRate: a.interest_rate, paymentDueDay: a.payment_due_day, bankBalance: a.bank_balance, bankBalanceDate: a.bank_balance_date, balance: a.balance,
     })),
+    // Every balance the bank reported, one for each day.
+    bankBalances: accounts.flatMap((a) => bankBalances(db, a.id as string).map((b) => ({ accountId: a.id, date: b.date, balance: b.balance }))),
     categories: listCategories(db).map((c) => ({ id: c.id, parentId: c.parent_id, name: c.name, hidden: !!c.hidden, role: c.role })),
     payees: q.all(db, "SELECT id, name FROM payees ORDER BY name COLLATE NOCASE, id"),
     rules: q.all(db, "SELECT * FROM rules ORDER BY priority, created_at, id").map((r) => ({

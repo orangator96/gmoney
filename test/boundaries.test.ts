@@ -55,6 +55,7 @@ const SQL_OUTSIDE_CORE = [
  */
 const NOT_ABOUT_A_TRANSACTION = `
   account.created account.deleted account.reordered account.updated action.undone ai.feature_set ai.setting_set
+  bank_balance.deleted_with_account
   batch.finished batch.reapplied batch.started category.created category.deleted category.hidden category.moved
   category.renamed category.reordered category.shown import_categories.created import_categories.updated
   import_category_map.category_moved import_category_map.set import_profile.created import_profile.deleted
