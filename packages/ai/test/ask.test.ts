@@ -44,6 +44,15 @@ describe("Ask Glen", () => {
     expect(ask.dataClasses).toContain("amounts");
   });
 
+  it("answers a how-to from app_help, which carries none of the user's data", async () => {
+    script = [reply("", [toolCall("app_help", { topic: "export-and-backups" }, "a")]), reply("Settings, then Backups and data, then **Download**.")];
+    const r = await go("Where do I download a copy of my data?");
+    expect(bodies[0].messages[0].content).toContain("app_help");
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: "tool", content: expect.stringContaining("Backups and data") });
+    expect(r.tools).toEqual([{ name: "app_help", dataClasses: [] }]);
+    expect(r.text).toContain("Backups and data");
+  });
+
   it("runs tools, cites a transaction it saw, and logs one call per round trip", async () => {
     script = [
       reply("", [toolCall("spending_summary", { groupBy: "payee" }, "a"), toolCall("list_transactions", { limit: 5 }, "b")]),

@@ -132,8 +132,8 @@ loaded only when used:
 
 **Recommended: read the PDF.** A misread price is caught by the sums, but a misread name isn't, and it would make a product look new.
 Recognition stays possible for later, only if every sum is right and two readings agree on the order number. Until either is built, a
-pasted picture says "gmoney can't read pictures. Open the receipt, select its text and copy that." How a receipt gets from the
-phone to gmoney is decided first.
+pasted picture says "gmoney can't read pictures. Open the receipt, select its text and copy that." Sending the
+text from the phone's Share menu, which needs neither, is a low-priority item in `BACKLOG.md`.
 
 ## The link
 

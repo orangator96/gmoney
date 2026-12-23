@@ -12,6 +12,9 @@ review. Tests: `pnpm test packages/mcp`.
 
 ## Rules and traps
 
+- **App help** (`src/help.ts`, the `app_help` tool): one short topic per task, written from the screens, not from specs. A change that
+  moves, renames or adds a feature updates its topic. `test/help.test.ts` fails when a **bold** screen or button name is gone from
+  the web app; it can't tell that steps went stale.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,

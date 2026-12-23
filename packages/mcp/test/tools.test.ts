@@ -34,10 +34,10 @@ afterEach(async () => {
 });
 
 describe("tools", () => {
-  it("lists the eleven read-only tools", async () => {
+  it("lists the twelve read-only tools", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["find_payees", "get_account_balance_history", "get_bank_balance", "get_transaction", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "net_change", "spending_summary"].sort(),
+      ["app_help", "find_payees", "get_account_balance_history", "get_bank_balance", "get_transaction", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "net_change", "spending_summary"].sort(),
     );
     for (const t of tools) expect(t.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: false });
   });
