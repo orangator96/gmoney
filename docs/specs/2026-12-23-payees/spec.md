@@ -28,7 +28,7 @@ Add it to the JSON download's payees (`export.ts`) as well.
 5. Rules whose `set_payee` is the old name set the new one (`rule.payee_renamed`).
 
 A name typed on one transaction works as before: it changes that row and those waiting with it, not the payee, except that a
-change of capitals only still renames the payee everywhere (`payeeAsTyped`).
+change of capitals only, unless typed all in lowercase, still renames the payee everywhere (`payeeAsTyped`).
 
 **`setPayeesHidden { payees: [{ id, version }], hidden }`**, one undoable action. Refuses "Starting Balance". Hiding changes
 no transaction and no learned name; it only stops the payee being offered.
@@ -91,7 +91,7 @@ showing a hidden target.
   and its "New payee" line. In a row and in details each suggestion is only the name, as on the board, with no "New payee" line.
   Enter saves what is typed unless a suggestion was arrowed to.
 - Hidden payees aren't suggested. Typing one's exact name uses it, and the add row then doesn't call it new.
-- **Where the links land.** The settings address takes an optional id: `/settings/payees/<id>` and `/settings/categories/<id>`
+- **Where the links land.** On the row's current payee or category. The settings address takes an optional id: `/settings/payees/<id>` and `/settings/categories/<id>`
   (`route.ts`), so Back and reload work. Payees scrolls to the payee and opens its details, on the Hidden tab if it's hidden. Categories scrolls to the category, opens its
   parents and highlights it. A row with no category, a split row, a row with no payee, or an id that's gone opens the plain section.
 - Neither link shows where the picker isn't editing a row (the bulk bar, the add row), nor to view-only people. A half-typed name is dropped.
