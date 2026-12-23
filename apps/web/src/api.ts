@@ -332,6 +332,8 @@ export interface ReportTile {
 }
 /** What a person keeps about reports. Null: never saved. */
 export interface SavedReports {
+  /** Whose these are (household and person). A save sends it back, and is refused if that has changed since. */
+  for: string;
   last: ReportSettings | null;
   tiles: ReportTile[] | null;
 }
@@ -1089,7 +1091,7 @@ export const api = {
   },
   reportSettings: () => call<SavedReports>("/reports/settings"),
   /** Writes only what is sent. */
-  saveReportSettings: (patch: { last?: ReportSettings; tiles?: ReportTile[] }) => call<unknown>("/reports/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  saveReportSettings: (patch: { for: string; last?: ReportSettings; tiles?: ReportTile[] }) => call<unknown>("/reports/settings", { method: "PUT", body: JSON.stringify(patch) }),
   /** The tree with how much each category's own rows use it (for the delete dialog). */
   categoryUsage: () => call<Category[]>("/categories?usage=1"),
   /** The starter schemes. */

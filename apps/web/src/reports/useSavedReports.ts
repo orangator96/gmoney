@@ -12,27 +12,52 @@ type Notify = (text: string, kind?: "info" | "done" | "error" | "trouble", undo?
 /** `look` asks again each time it turns true, for what another device saved since. */
 export function useSavedReports(look: boolean, notify: Notify) {
   const [saved, setSaved] = useState<SavedReports | null>(null);
+  const [failed, setFailed] = useState("");
   const current = useRef(saved);
   const set = useCallback((next: SavedReports) => {
     current.current = next;
     setSaved(next);
+    setFailed("");
   }, []);
+  /** Writes started and writes still going: an answer asked for before one of them is out of date. */
+  const writes = useRef({ started: 0, pending: 0, queue: Promise.resolve() });
+  const load = useCallback(() => {
+    const before = writes.current.started;
+    const stale = () => writes.current.started !== before || writes.current.pending > 0;
+    api.reportSettings().then(
+      (next) => void (stale() || set(next)),
+      // Without an answer there are no tiles, and nothing is written over what's there.
+      (e) => current.current || setFailed((e as Error).message),
+    );
+  }, [set]);
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current && !look) return;
     asked.current = true;
-    // Without an answer there are no tiles, and nothing is written over what's there.
-    api.reportSettings().then(set, () => {});
-  }, [look, set]);
+    load();
+  }, [look, load]);
 
   const write = useCallback(
     (patch: { last?: ReportSettings; tiles?: ReportTile[] }) => {
       const before = current.current;
       if (!before) return;
       set({ ...before, ...patch });
-      api.saveReportSettings(patch).catch((e) => notify((e as Error).message, "error"));
+      const w = writes.current;
+      w.started++;
+      w.pending++;
+      // One at a time, so a tile pinned and undone arrives in that order.
+      w.queue = w.queue.then(async () => {
+        try {
+          await api.saveReportSettings({ for: before.for, ...patch });
+          w.pending--;
+        } catch (e) {
+          w.pending--;
+          notify((e as Error).message, "error");
+          load();
+        }
+      });
     },
-    [notify, set],
+    [load, notify, set],
   );
   const now = () => current.current?.tiles ?? DEFAULT_TILES;
 
@@ -46,6 +71,8 @@ export function useSavedReports(look: boolean, notify: Notify) {
   );
 
   return {
+    failed: saved ? "" : failed,
+    retry: load,
     last: saved?.last ?? undefined,
     tiles: saved ? (saved.tiles ?? DEFAULT_TILES) : undefined,
     rememberLast,

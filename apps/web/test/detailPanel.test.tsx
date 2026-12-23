@@ -51,7 +51,7 @@ it.each([
     const answers: Record<string, unknown> = {
       "/state": { seq: 1, accounts: [account], closedAccounts: [], categories: [], sources: [], fileAccounts: [], reviewCounts: {} },
       "/today/visit": { accounts: [] },
-      "/reports/settings": { last: null, tiles: [] },
+      "/reports/settings": { for: "home/u1", last: null, tiles: [] },
       "/transactions": { rows: [row], total: 1, approvable: 0, next: null },
       "/transactions/t1/detail": { transaction: row, mergedInto: null, records: [], history: [] },
       "/transactions/counts": { review: 0, uncategorized: 1 },

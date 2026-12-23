@@ -6,6 +6,8 @@ import { BY_CHOICES, CommandError, parseReportSettings, type ReportSettings } fr
 import type { Hono } from "hono";
 
 export interface ReportSettingsStore {
+  /** The household these are kept for. */
+  householdId: string;
   get(userId: string): { last: unknown; tiles: unknown };
   save(userId: string, patch: { last?: unknown; tiles?: unknown }): void;
 }
@@ -34,15 +36,35 @@ function settings(value: unknown): ReportSettings {
   });
 }
 
-function tiles(value: unknown) {
-  if (!Array.isArray(value) || value.length > MAX_TILES) throw bad(`tiles must be a list of at most ${MAX_TILES}`);
-  return value.map((t) => {
-    if (!isObject(t) || !text(t.id) || !REPORTS.includes(t.report as string) || !VISUALS.includes(t.visual as string) || !WIDTHS.includes(t.width as string)) throw bad("A tile needs an id, a report, a visual and a width");
-    return { id: t.id as string, report: t.report as string, settings: settings(t.settings), visual: t.visual as string, width: t.width as string };
-  });
+function tile(t: unknown) {
+  if (!isObject(t) || !text(t.id) || !REPORTS.includes(t.report as string) || !VISUALS.includes(t.visual as string) || !WIDTHS.includes(t.width as string)) throw bad("A tile needs an id, a report, a visual and a width");
+  return { id: t.id as string, report: t.report as string, settings: settings(t.settings), visual: t.visual as string, width: t.width as string };
 }
 
-/** What was stored, or null where it no longer has the shape (a newer version's, say). */
+function tiles(value: unknown) {
+  if (!Array.isArray(value) || value.length > MAX_TILES) throw bad(`tiles must be a list of at most ${MAX_TILES}`);
+  return value.map(tile);
+}
+
+/**
+ * The stored tiles, each checked on its own. One this version can't read (a newer one's, say) isn't shown, and is kept
+ * as it is through every save.
+ */
+function storedTiles(value: unknown) {
+  if (!Array.isArray(value)) return null;
+  const readable: ReturnType<typeof tile>[] = [];
+  const unread: unknown[] = [];
+  for (const t of value) {
+    try {
+      readable.push(tile(t));
+    } catch {
+      unread.push(t);
+    }
+  }
+  return { readable, unread };
+}
+
+/** What was stored, or null where it no longer has the shape. */
 const kept = <T>(value: unknown, check: (v: unknown) => T): T | null => {
   if (value === null) return null;
   try {
@@ -60,11 +82,14 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
   };
   const refused = { error: "Report settings belong to someone signed in to the app; an API token can't use them.", code: "forbidden" };
 
+  // Whose settings an answer holds. The browser's tabs share their sign-in and household, so a save says which it read.
+  const owner = (userId: string | undefined) => `${store?.householdId}/${userId}`;
+
   api.get("/reports/settings", (c) => {
     const { userId, token } = person(c.env);
     if (token) return c.json(refused, 403);
     const saved = (userId && store?.get(userId)) || { last: null, tiles: null };
-    return c.json({ last: kept(saved.last, settings), tiles: kept(saved.tiles, tiles) });
+    return c.json({ for: owner(userId), last: kept(saved.last, settings), tiles: storedTiles(saved.tiles)?.readable ?? null });
   });
 
   api.put("/reports/settings", async (c) => {
@@ -72,8 +97,10 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
     if (token) return c.json(refused, 403);
     const body = (await c.req.json().catch(() => null)) as unknown;
     if (!isObject(body)) throw bad("Send what changed: last, tiles, or both");
-    const patch = { last: body.last === undefined ? undefined : settings(body.last), tiles: body.tiles === undefined ? undefined : tiles(body.tiles) };
-    if (userId) store?.save(userId, patch);
+    if (body.for !== owner(userId)) return c.json({ error: "You've since changed household or who is signed in, so this wasn't saved.", code: "conflict" }, 409);
+    const last = body.last === undefined ? undefined : settings(body.last);
+    const sent = body.tiles === undefined ? undefined : tiles(body.tiles);
+    if (userId) store?.save(userId, { last, tiles: sent && [...sent, ...(storedTiles(store.get(userId).tiles)?.unread ?? [])] });
     return c.json({ ok: true });
   });
 }

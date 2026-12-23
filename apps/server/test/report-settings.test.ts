@@ -4,7 +4,15 @@ import { signedInApp } from "./helpers/auth.ts";
 
 const put = (body: unknown) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const tile = { id: "t1", report: "in-and-out", settings: { dates: "last-6-months", accounts: "all" }, visual: "bars", width: "half" };
-const read = async (res: Response | Promise<Response>) => (await res).json();
+/** What a GET answers, apart from whose it is. */
+const read = async (res: Response | Promise<Response>) => {
+  const { for: _whose, ...rest } = (await (await res).json()) as Record<string, unknown>;
+  return rest;
+};
+
+type Ask = (path: string, init?: RequestInit) => Response | Promise<Response>;
+/** Saves as the app does, naming whose settings it last read. */
+const save = async (ask: Ask, body: Record<string, unknown>) => ask("/reports/settings", put({ for: ((await (await ask("/reports/settings")).json()) as { for: string }).for, ...body }));
 
 describe("/reports/settings", () => {
   it("keeps each person's own, writing only what is sent", async () => {
@@ -12,16 +20,16 @@ describe("/reports/settings", () => {
     const kit = addMember(h, "Kit", ["home"], "view-only");
     expect(await read(h.req("/reports/settings"))).toEqual({ last: null, tiles: null });
 
-    expect((await h.req("/reports/settings", put({ tiles: [tile] }))).status).toBe(200);
-    expect((await h.req("/reports/settings", put({ last: { by: "week" } }))).status).toBe(200);
+    expect((await save(h.req, { tiles: [tile] })).status).toBe(200);
+    expect((await save(h.req, { last: { by: "week" } })).status).toBe(200);
     expect(await read(h.req("/reports/settings"))).toEqual({ last: { by: "week" }, tiles: [tile] });
     // Removing every tile is a list of none, not "never pinned".
-    await h.req("/reports/settings", put({ tiles: [] }));
+    await save(h.req, { tiles: [] });
     expect(await read(h.req("/reports/settings"))).toEqual({ last: { by: "week" }, tiles: [] });
 
     // Someone who can only view keeps their own, and sees nobody else's.
     expect(await read(kit.as("/reports/settings"))).toEqual({ last: null, tiles: null });
-    expect((await kit.as("/reports/settings", put({ tiles: [tile] }))).status).toBe(200);
+    expect((await save(kit.as, { tiles: [tile] })).status).toBe(200);
     expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [] });
   });
 
@@ -40,7 +48,7 @@ describe("/reports/settings", () => {
       { tiles: [{ ...tile, settings: null }] },
       { tiles: Array.from({ length: 13 }, (_, i) => ({ ...tile, id: `t${i}` })) },
     ])
-      expect((await h.req("/reports/settings", put(body))).status, JSON.stringify(body)).toBe(400);
+      expect((Array.isArray(body) ? await h.req("/reports/settings", put(body)) : await save(h.req, body as Record<string, unknown>)).status, JSON.stringify(body)).toBe(400);
     expect(await read(h.req("/reports/settings"))).toEqual({ last: null, tiles: null });
   });
 
@@ -48,8 +56,8 @@ describe("/reports/settings", () => {
     const h = signedInApp();
     const kit = addMember(h, "Kit", ["home"], "member");
     const rows = () => h.users.db.prepare("SELECT user_id FROM report_settings").all().length;
-    await h.req("/reports/settings", put({ tiles: [tile] }));
-    await kit.as("/reports/settings", put({ tiles: [tile] }));
+    await save(h.req, { tiles: [tile] });
+    await save(kit.as, { tiles: [tile] });
     h.users.db.prepare("UPDATE report_settings SET tiles = 'not json', last = '{\"by\":\"hour\"}'").run();
     expect(await read(h.req("/reports/settings"))).toEqual({ last: null, tiles: null });
 
@@ -58,5 +66,46 @@ describe("/reports/settings", () => {
     expect(rows()).toBe(1);
     h.users.forgetHousehold("home");
     expect(rows()).toBe(0);
+  });
+
+  it("shows the tiles it can read and keeps the ones it can't", async () => {
+    const h = signedInApp();
+    const newer = { ...tile, id: "t2", report: "money-flow" };
+    await save(h.req, { tiles: [tile] });
+    h.users.db.prepare("UPDATE report_settings SET tiles = ?").run(JSON.stringify([newer, tile]));
+    expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [tile] });
+    await save(h.req, { tiles: [] });
+    expect(JSON.parse(h.users.db.prepare("SELECT tiles FROM report_settings").get()!.tiles as string)).toEqual([newer]);
+  });
+
+  it("keeps households apart, and refuses a save for another one than it read", async () => {
+    const h = signedInApp();
+    const cabin = h.households.create("Cabin").id;
+    h.users.addMembership(h.owner.id, cabin);
+    const there: Ask = (path, init) => h.req(path, { ...init, household: cabin });
+    const home = ((await (await h.req("/reports/settings")).json()) as { for: string }).for;
+    await save(there, { tiles: [{ ...tile, id: "cabin" }] });
+    expect(await read(h.req("/reports/settings"))).toEqual({ last: null, tiles: null });
+
+    // A tab still showing Home, after another one switched the shared cookie to Cabin.
+    expect((await there("/reports/settings", put({ for: home, tiles: [tile] }))).status).toBe(409);
+    expect((await h.req("/reports/settings", put({ tiles: [tile] }))).status).toBe(409);
+    expect(await read(there("/reports/settings"))).toMatchObject({ tiles: [{ id: "cabin" }] });
+  });
+
+  it("goes with an account removed from the server", async () => {
+    const h = signedInApp();
+    const kit = addMember(h, "Kit", ["home"], "member");
+    await save(kit.as, { tiles: [tile] });
+    h.users.removeUser(h.owner.id, kit.id, { confirm: "Kit" });
+    expect(h.users.db.prepare("SELECT user_id FROM report_settings").all()).toEqual([]);
+  });
+
+  it("writes nothing for someone taken out of the household while their save was arriving", async () => {
+    const h = signedInApp();
+    const kit = addMember(h, "Kit", ["home"], "member");
+    h.users.removeMember(h.owner.id, "home", kit.id);
+    expect(() => h.users.saveReportSettings(kit.id, "home", { tiles: [tile] })).toThrow("no household");
+    expect(h.users.db.prepare("SELECT user_id FROM report_settings").all()).toEqual([]);
   });
 });

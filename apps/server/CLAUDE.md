@@ -60,8 +60,10 @@ streamed to disk (500 MB, a bundle 200 MB).
 **Reports:** `GET /api/reports/in-and-out` takes a report's settings as the page's address holds them (`dates`, `accounts`,
 `by`, `category`), plus the person's local `today` (else the server's day) and `before=1` for the running total. The list
 behind a number is `/api/transactions` with `counted` and `exact`. `GET` and `PUT /api/reports/settings`
-(`report-settings.ts`) keep the person's pinned tiles and last settings in `users.db`. The shape is checked both ways (a
-stored bad value reads as none), `PUT` writes only the fields sent, a view-only member may save and an API token may not.
+(`report-settings.ts`) keep the person's pinned tiles and last settings in `users.db`. The shape is checked both ways: a
+stored tile that can't be read isn't shown but survives every save. `PUT` writes only the fields sent, and names the
+household and person it read (`for`), so a tab left open on another household gets 409. A view-only member may save and
+an API token may not.
 
 **Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are
 commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.

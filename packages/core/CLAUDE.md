@@ -341,7 +341,7 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 - `visits` (per person and household) drives what Today calls new. `recordVisit` starts a new visit only after
   `VISIT_GAP_MS` away. The core's read helpers are passed the time and never read `users.db`.
 - `report_settings` (per person and household, like `visits`) holds `last` and `tiles` as JSON. The server checks their
-  shape; the row goes with the person or the household.
+  shape; the row goes with the person or the household, and `saveReportSettings` refuses a person who isn't a member.
 - A removed person keeps their `users` row (`removed_at`); `owner`, `byName` and `list` skip it, `byId` doesn't.
 - AI providers live in `users.db`, never in a household; consent stays per household, tied to the provider's `consent_epoch`. A provider's
   key never enters the event log.

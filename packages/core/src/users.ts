@@ -503,6 +503,8 @@ export class Users {
     const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
     this.tx(() => {
       this.requireNotRemoved(userId);
+      // The person may have been taken out of the household while the request was still arriving.
+      if (!this.roleIn(userId, householdId)) throw new UsersError("There's no household with that id.", "not_found");
       this.run(
         `INSERT INTO report_settings (user_id, household_id, last, tiles, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (user_id, household_id) DO UPDATE SET last = COALESCE(excluded.last, last),

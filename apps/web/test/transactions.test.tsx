@@ -44,7 +44,7 @@ const state: State = {
 
 function answer(path: string, body: any): unknown {
   if (path === "/state") return state;
-  if (path === "/reports/settings") return { last: null, tiles: [] };
+  if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
   if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: detailHistory };

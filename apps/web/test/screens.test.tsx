@@ -124,7 +124,7 @@ function answer(path: string): unknown {
 beforeEach(() => {
   state = full;
   report = REPORT;
-  savedReports = { last: null, tiles: null };
+  savedReports = { for: "home/u1", last: null, tiles: null };
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -1493,11 +1493,20 @@ it("writes a whole long account name on its page on a phone, where the bar cuts 
 describe("report tiles on Today", () => {
   /** What was last saved, from the newest `PUT` of the report settings. */
   let puts: { last?: unknown; tiles?: { id: string; report: string; visual: string; width: string; settings: Record<string, unknown> }[] }[];
+  /** What to do with the next loads of the saved settings, in order. */
+  let loads: ((answer: () => Promise<Response>) => Promise<Response>)[] | null;
   beforeEach(() => {
     puts = [];
+    loads = null;
     const plain = globalThis.fetch;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      if (url === "/api/reports/settings" && init?.method === "PUT") puts.push(JSON.parse(String(init.body)));
+      if (url === "/api/reports/settings" && init?.method === "PUT") {
+        const { for: whose, ...patch } = JSON.parse(String(init.body));
+        expect(whose).toBe("home/u1");
+        puts.push(patch);
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      if (url === "/api/reports/settings" && loads) return loads.shift()!(() => plain(url, init));
       return plain(url, init);
     });
   });
@@ -1526,7 +1535,7 @@ describe("report tiles on Today", () => {
     fireEvent.click(dates.getByRole("button", { name: "Apply" }));
     fireEvent.click(panel.getByRole("button", { name: "Quarter" }));
     fireEvent.click(panel.getByRole("button", { name: "Apply" }));
-    expect(puts).toEqual([{ tiles: [{ id: "in-and-out", report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "quarter" }] }]);
+    await waitFor(() => expect(puts).toEqual([{ tiles: [{ id: "in-and-out", report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "quarter" }] }]));
     await waitFor(() => expect(reportAsked().at(-1)).toContain("dates=last-month"));
   });
 
@@ -1534,25 +1543,25 @@ describe("report tiles on Today", () => {
     await open();
     fireEvent.click(within(await tile()).getByRole("button", { name: "Tile settings" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Tile settings" })).getByRole("button", { name: "Remove" }));
-    expect(puts.at(-1)).toEqual({ tiles: [] });
+    await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
     expect(screen.queryByRole("group", { name: /^In and out, / })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(puts.at(-1)!.tiles).toHaveLength(1);
+    await waitFor(() => expect(puts.at(-1)!.tiles).toHaveLength(1));
     await tile();
   });
 
   it("pins what the report shows at half width, and Undo takes it off", async () => {
-    savedReports = { last: null, tiles: [] };
+    savedReports = { for: "home/u1", last: null, tiles: [] };
     history.replaceState(null, "", "/reports/in-and-out?dates=last-month");
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Pin to Today" }));
-    expect(puts.at(-1)!.tiles).toEqual([{ id: expect.any(String), report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "half" }]);
+    await waitFor(() => expect(puts.at(-1)!.tiles).toEqual([{ id: expect.any(String), report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "half" }]));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(puts.at(-1)).toEqual({ tiles: [] });
+    await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
   });
 
   it("refuses a thirteenth tile", async () => {
-    savedReports = { last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
+    savedReports = { for: "home/u1", last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
     history.replaceState(null, "", "/reports/in-and-out");
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Pin to Today" }));
@@ -1560,8 +1569,39 @@ describe("report tiles on Today", () => {
     expect(puts.filter((p) => p.tiles)).toEqual([]);
   });
 
+  it("writes nothing over tiles it couldn't load, and offers to try again", async () => {
+    loads = [async () => new Response(JSON.stringify({ error: "Busy" }), { status: 500 })];
+    await open();
+    await screen.findByText(/Couldn't load your report tiles/);
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    await screen.findByRole("table", { name: "By category" });
+    expect(screen.queryByRole("button", { name: "Pin to Today" })).toBeNull();
+    expect(puts).toEqual([]);
+    loads = null;
+    fireEvent.click(sidebar().getByRole("link", { name: "Today" }));
+    await tile();
+  });
+
+  it("keeps a pin made while an older answer was still on its way", async () => {
+    savedReports = { for: "home/u1", last: null, tiles: [] };
+    let release!: () => void;
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    await screen.findByRole("button", { name: "Pin to Today" });
+    // Coming back to Today asks again; the answer is held back while the person pins another.
+    loads = [(answer) => new Promise((resolve) => (release = () => void answer().then(resolve)))];
+    fireEvent.click(sidebar().getByRole("link", { name: "Today" }));
+    fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pin to Today" }));
+    loads = null;
+    release();
+    await new Promise((r) => setTimeout(r));
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.filter((p) => p.tiles).at(-1)!.tiles).toHaveLength(2));
+  });
+
   it("remembers the report's last settings, which Reports in the sidebar opens", async () => {
-    savedReports = { last: { dates: "last-year" }, tiles: [] };
+    savedReports = { for: "home/u1", last: { dates: "last-year" }, tiles: [] };
     await open();
     await waitFor(() => expect(sidebar().getByRole("link", { name: "Reports" }).getAttribute("href")).toBe("/reports/in-and-out?dates=last-year"));
     fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
@@ -1656,6 +1696,8 @@ describe("the In and out report", () => {
     expect(by.queryByRole("button", { name: "Apply" })).toBeNull();
     fireEvent.click(by.getByRole("button", { name: "Week" }));
     expect(location.search).toBe("?accounts=chk,ira&by=week");
+    // Every change is saved, one after the other: the load and three saves.
+    await waitFor(() => expect(asked.filter((u) => u === "/api/reports/settings")).toHaveLength(4));
   });
 
   it("tells an interval's dates and amounts on keyboard focus", async () => {

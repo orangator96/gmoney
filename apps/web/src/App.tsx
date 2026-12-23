@@ -1,3 +1,4 @@
+import { Button } from "./ui/button.tsx";
 import { HouseholdSwitcher } from "./Households.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
 import { SETTINGS_SECTIONS } from "./settings/sections.ts";
@@ -898,7 +899,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
             pickFile={pickFile}
             hideGlen={askOpen}
             tiles={
-              reports.tiles && (
+              reports.failed ? (
+                <div role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-destructive">
+                  Couldn't load your report tiles. {reports.failed}
+                  <Button variant="ghost" size="control" onClick={reports.retry}>
+                    Try again
+                  </Button>
+                </div>
+              ) : reports.tiles && (
                 <Tiles
                   tiles={reports.tiles}
                   seq={state.seq}

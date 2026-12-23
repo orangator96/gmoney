@@ -22,7 +22,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   A chart takes the report's periods and nothing about the page, so tiles can use it.
   `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings,
   and `useSavedReports.ts` holds the saved tiles and last settings. It writes nothing until the saved ones have arrived, so
-  a failed load never overwrites them; a test that renders `App` has to answer `/reports/settings`. A tile spans Today's
+  a failed load never overwrites them. It sends one save at a time and drops a load's answer that a save overtook. A
+  test that renders `App` has to answer `/reports/settings`. A tile spans Today's
   four columns by the room there is (container queries), not the window's width.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
