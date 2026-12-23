@@ -50,14 +50,16 @@ label is skipped, not an error. **Names, addresses and card digits are never rea
 | Card total | under "Total" | what the card paid, **without** the gift card part, so an order a gift card paid in full says $0.00. Missing on a cancelled order |
 | Item name and product id | links to `/dp/<ASIN>` | several per order. Other links to the same product ("Buy it again", reviews) are not items |
 | Shipment | `shipmentId=` in that delivery's "Track package" link | can be missing |
-| Cancelled | the "Cancelled" heading | nothing was charged |
+| Cancelled | the "Cancelled" heading of a delivery | the order is cancelled only when it has no Total and every delivery is. Otherwise only that delivery's items are left out, since `cancelled` can't be taken back |
 
 It shows no prices, tax or gift card part. Whole Foods orders (links under `/fopo/`) are cut off at "and N more" with no
 names, so there is nothing to show for them: they are skipped and counted in the preview. Digital orders are on a tab of
 their own, which nobody has checked yet.
 
 **One order's own page.** There are two, "Order Details" and the invoice ("Order Summary"). Both are accepted; the invoice
-only lacks the shipment links. They hold the order number and date, the summary lines (subtotal, shipping, discounts, tax,
+only lacks the shipment links, so items keep the shipment an Orders page gave them. gmoney's own links open the invoice,
+which is the cleaner one to copy: `https://www.amazon.com/gp/css/summary/print.html?orderID=<order number>`. It was
+seen to work for an ordinary order; Whole Foods and digital orders may need another page, so they get no such link. They hold the order number and date, the summary lines (subtotal, shipping, discounts, tax,
 gift card amount, grand total) and, for each item, its link followed by its price. The grand total is the card total.
 
 Prices are taken only when the page adds up to the cent:
@@ -91,7 +93,8 @@ Otherwise the preview says the prices don't add up, and the order is imported wi
 - Pasting anywhere in gmoney already imports a copied bank table. The same handler first asks whether the clipboard holds one
   of these pages, and if so opens the order import preview. More pages can be pasted into an open preview.
 - The browser reads the pages into rows with only the fields above and sends them to `POST /api/retail/import` as one CSV per
-  preview, so the limit of 6 files doesn't limit pages. The copied page never leaves the browser.
+  preview, so the limit of 6 files doesn't limit pages. Pages in one preview can overlap: each page's entries are counted
+  on their own and the largest count per key goes into the CSV. Adding a page replaces the preview's earlier CSV. The copied page never leaves the browser.
 - If a page is recognized but nothing in it can be read, say that Amazon may have changed it. An order with an unreadable
   total or date is listed as skipped.
 
@@ -113,6 +116,7 @@ All three get debug-bundle rules, and are written through the row helpers so an 
 - **Overlapping pastes.** Entries are counted per order, date, amount and way of paying. The stored count becomes the larger
   of what is stored and what this paste holds. So two equal refunds stay two, and pasting them again adds none. A copy cut off
   between two equal entries can be one short until the next paste, never one too many.
+- **A card total the export set** is not replaced by a later paste.
 - **Gift card.** When no other source gives the gift card part, the matcher and the screens work it out from the entries. A
   gift card entry never looks for a bank row, paid or refunded.
 - **An entry whose order isn't here** (Kindle, or orders older than the pasted pages) waits, keyed by its order number, and
@@ -136,9 +140,13 @@ known:
 - The link is an ordinary inferred charge. If the row already had the same suggestion, it stays as it is.
 - Its items are the whole order when the amount is the card total. Otherwise they are the one shipment or the one set of
   items whose prices fit, as in the existing tiers. If none or several fit, the charge has the order and no items.
+- An item is named by at most one live purchase charge and one live refund. A set that another charge already names doesn't
+  fit, so the second of two equal charges or refunds gets the order and no items, and both can be accepted.
 
-**Refunds.** Refund entries to a card work the same way. The export's refunds may carry another date, so for one order and
-amount gmoney expects the larger of the two counts, never the sum. An order with any refund entry is left out of the tier that
+**Refunds.** Refund entries to a card work the same way, with the 10 days reported refunds have today. The export's refunds
+may carry another date, so for one order and amount gmoney expects the larger of the two counts, never the sum. The export
+doesn't say which refunds went to a gift card, so gift card refund entries of that order and amount are first taken off its
+count. An order with any refund entry is left out of the tier that
 infers refunds from a total, so a gift card refund never claims a bank deposit.
 
 | What the charge paid for | Suggestion |
@@ -154,7 +162,8 @@ infers refunds from a total, so a gift card refund never claims a bank deposit.
 
 - Today two charges of one order are rivals when either has no items (`rivals` and `dropDoubles` in `retail-settle.ts`), so
   accepting a second part charge would drop the first. New rule: charges without items are rivals only when there are more of
-  them than the order's entries explain. Accepting both parts keeps both.
+  them than the order's entries explain. Accepting both parts keeps both. The second check in `dropDoubles` (`emptied`)
+  releases a charge only if it had items and lost them, not one that never had any.
 - An order is matched when its accepted charges name every item, or when they add up to its card total.
 - Approving a charge whose items aren't known teaches no product a category.
 
@@ -164,12 +173,14 @@ infers refunds from a total, so a gift card refund never claims a bank deposit.
 - An undecided match is redone from the fuller data, so it can now suggest a split.
 - Today an accepted order keeps its items as they were, so prices would never arrive. New rule for an accepted order: fill in a
   missing price together with the quantity, where a stored item and an incoming one pair up one to one by product id; and
-  name the items of an accepted part charge when exactly one shipment or set of items fits it. Never add, remove or rename
+  name the items of an accepted part charge when exactly one shipment or set of items fits it and no other charge names them. Never add, remove or rename
   its items, and teach nothing.
 - An accepted row's category, split and memo never change.
-- **Undo.** Undoing an order import is refused today once it touched an order with an accepted match. It is now allowed when
-  the match was accepted before that import and the import only filled in values or added entries that no accepted charge
-  rests on. It stays refused when the match was accepted afterwards.
+- **Undo.** Undoing an order import is refused today once it touched an order with an accepted match. It is now allowed when the
+  match was accepted before that import and the import left the accepted charge itself, its transaction and its order alone.
+  Filling in prices, quantities or a part charge's items, changing an order's totals or `refunded`, and adding refunds or
+  entries that nobody has accepted a charge for all allow it. It stays refused when a match that rests on the import was
+  accepted afterwards.
 
 ## Screens
 
@@ -177,11 +188,11 @@ Board: `AmazonPaste`.
 
 - "Import" on the list of orders opens a dialog with links to Amazon's Orders and Transactions pages, and the file picker for
   the export. A link opens a new tab; gmoney never fetches it.
-- The preview is the existing one. Orders left out are counted with the reason.
-- The Order section shows items without a price as names only, with a link to the order's page at Amazon to copy.
+- The preview is the existing one, with cancelled orders counted as it does now, plus a line for Whole Foods orders left out.
+- The Order section shows items without a price as names only, with a link to the order's invoice at Amazon to copy.
 - The list of orders gains a **Needs prices** tab: orders matched to a charge nobody has approved yet, with an unknown price
   and items that don't all share one category. Those are the ones a price would let gmoney split. Each row's order number
-  already opens that order at Amazon, so the user opens, copies, pastes and goes on to the next; a row leaves once its prices
+  already opens that order at Amazon, here the invoice, so the user opens, copies, pastes and goes on to the next; a row leaves once its prices
   are in. The tab is hidden when it's empty.
 - The No match tab offers the Transactions page in one line, only when it could help: an order older than 5 days has no match
   and no entries.
@@ -211,7 +222,9 @@ All fixtures are made up from scratch, never edited from a real page.
 - Needs prices lists an order only while a price would change its suggestion.
 - Two part charges of one order are both accepted, undone and redone. Undoing "Not this order" on one keeps the other.
 - An order whose entries are known but whose bank row hasn't arrived links nothing else.
-- Gift card payments and refunds never link to a bank row.
+- Gift card payments and refunds never link to a bank row, also when the export lists the same refund.
+- Two equal refunds of one order are both accepted. The same page pasted twice into one preview counts once.
+- An order with one cancelled delivery isn't cancelled.
 - An accepted order gets its prices and its transaction doesn't change; undo takes them back, and is refused when the match
   was accepted after the import.
 - Unknown prices: no tier, split or refund treats one as 0.
