@@ -207,4 +207,22 @@ describe("a Costco.com order", () => {
     const head = ["Order Number 1234567890", "Shipping", "soon", "now", "Order Date 12/18/2026"];
     expect(problemOf(page({ head }))).toBe(COSTCO_PROBLEMS.unreadable);
   });
+
+  it("never takes a date or number from another line than the one checked", () => {
+    const later = (label: string) => ORDERED + lines(label);
+    for (const [head, extra] of [
+      [["Order Number 1234567890", "Order Date 12/18/2026 10:15 AM"], "Order Date 12/25/2026"],
+      [["Order Number 1234567890", "Order Date December 18, 2026"], "Order Date 12/19/2026"],
+      [["Order Number 1234567890", "Order Date", "Print Invoice"], "Order Date 12/25/2026"],
+      [["Order Number 1234567890", "Order Date 12/18/2026"], "Order Number: W-55"],
+      [["Order Number 1234567890", "Order Date 12/18/2026"], "Order Number 12345"],
+    ] as [string[], string][])
+      expect(problemOf(page({ head, items: later(extra) })), `${head.join(" ")} / ${extra}`).toBe(COSTCO_PROBLEMS.unreadable);
+  });
+
+  it("refuses a Shop Card or money off anywhere in the order, and another country's site", () => {
+    const [lamp, pens] = [product("111", "Desk lamp", "$20.00", 2, "$40.00"), product("222", "Box of pens", "$10.00", 1, "$10.00")];
+    for (const items of [lamp + lines("Shop Card") + pens, lamp + lines("-$5.00") + pens]) expect(problemOf(page({ items }))).toBe(COSTCO_PROBLEMS.payment);
+    expect(problemOf(page().replaceAll("www.costco.com/thing", "www.costco.ca/thing"))).toBe(COSTCO_PROBLEMS.payment);
+  });
 });

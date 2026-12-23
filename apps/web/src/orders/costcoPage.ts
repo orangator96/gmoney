@@ -190,13 +190,14 @@ function labelled(lines: Line[], i: number, label: string): { value: string; nex
   return m[1] ? { value: m[1], next: i + 1 } : { value: lines[i + 1]?.text ?? "", next: i + 2 };
 }
 
-/** The one value every line with this label gives, when it has this shape; null when there is none, or two. */
-function only(lines: Line[], label: string, shape: RegExp): string | null {
-  const all = new Set(lines.flatMap((_, i) => {
-    const value = labelled(lines, i, label)?.value;
-    return value && shape.test(value) ? [value] : [];
-  }));
-  return all.size === 1 ? [...all][0] : null;
+/**
+ * The value on line `at`, when it has this shape and no other line with the label says anything else, readable or not;
+ * null otherwise. So the value taken is always the one whose place was checked.
+ */
+function only(lines: Line[], at: number, label: string, shape: RegExp): string | null {
+  const value = labelled(lines, at, label)?.value;
+  if (!value || !shape.test(value)) return null;
+  return lines.every((_, i) => (labelled(lines, i, label)?.value ?? value) === value) ? value : null;
 }
 
 /** Subtotal, Shipping, Tax and Total, one after the other with nothing else between. */
@@ -228,12 +229,11 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   const first = all.findIndex((l) => /^Order Number\b/i.test(l.text));
   if (first < 0) return fail("unreadable");
   const lines = all.slice(first);
-  const order = only(lines, "Order Number", /^\d{6,20}$/);
-  const written = only(lines, "Order Date", /^\d{1,2}\/\d{1,2}\/\d{4}$/);
-  if (!order || !written) return fail("unreadable");
   // The order's date is the line so labelled, just under its number: the page's other dates say when things moved.
   const dated = lines.findIndex((_, i) => labelled(lines, i, "Order Date"));
-  if (!labelled(lines, 0, "Order Number") || dated < 1 || dated > 3) return fail("unreadable");
+  const order = only(lines, 0, "Order Number", /^\d{6,20}$/);
+  const written = dated >= 1 && dated <= 3 ? only(lines, dated, "Order Date", /^\d{1,2}\/\d{1,2}\/\d{4}$/) : null;
+  if (!order || !written) return fail("unreadable");
   const [month, dayOfMonth, year] = written.split("/");
 
   const at = lines.findIndex((_, i) => labelled(lines, i, "Subtotal"));
@@ -245,8 +245,11 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   // The items follow the order's totals.
   const after = lines[sum.next]?.start ?? text.length;
   const products = links.filter((l) => l.start >= after && isProduct(l));
+  // Another country's site would give another money.
+  if (products.some((l) => /costco\.(?!com\b)/i.test(l.href))) return fail("payment");
   const items: CostcoItem[] = [];
   let added = true;
+  let lastItemEnd = 0;
   let firstItem: number | null = null;
   products.forEach((l, i) => {
     const end = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
@@ -254,12 +257,15 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
     // The name and number are repeated below each item, with no price of their own.
     if (!m) return;
     firstItem ??= l.start;
+    lastItemEnd = l.end + m[0].length;
     const quantity = Number(m[3]);
     const total = signed(m[4]);
     if (signed(m[2]) * quantity !== total) added = false;
     items.push({ product: m[1], name: l.text, quantity, price: total, taxed: false });
   });
   if (firstItem === null) return fail("unreadable");
+  // Money off, wherever it stands in the order, is a layout nobody has seen.
+  if (/shop ?card|[-−]\s?\$\s?\d/i.test(text.slice(lines[0].start, lastItemEnd))) return fail("payment");
   // Anything but the shipment's progress above the items may be money nobody has seen, such as a Shop Card.
   if (linesOf(text.slice(after, firstItem)).some((l) => !SHIPPING.test(l.text))) return fail("payment");
   // An item whose lines weren't understood would be left out without a word.
