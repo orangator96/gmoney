@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "./cn.ts";
 
 /** The open dialogs, the one on top last. */
@@ -26,7 +26,8 @@ export const useTopModal = () => useSyncExternalStore(watch, () => open.at(-1) ?
  */
 export function Modal(p: { label: string; onClose: () => void; locked?: boolean; className?: string; onKeyDown?: (e: KeyboardEvent) => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // A layout effect, so it closes while it's still in the page: only then does the browser give focus back.
+  useLayoutEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
     changed([...open, d]);

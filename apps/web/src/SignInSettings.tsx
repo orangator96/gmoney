@@ -2,12 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { showDate, showMoment } from "./dates.ts";
 import { auth, deviceLabel, noPasskeysReason, passkeysAvailable, passwordAdvice, type Methods } from "./auth.ts";
 import { RecoveryCodeList } from "./RecoveryCodes.tsx";
+import { Block, FIELD, Row, RowName } from "./settings/Block.tsx";
+import { Glyph } from "./settings/icons.tsx";
+import { PHONE, useMedia } from "./layout.ts";
+import { Button } from "./ui/button.tsx";
+import { cn } from "./ui/cn.ts";
+import { Icon } from "./Icons.tsx";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble") => void;
 const day = (s: string | null) => (s ? showDate(s) : "never");
 
 /** Settings → Sign-in: passkeys (one per address), the optional password, and recovery codes. The last way in can't be removed. */
 export function SignInSettings({ notify }: { notify: Notify }) {
+  const phone = useMedia(PHONE);
   const [m, setM] = useState<Methods | null>(null);
   const [label, setLabel] = useState(deviceLabel());
   const [current, setCurrent] = useState("");
@@ -16,6 +23,7 @@ export function SignInSettings({ notify }: { notify: Notify }) {
   const [busy, setBusy] = useState(false);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const load = useCallback(() => auth.methods().then(setM).catch(() => {}), []);
   useEffect(() => {
     load();
@@ -54,60 +62,86 @@ export function SignInSettings({ notify }: { notify: Notify }) {
 
   return (
     <>
-      <h2 id="sign-in">Sign-in</h2>
       {m.resets.map((r) => (
-        <p key={r.at} className="warn-box">
+        <p key={r.at} className="warn-box tw:m-0">
           {r.by} reset your sign-in on {showMoment(r.at)}.
         </p>
       ))}
-      <div className="card">
-        <div className="q">Passkeys</div>
-        {m.passkeys.length === 0 && <div className="sub">No passkeys yet.</div>}
+      <Block
+        id="sign-in"
+        title="Passkeys"
+        hint="A passkey works only on the address it was made on, so add one for each address you use (localhost, your Tailscale name)."
+        actions={
+          passkeysAvailable() && (
+            <Button variant="outline" size="control" aria-label="Add a passkey" onClick={() => setAdding(true)}>
+              <Icon name="add" size={16} />
+              {phone ? "Add" : "Add a passkey"}
+            </Button>
+          )
+        }
+      >
+        {m.passkeys.length === 0 && <Row className="tw:text-muted-foreground">No passkeys yet.</Row>}
         {m.passkeys.map((p) => (
-          <div key={p.id} className="row passkey-row">
-            <div className="grow">
-              <b>{p.label}</b>
-              <div className="sub">
-                Works on {p.rpId} · added {day(p.createdAt)} · last used {day(p.lastUsedAt)}
-              </div>
-            </div>
-            <button disabled={busy || only} title={only ? lastReason : "Remove this passkey"} onClick={() => act(() => auth.removePasskey(p.id), "Passkey removed")}>
-              Remove
-            </button>
-          </div>
+          <Row key={p.id} className="tw:flex-nowrap">
+            <RowName
+              name={p.label}
+              sub={phone ? `${p.rpId} · used ${day(p.lastUsedAt)}` : `${p.rpId} · added ${day(p.createdAt)} · last used ${day(p.lastUsedAt)}`}
+            >
+              {only && <div className="tw:text-xs tw:text-muted-foreground">Your only way to sign in</div>}
+            </RowName>
+            <Button variant="icon" size="icon" aria-label={`Remove the passkey ${p.label}`} disabled={busy || only} title={only ? lastReason : "Remove this passkey"} onClick={() => act(() => auth.removePasskey(p.id), "Passkey removed")}>
+              <Glyph name="trash" />
+            </Button>
+          </Row>
         ))}
-        {passkeysAvailable() ? (
-          <div className="row add-passkey">
-            <input className="grow" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} aria-label="Name for the new passkey" />
-            <button disabled={busy || !label.trim()} onClick={() => act(() => auth.addPasskey(label.trim()), "Passkey added")}>
-              Add a passkey
-            </button>
-          </div>
-        ) : (
-          <div className="explain">{noPasskeysReason()} {!window.isSecureContext && "Open gmoney over HTTPS (or at localhost) to add one."}</div>
+        {!passkeysAvailable() && (
+          <Row className="tw:text-muted-foreground">
+            <span>
+              {noPasskeysReason()} {!window.isSecureContext && "Open gmoney over HTTPS (or at localhost) to add one."}
+            </span>
+          </Row>
         )}
-        {only && m.passkeys.length === 1 && <div className="explain">You can't remove your only passkey: it's your only way to sign in. Set a password or add another passkey first.</div>}
-        <div className="explain">A passkey works only on the address it was made on, so add one for each address you use (localhost, your Tailscale name).</div>
-      </div>
-      <div className="card">
-        <div className="q">Password</div>
+        {adding && passkeysAvailable() && (
+          <form
+            className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:py-2 tw:pr-2 tw:pl-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy || !label.trim()) return;
+              act(async () => {
+                await auth.addPasskey(label.trim());
+                setAdding(false);
+              }, "Passkey added");
+            }}
+          >
+            <input className={cn(FIELD, "tw:flex-1")} autoFocus value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} aria-label="Name for the new passkey" />
+            <Button variant="primary" size="control" disabled={busy || !label.trim()}>
+              Add
+            </Button>
+            <Button type="button" variant="ghost" size="control" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+          </form>
+        )}
+      </Block>
+      <Block title="Password and recovery">
         {!editing && (
-          <div className="row">
-            <div className="grow sub">{m.hasPassword ? "A password is set." : "No password. Passkeys are the only way in."}</div>
-            <button onClick={() => setEditing(true)}>{m.hasPassword ? "Change password" : "Set a password"}</button>
+          <Row>
+            <RowName name="Password" sub={m.hasPassword ? "Set" : "Passkeys are the only way in"}>
+              {m.hasPassword && only && <div className="tw:text-xs tw:text-muted-foreground">Your only way to sign in</div>}
+            </RowName>
+            <Button variant="outline" size="control" aria-label={m.hasPassword ? "Change password" : "Set a password"} onClick={() => setEditing(true)}>
+              {m.hasPassword ? "Change" : "Set a password"}
+            </Button>
             {m.hasPassword && (
-              <button disabled={busy || only} title={only ? lastReason : "Remove the password"} onClick={() => act(() => auth.removePassword(), "Password removed")}>
+              <Button variant="ghost" size="control" aria-label="Remove password" disabled={busy || only} title={only ? lastReason : "Remove the password"} onClick={() => act(() => auth.removePassword(), "Password removed")}>
                 Remove
-              </button>
+              </Button>
             )}
-          </div>
-        )}
-        {!editing && m.hasPassword && only && (
-          <div className="explain">You can't remove the password while it's your only way to sign in.{passkeysAvailable() && " Add a passkey first."}</div>
+          </Row>
         )}
         {editing && (
           <form
-            className="password-form"
+            className="password-form tw:border-0 tw:border-b tw:border-solid tw:border-border tw:px-4 tw:py-3"
             onSubmit={(e) => {
               e.preventDefault();
               act(async () => {
@@ -139,11 +173,8 @@ export function SignInSettings({ notify }: { notify: Notify }) {
             </div>
           </form>
         )}
-      </div>
-      <div className="card" id="recovery-codes">
-        <div className="q">Recovery codes</div>
         {codes ? (
-          <>
+          <div id="recovery-codes" className="tw:px-4 tw:py-3">
             <div className="sub">Your new codes. Save them now: they won't be shown again, and your earlier codes no longer work.</div>
             <RecoveryCodeList codes={codes} />
             <div className="buttons">
@@ -151,40 +182,42 @@ export function SignInSettings({ notify }: { notify: Notify }) {
                 I've saved them
               </button>
             </div>
-          </>
+          </div>
         ) : (
           <>
-            <div className="row">
-              <div className="grow sub">
-                {rc.total === 0
-                  ? "No recovery codes yet."
-                  : rc.left === 0
-                    ? `All ${rc.total} codes from ${day(rc.createdAt)} are used. Make new ones.`
-                    : `${rc.left} of ${rc.total} left, made ${day(rc.createdAt)}.`}
-              </div>
+            <Row id="recovery-codes" title="A recovery code gets you back in from the sign-in page if you forget your password or lose your passkey. Each code works once.">
+              <RowName
+                name="Recovery codes"
+                sub={
+                  rc.total === 0
+                    ? "No recovery codes yet."
+                    : rc.left === 0
+                      ? `All ${rc.total} codes from ${day(rc.createdAt)} are used. Make new ones.`
+                      : phone
+                        ? `${rc.left} of ${rc.total} left`
+                        : `${rc.left} of ${rc.total} left, made ${day(rc.createdAt)}`
+                }
+              />
               {!replacing && (
-                <button className={rc.left === 0 ? "primary" : undefined} disabled={busy} onClick={() => (rc.left > 0 ? setReplacing(true) : makeCodes())}>
-                  {rc.total === 0 ? "Make recovery codes" : "Make new codes"}
-                </button>
+                <Button variant={rc.left === 0 && rc.total > 0 ? "primary" : "outline"} size="control" disabled={busy} onClick={() => (rc.left > 0 ? setReplacing(true) : makeCodes())}>
+                  {rc.total === 0 ? "Make recovery codes" : phone ? "New codes" : "Make new codes"}
+                </Button>
               )}
-            </div>
+            </Row>
             {replacing && (
-              <div className="row">
-                <div className="grow sub">Your current codes will stop working.</div>
-                <button className="primary" disabled={busy} onClick={makeCodes}>
+              <Row>
+                <RowName sub="Your current codes will stop working." />
+                <Button variant="primary" size="control" disabled={busy} onClick={makeCodes}>
                   Replace them
-                </button>
-                <button disabled={busy} onClick={() => setReplacing(false)}>
+                </Button>
+                <Button variant="ghost" size="control" disabled={busy} onClick={() => setReplacing(false)}>
                   Cancel
-                </button>
-              </div>
+                </Button>
+              </Row>
             )}
-            <div className="explain">
-              If you forget your password or lose your passkey, a recovery code gets you back in from the sign-in page, with no need to reach the machine gmoney runs on. Each code works once.
-            </div>
           </>
         )}
-      </div>
+      </Block>
     </>
   );
 }

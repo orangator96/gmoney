@@ -79,6 +79,8 @@ The category picker and the column filters keep their own code and get this page
 - **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`. When the line
   needs a decision (the bank changed something), the row and its line are both tinted `warning-soft`, so it can't be read as the next row's.
   Say what changed, not what to do about it: "Bank changed the amount from −$45.12 to −$46.00", then Approve.
+- **Settings** is a column of blocks, at most 880px: a 14px semibold heading with its actions at the right over one bordered box of rows
+  (`src/settings/Block.tsx`). No card inside a card, and no paragraph under a heading: that goes in its `title`.
 - **Page header:** title and count at the left; search at the right. Tabs go below, with the list's own tools at the right end and, last,
   the list's main button (Add), so it sits next to what it adds to. A page with no list keeps its main button in the header.
 - **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (once the register has

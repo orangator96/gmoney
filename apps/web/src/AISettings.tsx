@@ -1,7 +1,13 @@
 import { useIsOwner } from "./access.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Block, Box, FIELD, ROW_LINE, Row, RowName, Tag } from "./settings/Block.tsx";
 import { showDate, showMoment } from "./dates.ts";
 import { priceLabel } from "./modelPrice.ts";
+import { RowMenu } from "./settings/RowMenu.tsx";
+import { Icon } from "./Icons.tsx";
+import { Button } from "./ui/button.tsx";
+import { cn } from "./ui/cn.ts";
+import { Modal } from "./ui/modal.tsx";
 import { ApiError, api, getEvents, postEvents, type AiBenchmark, type AiCall, type AiEvalMetrics, type AiEvalRun, type AiFeature, type AiHardware, type AiModelInfo, type AiProvider, type AiProviderUsage, type AiRating, type AiSpeed, type AiState } from "./api.ts";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: string) => void;
@@ -67,7 +73,6 @@ export function Toggle({ on, onChange, disabled, label, title }: { on: boolean; 
       <button type="button" role="switch" aria-checked={on} aria-label={label} className={on ? "switch on" : "switch"} disabled={disabled} onClick={() => onChange(!on)}>
         <i />
       </button>
-      <span className="sub">{on ? "On" : "Off"}</span>
     </span>
   );
 }
@@ -191,17 +196,19 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
   const hasOllama = ai.providers.some((p) => p.mine && isOllama(p));
   return (
     <>
-      <h2>AI</h2>
-      <p className="sub">gmoney works fully without AI. Connect a model, switch on only what you want, and see what each feature shares first. AI suggests; you decide, and it never moves money.</p>
       <Models ai={ai} hw={hw} apply={apply} notify={notify} showGlen={showGlen} reloadHw={loadHw} onPick={(feature, providerId, model) => setPick((p) => ({ feature, providerId, model, n: (p?.n ?? 0) + 1 }))} />
       {hw && !hasOllama && <ThisComputer hw={hw} notify={notify} onAdded={(s) => { apply(s); loadHw(); }} />}
       {/* Features and tests are the household's, so its owners'; the models above are each person's own. */}
       <fieldset className="plain" disabled={!owner}>
-        {!owner && <p className="sub">Only an owner of this household can change its AI features.</p>}
+        {!owner && <p className="tw:m-0 tw:text-muted-foreground">Only an owner of this household can change its AI features.</p>}
         <Features ai={ai} apply={apply} notify={notify} runEval={runEval} running={evalRun} stopEval={stopEval} pick={pick} />
-        <TestResults ai={ai} tick={evalTick} running={evalRun} runEval={runEval} stopEval={stopEval} />
       </fieldset>
-      <Activity ai={ai} apply={apply} notify={notify} running={!!evalRun} />
+      <Box>
+        <fieldset className="plain" disabled={!owner}>
+          <TestResults ai={ai} tick={evalTick} running={evalRun} runEval={runEval} stopEval={stopEval} />
+        </fieldset>
+        <Activity ai={ai} apply={apply} notify={notify} running={!!evalRun} />
+      </Box>
     </>
   );
 }
@@ -272,78 +279,79 @@ function Models({ ai, hw, apply, notify, showGlen, reloadHw, onPick }: { ai: AiS
 
   const configuring = form?.id ? ai.providers.find((x) => x.id === form.id) : undefined;
   return (
-    <div className="card">
-      <div className="row">
-        <b>Models</b>
-        <button className="primary" onClick={() => setForm({ name: "", kind: "openai", url: "", key: "", replaceKey: true, hasKey: false, preset: null })}>
+    <Block
+      title="Models"
+      hint="gmoney works fully without AI. Connect a model, switch on only what you want, and see what each feature shares first. AI suggests; you decide, and it never moves money."
+      actions={
+        <Button variant="primary" size="control" onClick={() => setForm({ name: "", kind: "openai", url: "", key: "", replaceKey: true, hasKey: false, preset: null })}>
+          <Icon name="add" size={16} />
           Add a model
-        </button>
-      </div>
+        </Button>
+      }
+    >
       {ai.providers.length === 0 && !form && (
-        <div className="row" style={{ justifyContent: "flex-start", marginTop: 8 }}>
+        <Row className="tw:py-3">
           {showGlen && <img src="/glen-wave.svg" alt="Glen the gator holding up a gold coin" width={72} />}
-          <div>
-            <b>No model connected yet.</b>
-            <div className="sub">gmoney works fine without one. When you want help, run a model at home or bring a cloud key.</div>
-          </div>
-        </div>
+          <RowName name={<b>No model connected yet.</b>} sub="gmoney works fine without one. When you want help, run a model at home or bring a cloud key." />
+        </Row>
       )}
       {mine.map((p) => (
-        <div key={p.id} className="ai-item">
-          <div className="row">
-            <div className="grow">
-              <b>{p.name}</b>
-              <WhereBadge loc={p.location} />
-              {p.shared && <span className="ai-badge network">Shared with everyone</span>}
-              <div className="sub">
-                {p.base_url}
-                {p.models?.length ? ` · ${p.models.length === 1 ? p.models[0] : `${p.models.length} models`}` : " · no models yet"}
-                {p.has_key ? " · key saved" : ""}
-              </div>
-            </div>
-            <button disabled={!!testing} onClick={() => test(p.id)}>
-              {testing === p.id ? "Testing…" : "Test connection"}
-            </button>
-            <button onClick={() => setForm({ id: p.id, name: p.name, kind: p.adapter, url: p.base_url, key: "", replaceKey: !p.has_key, hasKey: p.has_key })}>Configure</button>
+        <div key={p.id} className={ROW_LINE}>
+          <div className="tw:flex tw:min-h-[52px] tw:flex-wrap tw:items-center tw:gap-2 tw:py-1 tw:pr-2 tw:pl-4">
+            <RowName
+              name={
+                <span title={p.base_url}>
+                  {p.name} {p.shared && <Tag>Shared with everyone</Tag>}
+                </span>
+              }
+              sub={`${p.models?.length ? (p.models.length === 1 ? p.models[0] : `${p.models.length} models`) : "no models yet"}${p.location ? ` · ${where(p.location).toLowerCase()}` : ""}${p.has_key ? " · key saved" : ""}`}
+            />
+            {results[p.id]?.ok && <Tag plain tone="good">Connected</Tag>}
+            <Button variant="outline" size="control" aria-label="Test connection" title="Test connection" disabled={!!testing} onClick={() => test(p.id)}>
+              {testing === p.id ? "Testing…" : "Test"}
+            </Button>
+            <RowMenu label={`More for ${p.name}`} items={[{ label: "Configure", onSelect: () => setForm({ id: p.id, name: p.name, kind: p.adapter, url: p.base_url, key: "", replaceKey: !p.has_key, hasKey: p.has_key }) }]} />
           </div>
-          {results[p.id] && (
-            <div className={results[p.id].ok ? "sub" : "sub error-text"} role="status">
-              {results[p.id].message}
-              {results[p.id].ok && results[p.id].ratings && <ConnectSummary ai={ai} model={results[p.id].model ?? ""} ratings={results[p.id].ratings!} />}
-            </div>
-          )}
-          {speeds[p.id] && <SpeedLine s={speeds[p.id]} />}
-          <Suggest ai={ai} provider={p} onPick={onPick} />
-          {isOllama(p) && hw && <LocalModel provider={p} hw={hw} measured={speeds[p.id]?.checking === false} notify={notify} onDownloaded={(model) => { reloadHw(); return test(p.id, model); }} />}
+          <div className="tw:px-4 tw:pb-2 tw:empty:hidden">
+            {results[p.id] && (
+              <div className={results[p.id].ok ? "sub" : "sub error-text"} role="status">
+                {results[p.id].message}
+                {results[p.id].ok && results[p.id].ratings && <ConnectSummary ai={ai} model={results[p.id].model ?? ""} ratings={results[p.id].ratings!} />}
+              </div>
+            )}
+            {speeds[p.id] && <SpeedLine s={speeds[p.id]} />}
+            <Suggest ai={ai} provider={p} onPick={onPick} />
+            {isOllama(p) && hw && <LocalModel provider={p} hw={hw} measured={speeds[p.id]?.checking === false} notify={notify} onDownloaded={(model) => { reloadHw(); return test(p.id, model); }} />}
+          </div>
         </div>
       ))}
-      {others.length > 0 && <div className="sub" style={{ marginTop: 10 }}><b>Shared with you</b></div>}
+      {others.length > 0 && <div className={cn(ROW_LINE, "tw:px-4 tw:py-2 tw:text-xs tw:font-semibold tw:text-muted-foreground")}>Shared with you</div>}
       {others.map((p) => (
-        <div key={p.id} className="ai-item">
-          <div className="row">
-            <div className="grow">
-              <b>{p.name}</b>
-              <WhereBadge loc={p.location} />
-              <div className="sub">
-                Shared by {p.shared_by ?? "someone who has since left"}
-                {p.models?.length ? ` · ${p.models.join(", ")}` : ""}. You can use it but never see its key; its owner pays for any cloud use.
-              </div>
-            </div>
+        <div key={p.id} className={ROW_LINE}>
+          <div className="tw:flex tw:min-h-[52px] tw:flex-wrap tw:items-center tw:gap-2 tw:py-1 tw:pr-2 tw:pl-4">
+            <RowName
+              name={p.name}
+              sub={`Shared by ${p.shared_by ?? "someone who has since left"}${p.location ? ` · ${where(p.location).toLowerCase()}` : ""}${p.models?.length ? ` · ${p.models.join(", ")}` : ""}. You can use it but never see its key; its owner pays for any cloud use.`}
+            />
             {ai.serverOwner && (
-              <button
+              <Button
+                variant="ghost"
+                size="control"
                 onClick={() => {
                   if (confirm(`Remove ${p.name}, shared by ${p.shared_by ?? "someone who has left"}, for everyone on this server? This can't be undone.`)) remove(p);
                 }}
               >
                 Remove
-              </button>
+              </Button>
             )}
           </div>
-          <Suggest ai={ai} provider={p} onPick={onPick} />
+          <div className="tw:px-4 tw:pb-2 tw:empty:hidden">
+            <Suggest ai={ai} provider={p} onPick={onPick} />
+          </div>
         </div>
       ))}
       {form && !form.id && form.preset === null && !form.custom && (
-        <div className="ai-item">
+        <div className="tw:px-4 tw:py-3">
           <b>Add a model</b> <span className="sub">Where does it run?</span>
           <div className="ai-presets">
             {[...(hw?.ollama ? [{ id: "ollama-found", label: "Ollama on your network", kind: "openai" as const, name: "Ollama", url: `${hw.ollama.baseUrl}/v1`, local: true, hint: `Found at ${hw.ollama.baseUrl}` }] : []), ...PRESETS.filter((p) => !(hw?.ollama && p.local && p.url === `${hw.ollama.baseUrl}/v1`))].map((p) => (
@@ -364,7 +372,7 @@ function Models({ ai, hw, apply, notify, showGlen, reloadHw, onPick }: { ai: AiS
         </div>
       )}
       {form && (form.id || form.preset || form.custom) && (
-        <div className="ai-item">
+        <div className="tw:px-4 tw:py-3">
           <b>{form.id ? `Configure ${configuring?.name ?? "model"}` : form.preset ? `Add ${form.preset.label}` : "Add a model"}</b>
           <div className="ai-form">
             {(form.id || form.custom) && (
@@ -473,7 +481,7 @@ function Models({ ai, hw, apply, notify, showGlen, reloadHw, onPick }: { ai: AiS
           </div>
         </div>
       )}
-    </div>
+    </Block>
   );
 }
 
@@ -541,6 +549,24 @@ function SpeedLine({ s }: { s: SpeedState }) {
 const hwLine = (hw: AiHardware) =>
   `${gb(hw.memoryBytes)} of memory · ${hw.cores} cores${hw.cpuModel ? ` (${hw.cpuModel})` : ""} · ${hw.gpu === null ? "no graphics card found yet (Ollama says once a model runs)" : hw.gpu ? "graphics card in use" : "no graphics card in use"}`;
 
+/** The same on one line; the processor and what's still unknown are behind "Why". */
+const hwShort = (hw: AiHardware) => `${gb(hw.memoryBytes)} · ${hw.cores} cores · ${hw.gpu ? "graphics card in use" : hw.gpu === null ? "no graphics card found" : "no graphics card in use"}`;
+
+/** The hardware advice behind a button: one line says enough until it's wanted. */
+function Why({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" size="control" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Why
+      </Button>
+      {open && <div className="tw:basis-full tw:pb-2 tw:text-xs tw:text-muted-foreground">{children}</div>}
+    </>
+  );
+}
+
+const TOO_SLOW = "Too slow for a useful local model";
+
 /** This computer, inside a local Ollama's row: what it can run, and the one download that suits it until it's there. */
 function LocalModel({ provider, hw, measured, notify, onDownloaded }: { provider: AiProvider; hw: AiHardware; measured: boolean; notify: Notify; onDownloaded: (model: string) => Promise<void> }) {
   const [pull, setPull] = useState<{ model: string; done: number; total: number; status: string } | null>(null);
@@ -579,12 +605,18 @@ function LocalModel({ provider, hw, measured, notify, onDownloaded }: { provider
 
   return (
     <div className="ai-local">
-      <div className="sub">
-        <b>This computer:</b> {hwLine(hw)}
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+        <div className="sub tw:min-w-0 tw:flex-1">
+          <b>This computer:</b> {hwShort(hw)}
+          {!measured && hw.tooSlow && <div className="tw:text-warning">{TOO_SLOW}</div>}
+        </div>
+        <Why>
+          {hwLine(hw)}
+          {/* Once the speed is measured, that says it better than a guess from the hardware. */}
+          {!measured && `. ${hw.advice}`}
+        </Why>
       </div>
       {hw.ollamaElsewhere && !measured && <div className="sub">Ollama runs outside gmoney's container here, so these numbers may not describe its computer. Test connection measures its real speed.</div>}
-      {/* Once the speed is measured, that line above says it better than a guess from the hardware. */}
-      {!measured && <div className={hw.tooSlow ? "ai-warn" : "sub"}>{hw.advice}</div>}
       {owner && s && !have && (
         <div className="row" style={{ marginTop: 6 }}>
           <div className="grow">
@@ -626,19 +658,23 @@ function ThisComputer({ hw, notify, onAdded }: { hw: AiHardware; notify: Notify;
     }
   };
   return (
-    <div className="card">
-      <b>This computer</b>
-      <div className="sub">{hwLine(hw)}</div>
-      <p className={hw.tooSlow ? "ai-warn" : ""}>{hw.advice}</p>
-      {hw.ollama ? (
-        <div className="row">
-          <span>Ollama {hw.ollama.version} found at {hw.ollama.baseUrl}.</span>
-          <button onClick={connectOllama}>Connect it</button>
-        </div>
-      ) : (
-        !hw.tooSlow && hw.class !== "cloud" && <p className="sub">No Ollama found. The README's "Run a model at home" shows the optional Compose service, or the native Ollama app on a Mac.</p>
+    <Block title="This computer">
+      <Row>
+        <RowName name={hwShort(hw)} sub={hw.tooSlow ? TOO_SLOW : undefined} tone="warn" />
+        <Why>
+          {hwLine(hw)}. {hw.advice}
+          {!hw.ollama && !hw.tooSlow && hw.class !== "cloud" && " No Ollama found. The README's \"Run a model at home\" shows the optional Compose service, or the native Ollama app on a Mac."}
+        </Why>
+      </Row>
+      {hw.ollama && (
+        <Row>
+          <RowName name={`Ollama ${hw.ollama.version} found at ${hw.ollama.baseUrl}.`} />
+          <Button variant="outline" size="control" onClick={connectOllama}>
+            Connect it
+          </Button>
+        </Row>
       )}
-    </div>
+    </Block>
   );
 }
 
@@ -688,94 +724,85 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
   };
 
   return (
-    <div className="card">
-      <div>
-        <b>Features</b> <span className="sub">Each one that uses a model is off until you switch it on.</span>
-      </div>
+    <Block title="Features" hint="Each one that uses a model is off until you switch it on.">
       {ai.features.map((f) => {
         const provider = ai.providers.find((p) => p.id === f.providerId);
         const mine = running?.feature === f.id ? running : null;
         const left = mine && mine.done > 0 && mine.total ? ((now - mine.startedAt) / mine.done) * (mine.total - mine.done) : null;
         return (
-          <div key={f.id} className="ai-item">
-            <div className="row">
-              <div className="grow">
-                <b>{f.name}</b> {f.note && <span className="ai-badge network">{f.note}</span>}
-                <div className="sub">{f.purpose}</div>
+          <div key={f.id} className={cn(ROW_LINE, "tw:py-2 tw:pr-2 tw:pl-4")}>
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+              <RowName
+                name={
+                  <span title={f.purpose}>
+                    {f.name} {f.note && <Tag>{f.note}</Tag>}
+                  </span>
+                }
+              />
+              {/* On a phone the two get the whole width, one above the other. */}
+              <div className="tw:flex tw:w-[400px] tw:max-w-full tw:items-start tw:gap-2 tw:max-lg:w-full tw:max-lg:flex-col tw:max-lg:items-stretch tw:max-lg:[&>.model-picker]:flex-none">
+              <select className={cn(FIELD, "tw:max-w-44 tw:max-lg:max-w-full")} aria-label={`Model provider for ${f.name}`} id={`ai-p-${f.id}`} disabled={!!mine} title={mine ? "The built-in test is running on this model" : undefined} value={f.providerId ?? ""} onChange={(e) => choose(f, e.target.value || null, null)}>
+                <option value="">Choose a provider</option>
+                {f.providerId && !provider && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
+                {ai.providers.filter((p) => p.usable).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({where(p.location)})
+                  </option>
+                ))}
+              </select>
+              <ModelPicker id={`ai-m-${f.id}`} provider={provider} value={f.model} disabled={!!mine || !f.providerId} title={mine ? "The built-in test is running on this model" : undefined} onChange={(m) => choose(f, f.providerId, m)} />
               </div>
               {f.available ? (
                 <Toggle on={f.enabled} disabled={!f.providerId || !f.model} label={`${f.name} on or off`} title={!f.providerId || !f.model ? "Choose a model first" : undefined} onChange={(on) => send(f, { enabled: on })} />
               ) : (
-                <span className="sub">Not available yet</span>
+                <span className="tw:text-xs tw:text-muted-foreground">Not available yet</span>
               )}
             </div>
             {f.providerUnavailable && (
               <p className="error-text" role="status">
-                {f.providerName ?? "The model this feature used"} is no longer shared with this household, so {f.name} can't run. Choose another model below.
+                {f.providerName ?? "The model this feature used"} is no longer shared with this household, so {f.name} can't run. Choose another model above.
               </p>
             )}
-            <div className="ai-form">
-              <label htmlFor={`ai-p-${f.id}`}>Model</label>
-              <div className="row">
-                <select id={`ai-p-${f.id}`} disabled={!!mine} title={mine ? "The built-in test is running on this model" : undefined} value={f.providerId ?? ""} onChange={(e) => choose(f, e.target.value || null, null)}>
-                  <option value="">Choose a provider</option>
-                  {f.providerId && !provider && <option value={f.providerId}>{f.providerName ?? "A model"} (no longer shared)</option>}
-                  {ai.providers.filter((p) => p.usable).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({where(p.location)})
-                    </option>
-                  ))}
-                </select>
-                <ModelPicker id={`ai-m-${f.id}`} provider={provider} value={f.model} disabled={!!mine || !f.providerId} title={mine ? "The built-in test is running on this model" : undefined} onChange={(m) => choose(f, f.providerId, m)} />
+            {!f.providerUnavailable && f.providerSharedBy && (
+              <div className="sub">
+                Shared by {f.providerSharedBy}.{provider?.location === "cloud" ? " Agreeing to send your data to a cloud model is still your household's own choice." : ""}
               </div>
-              {!f.providerUnavailable && f.providerSharedBy && (
-                <>
-                  <span />
-                  <span className="sub">
-                    Shared by {f.providerSharedBy}.{provider?.location === "cloud" ? " Agreeing to send your data to a cloud model is still your household's own choice." : ""}
-                  </span>
-                </>
-              )}
-              {f.available && (
-                <>
-                  <span>Suits it</span>
-                  <div>
-                    {mine ? (
-                      <div role="status">
-                        <div className="row" style={{ justifyContent: "flex-start" }}>
-                          <div className="ai-progress" style={{ marginTop: 0 }}>
-                            <i style={{ width: mine.total ? `${Math.max(3, (100 * mine.done) / mine.total)}%` : "3%" }} />
-                          </div>
-                          <button onClick={stopEval}>Stop</button>
-                        </div>
-                        <span className="sub">
-                          Testing {mine.model}: {mine.total ? `question ${Math.min(mine.done + 1, mine.total)} of ${mine.total}` : "starting"} · {duration(now - mine.startedAt)} so far
-                          {mine.waitUntil && mine.waitUntil > now
-                            ? ` · waiting for the rate limit, trying again in ${duration(mine.waitUntil - now)}`
-                            : left != null
-                              ? ` · about ${duration(left)} left`
-                              : mine.total
-                                ? " · waiting for the first answer (slow models take a minute or more each)"
-                                : ""}
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <RatingBadge r={f.rating} /> <span className="sub">{f.rating.why}</span>
-                        {f.providerId && f.model && (
-                          <>
-                            {" "}
-                            <button className="link" disabled={!!running} onClick={() => runEval(f.id, f.providerId!, f.model!)}>
-                              Run the built-in test
-                            </button>
-                          </>
-                        )}
-                      </>
-                    )}
+            )}
+            {f.available &&
+              (mine ? (
+                <div role="status">
+                  <div className="tw:flex tw:items-center tw:gap-2">
+                    <div className="ai-progress" style={{ marginTop: 0 }}>
+                      <i style={{ width: mine.total ? `${Math.max(3, (100 * mine.done) / mine.total)}%` : "3%" }} />
+                    </div>
+                    <Button variant="outline" size="control" onClick={stopEval}>
+                      Stop
+                    </Button>
                   </div>
-                </>
-              )}
-            </div>
+                  <span className="sub">
+                    Testing {mine.model}: {mine.total ? `question ${Math.min(mine.done + 1, mine.total)} of ${mine.total}` : "starting"} · {duration(now - mine.startedAt)} so far
+                    {mine.waitUntil && mine.waitUntil > now
+                      ? ` · waiting for the rate limit, trying again in ${duration(mine.waitUntil - now)}`
+                      : left != null
+                        ? ` · about ${duration(left)} left`
+                        : mine.total
+                          ? " · waiting for the first answer (slow models take a minute or more each)"
+                          : ""}
+                  </span>
+                </div>
+              ) : (
+                <div className="sub">
+                  <RatingBadge r={f.rating} /> {f.rating.why}
+                  {f.providerId && f.model && (
+                    <>
+                      {" "}
+                      <button type="button" className="link" disabled={!!running} onClick={() => runEval(f.id, f.providerId!, f.model!)}>
+                        Run the built-in test
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
             <details className="ai-details">
               <summary>What it shares ({f.dataClasses.length} kinds of data)</summary>
               <ul>
@@ -808,41 +835,31 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
           </div>
         );
       })}
-      <div className="ai-local-head">
-        <b>Built into gmoney</b> <span className="sub">No model, and nothing leaves gmoney. On unless you switch them off.</span>
-      </div>
       {LOCAL_FEATURES.map((l) => {
         const on = ai.settings[l.key] !== "off";
         return (
-          <div key={l.key} className="ai-item">
-            <div className="row">
-              <div className="grow">
-                <b>{l.name}</b>
-                <div className="sub">{on ? l.purpose : `${l.purpose} ${l.off}`}</div>
-              </div>
-              <Toggle
-                on={on}
-                label={`${l.name} on or off`}
-                onChange={async (v) => {
-                  try {
-                    apply(await api.setLocalAi(l.key, v));
-                  } catch (e) {
-                    notify((e as Error).message, "trouble");
-                  }
-                }}
-              />
-            </div>
-          </div>
+          <Row key={l.key} className="tw:flex-nowrap">
+            <RowName name={<span title={l.purpose}>{l.name}</span>} sub={on ? "Built in" : `Built in · ${l.off}`} />
+            <Toggle
+              on={on}
+              label={`${l.name} on or off`}
+              onChange={async (v) => {
+                try {
+                  apply(await api.setLocalAi(l.key, v));
+                } catch (e) {
+                  notify((e as Error).message, "trouble");
+                }
+              }}
+            />
+          </Row>
         );
       })}
-      <p className="sub" style={{ marginBottom: 0 }}>
-        Watching for subscriptions and odd charges, and category guesses from a model, come in later updates.
-      </p>
+      <Row className="tw:text-xs tw:text-muted-foreground">Watching for subscriptions and odd charges, and category guesses from a model, come in later updates.</Row>
       {anyway && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ai-anyway">
+        <Modal label="Turn it on anyway?" onClose={() => setAnyway(null)}>
           <div className="modal add-account">
             <header>
-              <h1 id="ai-anyway">Turn it on anyway?</h1>
+              <h1>Turn it on anyway?</h1>
             </header>
             <p>{anyway.message}</p>
             <p className="sub">This is advice, not a block. You can switch it off again any time.</p>
@@ -860,13 +877,13 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
               </button>
             </footer>
           </div>
-        </div>
+        </Modal>
       )}
       {asking && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ai-consent">
+        <Modal label={`Let ${asking.feature.name} use ${asking.provider.name}?`} onClose={() => setAsking(null)}>
           <div className="modal add-account">
             <header>
-              <h1 id="ai-consent">
+              <h1>
                 Let {asking.feature.name} use {asking.provider.name}? <WhereBadge loc="cloud" />
               </h1>
             </header>
@@ -894,9 +911,9 @@ function Features({ ai, apply, notify, runEval, running, stopEval, pick }: { ai:
               </button>
             </footer>
           </div>
-        </div>
+        </Modal>
       )}
-    </div>
+    </Block>
   );
 }
 
@@ -944,7 +961,7 @@ function TestResults({ ai, tick, running, runEval, stopEval }: { ai: AiState; ti
   const count = data.runs.length + data.benchmarks.length + (running ? 1 : 0);
   const live = running?.sofar;
   return (
-    <details className="card ai-fold" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details className={cn(ROW_LINE, "ai-fold")} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <b>Test results</b> <span className="sub">{data.runs.length ? `${data.runs.length} run${data.runs.length === 1 ? "" : "s"}` : "none yet"}</span>
       </summary>
@@ -1109,7 +1126,7 @@ function Activity({ ai, apply, notify, running }: { ai: AiState; apply: (s: AiSt
   const days = ai.settings.log_retention_days ?? "30";
 
   return (
-    <details className="card ai-fold" onToggle={(e) => setShown((e.currentTarget as HTMLDetailsElement).open)}>
+    <details className={cn(ROW_LINE, "ai-fold")} onToggle={(e) => setShown((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <b>Activity</b> <span className="sub">{calls.length === 0 ? "no calls yet" : `last call ${showMoment(calls[0].started_at)}`}</span>
       </summary>
