@@ -400,6 +400,55 @@
       "w": 1856,
       "x": 0,
       "y": 4100
+    },
+    "ReportsToday.dc.html": {
+      "h": 1020,
+      "title": "Reports pinned to Today",
+      "w": 1440,
+      "x": 70432,
+      "y": 0
+    },
+    "Reports.dc.html": {
+      "h": 1000,
+      "title": "In and out, the first report",
+      "w": 1440,
+      "x": 71972,
+      "y": 0
+    },
+    "ReportsStates.dc.html": {
+      "h": 980,
+      "title": "Reports: one month, dates, accounts",
+      "w": 1376,
+      "x": 73512,
+      "y": 0
+    },
+    "ReportsTiles.dc.html": {
+      "h": 1110,
+      "title": "Report tiles: visuals, widths, settings",
+      "w": 1536,
+      "x": 74988,
+      "y": 0
+    },
+    "ReportsPhone.dc.html": {
+      "h": 944,
+      "title": "Reports on a phone",
+      "w": 2174,
+      "x": 76624,
+      "y": 0
+    },
+    "ReportsGlen.dc.html": {
+      "h": 944,
+      "title": "A report in Ask Glen",
+      "w": 918,
+      "x": 78898,
+      "y": 0
+    },
+    "ReportsArrange.dc.html": {
+      "h": 960,
+      "title": "Arranging Today (later step)",
+      "w": 1440,
+      "x": 79916,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -509,7 +558,14 @@
     "Payees.dc.html",
     "PayeesMerge.dc.html",
     "PayeesLinks.dc.html",
-    "PayeesPhone.dc.html"
+    "PayeesPhone.dc.html",
+    "ReportsToday.dc.html",
+    "Reports.dc.html",
+    "ReportsStates.dc.html",
+    "ReportsTiles.dc.html",
+    "ReportsPhone.dc.html",
+    "ReportsGlen.dc.html",
+    "ReportsArrange.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
