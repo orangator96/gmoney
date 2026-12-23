@@ -48,6 +48,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   `running` or `due`, never because rows are waiting (they stay waiting after Stop or a failure). A model change on a
   feature that's on sends `enabled: true`, so the server asks about a Not recommended model. The rows sit in a
   `fieldset` disabled for non-owners, so anything they may open must not be a `<button>`.
+- `settings/Assistants.tsx` is "Connect your own assistant" on that page. The token dialogs it shares with Sign-in and
+  tokens are `TokenDialogs.tsx`; they stay locked until Done, since a token is shown once.
 - `src/settings/` is the Settings page: `SettingsPage.tsx` (the strip of sections), a file per section that had none of its own, and the parts
   they're built from. A section is one or more `Block`s (a heading with its actions over one bordered box of `Row`s, `Block.tsx`); a row's extra
   actions go in `RowMenu.tsx`. The Imports table (`Imports.tsx`) reuses the register's parts in `src/table/` and `Filters.tsx`.

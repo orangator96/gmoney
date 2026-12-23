@@ -30,7 +30,7 @@ it("says nothing about looking for a running test, and says why a test you start
     return new Response("{}", { status: 404 });
   });
   const notify = vi.fn();
-  render(<AiSettings notify={notify} showGlen={false} />);
+  render(<AiSettings notify={notify} showGlen={false} manageTokens={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Test results" }));
   const run = await screen.findByRole("button", { name: "Run test" });
   await waitFor(() => expect(asked).toContain("GET /api/ai/evals/running"));

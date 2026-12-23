@@ -64,7 +64,7 @@ afterEach(() => {
 
 const sent = (call: string) => calls.filter((c) => c.call === call).map((c) => c.body);
 const show = async () => {
-  render(<AiSettings notify={() => {}} showGlen={false} />);
+  render(<AiSettings notify={() => {}} showGlen={false} manageTokens={() => {}} />);
   await screen.findByRole("switch", { name: "Category guesses on or off" });
   return within(document.querySelector<HTMLElement>('[data-feature="categorize"]')!);
 };
@@ -159,7 +159,7 @@ describe("changing what the row uses", () => {
   it("lets someone who isn't an owner read what it shares", async () => {
     render(
       <RoleContext.Provider value="member">
-        <AiSettings notify={() => {}} showGlen={false} />
+        <AiSettings notify={() => {}} showGlen={false} manageTokens={() => {}} />
       </RoleContext.Provider>,
     );
     await screen.findByRole("switch", { name: "Category guesses on or off" });
