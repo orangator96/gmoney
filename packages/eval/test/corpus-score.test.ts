@@ -35,6 +35,17 @@ describe("engine against the corpus", () => {
     });
   }
 
+  for (const every of [1, 2, 3, 5]) {
+    for (const paste of ["orders", "listed"] as const) {
+      it(`pasted ${paste === "orders" ? "Orders pages" : "Orders and Transactions pages"} link nothing wrong, synced every ${every} day(s)`, async () => {
+        const r = await replay(storeOrders(), { tailDays: 7, every, paste });
+        expect(perfect(headline(r.score))).toEqual(zero);
+        expect(r.score.orders.wrong).toEqual([]);
+        expect(r.score.orders.linked).toBeGreaterThanOrEqual(paste === "orders" ? 2 : 4);
+      });
+    }
+  }
+
   for (const every of [1, 3]) {
     it(`household synced every ${every} day(s)`, async () => {
       const r = await replay(household(2026), { tailDays: 7, every });

@@ -2,6 +2,7 @@ import { Ledger, Secrets, importRetailOrders, openDb } from "@gmoney/core";
 import { addDays, type Scenario } from "@gmoney/corpus";
 import { createMockSimplefin } from "@gmoney/mock-simplefin";
 import { connectSimplefin, syncSimplefin, type FetchLike } from "@gmoney/simplefin";
+import { asPasted, listedEntries, type PasteMode } from "./paste.ts";
 import { score, truthMap, type Score } from "./score.ts";
 
 export interface ReplayOptions {
@@ -11,6 +12,8 @@ export interface ReplayOptions {
   oracleUser?: boolean;
   /** keep replaying this many days past the scenario end so late rows settle */
   tailDays?: number;
+  /** the store orders arrive as pasted pages instead of the export */
+  paste?: PasteMode;
 }
 
 export interface ReplayResult {
@@ -33,6 +36,7 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
   const last = addDays(scenario.endDate, opts.tailDays ?? 0);
   let syncs = 0;
   const orderFiles = [...(scenario.orderFiles ?? [])];
+  const known = [] as Parameters<typeof asPasted>[0];
   for (let day = scenario.startDate, i = 0; day <= last; day = addDays(day, 1), i++) {
     if (i % every !== 0 && day !== last) continue;
     mock.setDay(scenario.name, day);
@@ -40,11 +44,14 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
     syncs++;
     while (orderFiles.length && orderFiles[0].availableFrom <= day) {
       const { orders, refunds } = orderFiles.shift()!;
-      importRetailOrders(ledger, { retailer: "amazon", orders, refunds });
+      known.push(...orders);
+      importRetailOrders(ledger, { retailer: "amazon", orders: opts.paste ? asPasted(orders) : orders, refunds: opts.paste ? [] : refunds });
     }
+    // The list of payments is copied again each day, so it overlaps what was already pasted.
+    if (opts.paste === "listed") importRetailOrders(ledger, { retailer: "amazon", orders: [], refunds: [], entries: listedEntries(scenario, known, day) });
     if (opts.oracleUser) actLikeUser(ledger, scenario);
   }
-  return { scenario: scenario.name, ledger, score: score(ledger, scenario, last), syncs };
+  return { scenario: scenario.name, ledger, score: score(ledger, scenario, last, { pasted: !!opts.paste }), syncs };
 }
 
 /** Accept suggestions that are right according to the truth, reject the rest. */

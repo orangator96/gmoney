@@ -1,13 +1,14 @@
 import { q, type Db, type Row } from "./db.ts";
-import { chargeItemIds, chargesOfOrder, orderMatched, ordersOfCharge } from "./retail-settle.ts";
+import { priced, suggestParts } from "./retail-match.ts";
+import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
 
 /** Store orders as screens read them (docs/specs/2026-12-16-retail-orders). Read only; money is cents, as the store writes it. */
 
 export interface RetailOrderItem {
   name: string;
   quantity: number;
-  /** Price times quantity, before tax */
-  amount: number;
+  /** Price times quantity, before tax; null when no source has said yet */
+  amount: number | null;
 }
 
 /** A charge that paid for part of an order: signed like a transaction. */
@@ -16,8 +17,9 @@ export interface RetailOrderCharge {
   date: string;
   amount: number;
   state: "suggested" | "accepted";
-  /** The items it paid for */
+  /** The items it paid for; when `partial`, the whole order's, since which of them it paid for isn't known */
   items: RetailOrderItem[];
+  partial: boolean;
 }
 
 export interface RetailOrderSummary {
@@ -37,8 +39,8 @@ export interface TransactionOrder {
   chargeId: string;
   version: number;
   state: "suggested" | "accepted";
-  /** One, or several for a charge the store made for more than one order. `items`: the ones this charge paid for. */
-  orders: (RetailOrderSummary & { items: RetailOrderItem[]; otherCharges: RetailOrderCharge[] })[];
+  /** One, or several for a charge the store made for more than one order. `items`: as on a `RetailOrderCharge`. */
+  orders: (RetailOrderSummary & { items: RetailOrderItem[]; partial: boolean; otherCharges: RetailOrderCharge[] })[];
 }
 
 export type RetailOrderStatus = "open" | "matched" | "ignored" | "cancelled";
@@ -49,24 +51,53 @@ export interface RetailOrderListing extends RetailOrderSummary {
   reason: "gift_card_unknown" | null;
   items: RetailOrderItem[];
   charges: RetailOrderCharge[];
+  /** A suggested charge that the items' prices would let gmoney split */
+  needsPrices: boolean;
+  /** The store's list of payments names this order */
+  hasEntries: boolean;
 }
 
-const orderUrl = (_retailer: string, ref: string) => `https://www.amazon.com/gp/your-account/order-details?orderID=${encodeURIComponent(ref)}`;
+/** The invoice, which is the cleanest page to copy; digital orders may not have one. */
+const orderUrl = (_retailer: string, ref: string) =>
+  `https://www.amazon.com/gp/${/^D/i.test(ref) ? "your-account/order-details" : "css/summary/print.html"}?orderID=${encodeURIComponent(ref)}`;
 
-const summary = (o: Row): RetailOrderSummary => ({ id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: orderUrl(o.retailer, o.order_ref), date: o.date, total: o.total ?? null });
+/** A pasted order may not say its whole total: then it's what the card and any gift card paid. */
+function wholeTotal(db: Db, o: Row): number | null {
+  if (o.total != null) return o.total as number;
+  if (o.cancelled || o.card_total == null) return null;
+  return (o.card_total as number) + (giftCardOf(db, o) ?? 0) || null;
+}
+
+const summary = (db: Db, o: Row): RetailOrderSummary => ({ id: o.id, retailer: o.retailer, orderRef: o.order_ref, url: orderUrl(o.retailer, o.order_ref), date: o.date, total: wholeTotal(db, o) });
 
 const itemView = (i: Row): RetailOrderItem => ({ name: i.name, quantity: i.quantity, amount: i.amount });
 
-/** A charge's items, only those of `orderId`, in the order the file listed them. */
-function chargeItems(db: Db, chargeId: string, orderId: string): RetailOrderItem[] {
+/**
+ * A charge's item rows, only those of `orderId`, in the order the file listed them. A charge for part of an order that
+ * names none has all of the order's, marked `partial`.
+ */
+function chargeRows(db: Db, chargeId: string, orderId: string): { rows: Row[]; partial: boolean } {
   const mine = new Set(chargeItemIds(db, chargeId));
-  return q
-    .all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", orderId)
-    .filter((i) => mine.has(i.id as string))
-    .map(itemView);
+  const all = q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", orderId);
+  return mine.size ? { rows: all.filter((i) => mine.has(i.id as string)), partial: false } : { rows: all, partial: all.length > 0 };
 }
 
-const chargeView = (db: Db, c: Row, orderId: string): RetailOrderCharge => ({ transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, items: chargeItems(db, c.id, orderId) });
+function chargeItems(db: Db, chargeId: string, orderId: string) {
+  const { rows, partial } = chargeRows(db, chargeId, orderId);
+  return { items: rows.map(itemView), partial };
+}
+
+const chargeView = (db: Db, c: Row, orderId: string): RetailOrderCharge => ({ transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, ...chargeItems(db, c.id, orderId) });
+
+/** Whether a price would change what a waiting charge of this order suggests. */
+function needsPrices(db: Db, o: Row): boolean {
+  return chargesOfOrder(db, o.id).some((c) => {
+    if (c.state !== "suggested" || c.amount > 0) return false;
+    const { rows } = chargeRows(db, c.id, o.id);
+    const payee = q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", c.transaction_id)?.payee_id as string | null;
+    return rows.length > 1 && !priced(rows) && !suggestParts(db, o.retailer, rows, c.amount, payee).length;
+  });
+}
 
 export function transactionOrder(db: Db, txId: string): TransactionOrder | null {
   const c = q.get(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted') ORDER BY state = 'accepted' DESC, rowid LIMIT 1", txId);
@@ -75,8 +106,8 @@ export function transactionOrder(db: Db, txId: string): TransactionOrder | null 
     .map((id) => q.get(db, "SELECT * FROM retail_orders WHERE id = ?", id)!)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.order_ref).localeCompare(String(b.order_ref)))
     .map((o) => ({
-      ...summary(o),
-      items: chargeItems(db, c.id, o.id),
+      ...summary(db, o),
+      ...chargeItems(db, c.id, o.id),
       otherCharges: chargesOfOrder(db, o.id)
         .filter((x) => x.id !== c.id)
         .sort((a, b) => String(a.date).localeCompare(String(b.date)))
@@ -95,7 +126,7 @@ function statusOf(db: Db, o: Row): RetailOrderStatus {
 export function rowOrder(db: Db, txId: string): { suggested: boolean; items: string[] } | null {
   const c = q.get(db, "SELECT id, state FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted') ORDER BY state = 'accepted' DESC, rowid LIMIT 1", txId);
   if (!c) return null;
-  const items = q.all(db, "SELECT i.name FROM retail_charge_items x JOIN retail_items i ON i.id = x.item_id WHERE x.charge_id = ? ORDER BY i.rowid", c.id);
+  const items = ordersOfCharge(db, q.get(db, "SELECT * FROM retail_charges WHERE id = ?", c.id)!).flatMap((id) => chargeRows(db, c.id as string, id).rows);
   return { suggested: c.state === "suggested", items: items.map((i) => i.name as string) };
 }
 
@@ -106,9 +137,11 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
     if (opts.status && status !== opts.status) return [];
     return [
       {
-        ...summary(o),
+        ...summary(db, o),
         status,
-        reason: status === "open" && o.gift_card == null && o.total != null ? ("gift_card_unknown" as const) : null,
+        reason: status === "open" && o.total != null && cardPartOf(db, o) == null ? ("gift_card_unknown" as const) : null,
+        needsPrices: status === "open" && needsPrices(db, o),
+        hasEntries: entriesOfOrder(db, o).length > 0,
         items: q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id).map(itemView),
         charges: chargesOfOrder(db, o.id)
           .sort((a, b) => String(a.date).localeCompare(String(b.date)))

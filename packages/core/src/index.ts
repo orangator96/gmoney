@@ -38,7 +38,7 @@ export { mergePayees } from "./payee-merge.ts";
 export { orderMatched, learnedCategory } from "./retail-settle.ts";
 export { listRetailOrders, transactionOrder, retailChargesToReview, type TransactionOrder, type RetailOrderListing, type RetailOrderStatus, type RetailOrderSummary, type RetailOrderCharge, type RetailOrderItem } from "./retail-view.ts";
 export { matchRetail, RETAILERS, type AmbiguousMatch } from "./retail-match.ts";
-export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
+export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailEntry, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
 export { investmentActivity, activityKind, type InvestmentActivity, type ActivityKind } from "./investment-activity.ts";
 export { BULK_MAX } from "./bulk-edit.ts";
 export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";
