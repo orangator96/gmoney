@@ -314,6 +314,16 @@ describe("guessing", () => {
     expect(row("CORNER CAFE").category_id).toBe(cat("Dining Out"));
   });
 
+  it("drops the old failure line as soon as another job is set", async () => {
+    status = 500;
+    bring(tx("CORNER CAFE"));
+    await settle();
+    expect((await guessing()).guesses.line).toBeTruthy();
+    status = 200;
+    await send("POST", "/ai/features/ask", { model: "bigger" });
+    expect((await guessing()).guesses).toMatchObject({ due: true, line: null });
+  });
+
   it("waits out a rate limit", async () => {
     let first = true;
     status = 429;

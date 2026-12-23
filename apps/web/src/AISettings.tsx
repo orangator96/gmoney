@@ -599,9 +599,9 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
     await send(f, body);
   };
   /** Permission for what a feature uses (or is about to follow): a follower's Allow says which provider the dialog showed. */
-  const permit = (f: AiFeature, provider: AiProvider, enable: boolean, follow = f.follows) => {
+  const permit = (f: AiFeature, provider: AiProvider, enable: boolean, follow = f.follows, accepted?: unknown) => {
     const followed = follow ? { follow: true, consentProviderId: provider.id, consentEpoch: provider.consent_epoch } : { providerId: provider.id, model: f.uses.model };
-    setAsking({ feature: f, provider, body: { ...followed, ...(enable ? { enabled: true } : {}) }, now: true });
+    setAsking({ feature: f, provider, body: { ...followed, ...(enable ? { enabled: true } : {}), ...(accepted ? { acceptRating: true } : {}) }, now: true });
   };
   const toggle = (f: AiFeature, on: boolean) => {
     const provider = ai.providers.find((p) => p.id === f.uses.providerId);
@@ -625,7 +625,7 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
       const follow = body.follow === true;
       const uses = follow ? now?.features.find((x) => x.id === "ask")?.uses : fresh?.uses;
       const provider = now?.providers.find((p) => p.id === uses?.providerId);
-      if (fresh && provider?.location === "cloud") permit(fresh, provider, !!body.enabled, follow);
+      if (fresh && provider?.location === "cloud") permit(fresh, provider, !!body.enabled, follow, body.acceptRating);
     }
   };
 

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiSettings } from "../src/AISettings.tsx";
 import { PHONE } from "../src/layout.ts";
+import { RoleContext } from "../src/access.ts";
 import { evalWatch } from "../src/settings/evalRun.ts";
 
 const provider = (id: string, name: string, location: "network" | "cloud") => ({ id, name, adapter: "openai", base_url: "http://x/v1", location, has_key: false, models: ["small", "big"], prices: null, limits: null, version: 1, consent_epoch: 3, mine: true, shared: false, shared_by: null, usable: true, suggested: [] });
@@ -137,6 +138,37 @@ describe("changing what the row uses", () => {
     // Two models to choose from, so nothing is sent as the model yet.
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Use it anyway?" })).getByRole("button", { name: "Use it anyway" }));
     await waitFor(() => expect(sent("POST /api/ai/features/categorize")[1]).toMatchObject({ acceptRating: true }));
+  });
+
+  it("sends the model with the feature still on when it changes, so its rating is checked", async () => {
+    features = [askGlen, guesses(own)];
+    const row = await show();
+    fireEvent.focus(row.getByRole("combobox", { name: "Model" }));
+    fireEvent.click(await screen.findByRole("option", { name: /small/ }));
+    await waitFor(() => expect(sent("POST /api/ai/features/categorize")).toEqual([{ providerId: "home", model: "small", enabled: true, version: 1 }]));
+  });
+
+  it("asks before switching on an own cloud model whose permission is out of date", async () => {
+    features = [askGlen, guesses({ ...own, enabled: false, consented: false, providerId: "cloud", uses: { providerId: "cloud", model: "big", consentEpoch: 3, location: "cloud" } })];
+    const row = await show();
+    fireEvent.click(row.getByRole("switch"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(sent("POST /api/ai/features/categorize")).toEqual([{ providerId: "cloud", model: "big", enabled: true, consent: true, version: 1 }]));
+  });
+
+  it("lets someone who isn't an owner read what it shares", async () => {
+    render(
+      <RoleContext.Provider value="member">
+        <AiSettings notify={() => {}} showGlen={false} />
+      </RoleContext.Provider>,
+    );
+    await screen.findByRole("switch", { name: "Category guesses on or off" });
+    const row = within(document.querySelector<HTMLElement>('[data-feature="categorize"]')!);
+    const shares = row.getByRole("button", { name: /What it shares/ });
+    expect(shares.matches(":disabled")).toBe(false);
+    expect(shares.tagName).not.toBe("BUTTON");
+    fireEvent.click(shares);
+    expect(row.getByText("Payee names")).toBeTruthy();
   });
 
   it("checks for progress only while a job runs or is due", async () => {
