@@ -51,6 +51,10 @@ Transactions add row, add form, filter popovers and picker still take their look
 
 ## Rules and traps
 
+- A dropped `.zip` or `.csv` is offered to the order reader first (`api.uploadOrders`; null means read it as a bank file),
+  and order files dropped together make one import (`RetailImportDialog.tsx`).
+- A toast's Undo takes an action id, or a function for what isn't an action (an order import).
+
 - Every date shows as mm/dd/yyyy through `showDate` (`showMoment` adds the time) and is typed into `DateField`, never a bare
   `<input type="date">` or `toLocaleDateString`. Stored days stay YYYY-MM-DD and are never read with `new Date()`, which shifts them a day
   west of Greenwich. Text a date box can't read is `BAD_DATE` and isn't saved.

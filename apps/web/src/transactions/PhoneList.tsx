@@ -51,6 +51,7 @@ export function PhoneList(
     </div>
   );
 }
+import { hasOrderNames, OrderNames } from "./StoreOrder.tsx";
 
 export const PhoneRow = memo(function PhoneRow(p: {
   t: Tx;
@@ -97,6 +98,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
             <NewTag id={t.id} />
             <span className={cn("tw:text-sm tw:whitespace-nowrap tw:tabular-nums", !t.pending && (t.amount < 0 ? "tw:text-destructive" : "tw:text-success"))}>{money(t.amount)}</span>
           </div>
+          {hasOrderNames(t) && <OrderNames t={t} className="tw:text-xs tw:text-muted-foreground" />}
           <div className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
             <div className="tw:min-w-0 tw:flex-1">
               <div

@@ -113,6 +113,10 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .split { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .split .part { display: flex; gap: 8px; align-items: center; }
 .split .part input { width: 110px; height: 28px; text-align: right; border-color: var(--field); }
+/* What an order's part paid for, between its category and its amount. */
+.split.named .part .cat-wrap { width: 200px; flex: none; }
+.split.named .part .cat-button { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split .part-memo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .split button:not(.link) { min-height: 28px; border-radius: 8px; padding-block: 0; }
 .split-foot { display: flex; gap: 10px; align-items: center; }
 .ok { color: var(--pos); }
@@ -617,6 +621,7 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .api-token-dialog .secret { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .api-token-dialog .q { font-weight: 600; margin-top: 12px; }
 .api-token-dialog .danger { background: var(--neg); border-color: var(--neg); }
+.source-mark.order { background: var(--accent); color: var(--bg); }
 .source-mark.imported { background: #5d7f72; }
 .import-categories { width: 100%; margin-top: 8px; }
 .import-categories td.cat { position: relative; }

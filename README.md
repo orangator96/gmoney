@@ -305,6 +305,14 @@ Each page has its own address, so Back, Forward, reload and bookmarks work, and 
 sections open in a new tab like any link. If you're signed out, you get the page you asked for after signing in. An
 address doesn't name a household: it opens in whichever one the browser has open.
 
+## Amazon orders
+
+Amazon charges your card per shipment, often for amounts that match nothing you remember. Drop your order history into
+gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
+Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
+is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+gmoney never signs in to Amazon.
+
 ## Import files from your bank
 
 For banks that can't connect safely (for example ones that would need your bank password stored with an aggregator), download

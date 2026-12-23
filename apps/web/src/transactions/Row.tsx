@@ -12,6 +12,7 @@ import { ClearedMark } from "./ClearedMark.tsx";
 import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
 import { alsoNote, blocked, needsApprove, payeeName, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
+import { hasOrderNames, OrderNames } from "./StoreOrder.tsx";
 import type { Batch, Run } from "./types.ts";
 
 /** The things a row can do, stable across renders so rows that didn't change don't re-render. */
@@ -175,7 +176,12 @@ export const Row = memo(function Row(p: {
             )}
             <NewTag id={t.id} />
           </div>
-          {!p.compact && t.bank_description && <div className="bank tw:truncate tw:text-xs tw:text-muted-foreground">{t.bank_description}</div>}
+          {!p.compact &&
+            (hasOrderNames(t) ? (
+              <OrderNames t={t} className="tw:text-xs tw:text-muted-foreground" />
+            ) : (
+              t.bank_description && <div className="bank tw:truncate tw:text-xs tw:text-muted-foreground">{t.bank_description}</div>
+            ))}
         </td>
         <td className={cn(cell, "cat-cell tw:relative")}>
           <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
