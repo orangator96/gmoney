@@ -52,7 +52,7 @@ function Items({ items, quiet }: { items: OrderItem[]; quiet?: boolean }) {
           <span className="tw:min-w-0 tw:flex-1 tw:truncate" title={i.name}>
             {i.quantity > 1 ? `${i.quantity} × ${i.name}` : i.name}
           </span>
-          <span className="tw:tabular-nums">{money(i.amount)}</span>
+          {i.amount != null && <span className="tw:tabular-nums">{money(i.amount)}</span>}
         </div>
       ))}
     </>

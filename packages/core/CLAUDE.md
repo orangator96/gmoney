@@ -90,17 +90,24 @@ interface change.
 - An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
 - Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.
 
-**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders`)
+**Store orders** (`retail-orders.ts`, `docs/specs/2026-12-16-retail-orders` and `2026-12-23-paste-store-orders`)
 - Kept beside the ledger: importing changes no transaction. `previewRetailOrders` is `importRetailOrders` rolled back, so
   they can't disagree.
 - A file knows only part of an order (the extension splits totals and items across two files), so a value a file lacks
-  never replaces a stored one, and items that carry totals are never replaced by items that don't.
+  never replaces a stored one, and a thinner list of items (names only < prices < totals) never replaces a fuller one.
+- An item's `amount` is null when its price is unknown; never read it as 0 (`priced` in `retail-match.ts`).
+- `card_total` is what the card paid when a source says only that; with `total` and `gift_card` both known it follows
+  from them. Read it through `cardPartOf`.
+- `retail_entries` (the store's list of payments) is evidence, not a link: no state, no transaction, no order id, since
+  the order may arrive later. `retail_charges` alone says which order a transaction paid for.
 - Order imports are undone newest first: an earlier one alone would leave half of what a later one added.
 - `cancelled` stays set once a file says so: the other files do not mention it. Nothing was charged for such an order.
 
 **Matching orders to charges** (`retail-match.ts`; what follows a match is `retail-settle.ts`)
 - A durable subscriber, `retail-match`, after each bank or order import. `matchRetail` is exported and returns the ambiguous
   candidates, which are not stored: when two things fit one charge, or one fits two, nothing is linked or suggested.
+- An order with listed card payments is matched only by them, one bank row each, 0 to 5 days after the payment. Its
+  charge may name no items (part of the order, which items unknown).
 - Every run plans all undecided matches afresh and changes only what differs, so a second look-alike charge takes back
   an earlier suggestion. Accepted matches are never touched. An approved or user-categorized row still counts as a
   candidate, so it can make a match ambiguous, but is never linked.
@@ -130,10 +137,13 @@ interface change.
   the row's category and splits, and runs the matcher.
 - A dismissed pair outlives the row becoming a transfer; it goes only with the row or the order.
 - One transaction holds one live charge: any other on it is a rival. An undo that leaves two on one runs the matcher.
+  Charges of one order that name no items are rivals only when there are more of them than listed payments (`explained`).
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
   and each row's `store_order`. Read only.
-- An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
-  from it was accepted.
+- An order import releases undecided matches of orders it changes, outside its batch. It never adds, removes or renames
+  the items of an accepted order; it fills in a missing price, and names a part charge's items once one set fits.
+- Undoing an order import is refused only when an accepted match rests on it: accepted after it, or the import added the
+  order or changed the charge.
 
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the

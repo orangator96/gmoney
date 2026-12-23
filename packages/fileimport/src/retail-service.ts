@@ -72,7 +72,7 @@ function newest(orders: RetailOrder[]) {
     cur.cancelled ||= o.cancelled;
     if (o.items.length > cur.items.length) {
       cur.items = o.items.map((i) => i.name);
-      cur.sum = o.items.reduce((s, i) => s + (i.total ?? i.amount), 0);
+      cur.sum = o.items.reduce((s, i) => s + (i.total ?? i.amount ?? 0), 0);
     }
   }
   return [...byRef.values()]
