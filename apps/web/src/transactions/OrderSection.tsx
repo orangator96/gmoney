@@ -30,7 +30,8 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
                 </span>
                 <span className="tw:tabular-nums">{money(c.amount)}</span>
               </div>
-              <Items items={c.items} quiet />
+              {/* Which items each part paid for isn't known: don't list the whole order again under each. */}
+              {!(o.partial && c.items.length === o.items.length) && <Items items={c.items} quiet />}
             </div>
           ))}
           {/* Only the invoice can be read, so no link for orders that don't have one. Copying it is a computer job. */}

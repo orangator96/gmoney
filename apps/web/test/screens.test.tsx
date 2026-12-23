@@ -1049,6 +1049,18 @@ describe("store orders", () => {
     expect(screen.getByText("Category from your Amazon order")).toBeTruthy();
   });
 
+  it("lists a whole order once when which part paid for what isn't known", async () => {
+    const items = [{ name: "Lamp", quantity: 1, amount: null }];
+    order = { chargeId: "c1", version: 1, state: "suggested", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items, partial: true, otherCharges: [{ transactionId: "t9", date: "2026-03-10", amount: -1176, items }] }] };
+    orderHistory = [];
+    await list();
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    const section = within(await screen.findByRole("region", { name: "Order" }));
+    expect(section.getByText("Paid for some of these")).toBeTruthy();
+    expect(section.getByText("−$11.76")).toBeTruthy();
+    expect(section.getAllByText("Lamp")).toHaveLength(1);
+  });
+
   it("leaves Glen's mark on Glen's guess when the order has no category to offer", async () => {
     suggested();
     rows = [{ ...rows[0], category_id: "food", category: "Groceries", category_source: "model" }, BANK_ROWS[1]];
