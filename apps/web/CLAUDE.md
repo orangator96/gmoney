@@ -12,6 +12,10 @@ Small helpers are easy, well-tested work. Screens are harder. Put a new shared p
 ## Where things are
 
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
+- `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
+- `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
+  filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
+  pickers and chips), that is the register's look: a new table uses these rather than drawing its own.
 - Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
   is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
 

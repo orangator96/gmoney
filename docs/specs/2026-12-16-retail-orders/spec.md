@@ -279,6 +279,10 @@ opens that order at the retailer in a new tab. Choosing a charge opens its trans
   ("All orders"), not from the sidebar.
 - On a phone: search, filter and import in the top bar, the tabs below, and the order number in each row.
 
+What the funnels open: Date and Total are the register's date and amount pickers (totals have no money in or out), Items
+and Order pick from the values listed, and Card charge is "Matched" or "No match". The only shortcuts here are `/` and `?`.
+Cancelled orders aren't listed.
+
 Its data is `GET /api/retail/orders`.
 
 ## Gift card balance as an account

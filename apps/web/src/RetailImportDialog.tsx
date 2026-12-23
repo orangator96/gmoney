@@ -9,7 +9,7 @@ import { Modal } from "./ui/modal.tsx";
 /** "Phone stand, Dish soap refill and 2 more" */
 const names = (items: string[]) => (items.length > 2 ? `${items.slice(0, 2).join(", ")} and ${items.length - 2} more` : items.join(", "));
 
-export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => void; onImport: () => Promise<void> }) {
+export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => void; onImport: () => Promise<void>; /** Go to the list of orders already imported. */ onList: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const v = p.preview;
@@ -61,7 +61,10 @@ export function RetailImportDialog(p: { preview: RetailPreview; onClose: () => v
           </p>
         )}
         {error && <p role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{error}</p>}
-        <div className="tw:flex tw:justify-end tw:gap-2">
+        <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
+          <Button variant="link" className="tw:mr-auto" onClick={p.onList} disabled={busy}>
+            Imported orders
+          </Button>
           <Button variant="ghost" size="control" onClick={p.onClose} disabled={busy}>
             Cancel
           </Button>

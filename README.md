@@ -316,6 +316,7 @@ Amazon charges your card per shipment, often for amounts that match nothing you 
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+The imported orders have their own list, reached from the import preview or from an order in a transaction's details.
 gmoney never signs in to Amazon.
 
 ## Import files from your bank

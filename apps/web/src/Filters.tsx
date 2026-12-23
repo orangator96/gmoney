@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { api, categoryLabel, parseMoney, type Account, type Category, type FacetColumn, type FacetOption, type TxList, type TxQuery } from "./api.ts";
+import { categoryLabel, parseMoney, type Account, type Category, type FacetOption, type TxList, type TxQuery } from "./api.ts";
 import { BAD_DATE, localToday, parseDay, showDate, presetRange, type DatePreset } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
 
@@ -171,9 +171,9 @@ export interface OptionItem {
 
 /** Pick several of a column's values, each with how many rows it would show (from the facets, within the other filters). */
 export function OptionsFilter(p: {
-  column: FacetColumn;
   noun: string;
-  query: TxQuery;
+  /** The values there are, each with how many rows it would show. Asked for once, when the list opens. */
+  load: () => Promise<FacetOption[]>;
   selected: OptionItem[];
   /** Everything that can be picked, in display order; the facet adds counts (and, for payees, the list itself). */
   items: (facets: FacetOption[]) => OptionItem[];
@@ -185,17 +185,17 @@ export function OptionsFilter(p: {
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState<Map<string, string>>(() => new Map(p.selected.map((s) => [s.id, s.label])));
   const [find, setFind] = useState("");
-  const queryRef = useRef(p.query);
+  const load = useRef(p.load);
   useEffect(() => {
     let live = true;
-    api
-      .facets(p.column, queryRef.current)
-      .then((r) => live && setFacets(r.options))
+    load
+      .current()
+      .then((options) => live && setFacets(options))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [p.column]);
+  }, []);
   const counts = useMemo(() => new Map((facets ?? []).map((o) => [o.id, o.n])), [facets]);
   const list = useMemo(() => {
     const base = p.items(facets ?? []);
@@ -213,6 +213,7 @@ export function OptionsFilter(p: {
       return n;
     });
   const id = useId();
+  const findLabel = `Find ${/^[aeiou]/.test(p.noun) ? "an" : "a"} ${p.noun}`;
   return (
     <Popover
       title={`Filter by ${p.noun}`}
@@ -228,7 +229,7 @@ export function OptionsFilter(p: {
           <circle cx="11" cy="11" r="7" />
           <path d="M20 20l-3.5-3.5" />
         </svg>
-        <input aria-label={`Find a ${p.noun}`} placeholder={`Find a ${p.noun}`} value={find} onChange={(e) => setFind(e.target.value)} />
+        <input aria-label={findLabel} placeholder={findLabel} value={find} onChange={(e) => setFind(e.target.value)} />
       </label>
       <div className="options" role="group" aria-label={`${p.noun} options`}>
         {failed && <span className="pop-note">Couldn't load the counts.</span>}
@@ -259,15 +260,15 @@ const STATUSES: { key: "review" | "approved"; label: string }[] = [
   { key: "approved", label: "Approved" },
 ];
 
-/** To review (not approved yet, or waiting on a decision) or Approved, on any tab: "Transfers to review" in two clicks. */
-export function StatusFilter(p: { value: ColumnFilters["status"]; onApply: (v: ColumnFilters["status"]) => void; onClose: () => void }) {
+/** One of a few values, or none. */
+export function ChoiceFilter<K extends string>(p: { noun: string; choices: { key: K; label: string }[]; value: K | null; onApply: (v: K | null) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(p.value);
   return (
-    <Popover title="Filter by status" onClose={p.onClose} onApply={() => p.onApply(draft)} canApply onClear={() => setDraft(null)}>
-      <div className="presets" role="group" aria-label="Status">
-        {STATUSES.map((s) => (
-          <button key={s.key} type="button" className="opt" aria-pressed={draft === s.key} onClick={() => setDraft(draft === s.key ? null : s.key)}>
-            {s.label}
+    <Popover title={`Filter by ${p.noun}`} onClose={p.onClose} onApply={() => p.onApply(draft)} canApply onClear={() => setDraft(null)}>
+      <div className="presets" role="group" aria-label={p.noun[0].toUpperCase() + p.noun.slice(1)}>
+        {p.choices.map((c) => (
+          <button key={c.key} type="button" className="opt" aria-pressed={draft === c.key} onClick={() => setDraft(draft === c.key ? null : c.key)}>
+            {c.label}
           </button>
         ))}
       </div>
@@ -275,7 +276,12 @@ export function StatusFilter(p: { value: ColumnFilters["status"]; onApply: (v: C
   );
 }
 
-export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: ColumnFilters["amount"]) => void; onClose: () => void }) {
+/** To review (not approved yet, or waiting on a decision) or Approved, on any tab: "Transfers to review" in two clicks. */
+export function StatusFilter(p: { value: ColumnFilters["status"]; onApply: (v: ColumnFilters["status"]) => void; onClose: () => void }) {
+  return <ChoiceFilter noun="status" choices={STATUSES} {...p} />;
+}
+
+export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: ColumnFilters["amount"]) => void; onClose: () => void; /** Left out where every amount goes the same way. */ direction?: boolean }) {
   const [dir, setDir] = useState<"in" | "out" | undefined>(p.value?.dir);
   const [min, setMin] = useState(centsText(p.value?.min));
   const [max, setMax] = useState(centsText(p.value?.max));
@@ -303,14 +309,14 @@ export function AmountFilter(p: { value: ColumnFilters["amount"]; onApply: (v: C
       }}
       note={note}
     >
-      <div className="presets" role="radiogroup" aria-label="Direction">
+      {p.direction !== false && <div className="presets" role="radiogroup" aria-label="Direction">
         {([[undefined, "Either"], ["in", "Money in"], ["out", "Money out"]] as const).map(([v, label]) => (
           <label key={label} className="radio">
             <input type="radio" name={name} checked={dir === v} onChange={() => setDir(v)} />
             {label}
           </label>
         ))}
-      </div>
+      </div>}
       <label className="field">
         At least
         <input inputMode="decimal" placeholder="$0" value={min} onChange={(e) => setMin(e.target.value)} />
@@ -346,7 +352,7 @@ export function FilterChips(p: {
     return c ? (c.leaf ? categoryLabel(c) : `${categoryLabel(c)} and below`) : "(removed)";
   };
   const names = (list: string[]) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} +${list.length - 3} more` : list.join(", "));
-  const chips: { key: string; label: string; remove: () => void }[] = [];
+  const chips: Chip[] = [];
   if (f.date) {
     const r = dateRange(f.date);
     const text = r.dateFrom && r.dateTo ? `${showDate(r.dateFrom)} – ${showDate(r.dateTo)}` : r.dateFrom ? `Since ${showDate(r.dateFrom)}` : r.dateTo ? `Through ${showDate(r.dateTo)}` : "";
@@ -365,6 +371,25 @@ export function FilterChips(p: {
     else if (max !== undefined) parts.push(`at most ${dollarsText(max)}`);
     chips.push({ key: "amount", label: `Amount: ${parts.join(", ")}`, remove: () => p.onChange({ ...f, amount: null }) });
   }
+  return (
+    <Chips
+      chips={chips}
+      total={p.total}
+      disabled={p.disabled}
+      onClear={() => p.onChange({ ...NO_FILTERS, accountIds: p.showAccount ? [] : f.accountIds })}
+      onSelectAll={p.onSelectAll}
+    />
+  );
+}
+
+export interface Chip {
+  key: string;
+  label: string;
+  remove: () => void;
+}
+
+/** The "Filtered by" row itself, for any table. */
+export function Chips({ chips, ...p }: { chips: Chip[]; total: number; disabled?: boolean; onClear: () => void; onSelectAll?: () => void }) {
   if (!chips.length) return null;
   const n = p.total.toLocaleString("en-US");
   return (
@@ -380,7 +405,7 @@ export function FilterChips(p: {
           </button>
         </span>
       ))}
-      <button type="button" className="link" disabled={p.disabled} onClick={() => p.onChange({ ...NO_FILTERS, accountIds: p.showAccount ? [] : f.accountIds })}>
+      <button type="button" className="link" disabled={p.disabled} onClick={p.onClear}>
         Clear filters
       </button>
       <span className="chips-total">

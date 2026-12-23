@@ -5,14 +5,30 @@ import { showDate } from "../dates.ts";
 import { SUBTYPES } from "../AccountDetailsDialog.tsx";
 import { Button } from "../ui/button.tsx";
 import { Kbd } from "../ui/kbd.tsx";
+import { RowHeight } from "../table/RowHeight.tsx";
+import { SearchBox } from "../table/Search.tsx";
 import { Tabs, type TabItem } from "../ui/tabs.tsx";
-import { Shortcuts, type ShortcutsHandle } from "./Shortcuts.tsx";
+import { Shortcuts, type ShortcutList, type ShortcutsHandle } from "../table/Shortcuts.tsx";
 
 const TABS: TabItem<TxList>[] = [
   { key: "review", label: "To review" },
   { key: "all", label: "All" },
   { key: "uncategorized", label: "Uncategorized" },
   { key: "transfers", label: "Transfers" },
+];
+
+const SHORTCUTS: ShortcutList = [
+  [["J", "K"], "Move", false],
+  [["N"], "Add a transaction", true],
+  [["C"], "Category", true],
+  [["A"], "Approve", true],
+  [["Enter"], "Pick and approve", true],
+  [["S"], "Split", true],
+  [["X"], "Select", true],
+  [["D"], "Details", false],
+  [["E"], "Edit", true],
+  [["/"], "Search", false],
+  [["?"], "Shortcuts", false],
 ];
 
 /** The screen's title and count, an account's page's balance line, the search box and the add button. */
@@ -64,29 +80,7 @@ export function Header(p: {
         {balance}
       </div>
       <div className="tw:ml-auto tw:flex tw:max-w-full tw:min-w-0 tw:items-center tw:gap-3">
-        <label className="tw:flex tw:h-8 tw:w-72 tw:min-w-0 tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-3 tw:text-muted-foreground tw:focus-within:border-primary tw:pointer-coarse:h-11">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="tw:flex-none">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.5-3.5" />
-          </svg>
-          <input
-            ref={p.searchBox}
-            aria-label="Search transactions"
-            placeholder="Search"
-            className="tw:w-full tw:min-w-0 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground tw:outline-none"
-            value={p.text}
-            onChange={(e) => p.setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                p.setText("");
-                p.onSearch("");
-                e.currentTarget.blur();
-                e.stopPropagation();
-              }
-            }}
-          />
-          <Kbd aria-hidden="true">/</Kbd>
-        </label>
+        <SearchBox label="Search transactions" searchBox={p.searchBox} text={p.text} setText={p.setText} onSearch={p.onSearch} />
         {canEdit && (
           <Button variant="primary" size="control" aria-label="Add transaction" title="Add a transaction by hand (N)" onClick={p.onAdd}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
@@ -128,21 +122,6 @@ export function TabsRow(p: {
     ...tab,
     count: tab.key === "review" ? p.counts?.review : tab.key === "uncategorized" ? p.counts?.uncategorized : undefined,
   }));
-  const density = (compact: boolean, label: string, title: string, lines: string) => (
-    <Button
-      variant="icon"
-      size="control"
-      aria-label={label}
-      aria-pressed={p.compact === compact}
-      title={title}
-      className="tw:aria-pressed:bg-sidebar-accent tw:aria-pressed:text-sidebar-accent-foreground"
-      onClick={() => p.onDensity(compact)}
-    >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={lines} />
-      </svg>
-    </Button>
-  );
   if (p.phone) return <Tabs label="Which transactions" items={items} value={p.tab} onChange={p.onTab} className="tw:flex-none" />;
   return (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -162,11 +141,8 @@ export function TabsRow(p: {
             )}
           </>
         )}
-        <div className="tw:flex tw:gap-1" role="group" aria-label="Row height">
-          {density(false, "Comfortable", "Comfortable: the bank's description under each payee", "M4 5h16v5H4zM4 14h16v5H4z")}
-          {density(true, "Compact", "Compact: one line per row; the bank's description shows on hover", "M4 6h16M4 12h16M4 18h16")}
-        </div>
-        <Shortcuts ref={p.shortcuts} />
+        <RowHeight compact={p.compact} onDensity={p.onDensity} comfortableTitle="Comfortable: the bank's description under each payee" compactTitle="Compact: one line per row; the bank's description shows on hover" />
+        <Shortcuts ref={p.shortcuts} list={SHORTCUTS} />
       </div>
     </div>
   );
