@@ -51,6 +51,9 @@ describe("which of the bank's payees are used", () => {
     ["PAYPAL *CORNERSHOP", "PayPal"],
     ["ZELLE TO JORDAN LEE", "Zelle"],
     ["SQ *BLUE DOOR", "Square"],
+    ["SQ *CAFE21", "Square"],
+    ["PAYPAL *STUDIO54", "PayPal"],
+    ["PAYPAL *4PAWS", "PayPal"],
     ["ATM WITHDRAWAL FEE", "ATM Withdrawal"],
   ])("not %s / %s", (description, payee) => expect(of(description, payee)).toBeNull());
 });

@@ -147,8 +147,8 @@ function usablePayee(payee: string, full: string): string | null {
   // Cut off in the middle of a word ("Lantern Noodle Ho"); a missing plural "s" isn't that.
   const last = words[words.length - 1];
   if (!described.includes(last) && !described.includes(`${last}S`) && described.some((w) => w.startsWith(last))) return null;
-  // Who the description names, once ids and the place are gone, apart from the service itself.
-  const others = () => plainWords(payeeNameFromDescription(description).toUpperCase().replace(SERVICE_ANY, " ")).filter((w) => !GENERIC_PAYEE.has(w) && !/\d/.test(w));
+  // Who the description names, once ids and the place are gone, apart from the service itself. A name can hold digits.
+  const others = () => plainWords(payeeNameFromDescription(description).toUpperCase().replace(SERVICE_ANY, " ")).filter((w) => !GENERIC_PAYEE.has(w));
   if (SERVICE_ONLY.test(words.join(" ")) && others().length) return null;
   // Capitals only, or a processor's "*" in front: tidy it the way a description is.
   return stated === stated.toUpperCase() || stated.includes("*") ? payeeNameFromDescription(stated) : stated;
