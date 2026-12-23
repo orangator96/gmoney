@@ -79,6 +79,14 @@ export interface NewToken {
   expiresInDays: 30 | 90 | 365 | null;
 }
 
+/** Whether outside assistants may connect over `/mcp`, and what one can read. */
+export interface Assistants {
+  on: boolean;
+  /** GMONEY_MCP=0 on the server: off, and the switch can't change it. */
+  locked: boolean;
+  shares: { id: string; label: string; example: string }[];
+}
+
 export class AuthError extends Error {
   constructor(message: string, public status: number, public code: string, public retryAfter?: number) {
     super(message);
@@ -181,6 +189,8 @@ export const auth = {
   removal: (id: string) => call<Removal>(`/people/${encodeURIComponent(id)}/removal`),
   removePerson: (id: string, b: { confirm: string; removeHouseholds: boolean; newOwners: Record<string, string> }) =>
     call<{ ok: true; householdsRemoved: number; householdsKept: number }>(`/people/${encodeURIComponent(id)}`, b, "DELETE"),
+  assistants: () => call<Assistants>("/assistants"),
+  setAssistants: (on: boolean) => call<Assistants>("/assistants", { on }, "PUT"),
   tokens: () => call<{ tokens: ApiToken[] }>("/tokens").then((r) => r.tokens),
   createToken: (b: NewToken) => call<{ token: string; info: ApiToken }>("/tokens", b),
   revokeToken: (id: string) => call(`/tokens/${encodeURIComponent(id)}`, undefined, "DELETE"),

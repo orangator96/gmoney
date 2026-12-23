@@ -135,7 +135,8 @@ export const HELP_TOPICS = {
   "sign-in": {
     title: "Passwords, passkeys, recovery codes and assistant tokens",
     text: [
-      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. An assistant also needs GMONEY_MCP=1 set on the server. Passkeys need gmoney to be reached over HTTPS.",
+      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. Passkeys need gmoney to be reached over HTTPS.",
+      "To connect an assistant: **Settings** → **AI** → **Connect your own assistant**. Whoever runs the server switches it on; then anyone signed in presses **Connect** to make their own token and copy the command. **Manage tokens** there lists and revokes them.",
       "Locked out: on the sign-in screen use a recovery or reset code.",
     ],
   },

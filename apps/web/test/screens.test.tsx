@@ -116,6 +116,7 @@ function answer(path: string): unknown {
   if (path === "/auth/methods") return methods;
   if (path === "/auth/status") return { claimed: true, user: { id: "u1", name: "Alex", ...(resetBy ? { resetLink: { by: resetBy, expiresAt: "" } } : {}) }, httpAllowed: false };
   if (path === "/auth/tokens") return { tokens: [] };
+  if (path === "/auth/assistants") return { on: false, locked: false, shares: [] };
   if (path === "/auth/people") return { people: [], invites: [] };
   if (path === "/debug-bundle") return { id: "b", fileName: "bundle.db.gz", bytes: 2048, sha256: "", parts: 1, report: [], download: "/api/debug-bundle/b" };
   return undefined;

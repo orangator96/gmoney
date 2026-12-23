@@ -10,8 +10,10 @@ import { Modal } from "./ui/modal.tsx";
 import { ApiError, api, postEvents, type AiCall, type AiFeature, type AiHardware, type AiProvider, type AiProviderUsage, type AiRating, type AiSpeed, type AiState } from "./api.ts";
 import { RatingBadge, WhereBadge, gb, isOllama, pct, pretty, sameModel, where } from "./settings/aiText.tsx";
 import { evalWatch, followEval, useEvalRun, type EvalStart, type Notify } from "./settings/evalRun.ts";
+import { Assistants } from "./settings/Assistants.tsx";
 import { ModelPicker } from "./settings/ModelPicker.tsx";
 import { TestResults, type TestTarget } from "./settings/TestResults.tsx";
+import { Toggle } from "./settings/Toggle.tsx";
 
 export { ModelPicker };
 
@@ -25,24 +27,13 @@ const PRESETS: Preset[] = [
   { id: "lmstudio", label: "LM Studio", kind: "openai", name: "LM Studio", url: "http://host.docker.internal:1234/v1", local: true, hint: "On the host" },
 ];
 
-/** An on/off switch: reads as the state it is in, not as an action. */
-export function Toggle({ on, onChange, disabled, label, title }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string; title?: string }) {
-  return (
-    <span className="switch-wrap" title={title}>
-      <button type="button" role="switch" aria-checked={on} aria-label={label} className={on ? "switch on" : "switch"} disabled={disabled} onClick={() => onChange(!on)}>
-        <i />
-      </button>
-    </span>
-  );
-}
-
 /**
  * Settings → AI (docs/mockups/AISettings.dc.html): models (with this computer folded into a local Ollama's row),
- * features, then test results and activity folded away. Nothing here sends your data anywhere; "Test connection" and the
+ * features, connecting your own assistant, then test results and activity folded away. Nothing here sends your data anywhere; "Test connection" and the
  * speed check send fixed prompts with none. Glen shows only in the empty Models card, and only when no other Glen is
  * on the Settings screen.
  */
-export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boolean }) {
+export function AiSettings({ notify, showGlen, manageTokens }: { notify: Notify; showGlen: boolean; /** Goes to Sign-in and tokens. */ manageTokens: () => void }) {
   const owner = useIsOwner();
   const [ai, setAi] = useState<AiState | null>(null);
   const [hw, setHw] = useState<AiHardware | null>(null);
@@ -96,6 +87,8 @@ export function AiSettings({ notify, showGlen }: { notify: Notify; showGlen: boo
         {!owner && <p className="tw:m-0 tw:text-muted-foreground">Only an owner of this household can change its AI features.</p>}
         <Features ai={ai} apply={apply} notify={notify} reload={load} test={(feature) => setTarget((t) => ({ feature, n: (t?.n ?? 0) + 1 }))} pick={pick} />
       </fieldset>
+      {/* Tokens are each person's own, so this is outside the owners' fieldset. */}
+      <Assistants notify={notify} manageTokens={manageTokens} />
       <Box>
         <fieldset className="plain" disabled={!owner}>
           <TestResults ai={ai} tick={evalTick} running={evalRun} start={runEval} stop={stopEval} use={usePick} reload={load} target={target} />

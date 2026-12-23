@@ -627,6 +627,9 @@ main.ask-open img[src^="/glen-"] { display: none; }
 .api-token-dialog .choice .sub { display: block; }
 .api-token-dialog .secret-row { display: flex; gap: 8px; margin: 6px 0; }
 .api-token-dialog .secret { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.api-token-dialog textarea.secret { resize: none; overflow-wrap: anywhere; field-sizing: content; }
+.phone-full > .modal.api-token-dialog { overflow: auto; }
+.api-token-dialog .secret-row > button { align-self: flex-start; }
 .api-token-dialog .q { font-weight: 600; margin-top: 12px; }
 .api-token-dialog .danger { background: var(--neg); border-color: var(--neg); }
 .source-mark.order { background: var(--accent); color: var(--bg); }

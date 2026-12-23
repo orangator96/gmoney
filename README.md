@@ -827,11 +827,13 @@ Protocol) straight from your ledger: "how much did I spend on groceries last mon
 with the bank?". It is off by default and strictly read-only: the tools can't categorize, approve, import or change
 anything.
 
-Turn it on by adding `GMONEY_MCP=1` to the stack's environment. Without it, `/mcp` answers 404. `1` is a starting value:
-the server also stores an on or off switch, set by whoever runs it (`PUT /api/auth/assistants`; no screen for it yet),
-and once used that decides. `GMONEY_MCP=0` keeps `/mcp` off whatever was stored. An assistant can't sign
-in with a passkey, so it sends a personal API token instead: in the app, open Settings → API tokens, choose New token
-(a name, what it may do, which households, when it expires), and copy it from the dialog. It is shown once; gmoney keeps
+Whoever runs the server turns it on in Settings → AI → Connect your own assistant. While it's off, `/mcp` answers 404.
+Adding `GMONEY_MCP=1` to the stack's environment starts it on, for an install set up from a file. `1` is only a starting value:
+the switch in the app decides once someone has used it. `GMONEY_MCP=0` keeps `/mcp` off whatever the switch said.
+
+An assistant can't sign in with a passkey, so it sends a personal API token instead: under Settings → AI → Connect your
+own assistant, choose Connect (a name, what it may do, which households, when it expires), and copy the command from the
+dialog. It is shown once; gmoney keeps
 only a fingerprint. Tokens look like `gm_` followed by 42 letters and digits, and each one can be revoked on its own.
 Every token acts as you, only in your households.
 
@@ -875,8 +877,8 @@ numbers (`last4`), the bank's own ids, the raw records, or internal ids of recor
 digits in a description, account name, file name or history line (a number inside a transfer description, say) is shown
 as `••••`.
 
-gmoney itself never calls out, but whatever a tool returns goes to the assistant and so to its provider. Turning on
-`GMONEY_MCP` and connecting an assistant is your consent to that; leave it off if you don't want it.
+gmoney itself never calls out, but whatever a tool returns goes to the assistant and so to its provider. Switching assistants on
+and connecting one is your consent to that; leave it off if you don't want it.
 
 ## Use the REST API
 

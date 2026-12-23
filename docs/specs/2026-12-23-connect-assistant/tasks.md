@@ -13,6 +13,6 @@ Spec: [spec.md](spec.md). Two pull requests, in this order. Sonnet builds.
 
 Start after step 3 of `docs/specs/2026-12-23-model-category-guesses` is merged: it changes the same page.
 
-- [ ] The block, Connect, Copy it now with tabs, the link and the line in Sign-in and tokens
-- [ ] Test 6; compare with the board at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `apps/web/CLAUDE.md`, `README.md` (turning it on is a switch), `packages/mcp/src/help.ts` (the sign-in topic), `docs/mockups/README.md`, `BACKLOG.md`
+- [x] The block, Connect, Copy it now with tabs, the link and the line in Sign-in and tokens
+- [x] Test 6; compare with the board at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [x] `apps/web/CLAUDE.md`, `README.md` (turning it on is a switch), `packages/mcp/src/help.ts` (the sign-in topic), `docs/mockups/README.md`, `BACKLOG.md`
