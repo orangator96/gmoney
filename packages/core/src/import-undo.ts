@@ -1,0 +1,143 @@
+import { q, type Row } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
+import { notUndone } from "./history-records.ts";
+import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { recomputeStartingBalance } from "./starting-balance.ts";
+import { retireLinks } from "./transfers.ts";
+
+/** Changes that tie two rows together. They are taken back only when one of the two goes. */
+const TIES = new Set(["transaction.transfer_set", "transfer.suggested", "suggestion.auto_accepted"]);
+
+const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+
+/**
+ * Undo a bank or file import. A row exists while an import that hasn't been undone reports it, or a person edited it.
+ * Undoing hides a row and keeps its identity (its records, marked gone), so importing it again brings back the same
+ * row (importer.ts). `events` are the batch's, newest first.
+ */
+export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { reverted: number; kept: number } {
+  const db = ledger.db;
+  const row = (id: string) => q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  const kept = new Set<string>();
+  const touched = new Set<string>();
+  const accounts = new Set<string>();
+  const openings: string[] = [];
+  const ties: { u: Row; after: Row }[] = [];
+  const partners = new Map<string, string[]>();
+  let reverted = 0;
+
+  /** Put back what this import wrote, column by column, where it is still there. */
+  const revert = (u: Row, after: Row) => {
+    const pk: string = u.pk ?? "id";
+    const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
+    if (!cur) return;
+    const patch: Row = {};
+    for (const [c, v] of Object.entries(u.before as Row)) if (c !== "version" && c !== "updated_at" && same(cur[c], after[c])) patch[c] = v;
+    const cols = Object.keys(patch);
+    if (!cols.length) return;
+    if (u.table === "transactions") ledger.updateRow("transactions", u.id, patch, "transaction.import_undone");
+    else q.run(db, `UPDATE ${u.table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE ${pk} = ?`, ...cols.map((c) => patch[c]), u.id);
+    reverted++;
+  };
+
+  for (const e of events) {
+    const data = e.data ? JSON.parse(e.data) : null;
+    const u = data?.undo;
+    if (!u) continue;
+    // Order matches are put back afterwards, with checks (restoreReleased).
+    if (u.table === "retail_charges" || u.table === "retail_charge_items") continue;
+    if (u.table === "transactions") touched.add(u.id);
+    if (u.table === "imported_records") {
+      const now = q.get(db, "SELECT transaction_id FROM imported_records WHERE id = ?", u.id)?.transaction_id;
+      for (const id of [now, u.before?.transaction_id]) if (id) touched.add(id as string);
+    }
+    if (u.table === "match_suggestions" && u.op === "insert" && u.row?.kind === "transfer") {
+      const { transaction_id: a, other_transaction_id: b } = u.row;
+      partners.set(a, [...(partners.get(a) ?? []), b]);
+      partners.set(b, [...(partners.get(b) ?? []), a]);
+    }
+    // Bringing a row back is settled below, like a row the import created.
+    if (e.type === "transaction.reimported" || e.type === "record.reimported") continue;
+
+    if (u.op === "insert") {
+      // Rows and their records are settled below; a suggestion that loses a row is closed there.
+      if (u.table === "transactions") {
+        if (row(u.id)?.is_starting_balance) openings.push(u.id);
+      } else if (u.table === "proposals") q.run(db, "DELETE FROM proposals WHERE id = ? AND status = 'open'", u.id); // a Keep separate outlives the import
+      else if (u.table !== "imported_records" && u.table !== "match_suggestions" && u.table !== "payees") {
+        q.run(db, `DELETE FROM ${u.table} WHERE ${u.pk ?? "id"} = ?`, u.id);
+        reverted++;
+      }
+    } else if (u.op === "update") {
+      if (u.table === "transactions" && row(u.id)?.user_touched) kept.add(u.id);
+      else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
+      else revert(u, data.after ?? {});
+    } else if (u.op === "delete") {
+      const cols = Object.keys(u.row);
+      q.run(db, `INSERT INTO ${u.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => u.row[c]));
+      reverted++;
+    }
+  }
+  for (const r of q.all(db, "SELECT DISTINCT transaction_id AS id FROM imported_records WHERE batch_id = ? AND transaction_id IS NOT NULL", batchId)) touched.add(r.id);
+
+  // Marked before the rows are settled and the starting balances put right, which look at what has been undone.
+  q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
+
+  const hidden: string[] = [];
+  const goneRecords = (id: string) =>
+    q.run(
+      db,
+      `UPDATE imported_records SET gone = 1 WHERE transaction_id = ? AND source NOT LIKE 'history:%'
+         AND batch_id IN (SELECT id FROM import_batches WHERE undone = 1)`,
+      id,
+    );
+  for (const id of touched) {
+    const t = row(id);
+    if (!t) continue;
+    accounts.add(t.account_id as string);
+    if (t.is_starting_balance) continue;
+    const reported = !!q.get(
+      db,
+      `SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id
+        WHERE r.transaction_id = ? AND r.gone = 0 AND b.undone = 0 AND r.source NOT LIKE 'history:%'`,
+      id,
+    );
+    if (t.user_touched) kept.add(id);
+    if (reported) {
+      if (t.deleted) ledger.updateRow("transactions", id, { deleted: 0 }, "transaction.import_undone");
+      goneRecords(id);
+    } else if (t.manual) goneRecords(id);
+    else if (!t.user_touched) {
+      // Only a row a bank or a file reported can go: one with no such record isn't this undo's to judge.
+      if (!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%'", id)) continue;
+      goneRecords(id);
+      if (!t.deleted) hidden.push(id);
+    }
+  }
+  for (const id of openings) if (!row(id)!.deleted) hidden.push(id);
+
+  const going = new Set(hidden);
+  for (const { u, after } of ties) {
+    let rows: string[];
+    if (u.table === "match_suggestions") {
+      const s = q.get(db, "SELECT transaction_id AS a, other_transaction_id AS b FROM match_suggestions WHERE id = ?", u.id);
+      rows = s ? [s.a as string, s.b as string] : [];
+    } else rows = [u.id, ...(after.transfer_peer_id ? [after.transfer_peer_id as string] : (partners.get(u.id) ?? []))];
+    if (rows.some((id) => going.has(id))) revert(u, after);
+  }
+  for (const id of hidden) {
+    ledger.updateRow("transactions", id, { deleted: 1 }, "transaction.import_undone");
+    reverted++;
+    // Another app's note on a row this takes away would call it already imported, and it would never come back.
+    q.run(db, "DELETE FROM imported_records WHERE transaction_id = ? AND source LIKE 'history:%'", id);
+  }
+  ledger.appendEvent("batch.undone", "import_batches", batchId, { reverted, kept: kept.size });
+  // Links made after the import (by the user, or by a later sync) aren't in this batch's events.
+  for (const id of hidden) {
+    retireLinks(ledger, id);
+    releaseTransaction(ledger, id);
+  }
+  for (const a of accounts) recomputeStartingBalance(ledger, a);
+  restoreReleased(ledger, [...events].reverse());
+  return { reverted, kept: kept.size };
+}

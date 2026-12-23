@@ -77,6 +77,24 @@ interface change.
   longer has stay.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
+**Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
+- A row from a bank or a file exists while an import that hasn't been undone reports it, or a person edited it. Undoing
+  hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
+  the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
+  and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
+  same source that only saw it again doesn't keep the row. The exception: a record left standing by an
+  undone import (an edited row) passes to the next import that sees it (`claim`, `importer.ts`).
+- A file imported again whose row another source kept reattaches there, and changes the row only if the file now says
+  something different.
+- An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
+  not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
+- Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
+- `undoAction` refuses a reversal that would leave a standing record on a hidden row, or a row with only undone records.
+- The starting balance (`openingAmount`): a row it counted and that was hidden since goes back into it, unless another
+  row took its place (merged into it, or holding a record that was on it). It reads rows as they were from the events, so
+  a change to a transaction's amount, pending or deleted must go through `updateRow`.
+- Imports undone before this rule deleted their records, so their rows aren't recognized and their totals stay.
+
 **History from another app** (`history-import.ts`, `docs/specs/2026-12-22-ynab-import`)
 - `planHistory` (writes nothing) and `importHistory` take whole histories (`HistoryInput`); they know nothing about any
   one app. `historyAccounts(origin)` says which account each name went to before. One batch, source `history:<origin>`;

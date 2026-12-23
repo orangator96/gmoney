@@ -1,3 +1,4 @@
+import { undoImport } from "./import-undo.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
@@ -5,11 +6,11 @@ import { crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreRe
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory } from "./starting-balance.ts";
-import { linkTransfer, TRANSFER_SIDE_ADDED } from "./transfers.ts";
+import { linkTransfer, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
 import { undoAction } from "./undo.ts";
-import { bankRecordCount, hasHistoryRecord, isHistorySource } from "./history-records.ts";
+import { bankRecordCount, hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import { payeeAsTyped, setPayeeOn } from "./set-payee.ts";
 import { isTracking, onBudgetByDefault, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyCategoryScheme, createCategory, deleteCategory, moveCategory, renameCategory, setCategoryHidden } from "./categories.ts";
@@ -219,7 +220,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     }
 
     case "unmatch": {
-      const rec = q.get(db, "SELECT * FROM imported_records WHERE id = ?", cmd.recordId);
+      const rec = q.get(db, `SELECT * FROM imported_records WHERE id = ? AND ${notUndone("imported_records")}`, cmd.recordId);
       if (!rec || !rec.transaction_id) throw new CommandError("Record not found", "not_found");
       // Another app's copy split off would become a second row for the same money.
       if (isHistorySource(rec.source)) throw new CommandError("This came from your imported history, not your bank. Undo that import instead.");
@@ -674,8 +675,8 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
 }
 
 /**
- * Revert everything a batch did, newest first, except what the user has since made their own. A bank import keeps the
- * rows they edited; a history import keeps them whole (history-import.ts, keptByUndo).
+ * Revert everything a batch did, newest first, except what the user has since made their own. A history import keeps
+ * those rows whole (history-import.ts, keptByUndo); a bank or file import has its own undo (import-undo.ts).
  */
 function undoBatch(ledger: Ledger, batchId: string) {
   const db = ledger.db;
@@ -686,6 +687,7 @@ function undoBatch(ledger: Ledger, batchId: string) {
   const events = q.all(db, "SELECT * FROM events WHERE batch_id = ? ORDER BY seq DESC", batchId);
   const fromStore = String(batch.source).startsWith("retail:");
   const history = isHistorySource(batch.source);
+  if (!history && !fromStore) return undoImport(ledger, batchId, events);
   const isKept = history ? keptByUndo(db, batch, events) : null;
   // Read before the records go, so accounts where the batch only matched rows are put right too.
   const accounts = q
@@ -875,27 +877,4 @@ function declineTransfer(ledger: Ledger, t: Row, clicked: boolean) {
   }
   // Only the row the user answered on counts as touched; the others keep following the bank's descriptions.
   ledger.updateRow("transactions", t.id, { transfer_state: "declined", ...(clicked ? { user_touched: 1 } : {}) }, "transfer.declined");
-}
-
-/**
- * A transaction is gone (undone or merged away): its transfer's other side goes back to waiting for a match,
- * and open suggestions that involve it close.
- */
-function retireLinks(ledger: Ledger, id: string) {
-  const db = ledger.db;
-  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
-  if (!t) return;
-  // Find the other side from both ends: an undo may already have cleared this row's own link
-  // (when the link was made in the same batch) while a kept, user-edited row still points here.
-  for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
-    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
-  }
-  if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
-  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
-    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
-    const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
-    if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
-      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
-    }
-  }
 }

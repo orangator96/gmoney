@@ -6,7 +6,7 @@ import { payeeChosenByUser } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } from "./payee.ts";
-import { isHistorySource } from "./history-records.ts";
+import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
@@ -186,7 +186,7 @@ function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
 
 /** `bankPayeeName` for a row already imported: the newest of the bank's records that states one. */
 export function bankPayeeOf(db: Db, txId: string, amount: number): string | null {
-  for (const r of q.all(db, "SELECT source, description, raw FROM imported_records WHERE transaction_id = ? ORDER BY gone, pending, first_seen_at DESC, rowid DESC", txId)) {
+  for (const r of q.all(db, "SELECT source, description, raw FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records") + " ORDER BY gone, pending, first_seen_at DESC, rowid DESC", txId)) {
     const name = isHistorySource(r.source) ? null : bankPayeeName({ description: r.description, amount, raw: r.raw == null ? null : JSON.parse(r.raw) });
     if (name) return name;
   }

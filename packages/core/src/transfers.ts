@@ -118,3 +118,26 @@ function declinedPayee(db: Db, t: Row): boolean {
   if (!t.payee_id) return false;
   return !!q.get(db, "SELECT 1 FROM transactions WHERE deleted = 0 AND payee_id = ? AND account_id = ? AND transfer_state = 'declined' AND id != ? LIMIT 1", t.payee_id, t.account_id, t.id);
 }
+
+/**
+ * A transaction is gone (undone or merged away): its transfer's other side goes back to waiting for a match,
+ * and open suggestions that involve it close.
+ */
+export function retireLinks(ledger: Ledger, id: string) {
+  const db = ledger.db;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  if (!t) return;
+  // Find the other side from both ends: an undo may already have cleared this row's own link
+  // (when the link was made in the same batch) while a kept, user-edited row still points here.
+  for (const peer of q.all(db, "SELECT * FROM transactions WHERE transfer_peer_id = ? AND id != ?", id, id)) {
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, transfer_state: peer.transfer_like ? "awaiting" : "none" }, "transfer.unlinked");
+  }
+  if (t.transfer_peer_id) ledger.updateRow("transactions", id, { transfer_peer_id: null, transfer_state: "none" }, "transfer.unlinked");
+  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
+    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+    const other = q.get(db, "SELECT * FROM transactions WHERE id = ?", s.transaction_id === id ? s.other_transaction_id : s.transaction_id);
+    if (s.kind === "transfer" && other && other.transfer_state === "suggested") {
+      ledger.updateRow("transactions", other.id, { transfer_state: other.transfer_like ? "awaiting" : "none" }, "transfer.state_reset");
+    }
+  }
+}

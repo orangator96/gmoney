@@ -19,7 +19,7 @@ import { isFromHistory, recomputeStartingBalance, startingBalanceCategory } from
 import { linkTransfer } from "./transfers.ts";
 import { isTracking } from "./txquery.ts";
 import { payeeSetByUser } from "./undo.ts";
-import { HISTORY_PREFIX } from "./history-records.ts";
+import { HISTORY_PREFIX, notUndone } from "./history-records.ts";
 import { isPersonActor } from "./users.ts";
 import { CommandError, type HistoryAccount, type HistoryInput, type HistoryPlan, type HistoryPlanAccount, type HistoryResult, type HistoryRow, type ImportSummary } from "./types.ts";
 
@@ -306,7 +306,7 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
     for (const id of c.old.ids) asked.add(id);
     // With a bank record the amount is already settled, so this is only a leftover. So is a split taken apart whose
     // pieces no longer correspond: no set of questions could put it right.
-    const banked = c.old.ids.some((id) => !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' LIMIT 1", id));
+    const banked = c.old.ids.some((id) => !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND " + notUndone("imported_records") + " LIMIT 1", id));
     const unlike = c.old.ids.length > 1 && !correspond(db, rows[c.i].row, c.old.ids);
     rows[c.i].is = banked || unlike ? { kind: "leftover" } : { kind: "changed", earlier: c.old.ids };
   }
@@ -350,7 +350,7 @@ function boundaryOf(db: Db, accountId: string): string | null {
     (q.get(
       db,
       `SELECT MIN(t.date) AS d FROM transactions t WHERE t.account_id = ? AND t.deleted = 0
-         AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source NOT LIKE 'history:%')`,
+         AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source NOT LIKE 'history:%' AND ${notUndone("r")})`,
       accountId,
     )?.d as string | null | undefined) ?? null
   );
@@ -797,7 +797,7 @@ export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) =>
   }
   const own = (id: string) =>
     q.all(db, "SELECT actor FROM events WHERE entity_id = ? AND seq > ?", id, last).some((e) => isPersonActor(e.actor as string)) ||
-    (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? LIMIT 1", id, batch.id));
+    (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? AND " + notUndone("imported_records") + " LIMIT 1", id, batch.id));
   const kept = new Set<string>();
   const spread = [...new Set([...touched, ...tied.keys()])].filter(own);
   while (spread.length) {
