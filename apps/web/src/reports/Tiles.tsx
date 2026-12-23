@@ -14,6 +14,9 @@ import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./label
 import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
 import { RunningChart } from "./RunningChart.tsx";
+import { sliceColor } from "./Ring.tsx";
+import { levelItems, slices, stackPieces } from "./ring.ts";
+import { StackedChart } from "./StackedChart.tsx";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 /** What any tile needs, on Today or under Glen's answer. */
@@ -103,10 +106,31 @@ function Legend({ totals }: { totals: { in: number; out: number } }) {
 
 const CHART_HEIGHT = 64;
 
+/** Money out by interval, stacked by category, with the names below. */
+function Spending({ report }: { report: MoneyReport }) {
+  if (!report.counted) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>;
+  const items = levelItems(report, "out");
+  const pieces = stackPieces(items, slices(items));
+  return (
+    <>
+      <StackedChart periods={report.periods} interval={report.interval} side="out" pieces={pieces} height={CHART_HEIGHT + 32} still />
+      <ul className="tw:m-0 tw:flex tw:list-none tw:flex-wrap tw:gap-x-4 tw:gap-y-1 tw:p-0 tw:text-xs">
+        {pieces.map((s) => (
+          <li key={s.key} className="tw:flex tw:items-center tw:gap-1.5">
+            <span aria-hidden="true" className={cn("tw:size-2.5 tw:rounded-[3px]", s.color === "uncategorized" && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: s.color === "uncategorized" ? undefined : sliceColor(s.color) }} />
+            {s.label}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
   // One category's tile is about its spending: money out alone, its total in the corner.
   const outOnly = !!tile.settings.categoryId;
   if (tile.visual === "bars") return <Bars totals={report.totals} outOnly={outOnly} />;
+  if (tile.visual === "stacked") return <Spending report={report} />;
   return (
     <>
       {!outOnly && <Legend totals={report.totals} />}
@@ -172,24 +196,29 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
   const kind = REPORTS[tile.report];
   // Only bars over time need the chart's room measured: too narrow for them, a longer interval is drawn.
   const [measure, room] = useRoom(0);
-  const { report, failed } = useFittingReport(tile.settings, p.seq, tile.visual === "over-time" ? room : null, tile.visual === "running-total");
+  const overTime = tile.visual === "over-time" || tile.visual === "stacked";
+  const { report, failed } = useFittingReport(tile.settings, p.seq, overTime ? room : null, tile.visual === "running-total", tile.visual === "stacked");
   const width = widthOf(tile);
   const accounts = tile.settings.accounts ?? "on-budget";
   const category = tile.settings.categoryId;
-  const name = category ? (p.categories.find((c) => c.id === category)?.name ?? "Unknown category") : kind.name;
+  // Spending is about money out alone, so its corner holds that total.
+  const spending = tile.visual === "stacked";
+  const name = category ? (p.categories.find((c) => c.id === category)?.name ?? "Unknown category") : spending ? "Spending" : kind.name;
   // A quarter has no room to say what is usual.
   const about = [
     datesText(tile.settings.dates),
     ...(width === "quarter" && accounts === "on-budget" ? [] : [accountsText(accounts, p.accounts, p.closedAccounts)]),
     ...(tile.visual !== "bars" && report ? [`by ${INTERVAL_LABELS[report.interval].toLowerCase()}`] : []),
   ].join(" · ");
-  const route = kind.route(tile.settings);
+  // The visual says how the report it opens draws its bars.
+  const route = kind.route(spending ? { ...tile.settings, chart: "spending" } : tile.settings);
   // In the corner: the difference, or what one category came to.
-  const net = category ? report?.totals.out : report?.totals.net;
+  const out = !!category || spending;
+  const net = out ? report?.totals.out : report?.totals.net;
   const difference = (className: string) =>
     net !== undefined && (
-      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !category && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
-        {(!category && net > 0 ? "+" : "") + dollars(net)}
+      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !out && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
+        {(!out && net > 0 ? "+" : "") + dollars(net)}
       </span>
     );
   return (
@@ -233,6 +262,7 @@ const VISUALS: [TileVisual, string, IconName][] = [
   ["bars", "Bars", "bars"],
   ["over-time", "Over time", "reports"],
   ["running-total", "Running total", "line"],
+  ["stacked", "Spending", "stacked"],
 ];
 
 /** A tile's own dates, accounts, visual and width: a panel under its corner, or on a phone the whole screen. */

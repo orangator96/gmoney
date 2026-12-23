@@ -175,3 +175,16 @@ export function monthsCounted(from: string, to: string, today: string): number {
   }
   return months;
 }
+
+/**
+ * The pieces of a stacked bar, from the bottom up: the ring's slices with their colors and "Other", then what has no
+ * slice (below zero, or nothing over the whole range though not in every interval) in gray, and Uncategorized on top.
+ * Worked out once for the range, so a category keeps its place in every bar, and each bar adds up to its interval.
+ */
+export function stackPieces(items: Item[], list: Slice[]): Slice[] {
+  const listed = new Set(list.map((s) => s.key));
+  // Netting to nothing over the range, a thing isn't in the list, yet it may have moved money within an interval.
+  const level = items.filter((i) => !listed.has(i.key) && i.cents === 0 && i.periods.some(Boolean)).map<Slice>((i) => ({ ...i, percent: null, color: i.key === "uncategorized" ? "uncategorized" : "other" }));
+  const all = [...list, ...level];
+  return [...all.filter((s) => s.key !== "uncategorized"), ...all.filter((s) => s.key === "uncategorized")];
+}

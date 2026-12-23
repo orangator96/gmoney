@@ -1756,6 +1756,31 @@ describe("report tiles on Today", () => {
     screen.getByRole("button", { name: /^Green Valley, / });
   });
 
+  it("switches to stacked spending bars, keeps it in the address, and pins that drawing", async () => {
+    insideFood();
+    await at("");
+    fireEvent.click(screen.getByRole("button", { name: "Spending" }));
+    expect(location.search).toBe("?chart=spending");
+    await screen.findByRole("group", { name: "Spending over time" });
+    await waitFor(() => expect(puts.filter((p) => p.last).at(-1)?.last).toEqual({ chart: "spending" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.filter((p) => p.tiles).at(-1)?.tiles?.at(-1)).toMatchObject({ visual: "stacked", width: "half", settings: {} }));
+    cleanup();
+    await at("?chart=spending");
+    screen.getByRole("group", { name: "Spending over time" });
+  });
+
+  it("draws a Spending tile, a quarter as a half, which opens the report with that drawing", async () => {
+    insideFood();
+    savedReports = pinned("stacked", "quarter");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Spending, / }));
+    expect(await card.findByRole("img", { name: /: out \$51.62/ })).toBeTruthy();
+    card.getByText("Food");
+    expect(card.getByRole("link", { name: "Spending" }).getAttribute("href")).toBe("/reports/in-and-out?chart=spending");
+    expect(reportAsked()[0]).toContain("detail=1");
+  });
+
   it("refuses a thirteenth tile", async () => {
     savedReports = { for: "home/u1", last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
     history.replaceState(null, "", "/reports/in-and-out");

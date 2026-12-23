@@ -327,7 +327,7 @@ export interface ReportSettings {
   /** Stacked spending bars in place of money in and out. */
   chart?: "spending";
 }
-export type TileVisual = "bars" | "over-time" | "running-total";
+export type TileVisual = "bars" | "over-time" | "running-total" | "stacked";
 export type TileWidth = "quarter" | "half" | "full";
 /** A report pinned to Today: its own settings, how it's drawn and how wide. */
 export interface ReportTile {

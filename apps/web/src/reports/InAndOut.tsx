@@ -13,14 +13,35 @@ import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
 import { PRESET_LABELS, accountsText, periodName, rangeText } from "./labels.ts";
-import { RingView } from "./Ring.tsx";
-import { levelItems, monthsCounted, slices, type Filter, type Side } from "./ring.ts";
+import { RingView, sliceColor, pointing } from "./Ring.tsx";
+import { StackedChart } from "./StackedChart.tsx";
+import { levelItems, monthsCounted, slices, stackPieces, type Filter, type Side, type Slice } from "./ring.ts";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 export type { ReportList };
 
 /** What the chart's amounts and padding take from its box, on a wide screen. A phone has no amounts. */
 const AXIS = 64;
+
+/** How In and out's bars are drawn: the pairs, or money out stacked by category. */
+function ChartSwitch(p: { spending: boolean; onChange: (spending: boolean) => void }) {
+  const choice = (label: string, on: boolean) => (
+    <button
+      type="button"
+      aria-pressed={p.spending === on}
+      className={cn("tw:m-0 tw:h-7 tw:flex-1 tw:cursor-pointer tw:rounded-md tw:border-0 tw:px-3 tw:text-sm tw:whitespace-nowrap tw:pointer-coarse:h-10", p.spending === on ? "tw:bg-primary tw:font-semibold tw:text-primary-foreground" : "tw:bg-transparent tw:text-secondary-foreground")}
+      onClick={() => p.onChange(on)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div role="group" aria-label="Chart" className="tw:flex tw:rounded-lg tw:border tw:border-border tw:p-px tw:max-lg:flex-1">
+      {choice("In and out", false)}
+      {choice("Spending", true)}
+    </div>
+  );
+}
 
 /** A small on-off switch with its word. */
 function Switch(p: { label: string; on: boolean; onChange: (on: boolean) => void }) {
@@ -168,10 +189,30 @@ export function InAndOut(p: {
     return () => window.removeEventListener("keydown", key);
   }, [category, p.covered]);
 
-  const level = shown ? slices(levelItems(shown, side)) : [];
+  // The stacked bars' pieces come from the whole range, so a tapped interval doesn't move or recolor them.
+  const spending = p.settings.chart === "spending";
+  const range = ofChosen(report);
+  const rangeItems = range ? levelItems(range, side) : [];
+  const stack = spending ? stackPieces(rangeItems, slices(rangeItems)) : [];
+  let level = shown ? slices(levelItems(shown, side)) : [];
+  if (spending && period) {
+    const colors = new Map(stack.map((s) => [s.key, s.color]));
+    level = level.map((s) => ({ ...s, color: colors.get(s.key) ?? "other" }));
+  }
   const total = shown ? shown[side].total : 0;
   const lit = level.find((s) => s.key === over) ?? level.flatMap((s) => s.members ?? []).find((s) => s.key === over);
   const marked = new Set(lit ? [lit.key, ...(lit.members?.map((m) => m.key) ?? [])] : []);
+  // What's open in the ring's list, at the level it was opened on.
+  const [openedAt, setOpened] = useState<{ level?: string; keys: ReadonlySet<string> }>({ keys: new Set() });
+  const opened = openedAt.level === category ? openedAt.keys : new Set<string>();
+  const toggle = (key: string) => setOpened({ level: category, keys: new Set(opened.has(key) ? [...opened].filter((k) => k !== key) : [...opened, key]) });
+  /** What a piece of a bar, or its name, does: the same as its slice. */
+  const choose = (s: Slice) => {
+    setOver(null);
+    if (s.members) toggle(s.key);
+    else if (s.categoryId) inside(s.categoryId);
+    else if (s.list) open(s.list);
+  };
   const ring = (large: boolean) =>
     shown && (
       <RingView
@@ -184,6 +225,8 @@ export function InAndOut(p: {
         payees={large && p.settings.payees}
         over={over}
         onOver={setOver}
+        opened={opened}
+        onToggle={toggle}
         onInside={inside}
         openList={open}
         up={category ? { label: upLabel, run: up } : undefined}
@@ -218,12 +261,57 @@ export function InAndOut(p: {
       </>
     );
   }
-  const chart = report && ofChosen(report) && (
-    <InOutChart periods={report.periods} interval={report.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
+  const chart =
+    range &&
+    (spending ? (
+      <StackedChart
+        periods={range.periods}
+        interval={range.interval}
+        side={side}
+        pieces={stack}
+        axis={!phone}
+        height={phone ? 200 : 232}
+        selected={period?.from}
+        onSelect={phone ? setPicked : undefined}
+        over={over}
+        onOver={setOver}
+        onChoose={phone ? undefined : choose}
+      />
+    ) : (
+      <InOutChart periods={range.periods} interval={range.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
+    ));
+  const chartSwitch = <ChartSwitch spending={spending} onChange={(on) => change({ chart: on ? "spending" : undefined })} />;
+  // On a phone the stacked pieces are too small to aim at, so their names go inside, listed under the bars.
+  const names = phone && spending && level.length > 0 && (
+    <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">
+      {level.map((s) => (
+        <li key={s.key}>
+          <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground" onClick={() => choose(s)} {...pointing(s.key, setOver)}>
+            <span aria-hidden="true" className={cn("tw:size-2.5 tw:flex-none tw:rounded-[3px]", s.color === "uncategorized" && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: s.color === "uncategorized" ? undefined : sliceColor(s.color) }} />
+            <span className="tw:min-w-0 tw:flex-1 tw:truncate">{s.label}</span>
+            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
+              {dollars(s.cents)}
+            </span>
+          </button>
+          {s.members && opened.has(s.key) && (
+            <ul className="tw:m-0 tw:list-none tw:p-0 tw:pl-5">
+              {s.members.map((m) => (
+                <li key={m.key}>
+                  <button type="button" className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:justify-between tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground" onClick={() => choose(m)}>
+                    <span className="tw:truncate">{m.label}</span>
+                    <span className="tw:tabular-nums">{dollars(m.cents)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
   );
   const empty = shown && shown.counted === 0;
   const ringCard = shown && (
-    <Card className="tw:relative tw:justify-center tw:gap-0 tw:px-6 tw:pt-10 tw:pb-4 tw:@min-[900px]:w-96 tw:@min-[900px]:flex-none">
+    <Card className="tw:relative tw:justify-center tw:gap-0 tw:px-6 tw:pt-10 tw:pb-4 tw:max-lg:px-3 tw:@min-[900px]:w-96 tw:@min-[900px]:flex-none">
       <a {...linkProps(to(category, "ring"), () => p.navigate(to(category, "ring")))} aria-label="Open large" title="Open large" className="tw:absolute tw:top-2 tw:right-2 tw:flex tw:size-8 tw:items-center tw:justify-center tw:rounded-lg tw:text-muted-foreground tw:hover:bg-accent tw:pointer-coarse:size-11">
         <Icon name="openLarge" size={16} />
       </a>
@@ -312,14 +400,21 @@ export function InAndOut(p: {
             {phone ? (
               <Card className="tw:flex tw:flex-col tw:gap-3 tw:p-4">
                 <div className="tw:flex tw:justify-between tw:gap-2">{figures}</div>
-                <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
+                <div className="tw:flex tw:items-center tw:gap-2">
+                  {chartSwitch}
+                  <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
+                </div>
                 <div ref={chartBox} className="tw:min-h-[116px]">{chart}</div>
+                {names}
               </Card>
             ) : (
               <Card className="tw:min-w-0 tw:flex-1 tw:flex-row tw:gap-6 tw:p-6">
                 <div className="tw:flex tw:w-40 tw:flex-none tw:flex-col tw:justify-center tw:gap-4">{figures}</div>
                 <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-3">
-                  <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} className="tw:self-end" />
+                  <div className="tw:flex tw:items-center tw:justify-end tw:gap-2">
+                    {chartSwitch}
+                    <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
+                  </div>
                   <div ref={chartBox} className="tw:min-h-[232px]">{chart}</div>
                 </div>
               </Card>
