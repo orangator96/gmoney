@@ -19,6 +19,10 @@ tables.
 
 ## Where the data comes from
 
+Update, December 23, 2026: a robot that reads Amazon was turned down, since it could put the user's Amazon account at risk.
+Wherever this spec expects charges from the download robot, they come from pages the user pastes instead
+(`docs/specs/2026-12-23-paste-store-orders`).
+
 Amazon has no consumer API and retired its Order History Reports page in 2023. gmoney never signs in to Amazon or
 stores an Amazon password (design doc "Decided against", widened in this change to stores as well as banks). Order data arrives as files the user exports (the extension's CSVs day to day, Amazon's own zip once for history if
 the user has it), and later from the download robot running in the user's own browser.

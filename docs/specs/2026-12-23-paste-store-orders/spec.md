@@ -1,8 +1,7 @@
 # Paste store orders: copy Amazon's pages into gmoney by hand
 
-**Status: draft.** The Orders page is settled. The Transactions page and the page of a single order are written from
-other projects' descriptions, and the parts marked "to confirm" wait for a real copy of each. Don't build yet. Build it
-after the screens of `docs/specs/2026-12-16-retail-orders` are merged; this adds to that spec.
+Adds to `docs/specs/2026-12-16-retail-orders`; build it after that spec's screens are merged. What the two pages hold was
+checked against one real copy of each (not stored).
 
 ## Goal
 
@@ -15,13 +14,14 @@ No software reads Amazon's site: no extension, bookmarklet or sign-in. See "Turn
 ## What the clipboard holds
 
 Checked in Chromium with a made-up page: "select all, copy" puts both `text/html` and `text/plain` on the clipboard.
-Safari and Firefox are still to be checked.
+Safari and Firefox are still to be checked (a task).
 
 - The HTML keeps the elements, class names and links, with full addresses. Scripts and `display: none` parts are left out.
 - The plain text loses every link, so there is no product id and no shipment id. It also adds image descriptions, which
   repeat product names, and text meant only for screen readers.
 
-So gmoney reads the HTML. With plain text alone it says to copy the page itself, not text that went through a notes app.
+So gmoney reads the HTML for the Orders page. With plain text alone it says to copy the page itself, not text that went
+through a notes app. The Transactions page needs no links, so its plain text is enough.
 
 ## The pages
 
@@ -31,26 +31,39 @@ So gmoney reads the HTML. With plain text alone it says to copy the page itself,
 | --- | --- | --- |
 | Order number | "Order #", and `orderID=` in the order's links | 3-7-7 digits |
 | Date | under "Order placed" | |
-| Total | under "Total" | missing on a cancelled order; can be $0.00 |
+| Card total | under "Total" | what the card paid, **without** the gift card part, so an order a gift card paid in full says $0.00. Missing on a cancelled order |
 | Item name and product id | links to `/dp/<ASIN>` | several per order. Other links to the same product ("Buy it again", reviews) are not items |
 | Shipment | `shipmentId=` in that delivery's "Track package" link | can be missing |
 | Cancelled | the "Cancelled" heading | nothing was charged |
 
-The page shows no prices, tax, shipping or gift card part. Quantity is to confirm.
+The page shows no prices, tax, shipping or gift card part. An item with no visible quantity is stored as 1, which the export
+corrects.
 
 - Read by labels and link shapes, never class names, which change whenever Amazon rebuilds a page.
 - Header lines vary ("Ship to", "Pickup at", "Ordered by"), so an unknown label is skipped, not an error. Names and
   addresses are never read.
-- Whole Foods orders (links under `/fopo/`) are cut off at "and N more" with no names. They are skipped and counted in the
-  preview, as the retail spec leaves Whole Foods out.
-- Digital orders are on a tab of their own, which is pasted the same way (to confirm).
+- Whole Foods orders (links under `/fopo/`) are cut off at "and N more" with no names, so there is nothing to show for
+  them. They are skipped and counted in the preview, as the retail spec leaves Whole Foods out.
+- Digital orders are on a tab of their own.
 
-**Transactions** (to confirm). Each entry is expected to have a date, the card, the signed amount, a status (pending or
-charged) and the order number. This is the most useful page: it says what each charge was for, with no guessing. Pending
-entries are skipped. More rows load while scrolling, so only what was scrolled into view is copied.
+**Transactions.** One entry per charge or refund, newest first, as five lines:
 
-**One order's own page** (to confirm). Expected to add item prices, quantities, tax, shipping and the gift card part. It
-is optional, for a split before the export arrives.
+| Line | Example (made up) | Notes |
+| --- | --- | --- |
+| Date and merchant | `Jan 05, 2026·AMZN Mktp US` | the merchant can be blank |
+| Paid with | `Visa••••1234` or `Amazon Gift Card` | the last four, when it's a card |
+| Order number | `Order #111-0000000-0000001` | `D01-...` for Kindle and other digital orders |
+| Amount | `-$12.34` | a refund has a plus sign |
+| Status | `Charged`, `Refunded` | pending entries weren't in the sample: anything but these two is skipped and counted |
+
+- It is the most useful page: it says which order each charge was for, with no guessing, and gives the gift card part.
+- An order paid partly by gift card has one entry for the card and one for the gift card.
+- One order can have several refunds, even the same amount twice on one day. Those are separate refunds.
+- A Whole Foods entry has a different kind of order number from the one on the Orders page. It is skipped, like the order.
+- More rows load while scrolling, so only what was scrolled into view is copied.
+
+One order's own page may show its prices, which would allow a split before the export arrives. It is left out of this
+version until someone has checked what a copy of it holds.
 
 ## Pasting
 
@@ -65,27 +78,37 @@ is optional, for a split before the export arrives.
 
 - **Items with no price.** `retail_items.amount` becomes nullable; NULL means unknown and 0 means free. This is a new
   migration that rebuilds the table, since SQLite can't drop NOT NULL.
-- **Total.** An order with no other source may have an unknown gift card part (`gift_card` NULL). Whether the page's total
-  already leaves the gift card out is to confirm; a $0.00 order with items suggests that it does. Until that is known, a
-  match may rest on a reported charge but not on this total.
-- **Charges.** Each Transactions entry becomes a `reported` row in `retail_charges`, which the table already allows. The
-  same entry is recognized by order, date and amount, counting repeats as refunds do today, so pasting twice adds nothing.
-- **Refunds.** The export reports refunds too, perhaps on another day. A refund of the same order and amount within a few
-  days is the same refund, not a second one.
+- **Card total.** The Orders page gives the card's part and not the whole, which `total` and `gift_card` can't say when the
+  gift card part is unknown. `retail_orders` gains `card_total` (NULL when no source says), with a debug-bundle rule. The
+  matcher's card part is `card_total` when known, else `total - gift_card`. The gift card payments add up to `gift_card`, and `total` is
+  then the two added together.
+- **Charges.** Each card entry becomes a `reported` row in `retail_charges`, which the table already allows. A gift card
+  entry never becomes a charge, since no bank row will match it: a payment sets the order's `gift_card`, and a refund to a
+  gift card counts only toward `refunded`.
+- **Pasting overlapping dates.** Entries are counted per order, date, amount and way of paying. The stored count becomes
+  the larger of what is stored and what this paste holds, as refunds from the export work today. So two equal refunds stay
+  two, and pasting them again adds none. A copy cut off between two equal entries can be one short until the next paste,
+  never one too many.
+- **Refunds from both sources.** The export may date a refund differently. Refunds of the same order and amount are paired
+  one to one, the closest date first and at most 5 days apart, and only the ones left over are added.
+- **An entry whose order isn't here yet** (Kindle, or an Orders page not copied that far back) makes an order with its number
+  and no items. It shows the order number and "Items not imported yet", and suggests nothing until another paste or the export
+  names them. An order with no items never counts as matched for having every item paid for.
 
 ## Matching
 
 A reported charge comes before every inferred tier: same amount to the cent, same card when known, bank date 0 to 5 days
-after. As now, a tie links nothing.
+after. As now, a tie links nothing, with one exception: equal entries of one order are interchangeable, so they pair with
+equal bank rows in date order when there are as many of one as of the other.
 
 | What the charge paid for | Suggestion |
 | --- | --- |
-| The whole order, one item | the item, and its category if one is known |
-| The whole order, items that share a category | the items and that category |
-| The whole order, items in different categories, no prices | the items, no split. No amount is made up |
+| The order's whole card total, one item | the item, and its category if one is known |
+| The whole card total, items that share a category | the items and that category |
+| The whole card total, items in different categories, no prices | the items, no split. No amount is made up |
 | Part of an order | the order and its items, marked as "some of these". No category unless all share one |
 
-A partial charge has an order and no `retail_charge_items` until the export or the order's own page says which items it
+A partial charge has an order and no `retail_charge_items` until the export says which items it
 paid for. Tiers that estimate from prices skip an order with any unknown price. An unknown price is never counted as 0.
 
 ## When the export arrives
@@ -113,7 +136,9 @@ All fixtures are made up from scratch, never edited from a real page.
 
 - Reader: several items, two deliveries, cancelled, $0.00, Whole Foods, an unknown header line, plain text only, and a page
   whose layout changed.
-- Paste twice, paste then export, and export then paste: the same orders, charges and refunds each time.
+- Paste twice, paste overlapping dates, paste then export, and export then paste: the same orders, charges and refunds each
+  time. Two equal refunds on one day stay two.
+- An order paid partly, and one paid wholly, by gift card; an entry for an order with no items; a blank merchant.
 - An accepted order gets its prices and its transaction doesn't change; undo takes them back.
 - Unknown prices: no tier or split treats one as 0.
 - Scorecard: the mock orders also arrive as pastes, with zero wrong links at every interval.
