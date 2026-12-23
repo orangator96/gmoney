@@ -57,15 +57,16 @@ describe("totals tools", () => {
     expect(ok("net_change", { dateFrom: "2026-12-01" })).toMatchObject({ transactions: 1 });
   });
 
-  it("shows a refund, and a positive split in a spending category, as in", () => {
+  it("lowers money out for a refund or a positive split in a spending category", () => {
     add(acct, "2026-12-03", 2500, "Returns Desk");
     const id = add(acct, "2026-12-04", -500, "Mixed");
     const cat = L.listCategories().find((c) => c.role == null)!.id;
     const other2 = L.listCategories().filter((c) => c.role == null)[1].id;
     L.execute({ type: "split", id, version: 1, splits: [{ categoryId: cat, amount: 1500 }, { categoryId: other2, amount: -2000 }] } as any);
     const r = ok("spending_summary", { groupBy: "category" });
-    expect(r.totals.in).toBe(4000);
-    expect(r.groups.find((g: any) => g.key === cat)).toMatchObject({ in: 1500, out: 0 });
+    // The uncategorized 2,500 into checking is money in; the split's positive part lowers its category.
+    expect(r.totals).toMatchObject({ in: 2500, out: 500, net: 2000 });
+    expect(r.groups.find((g: any) => g.key === cat)).toMatchObject({ in: 0, out: -1500, outText: "-$15.00" });
   });
 
   it("leaves out transfers unless asked", () => {

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
@@ -169,8 +169,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const payee = ledger.getPayee(c.req.param("id"));
     return payee ? c.json(payee) : c.json({ error: "Payee not found", code: "not_found" }, 404);
   });
-  // One query-string encoding for the list and the facets: show, accountId, q, from, to, dir, min, max, status, and
-  // repeated payee, category, account.
+  // One query-string encoding for the list and the facets: show, accountId, q, from, to, dir, min, max, status,
+  // counted, exact, and repeated payee, category, account.
   const queryFromParams = (c: Context): TransactionQuery =>
     normalizeTransactionQuery({
       show: c.req.query("show"),
@@ -186,6 +186,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       amountMax: c.req.query("max"),
       status: c.req.query("status"),
       ids: c.req.queries("id"),
+      counted: c.req.query("counted"),
+      exactCategory: c.req.query("exact"),
     });
   api.get("/transactions", (c) => {
     const query = queryFromParams(c);
@@ -247,6 +249,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return guesses ? c.json({ guesses }) : c.json({ error: "not found" }, 404);
   });
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
+  // The report's settings as its address holds them, the person's local `today`, and `before=1` for the running total.
+  api.get("/reports/in-and-out", (c) => {
+    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), by: c.req.query("by"), category: c.req.query("category") });
+    const today = c.req.query("today");
+    return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1" }));
+  });
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));
   api.get("/batches", (c) => c.json(ledger.listBatches()));
 

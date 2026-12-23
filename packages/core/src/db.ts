@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { activityKind } from "./activity-kind.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { migrate, type MigrationOptions } from "./migrate.ts";
 
@@ -19,6 +20,14 @@ const { DatabaseSync, backup } = require("node:sqlite") as typeof import("node:s
 export type Db = InstanceType<typeof DatabaseSync>;
 export type Row = Record<string, any>;
 
+/**
+ * What the reports' SQL calls (txquery.ts). Every connection a ledger is read through needs it. No index, trigger or
+ * stored column may use it, or the file couldn't be opened elsewhere.
+ */
+function addFunctions(db: Db): void {
+  db.function("activity_kind", { deterministic: true }, (description) => activityKind(description as string | null));
+}
+
 /** Opens the file and applies the pragmas only: no migration, so callers can look before they change anything. */
 export function openDbRaw(path: string): Db {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -26,6 +35,7 @@ export function openDbRaw(path: string): Db {
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
+  addFunctions(db);
   return db;
 }
 
@@ -37,6 +47,7 @@ export function openDbReadOnly(path: string): Db {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000;");
+    addFunctions(db);
   } catch (e) {
     db.close();
     throw e;

@@ -77,7 +77,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
   `moneyReport` and `summarize` both add up what it gives, so there is one calculation. The rule in SQL sits next to `TRACKING`.
   Purchases and sales need `activityKind`, which is JavaScript: register it as a SQLite function wherever a ledger is opened (`openDb` and `openDbReadOnly`), so lists, counts and paging
   use the same rule. No index, trigger or stored column may use it, or the file couldn't be opened elsewhere.
-- `moneyReport(db, { from, to, accounts, by, categoryId, before })`: totals; in and out per interval; per category its parent and its amount per table column;
+- `moneyReport(db, settings, { today, before })`, where the settings are `{ dates, accounts, by, categoryId }`: totals; in and out per interval; per category its parent and its amount per table column;
   counted and unapproved rows; left-out rows and their size; the running total of the period before, when asked. It reads only. The budget will
   read its category-by-month amounts.
 - `summarize` changes with it: possible transfers no longer count, and a refund lowers money out instead of counting as money in. With
