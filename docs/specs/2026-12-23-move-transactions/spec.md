@@ -104,7 +104,7 @@ corrects it.
 
 ### Undo
 
-The ordinary undo of the action, then both starting balances are recomputed in it. It is refused, with a reason and nothing changed, when since the move:
+The ordinary undo of the action, then both starting balances are recomputed in it (the amount; a date alone is left as it is, so that older actions can still be undone). It is refused, with a reason and nothing changed, when since the move:
 
 - the row got a record or a merge the move didn't bring (a sync, another file, an answered duplicate question), or was reconciled;
 - a starting balance was created in either account, with or without the row;

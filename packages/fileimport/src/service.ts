@@ -1,6 +1,6 @@
 // File import as the app uses it: stage an upload, preview it (account, mapping, sample rows, what's new),
 // commit it, and remember the answers so the next file from the same place imports with no questions.
-import { descriptionKey, listCategories, q, reapplyRecords, type ImportSummary, type ImportTx, type Ledger, type Row } from "@gmoney/core";
+import { descriptionKey, fileSource, listCategories, movedOutTo, q, recordWasMoved, reapplyRecords, type ImportSummary, type ImportTx, type Ledger, type Row } from "@gmoney/core";
 import { applyCsvMapping, categoryColumnFromHeaders, categoryKeyFor, csvRowToTx, detectCsv, type CsvDetection, type CsvMapping } from "./csv.ts";
 import { looksLikeOfx, parseOfx } from "./ofx.ts";
 import type { AccountHint, FileFormat, FileStatement, ParsedFile, Review } from "./types.ts";
@@ -216,6 +216,12 @@ export class FileImports {
 
       const acct = accountId ? this.ledger.getAccount(accountId) : null;
       if (accountId && !acct) throw new ImportError("That account no longer exists.", "not_found");
+      // A remembered file goes in without a question, which would put rows the user moved away back where they were.
+      if (acct && !choice.accountId && profile.profile?.last_import_at) {
+        const movedTo = movedOutTo(this.ledger.db, acct.id, format, profile.profile.last_import_at);
+        const name = movedTo ? this.ledger.getAccount(movedTo)?.name : null;
+        if (name) reasons.push(`You moved rows from this account to ${name}`);
+      }
       let counts: StatementPreview["counts"] = null;
       if (acct && txs.length) {
         const dry = this.ledger.importBatch({ source: sourceFor(format, acct.id), accounts: [{ accountId: acct.id, transactions: this.stabilize(format, acct.id, txs) }], dryRun: true });
@@ -426,6 +432,8 @@ export class FileImports {
     // A mapping saved before source categories existed reads its category column from the saved headers.
     const mapping: CsvMapping | null = saved && saved.category === undefined ? { ...saved, category: categoryColumnFromHeaders(saved.headers) } : saved;
     for (const r of records) {
+      // A moved row was read with the other account's columns and signs, which these would misread.
+      if (recordWasMoved(this.ledger.db, r.id)) continue;
       const raw = JSON.parse(r.raw);
       let next: { date: string; amount: number; description: string; category?: { key: string; text: string } } | null = { date: r.date, amount: r.amount, description: r.description };
       if (p.format === "csv") {
@@ -563,7 +571,7 @@ export class ImportError extends Error {
 
 /** File rows get their own source per format and account, so ids from one file type never collide with another's. */
 export function sourceFor(format: string, accountId: string) {
-  return `file:${format}:${accountId}`;
+  return fileSource(format, accountId);
 }
 
 /** Export layouts whose maker is known, for the label of their category setting (display only, never read by the parser). */

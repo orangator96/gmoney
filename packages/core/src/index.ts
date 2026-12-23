@@ -1,7 +1,8 @@
 export { Ledger, TX_SELECT, type TransactionPage, type TransactionView, type TransactionDetail } from "./ledger.ts";
 export { openDb, openDbRaw, q, type Db, type Row } from "./db.ts";
 export { fingerprintFor, reapplyRecords } from "./importer.ts";
-export { isHistorySource } from "./history-records.ts";
+export { isHistorySource, fileSource } from "./history-records.ts";
+export { movedOutTo, recordWasMoved, MOVE_REFUSALS, MOVE_MAX } from "./move.ts";
 export { MATCH } from "./match.ts";
 export { descriptionKey, payeeNameFromDescription, isTransferLike, readsLikeTransfer, accountHints, similarity } from "./payee.ts";
 export * from "./types.ts";

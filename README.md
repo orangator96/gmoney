@@ -263,7 +263,8 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 bookmarked. Any amount opens the transactions behind it.
 
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
-corner button changes its dates, accounts and width (quarter, half or full) or removes it. Tiles and the report's last
+corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
+the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. Tiles and the report's last
 settings are saved for you in each household, so every device shows the same.
 
 ## On a phone

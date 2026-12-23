@@ -1,17 +1,20 @@
 import { useRef, useState, type RefObject } from "react";
-import { dollars, money, type Account, type ClosedAccount, type ReportSettings, type ReportTile, type TileWidth } from "../api.ts";
+import { dollars, money, type Account, type ClosedAccount, type MoneyReport, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
 import { Popover } from "../Filters.tsx";
-import { Icon } from "../Icons.tsx";
+import { localToday } from "../dates.ts";
+import { Icon, type IconName } from "../Icons.tsx";
 import { PHONE, useMedia } from "../layout.ts";
 import { linkProps, type Navigate } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Modal } from "../ui/modal.tsx";
-import { PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
-import { AccountsPicker, CHOICE, DatesPicker } from "./Pickers.tsx";
+import { InOutChart } from "./InOutChart.tsx";
+import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
+import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
-import { useReport } from "./useReport.ts";
+import { RunningChart } from "./RunningChart.tsx";
+import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 interface Shared {
   seq: number;
@@ -71,14 +74,61 @@ function Bars({ totals }: { totals: { in: number; out: number } }) {
   );
 }
 
+/** A quarter has room for the two bars alone. */
+const widthOf = (tile: ReportTile): TileWidth => (tile.width === "quarter" && tile.visual !== "bars" ? "half" : tile.width);
+
+/** In and out as two figures, over a chart that shows when. */
+function Legend({ totals }: { totals: { in: number; out: number } }) {
+  const item = (label: string, cents: number, dot: string) => (
+    <span className="tw:flex tw:items-center tw:gap-2">
+      <span aria-hidden="true" className={cn("tw:size-2.5 tw:rounded-[3px]", dot)} />
+      {label}
+      <b className="tw:font-semibold tw:tabular-nums" title={money(cents)}>
+        {dollars(cents)}
+      </b>
+    </span>
+  );
+  return (
+    <div className="tw:flex tw:flex-wrap tw:gap-x-6 tw:gap-y-1 tw:text-sm">
+      {item("In", totals.in, "tw:bg-success")}
+      {item("Out", totals.out, "tw:bg-spend")}
+    </div>
+  );
+}
+
+const CHART_HEIGHT = 64;
+
+function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
+  if (tile.visual === "bars") return <Bars totals={report.totals} />;
+  return (
+    <>
+      <Legend totals={report.totals} />
+      {!report.counted ? (
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>
+      ) : tile.visual === "over-time" ? (
+        <InOutChart periods={report.periods} interval={report.interval} height={CHART_HEIGHT} still />
+      ) : (
+        <RunningChart periods={report.periods} interval={report.interval} before={report.before?.periods ?? null} range={report} today={localToday()} height={CHART_HEIGHT} />
+      )}
+    </>
+  );
+}
+
 function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
   const kind = REPORTS[tile.report];
-  const { report, failed } = useReport(tile.settings, p.seq);
+  // Only bars over time need the chart's room measured: too narrow for them, a longer interval is drawn.
+  const [measure, room] = useRoom(0);
+  const { report, failed } = useFittingReport(tile.settings, p.seq, tile.visual === "over-time" ? room : null, tile.visual === "running-total");
+  const width = widthOf(tile);
   const [settings, setSettings] = useState(false);
   const corner = useRef<HTMLDivElement>(null);
   const accounts = tile.settings.accounts ?? "on-budget";
   // A quarter has no room to say what is usual.
-  const about = [datesText(tile.settings.dates), ...(tile.width === "quarter" && accounts === "on-budget" ? [] : [accountsText(accounts, p.accounts, p.closedAccounts)])].join(" · ");
+  const about = [
+    datesText(tile.settings.dates),
+    ...(width === "quarter" && accounts === "on-budget" ? [] : [accountsText(accounts, p.accounts, p.closedAccounts)]),
+    ...(tile.visual !== "bars" && report ? [`by ${INTERVAL_LABELS[report.interval].toLowerCase()}`] : []),
+  ].join(" · ");
   const route = kind.route(tile.settings);
   const net = report?.totals.net;
   const difference = (className: string) =>
@@ -88,7 +138,7 @@ function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
       </span>
     );
   return (
-    <Card role="group" aria-label={`${kind.name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[tile.width], settings && "tw:z-20")}>
+    <Card role="group" aria-label={`${kind.name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[width], settings && "tw:z-20")}>
       <div className="tw:flex tw:items-start tw:gap-2">
         <div className="tw:min-w-0 tw:flex-1">
           <h2 className="tw:m-0 tw:text-[16px] tw:font-semibold">
@@ -113,10 +163,12 @@ function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <Bars totals={report.totals} />
+          <Drawn tile={tile} report={report} />
           {difference("tw:hidden tw:@max-[220px]:block")}
         </>
       )}
+      {/* As wide as the chart, drawn or not. */}
+      <div ref={measure} aria-hidden="true" className="tw:-mt-3 tw:h-0" />
     </Card>
   );
 }
@@ -127,7 +179,13 @@ const WIDTHS: [TileWidth, string][] = [
   ["full", "Full"],
 ];
 
-/** A tile's own dates, accounts and width: a panel under its corner, or on a phone the whole screen. */
+const VISUALS: [TileVisual, string, IconName][] = [
+  ["bars", "Bars", "bars"],
+  ["over-time", "Over time", "reports"],
+  ["running-total", "Running total", "line"],
+];
+
+/** A tile's own dates, accounts, visual and width: a panel under its corner, or on a phone the whole screen. */
 function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile; anchor: RefObject<HTMLDivElement | null>; close: () => void }) {
   const phone = useMedia(PHONE);
   const [draft, setDraft] = useState(tile);
@@ -142,6 +200,8 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
   };
   const dates = draft.settings.dates ?? "this-month";
   const accounts = draft.settings.accounts ?? "on-budget";
+  // Which intervals these dates allow, which is the server's to say. Bars have none.
+  const { report } = useReport(draft.visual === "bars" ? null : draft.settings, p.seq, draft.visual === "running-total");
   const heading = "tw:text-xs tw:font-semibold tw:text-muted-foreground";
   const body = (
     <>
@@ -154,10 +214,27 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => set({ accounts: v })} />
       </div>
       <div className="tw:flex tw:flex-col tw:gap-1">
+        <span className={heading}>Show</span>
+        <div className="tw:flex tw:flex-wrap tw:gap-2" role="group" aria-label="Show">
+          {VISUALS.map(([id, label, icon]) => (
+            <Button key={id} variant="outline" className={cn(CHOICE, "opt tw:flex-auto")} aria-pressed={draft.visual === id} onClick={() => setDraft((d) => ({ ...d, visual: id, width: id !== "bars" && d.width === "quarter" ? "half" : d.width }))}>
+              <Icon name={icon} size={16} />
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {draft.visual !== "bars" && report && (
+        <div className="tw:flex tw:flex-col tw:items-start tw:gap-1">
+          <span className={heading}>By</span>
+          <ByMenu by={draft.settings.by ?? "auto"} report={report} onChange={(by) => set({ by })} />
+        </div>
+      )}
+      <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Width</span>
         <div className="tw:grid tw:grid-cols-3 tw:gap-2" role="group" aria-label="Width">
           {WIDTHS.map(([id, label]) => (
-            <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
+            <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} disabled={id === "quarter" && draft.visual !== "bars"} title={id === "quarter" && draft.visual !== "bars" ? "Quarter is for bars only" : undefined} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
               {label}
             </Button>
           ))}
@@ -167,7 +244,7 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
   );
   if (!phone)
     return (
-      <Popover title="Tile settings" align="right" anchor={anchor} onClose={close} onApply={apply} canApply onClear={remove} clearLabel="Remove">
+      <Popover title="Tile settings" align="right" wide anchor={anchor} onClose={close} onApply={apply} canApply onClear={remove} clearLabel="Remove">
         {body}
       </Popover>
     );

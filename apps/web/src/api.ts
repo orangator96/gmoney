@@ -242,6 +242,7 @@ export type HistoryBody =
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
   | { kind: "split_off" }
+  | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
   | { kind: "history_added"; sourceLabel: string; imported?: boolean }
   | { kind: "history_matched"; sourceLabel: string; fields: ("payee" | "category" | "split" | "memo" | "approved")[] }
@@ -1083,9 +1084,11 @@ export const api = {
     return call<TxPage>(`/transactions?${qs}`);
   },
   /** Money in and out. `today` is the person's local day, which the date presets count from. */
-  inAndOut: (settings: ReportSettings, today: string) => {
+  inAndOut: (settings: ReportSettings, today: string, before = false) => {
     const qs = reportParams(settings);
     qs.set("today", today);
+    // Asks for the running total: the period before comes too, and many more points are allowed.
+    if (before) qs.set("before", "1");
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
   reportSettings: () => call<SavedReports>("/reports/settings"),

@@ -32,8 +32,8 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 ## 4. Over time and Running total (web; Sonnet review)
 
-- [ ] Both visuals, "By" in tile settings, the period before
-- [ ] No money in, none out, too many bars, dark, phone
+- [x] Both visuals, "By" in tile settings, the period before
+- [x] No money in, none out, too many bars, dark, phone
 
 ## 5. Ask Glen (MCP, AI, web; Opus review)
 
