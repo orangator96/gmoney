@@ -24,15 +24,17 @@ const text = (v: unknown, max = 100) => typeof v === "string" && v.length > 0 &&
 /** A report's settings as sent, held to what the report's own route takes. */
 function settings(value: unknown): ReportSettings {
   if (!isObject(value)) throw bad("A report's settings must be an object");
-  const { dates, accounts, by } = value;
+  const { dates, accounts, by, categoryId } = value;
   const list = Array.isArray(accounts) && accounts.every((a) => text(a) && !(a as string).includes(","));
   if (accounts !== undefined && !list && !["on-budget", "all", "tracking"].includes(accounts as string)) throw bad("accounts must be a preset or a list of ids");
   if (by !== undefined && !(BY_CHOICES as readonly string[]).includes(by as string)) throw bad(`by must be ${BY_CHOICES.join(", ")}`);
   if (dates !== undefined && typeof dates !== "string" && !(isObject(dates) && text(dates.from) && text(dates.to))) throw bad("dates must be a preset or { from, to }");
+  if (categoryId !== undefined && !text(categoryId)) throw bad("categoryId must be a category's id");
   return parseReportSettings({
     dates: isObject(dates) ? `${dates.from as string}..${dates.to as string}` : (dates as string | undefined),
     accounts: list ? (accounts as string[]).join(",") : (accounts as string | undefined),
     by: by as string | undefined,
+    category: categoryId as string | undefined,
   });
 }
 

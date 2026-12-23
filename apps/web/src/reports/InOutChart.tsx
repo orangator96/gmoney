@@ -26,9 +26,11 @@ export function InOutChart(p: {
   height: number;
   selected?: string | null;
   still?: boolean;
+  /** Money out alone, for one category's tile. */
+  outOnly?: boolean;
   onSelect?: (from: string | null) => void;
 }) {
-  const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => [x.in, x.out])));
+  const ticks = scale(Math.max(0, ...p.periods.flatMap((x) => (p.outOnly ? [x.out] : [x.in, x.out]))));
   const top = ticks[ticks.length - 1] || 1;
   // The interval pointed at or focused, whose dates and amounts show over the chart.
   const [over, setOver] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function InOutChart(p: {
   return (
     <div
       role={p.still ? "img" : "group"}
-      aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: in ${money(x.in)}, out ${money(x.out)}`).join("; ") : "Money in and out over time"}
+      aria-label={p.still ? p.periods.map((x) => `${periodName(x, p.interval)}: ${p.outOnly ? "" : `in ${money(x.in)}, `}out ${money(x.out)}`).join("; ") : "Money in and out over time"}
       className="tw:flex tw:min-w-0 tw:gap-2"
     >
       {p.axis && (
@@ -76,7 +78,7 @@ export function InOutChart(p: {
               if (p.still)
                 return (
                   <span key={x.from} className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-end tw:justify-center tw:gap-0.5 tw:px-px">
-                    {bar(x.in, "tw:bg-success")}
+                    {!p.outOnly && bar(x.in, "tw:bg-success")}
                     {bar(x.out, "tw:bg-spend")}
                   </span>
                 );

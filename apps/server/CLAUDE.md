@@ -63,7 +63,8 @@ behind a number is `/api/transactions` with `counted` and `exact`. `GET` and `PU
 (`report-settings.ts`) keep the person's pinned tiles and last settings in `users.db`. The shape is checked both ways: a
 stored tile that can't be read isn't shown but survives every save. `PUT` writes only the fields sent, and names the
 household and person it read (`for`), so a tab left open on another household gets 409. A view-only member may save and
-an API token may not.
+an API token may not. `POST /api/ai/ask` takes the person's local `today` too, so "this month" in Glen's answer and in the
+report tile under it are the same month.
 
 **Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are
 commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.

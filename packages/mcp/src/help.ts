@@ -161,6 +161,7 @@ export const HELP_TOPICS = {
     text: [
       "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
       "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself.",
+      "Ask about money in or out, or one category's spending, and a small chart of the report shows under the answer. Press it to open the report, or **Pin to Today** to keep it.",
     ],
   },
   "problems": {

@@ -25,7 +25,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   and `useSavedReports.ts` holds the saved tiles and last settings. It writes nothing until the saved ones have arrived, so
   a failed load never overwrites them. Loads and saves go one at a time, and a load's answer is dropped if a save was asked for after it. A
   test that renders `App` has to answer `/reports/settings`. A tile spans Today's
-  four columns by the room there is (container queries), not the window's width.
+  four columns by the room there is (container queries), not the window's width. `AnswerTile` in the same file is the
+  tile under one of Glen's answers: it loads its own numbers, names the preset while that still means the days asked
+  about and shows those days after, and pins the preset. A report about one category (`categoryId`) is named for it,
+  draws money out alone, and every list behind its numbers is filtered to it.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column

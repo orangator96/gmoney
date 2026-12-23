@@ -31,7 +31,7 @@ describe("totals tools", () => {
     expect(byPayee.groups.find((g: any) => g.label === "Corner Cafe")).toMatchObject({ out: 1300, transactions: 2 });
     const byMonth = ok("spending_summary", { groupBy: "month", dateFrom: "2026-11-01" });
     expect(byMonth.groups.map((g: any) => [g.key, g.out, g.in])).toEqual([["2026-11", 1300, 0], ["2026-12", 9999, 300000]]);
-    expect(ok("net_change", { dateFrom: "2026-12-01", dateTo: "2026-12-31" })).toMatchObject({ income: 300000, spending: 9999, net: 290001, spendingText: "$99.99" });
+    expect(ok("in_and_out", { dateFrom: "2026-12-01", dateTo: "2026-12-31" })).toMatchObject({ totals: { in: 300000, out: 9999, net: 290001, outText: "$99.99" } });
   });
 
   it("counts splits by their own category", () => {
@@ -54,7 +54,7 @@ describe("totals tools", () => {
     const r = ok("spending_summary", { groupBy: "category" });
     expect(r.totals.transactions).toBe(1);
     expect(r.groups.every((g: any) => g.transactions === 1)).toBe(true);
-    expect(ok("net_change", { dateFrom: "2026-12-01" })).toMatchObject({ transactions: 1 });
+    expect(ok("in_and_out", { dateFrom: "2026-12-01" }, { today: "2026-12-31" })).toMatchObject({ transactions: 1 });
   });
 
   it("lowers money out for a refund or a positive split in a spending category", () => {
@@ -75,10 +75,49 @@ describe("totals tools", () => {
     const a = add(acct, "2026-12-06", -4000, "To savings");
     const b = add(other, "2026-12-06", 4000, "From checking");
     L.execute({ type: "linkTransfer", id: a, otherId: b } as any);
-    const out = ok("net_change", { dateFrom: "2026-12-01" });
+    const out = ok("in_and_out", { dateFrom: "2026-12-01" }, { today: "2026-12-31" });
     const withT = ok("spending_summary", { dateFrom: "2026-12-01", includeTransfers: true });
     expect(withT.totals.transactions).toBeGreaterThan(out.transactions);
-    expect(out.spending).toBe(12000);
+    expect(out.totals.out).toBe(12000);
+  });
+});
+
+describe("in_and_out", () => {
+  const feature = { caller: { kind: "feature", feature: "ask" }, today: "2026-12-17" };
+  const cats = () => L.listCategories().filter((c) => c.role == null);
+
+  it("gives the report's numbers by category and period, and the tile only to gmoney", () => {
+    const [food] = cats();
+    const id = add(acct, "2026-11-03", -2500, "Grocer");
+    L.execute({ type: "split", id, version: 1, splits: [{ categoryId: food!.id, amount: -2000 }, { categoryId: null, amount: -500 }] } as any);
+    add(acct, "2026-12-02", -700, "Cafe");
+    const args = { dates: "last-3-months", categoryId: food!.id, by: "month" };
+
+    const r = ok("in_and_out", args, feature);
+    expect(r).toMatchObject({ from: "2026-10-01", to: "2026-12-31", totals: { out: 2000, outText: "$20.00" }, interval: "month", transactions: 1 });
+    expect(r.periods.map((p: any) => p.out)).toEqual([0, 2000, 0]);
+    expect(r.moneyOut.categories).toEqual([{ id: food!.id, category: expect.stringContaining(food!.name), total: 2000, totalText: "$20.00" }]);
+    expect(r.forUser).toEqual({ report: "in-and-out", settings: { dates: "last-3-months", categoryId: food!.id, by: "month" }, days: { from: "2026-10-01", to: "2026-12-31" }, visual: "over-time" });
+    // The same numbers the report itself gives for those settings.
+    expect(L.moneyReport(r.forUser.settings, { today: "2026-12-17" }).totals.out).toBe(r.totals.out);
+
+    const outside = ok("in_and_out", args, { today: "2026-12-17" });
+    expect(outside).not.toHaveProperty("forUser");
+    expect(outside.totals).toEqual(r.totals);
+  });
+
+  it("draws bars when not asked by period, and means this month when no dates are given", () => {
+    add(acct, "2026-12-02", -700, "Cafe");
+    const r = ok("in_and_out", {}, feature);
+    expect(r).toMatchObject({ from: "2026-12-01", to: "2026-12-31", accounts: "on-budget", totals: { out: 700 } });
+    expect(r).not.toHaveProperty("periods");
+    expect(r.forUser).toEqual({ report: "in-and-out", settings: {}, days: { from: "2026-12-01", to: "2026-12-31" }, visual: "bars" });
+  });
+
+  it("says so rather than answer about other accounts or categories", () => {
+    for (const args of [{ accountIds: [acct, "nope"] }, { categoryId: "nope" }, { dateTo: "2026-12-01" }, { dateFrom: "soon" }])
+      expect(callTool("in_and_out", args, ctx()).ok, JSON.stringify(args)).toBe(false);
+    expect(ok("in_and_out", { accountIds: [other] }).totals.out).toBe(0);
   });
 });
 
