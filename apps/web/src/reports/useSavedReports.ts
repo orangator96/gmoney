@@ -86,7 +86,7 @@ export function useSavedReports(look: boolean, notify: Notify) {
       const pinned = REPORTS[report].pinned;
       // A tile has no room for payees, and its visual says how it's drawn.
       const { payees: _, chart: __, ...kept } = settings;
-      const tile: ReportTile = { ...pinned, visual: visual ?? pinned.visual, id: newActionId(), report, settings: kept };
+      const tile: ReportTile = { ...pinned, visual: visual ?? (settings.chart === "spending" ? "stacked" : pinned.visual), id: newActionId(), report, settings: kept };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
     },
