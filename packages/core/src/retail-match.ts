@@ -324,7 +324,7 @@ function apply(ledger: Ledger, retailer: Retailer, plan: { offer: Offer; tx: Tx 
 
 function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const db = ledger.db;
-  const { names, parts: inParts, daysBefore } = RETAILERS[retailer];
+  const { names, parts: inParts, daysBefore, latestWins } = RETAILERS[retailer];
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
   const entries = new Map(listed.map((o) => [o.id as string, entriesOfOrder(db, o).filter((e) => e.paid_with === "card")]));
@@ -455,7 +455,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
       const amounts = new Set([...card.map((e) => e.amount as number), ...all.filter((e) => e.amount > 0).map((e) => e.amount as number)]);
       const accepted = chargesOfOrder(db, o.id).filter((c) => c.state === "accepted");
       for (const amount of amounts) {
-        const days = amount < 0 ? WINDOW.entry : WINDOW.refund;
+        // Payments that come with an order (several cards) are dated as the order is, so they get its window.
+        const days = amount > 0 ? WINDOW.refund : latestWins ? WINDOW.charge : WINDOW.entry;
         const before = amount < 0 ? daysBefore : 0;
         const listedOn = card.filter((e) => e.amount === amount).map((e) => e.date as string);
         // The store's export may list the same refunds, maybe on another day: they are linked as these.

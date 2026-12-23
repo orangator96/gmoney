@@ -157,7 +157,8 @@ interface change.
   from the items themselves, so `settleRetail`'s guessing by equal part amounts never runs for it.
 - A durable subscriber, `retail-match`, after each bank or order import. `matchRetail` is exported and returns the ambiguous
   candidates, which are not stored: when two things fit one charge, or one fits two, nothing is linked or suggested.
-- An order with listed card payments is matched only by them, one bank row each, 0 to 5 days after the payment. Its
+- An order with listed card payments is matched only by them, one bank row each, 0 to 5 days after the payment (at a
+  `latestWins` store, whose payments come with the order: the order's own window). Its
   charge may name no items (part of the order, which items unknown).
 - Every run plans all undecided matches afresh and changes only what differs, so a second look-alike charge takes back
   an earlier suggestion. Accepted matches are never touched. An approved or user-categorized row still counts as a

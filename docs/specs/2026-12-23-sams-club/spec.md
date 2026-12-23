@@ -67,7 +67,8 @@ at once, with Undo.
 No new table or column.
 
 - **Order:** `retailer` is `sams_club`. `order_ref` is the order number without dashes, so the receipt and the page are one order. For a
-  purchase in the club it is a hash of the `TC` number, which may be what the receipt's barcode holds, with `T` in front to tell it from an order number; it shows as "Receipt
+  purchase in the club it is a hash of the `TC` number, which may be what the receipt's barcode holds, with `T` in front to tell it from an order number. The browser sends the number and the server hashes it, as for a Costco
+  receipt's numbers, since hashing in the browser needs HTTPS. It is never stored; it shows as "Receipt
   11/14/2026", like Costco's.
 - **Total:** `total` includes the tip. It is what the ways of paying add up to, not the printed `Total`.
 - **Items:** `product_ref` stays empty, also when the page's link holds a product number. The receipt and purchases in the club have

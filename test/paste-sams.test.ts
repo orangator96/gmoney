@@ -107,6 +107,7 @@ describe("the text of a receipt", () => {
     expect(problem("", RECEIPT.replace("from club", "from store").replace("Sam's Cash", "Store Cash"))).toBe(SAMS_PROBLEMS.unnamed);
     expect(problem("", RECEIPT.replace("Grapes, 3 lbs. Qty 1 $6.97", "Grapes lb 1.50 lb $6.97"))).toBe(SAMS_PROBLEMS.unreadable);
     expect(problem("", RECEIPT.replace("Total $40.51", "Total $40.52"))).toBe(SAMS_PROBLEMS.sums);
+    expect(problem("", RECEIPT.replace("Order 100000000000001", "TC 6000 0000 0000 0000 001"))).toBe(SAMS_PROBLEMS.unreadable);
   });
 });
 

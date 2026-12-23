@@ -172,7 +172,8 @@ function readReceipt(plain: string): SamsCopy | SamsProblem {
   const head = heading(lines.join("\n"));
   const from = lines.findIndex((l) => RECEIPT_ITEMS.test(l));
   const to = lines.findIndex((l) => /^Subtotal\b/i.test(l));
-  if (!head || from < 0 || to <= from) return fail("unreadable");
+  // The shared receipt of a purchase in the club hasn't been seen, so only its page is read.
+  if (!head || head.tc || from < 0 || to <= from) return fail("unreadable");
 
   const items: Read["items"] = [];
   let name: string[] = [];

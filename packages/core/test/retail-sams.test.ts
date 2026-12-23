@@ -59,9 +59,38 @@ describe("matching", () => {
     expect([linked(split.l, a), linked(split.l, b)]).toEqual([1, 1]);
   });
 
+  it("gives payments that came with the order its 14 days", () => {
+    const late = setup();
+    const a = late.bank(-3000, "2026-03-24");
+    const b = late.bank(-1700, "2026-03-16");
+    late.load([order()], [card(-3000), card(-1700)]);
+    expect([linked(late.l, a), linked(late.l, b)]).toEqual([1, 1]);
+    const after = setup();
+    const c = after.bank(-3000, "2026-03-25");
+    after.load([order()], [card(-3000), card(-1700)]);
+    expect(linked(after.l, c)).toBe(0);
+  });
+
+  it("links a changed final charge only once the new copy says so", () => {
+    const { l, bank, load } = setup();
+    const t = bank(-4900);
+    load([order()]);
+    expect(linked(l, t)).toBe(0);
+    load([order({ total: 4900, spread: 400 })]);
+    expect(linked(l, t)).toBe(1);
+  });
+
+  it.each(["amazon", "costco"] as const)("leaves %s without days before the order", (retailer) => {
+    const { l, bank } = setup();
+    const t = bank(-4700, "2026-03-09", retailer === "costco" ? "COSTCO WHSE #0112" : "AMAZON MKTPL*AB12");
+    importRetailOrders(l, { retailer, orders: [order()], refunds: [] });
+    expect(linked(l, t)).toBe(0);
+  });
+
   it("never links some of the items, or another store's charge", () => {
     const { l, bank, load } = setup();
-    const fuel = bank(-3000, "2026-03-10", "SAMSCLUB GAS");
+    // The towel's share of what the card paid, which a store charging in parts would take.
+    const fuel = bank(-3133, "2026-03-10", "SAMSCLUB GAS");
     const other = bank(-4700, "2026-03-10", "COSTCO WHSE #0112");
     load([order()]);
     expect([linked(l, fuel), linked(l, other)]).toEqual([0, 0]);

@@ -66,7 +66,7 @@ export function storeOrders(): Scenario {
   };
   sams("2026-10-07", -37_00, ["Driver tip", "Scent beads", "Towel pack"]);
   sams("2026-10-13", -38_50, ["Coffee pods", "Trail mix"]);
-  sams("2026-10-09", -20_00, undefined, "SAMS CLUB GAS #0001");
+  sams("2026-10-09", -16_44, undefined, "SAMS CLUB GAS #0001");
 
   const s0 = s.build(["store-orders"]);
   return {
