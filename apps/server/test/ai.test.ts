@@ -92,6 +92,18 @@ describe("AI routes", () => {
     expect(q.get(store["db"], "SELECT location FROM ai_providers")!.location).toBe("network");
   });
 
+  it("ignores a late answer for an address the provider no longer has", async () => {
+    const id = (await json(await send("POST", "/ai/providers", { name: "Home", adapter: "openai", baseUrl: "http://ollama:11434/v1" }))).providers[0].id;
+    let answer!: () => void;
+    slowLookup = new Promise((r) => (answer = r));
+    await send("GET", "/ai");
+    slowLookup = null;
+    await send("PATCH", `/ai/providers/${id}`, { baseUrl: "https://api.example.com/v1" });
+    answer();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(q.get(store["db"], "SELECT location FROM ai_providers")!.location).toBe("cloud");
+  });
+
   it("cleans a pasted key and refuses one that can't go in a request header", async () => {
     const r = await json(await send("POST", "/ai/providers", { name: "OR", adapter: "openai", baseUrl: "https://openrouter.ai/api/v1", apiKey: " sk-or-\u200babc\n" }));
     const stored = q.get(store["db"], "SELECT api_key_enc FROM ai_providers")!.api_key_enc as string;

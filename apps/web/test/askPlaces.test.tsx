@@ -22,6 +22,8 @@ describe("the screens Ask Glen's answers can link to", () => {
   it("knows screens and Settings sections by the names on screen", () => {
     expect(placeFor("Backups and data")).toEqual({ kind: "settings", section: "backups" });
     expect(placeFor("Settings → AI")).toEqual({ kind: "settings", section: "ai" });
+    expect(placeFor("Settings, then Backups and data")).toEqual({ kind: "settings", section: "backups" });
+    expect(placeFor("Backups and data:")).toEqual({ kind: "settings", section: "backups" });
     expect(placeFor("Store orders")).toEqual({ kind: "orders", tab: "all" });
   });
 

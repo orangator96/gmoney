@@ -17,9 +17,9 @@ const PLACES = new Map<string, Route>([
   ...SETTINGS_SECTIONS.map((s): [string, Route] => [s.label, { kind: "settings", section: s.id }]),
 ]);
 
-/** The page `name` stands for. "Settings → AI" (or ">") names its last part. */
+/** The page `name` stands for. "Settings → AI" (or ">", or "Settings, then AI") names its last part; a colon after it is fine. */
 export function placeFor(name: string): Route | undefined {
-  const parts = name.split(/\s*[→>]\s*/);
+  const parts = name.replace(/:$/, "").split(/\s*[→>]\s*|,\s*then\s+/);
   if (parts.length === 2 && parts[0] === "Settings") return SETTINGS_SECTIONS.some((s) => s.label === parts[1]) ? PLACES.get(parts[1]!) : undefined;
-  return PLACES.get(name);
+  return parts.length === 1 ? PLACES.get(parts[0]!) : undefined;
 }

@@ -350,7 +350,7 @@ describe("listLookalikes", () => {
     expect(L.listProposals({ status: "open" })[0].id).toBe(question.id);
   });
 
-  it("leaves hidden payees out, and and lists them again once shown", () => {
+  it("leaves hidden payees out, and lists them again once shown", () => {
     add("Starbucks");
     add("Starbuck");
     hide("Starbuck");

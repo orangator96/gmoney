@@ -102,7 +102,9 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     const looked = Promise.all(
       store.listFor(userId, opts.householdId).map(async (p: any) => {
         const fresh = await classify(p.base_url, opts.lookup);
-        if (fresh !== p.location) store.refreshLocation(p.id, fresh);
+        // It may have been edited or removed while the name was resolving: the answer is for the old address.
+        const now = store.get(p.id);
+        if (now && now.base_url === p.base_url && fresh !== now.location) store.refreshLocation(p.id, fresh);
       }),
     ).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;

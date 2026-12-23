@@ -280,7 +280,7 @@ reopened panel never offers an applied preview again.
 Ask Glen answers how-to questions (Dec 2026) from a read tool, `app_help` (`packages/mcp/src/help.ts`): short topics, one
 per task, sent only when asked for. They aren't in the system prompt, which every question would pay for and a small local
 model has little room for. The text is gmoney's own, so the tool carries no data class and asks for no new consent. A
-topic says where something is and what gmoney can't do; answers have no links.
+topic says where something is and what gmoney can't do; answers carry no links of the model's own (the app links the screen names it knows).
 
 Bulk changes through Ask Glen (Dec 2026): asked to change transactions (rename payees, recategorize, set memos,
 approve), Glen calls `propose_changes` (`PLAN_TOOLS` in `packages/mcp/src/tools.ts`, for gmoney's own features only:
