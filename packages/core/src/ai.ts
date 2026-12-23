@@ -189,7 +189,7 @@ export interface EvalResultRow {
   latency_ms: number | null;
   tokens_in: number | null;
   tokens_out: number | null;
-  /** Only ever kept for the built-in suite (made-up data). */
+  /** Names and figures for made-up data; only ids for a test on the person's own rows, never text of theirs. */
   output?: unknown;
 }
 

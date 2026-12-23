@@ -18,6 +18,8 @@ const NO_PICK: Record<NonNullable<WayResult["why"]>, string> = {
   no_match: "No match",
   no_history: "No history",
   no_suggestion: "No suggestion",
+  not_asked: "Not asked",
+  no_guess: "No guess",
   too_few_rows: "Too few approved rows",
   too_few_similar: "Too few similar rows",
   not_sure: "Not sure enough",

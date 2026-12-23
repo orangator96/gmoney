@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, categoryPaths, guessTestRows, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
 import { localDay } from "@gmoney/simplefin";
-import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
-import { SHIPPED_BENCHMARKS, rateModel, runSuite } from "@gmoney/eval/ai";
+import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, readGuesses, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
+import { MIN_HISTORY_PAYEES, SHIPPED_BENCHMARKS, guessCases, rateModel, runSuite, withoutModel, type GuessSource } from "@gmoney/eval/ai";
 import { createGuessJob, type GuessJobOptions } from "./guess-job.ts";
 
 const ACTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -339,22 +339,30 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
   });
 
   // ----- evals: how well does this model do? -----
-  ai.get("/evals", (c) =>
-    c.json({
-      runs: listEvalRuns(ledger, { feature: c.req.query("feature") || undefined, limit: 50 }).map(({ id, feature, provider_id, model, location, suite, source, started_at, finished_at, metrics, gmoney_version }) => ({ id, feature, providerId: provider_id, model, location, suite, source, startedAt: started_at, finishedAt: finished_at, metrics, gmoneyVersion: gmoney_version })),
+  ai.get("/evals", (c) => {
+    const feature = c.req.query("feature") || undefined;
+    return c.json({
+      runs: listEvalRuns(ledger, { feature, limit: 50 }).map(({ id, feature, provider_id, model, location, suite, source, started_at, finished_at, metrics, gmoney_version }) => ({ id, feature, providerId: provider_id, model, location, suite, source, startedAt: started_at, finishedAt: finished_at, metrics, gmoneyVersion: gmoney_version })),
       benchmarks: SHIPPED_BENCHMARKS,
-    }),
-  );
-  // The built-in test only, which uses made-up data and so is safe on any provider. It runs on the server, not in the
-  // request: leaving Settings (or closing the tab) doesn't stop it, and coming back picks up its progress. One at a time
+      // Category guesses can also be tested on the person's own rows, and each test has the similar-rows guess to beat.
+      ...(feature === FOLLOWS_ASK
+        ? {
+            history: { rows: guessTestRows(ledger).length, need: MIN_HISTORY_PAYEES },
+            withoutModel: { builtin: withoutModel("builtin", ledger), history: withoutModel("history", ledger) },
+          }
+        : {}),
+    });
+  });
+  // The built-in test uses made-up data and so is safe on any provider; a test on the person's own rows needs their
+  // permission or a yes for that run. It runs on the server, not in the request: leaving Settings (or closing the tab) doesn't stop it, and coming back picks up its progress. One at a time
   // per household; only "Stop the test" stops it.
   type EvalEvent = { event: string; data: unknown };
-  type EvalJob = { feature: string; providerId: string; model: string; startedAt: string; ac: AbortController; last: EvalEvent | null; final: EvalEvent | null; listeners: Set<(e: EvalEvent) => void> };
+  type EvalJob = { feature: string; source: GuessSource; providerId: string; model: string; startedAt: string; ac: AbortController; last: EvalEvent | null; final: EvalEvent | null; listeners: Set<(e: EvalEvent) => void> };
   const END = new Set(["done", "error", "stopped"]);
   let job: EvalJob | null = null;
-  const jobInfo = (j: EvalJob) => ({ feature: j.feature, providerId: j.providerId, model: j.model, startedAt: j.startedAt });
-  const startJob = (feature: string, providerId: string, model: string) => {
-    const j: EvalJob = { feature, providerId, model, startedAt: new Date().toISOString(), ac: new AbortController(), last: null, final: null, listeners: new Set() };
+  const jobInfo = (j: EvalJob) => ({ feature: j.feature, source: j.source, providerId: j.providerId, model: j.model, startedAt: j.startedAt });
+  const startJob = (feature: string, providerId: string, model: string, source: GuessSource, allowed?: { providerId: string; epoch: number }) => {
+    const j: EvalJob = { feature, source, providerId, model, startedAt: new Date().toISOString(), ac: new AbortController(), last: null, final: null, listeners: new Set() };
     const emit = (event: string, data: unknown) => {
       const e = { event, data };
       if (event === "progress") j.last = e;
@@ -368,7 +376,7 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
         const listed = await runner.listModelInfo(providerId, AbortSignal.any([j.ac.signal, AbortSignal.timeout(10_000)])).then((l) => l.find((m) => m.id === model)).catch(() => undefined);
         const prices = listed && (listed.inPerM != null || listed.outPerM != null) ? { input: listed.inPerM, output: listed.outPerM } : null;
         const run = await runSuite({
-          ledger, runner, feature, providerId, model, version: BUILD.commit, lookup: opts.lookup, signal: j.ac.signal, prices,
+          ledger, runner, feature, providerId, model, source, allowed, version: BUILD.commit, lookup: opts.lookup, signal: j.ac.signal, prices,
           onProgress: (done, total, sofar) => emit("progress", { done, total, sofar }),
           onWait: (ms) => emit("wait", { ms }),
         });
@@ -414,12 +422,29 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     const feature = String(b.feature ?? "");
     const providerId = String(b.providerId ?? "");
     const model = String(b.model ?? "").trim();
-    if (!FEATURES.some((f) => f.id === feature && f.available)) throw new CommandError("There's no built-in test for that yet.");
-    if (!runner.provider(providerId)) throw new CommandError("Provider not found", "not_found");
+    // Category guesses can be tested before it can be switched on: that is how a model is chosen.
+    const def = FEATURES.find((f) => f.id === feature && (f.available || f.id === FOLLOWS_ASK));
+    if (!def) throw new CommandError("There's no built-in test for that yet.");
+    const provider = runner.provider(providerId);
+    if (!provider) throw new CommandError("Provider not found", "not_found");
     if (!model) throw new CommandError("Choose a model first.");
-    if (b.source && b.source !== "builtin") throw new CommandError("Only the built-in test is available so far.");
+    const source: GuessSource = b.source === "history" ? "history" : "builtin";
+    if (b.source && b.source !== source) throw new CommandError("Test on your transactions or on made-up ones.");
+    let allowed: { providerId: string; epoch: number } | undefined;
+    if (source === "history") {
+      if (feature !== FOLLOWS_ASK) throw new CommandError("Only category guesses can be tested on your own transactions.");
+      const have = guessTestRows(ledger).length;
+      if (have < MIN_HISTORY_PAYEES) throw new CommandError(`A test on your transactions needs ${MIN_HISTORY_PAYEES} payees with an approved, categorized row; there are ${have}.`);
+      const row = listAiFeatures(ledger).find((f) => f.feature === feature);
+      if ((await classify(provider.base_url, opts.lookup)) === "cloud" && !(row && consented(row, provider, def.manifestVersion))) {
+        // The yes is for the provider the dialog showed, as it was then, and for this run only.
+        if (b.consentProviderId == null) return c.json({ error: `This sends your transactions to ${provider.name}. Allow it for this test first.`, code: "consent_required" }, 409);
+        if (b.consentProviderId !== provider.id || b.consentEpoch !== provider.consent_epoch) return c.json({ error: "That provider changed since you were asked. Check it and allow again.", code: "consent_stale" }, 409);
+        allowed = { providerId: provider.id as string, epoch: provider.consent_epoch as number };
+      }
+    }
     if (job) return c.json({ error: `A test of ${job.model} is already running. Wait for it, or stop it first.`, code: "test_running" }, 409);
-    return follow(c, startJob(feature, providerId, model));
+    return follow(c, startJob(feature, providerId, model, source, allowed));
   });
   // The test that is running now, if any: its progress as a stream (from where it is), or an empty answer.
   ai.get("/evals/running", (c) => (job ? follow(c, job) : c.body(null, 204)));
@@ -429,7 +454,42 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
   });
 
   // After /evals/running, which it would otherwise swallow.
-  ai.get("/evals/:id", (c) => c.json({ results: listEvalResults(ledger, c.req.param("id")) }));
+  ai.get("/evals/:id", (c) => {
+    const results = listEvalResults(ledger, c.req.param("id"));
+    const run = listEvalRuns(ledger, { feature: FOLLOWS_ASK, limit: 200 }).find((r) => r.id === c.req.param("id"));
+    if (!run) return c.json({ results });
+    // Category guesses keep ids, so the wrong ones are put into words here. A row deleted since is left out.
+    const source = run.source as GuessSource;
+    const cases = new Map(guessCases(source, ledger).cases.map((x) => [x.id, x]));
+    const own = source === "history" ? new Map(ledger.modelRows(results.map((r) => String(r.case_id))).map((x) => [x.id, x])) : null;
+    const paths = own ? categoryPaths(ledger.db) : null;
+    const name = (v: unknown) => (typeof v !== "string" ? null : paths ? (paths.get(v) ?? null) : v);
+    const shown = own ? results.filter((r) => own.has(String(r.case_id))) : results;
+    const misses = shown.filter((r) => r.confident).map((r) => ({
+      description: (own ? own.get(String(r.case_id)) : cases.get(String(r.case_id)))?.description ?? "",
+      guess: name((r.output as any)?.guess),
+      right: name((r.output as any)?.right),
+    }));
+    return c.json({ results: shown, misses });
+  });
+
+  // What a model would guess for one row, shown beside the other ways in Compare guesses. It changes nothing and isn't
+  // kept; the question is in Activity. It spends money, so it takes a member.
+  const askGuess = async (c: Context) => {
+    const id = c.req.param("id")!;
+    const compared = ledger.compareGuesses(id);
+    if (!compared) throw new CommandError("Transaction not found", "not_found");
+    if (!compared.length) throw new CommandError("This row has nothing to guess.");
+    const ready = await runner.ready(FOLLOWS_ASK);
+    if (ready.state === "not_allowed") throw new CommandError(`Allow category guesses to send data to ${ready.providerName} in Settings, then AI, first.`);
+    if (ready.state !== "ready") throw new CommandError("Turn on category guesses in Settings, then AI, first.");
+    const row = ledger.modelRows([id])[0]!;
+    const { request, categoryIds } = guessRequest(ledger, [row], { leaveOut: [row.payee] });
+    const answer = await runner.call(FOLLOWS_ASK, request);
+    const guesses = readGuesses(answer.text, 1, categoryIds);
+    if (!guesses) throw new AiError("The model's answer couldn't be read. Try again.", "failed");
+    return c.json({ categoryId: guesses[0], model: answer.model });
+  };
 
   const localOllama = async () => {
     const found = await detectOllama(opts.fetch);
@@ -473,5 +533,5 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     });
   });
 
-  return { ai, runner, guesses };
+  return { ai, runner, guesses, askGuess };
 }

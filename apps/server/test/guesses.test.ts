@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, type ImportTx } from "@gmoney/core";
+import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
 import { FEATURES } from "@gmoney/ai";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
@@ -389,13 +389,115 @@ describe("the files that leave", () => {
     home.execute({ type: "setAiFeature", feature: "ask", providerId: "p", model: "tiny", enabled: true, providerLocation: "network" });
     home.execute({ type: "setAiFeature", feature: "categorize", follow: true, followed: "p", enabled: true, providerLocation: "network" });
     recordAsked(home, ["row"], { feature: "categorize", providerId: "p", model: "tiny", callId: "c" });
+    startEvalRun(home, { id: "run", feature: "categorize", provider_id: "p", model: "tiny", location: "network", suite: "categorize-history-v1", source: "history", started_at: "2026-11-01T00:00:00Z", gmoney_version: null });
+    addEvalResult(home, "run", { case_id: "row", passed: true, confident: false, invalid: false, latency_ms: 1, tokens_in: 1, tokens_out: 1, output: { guess: "c", right: "c" } }, true);
     const copy = cabin.ledger(cabin.clone("home", "Clone").id);
     expect(q.all(copy.db, "SELECT enabled FROM ai_features").map((f) => f.enabled)).toEqual([0, 0]);
     expect(q.all(copy.db, "SELECT transaction_id FROM ai_asked")).toEqual([{ transaction_id: "row" }]);
+    expect(q.all(copy.db, "SELECT case_id FROM ai_eval_results")).toEqual([{ case_id: "row" }]);
 
     const H = new Households(mkdtempSync(join(tmpdir(), "households-guess-")));
     const opened = H.openFile(file, "Copy");
     expect(q.all(H.ledger(opened.id).db, "SELECT enabled FROM ai_features").every((f) => !f.enabled)).toBe(true);
+  });
+});
+
+describe("testing a model on your own rows, and asking about one row", () => {
+  /** Twenty payees with one approved row each, so a test on your own rows can run. */
+  const fill = () => {
+    const card = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" }).result as any).id;
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) ids.push((L.execute({ type: "addTransaction", accountId: card, date: "2026-05-01", amount: -1000 - i, payee: `Shop ${String.fromCharCode(65 + i)}`, categoryId: cat("Groceries") }).result as any).id);
+    return ids;
+  };
+  /** Starts a test and waits for its stream to end. */
+  const test = async (body: object) => {
+    const r = await api.api.request("/ai/evals", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ feature: "categorize", model: "tiny", source: "history", ...body }) }, { userId: "ann" });
+    const text = await r.text();
+    return { status: r.status, text, body: r.status === 200 ? null : JSON.parse(text) };
+  };
+  const epoch = () => store.get(cloud)!.consent_epoch;
+
+  it("asks for one run's yes on a cloud provider, shows the misses, and drops them from a bundle", async () => {
+    const ids = fill();
+    const few = (await send("GET", "/ai/evals?feature=categorize")).body;
+    expect(few.history).toEqual({ rows: 20, need: 20 });
+    expect(few.withoutModel.builtin.cases).toBe(60);
+
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    expect((await test({ providerId: cloud, consentProviderId: cloud, consentEpoch: epoch()! + 1 })).body.code).toBe("consent_stale");
+    expect(asked).toHaveLength(0);
+    const ran = await test({ providerId: cloud, consentProviderId: cloud, consentEpoch: epoch() });
+    expect(ran.text).toContain("event: done");
+    expect(asked.length).toBe(1);
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    expect((await guessing()).consented).toBe(false);
+
+    // Every answer was "Dining Out", and every right answer "Groceries".
+    const { runs } = (await send("GET", "/ai/evals?feature=categorize")).body;
+    expect(runs[0]).toMatchObject({ source: "history", metrics: { passed: 0, confidentWrong: 1 } });
+    const first = (await send("GET", `/ai/evals/${runs[0].id}`)).body;
+    expect(first.misses).toHaveLength(20);
+    expect(first.misses[0]).toMatchObject({ guess: "Everyday › Dining Out", right: "Everyday › Groceries" });
+
+    const gone = L.listTransactions({}).find((t) => t.id === ids[0])!;
+    L.execute({ type: "deleteManualTransaction", id: gone.id, version: gone.version });
+    const after = (await send("GET", `/ai/evals/${runs[0].id}`)).body;
+    expect(after.results).toHaveLength(19);
+    expect(after.misses).toHaveLength(19);
+
+    const bundle = join(dir, "bundle.db");
+    writeFileSync(bundle, gunzipSync(makeDebugBundle(L, { seed: "s" }).bytes));
+    const B = openDbRaw(bundle);
+    expect(q.get(B, "SELECT COUNT(*) AS n FROM ai_eval_runs")!.n).toBe(1);
+    expect(q.get(B, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(0);
+    B.close();
+    // The household's own database is untouched by making one.
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(20);
+    const file = join(dir, "file.db");
+    await writeGmoneyFile(join(dir, "ledger.db"), file);
+    const F = openDbRaw(file);
+    expect(q.get(F, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(0);
+    F.close();
+  });
+
+  it("starts a test on the stored permission alone, until the provider moves", async () => {
+    fill();
+    await useForAsk(cloud);
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch() });
+    await settle();
+    expect((await test({ providerId: cloud })).text).toContain("event: done");
+    await send("PATCH", `/ai/providers/${cloud}`, { baseUrl: "https://other.example.com/v1" });
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
+    // Ask on a row says it needs allowing, not switching on.
+    bring(tx("CORNER CAFE"));
+    const asking = await send("POST", `/transactions/${row("CORNER CAFE").id}/ask-guess`);
+    expect(asking.status).toBe(400);
+    expect(asking.body.error).toBe("Allow category guesses to send data to Cloud in Settings, then AI, first.");
+  });
+
+  it("answers for one row, leaving its payee out of the examples and changing nothing", async () => {
+    fill();
+    await useForAsk(local);
+    bring(tx("CORNER CAFE"));
+    const id = row("CORNER CAFE").id;
+    expect((await send("POST", `/transactions/${id}/ask-guess`)).status).toBe(400);
+    expect(asked).toHaveLength(0);
+    await switchOn();
+    await settle();
+    asked = [];
+    const before = L.latestSeq();
+    const payee = row("CORNER CAFE").payee;
+    const r = await send("POST", `/transactions/${id}/ask-guess`);
+    expect(r.body).toEqual({ categoryId: cat("Dining Out"), model: "tiny" });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.content.questions).toHaveLength(1);
+    expect(asked[0]!.content.examples.map((e: any) => e.payee)).not.toContain(payee);
+    expect(L.latestSeq()).toBe(before);
+    expect(listAiCalls(L).some((c) => c.feature === "categorize")).toBe(true);
+    answers = () => "no idea";
+    expect((await send("POST", `/transactions/${id}/ask-guess`)).status).toBe(502);
+    expect((await send("POST", "/transactions/nope/ask-guess")).status).toBe(404);
   });
 });
 
