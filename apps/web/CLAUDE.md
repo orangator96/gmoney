@@ -16,7 +16,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself.
-- `src/reports/` is the reports: `InAndOut.tsx` (the page, which fetches), the chart, the table, the pickers (dates,
+- `src/reports/` is the reports: a page each (`InAndOut.tsx`, `MoneyFlow.tsx`, which fetch), what they share (`common.tsx`: the
+  header with a tab per report, figures, the ways into a category and out), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A
   number opens Transactions through `openList`, whose filter carries the report's `counted`, shown as the "In this report" chip.
   A chart takes the report's periods and nothing about the page, so tiles can use it. `InOutChart` measures its own width
@@ -37,6 +38,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   replace otherwise. The six slice colors (`--slice-1`…) are for slices only.
   `StackedChart.tsx` is the Spending bars (`chart=spending`, a tile's visual `stacked`): its pieces are `stackPieces` over
   the whole range, so a category keeps its place and color in every bar.
+  Money flow is `flow.ts` (which streams there are and where they go, plain functions) and `FlowChart.tsx` (SVG, no chart
+  library). It asks the In and out endpoint with `detail`, without "By" (there is no time axis). Every stream's amount is
+  above zero: a line below zero crosses to the other side. A still chart, and `RunningChart`'s, takes no clicks
+  (`tw:pointer-events-none`): a tile's link covers it, and anything positioned would otherwise sit above the link.
 - `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's

@@ -1862,6 +1862,88 @@ describe("report tiles on Today", () => {
     expect(chart.closest(".tw\\:pointer-events-none")).toBeTruthy();
   });
 
+  /** Money flow's page over Food, with Milk under it. */
+  const flowAt = async (query = "") => {
+    history.replaceState(null, "", `/reports/money-flow${query}`);
+    render(<App />);
+    await screen.findByRole("group", { name: "Where the money came from and went" });
+  };
+
+  it("goes inside a category on Money flow, two levels down and back out, and keeps it for In and out", async () => {
+    insideFood({ out: side(5162, [line("food", "Food", 5162), { ...line("milk", "Milk", 5162), parentId: "food" }]) });
+    await flowAt("?dates=last-month");
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeTruthy();
+    expect(reportAsked()[0]).toContain("detail=1");
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(screen.getByRole("button", { name: "Food, $51.62" }));
+    expect(location.pathname + location.search).toBe("/reports/money-flow?dates=last-month&category=food");
+    report = { ...report, categoryId: "milk" };
+    fireEvent.click(await screen.findByRole("button", { name: "Milk, $51.62" }));
+    expect(location.search).toBe("?dates=last-month&category=milk");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(location.search).toBe("?dates=last-month&category=food"));
+    report = { ...report, categoryId: null };
+    fireEvent.click((await screen.findAllByRole("button", { name: "All categories" }))[0]!);
+    await waitFor(() => expect(location.search).toBe("?dates=last-month"));
+    report = { ...report, categoryId: "food" };
+    fireEvent.click(await screen.findByRole("button", { name: "Food, $51.62" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Report" })).getByRole("link", { name: "In and out" }));
+    expect(location.pathname + location.search).toBe("/reports/in-and-out?dates=last-month&category=food");
+  });
+
+  it("lists a category's lines when one of them is below zero", async () => {
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }, { ...category("eggs", "Eggs"), parent_id: "food" }] };
+    report = { ...REPORT, categoryId: "food", out: side(4000, [line("food", "Food", 4000), { ...line("milk", "Milk", 5000), parentId: "food" }, { ...line("eggs", "Eggs", -1000), parentId: "food" }]) };
+    history.replaceState(null, "", "/reports/money-flow?category=food");
+    render(<App />);
+    const lines = within(await screen.findByRole("list", { name: "Inside Food" }));
+    expect(lines.getByRole("button", { name: /^Eggs/ })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
+  });
+
+  it("offers Money flow's Payees switch from 1000px, off to begin with", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(999);
+    insideFood();
+    await flowAt();
+    expect(screen.queryByRole("switch", { name: "Payees" })).toBeNull();
+    cleanup();
+    wide.mockReturnValue(1000);
+    await flowAt();
+    expect(screen.queryByRole("button", { name: "Green Valley, $51.62" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
+    expect(location.search).toBe("?payees=1");
+    expect(await screen.findByRole("button", { name: "Green Valley, $51.62" })).toBeTruthy();
+  });
+
+  it("says in words on a phone what only the left side would show", async () => {
+    windowWidth(390);
+    insideFood();
+    report = { ...report, totals: { in: 1000, out: 5162, net: -4162 }, in: side(1000, [line("rta", "Ready to Assign", 1000)]) };
+    report.in.payees = [line("acme", "Acme Corp", 1000)];
+    await flowAt();
+    expect(within(screen.getByRole("list", { name: "Also" })).getByText("More out than in")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Acme Corp/ })).toBeNull();
+  });
+
+  it("pins Money flow, draws its tile, and opens the report from it", async () => {
+    insideFood();
+    await flowAt("?dates=last-month");
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.filter((p) => p.tiles).at(-1)?.tiles?.at(-1)).toMatchObject({ report: "money-flow", visual: "flow", width: "half", settings: { dates: "last-month" } }));
+    cleanup();
+    savedReports = { for: "home/u1", last: null, tiles: [{ id: "f", report: "money-flow", visual: "flow", width: "half", settings: {} }] };
+    history.replaceState(null, "", "/");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Money flow, / }));
+    expect(await card.findByRole("img", { name: /Food \$51.62/ })).toBeTruthy();
+    expect(card.getByRole("link", { name: "Money flow" }).getAttribute("href")).toBe("/reports/money-flow");
+    fireEvent.click(card.getByRole("button", { name: "Tile settings" }));
+    const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+    expect(panel.queryByRole("group", { name: "Show" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Quarter" })).toBeNull();
+    expect(panel.getByRole("button", { name: "Full" })).toBeTruthy();
+  });
+
   it("refuses a thirteenth tile", async () => {
     savedReports = { for: "home/u1", last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
     history.replaceState(null, "", "/reports/in-and-out");
@@ -1982,7 +2064,7 @@ describe("report tiles on Today", () => {
     await open();
     await waitFor(() => expect(sidebar().getByRole("link", { name: "Reports" }).getAttribute("href")).toBe("/reports/in-and-out?dates=last-year"));
     fireEvent.click(sidebar().getByRole("link", { name: "Reports" }));
-    await screen.findByRole("heading", { name: "In and out" });
+    await screen.findByRole("heading", { name: "Reports" });
     expect(puts).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /^Last year/ }));
     const dates = within(screen.getByRole("dialog", { name: "Dates" }));

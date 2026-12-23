@@ -97,9 +97,10 @@ export const HELP_TOPICS = {
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
-      "**Reports** in the sidebar shows **In and out**: a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
       "Above the bars, **Spending** draws money out alone, one bar for each interval split by category; click a piece to go inside that category. **Pin to Today** then pins that drawing.",
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
+      "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",
       "**Pin to Today** adds a tile with what's on screen; Today starts with one for this month. The button in a tile's corner changes its dates, accounts and width, or removes it. **Show** there picks the two bars, **Over time** (bars for each interval) or **Running total** (money out adding up, with the period before in gray), and **By** picks the interval. **Reports** opens the report as you last left it.",
       "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates.",
     ],
@@ -176,7 +177,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports other than In and out, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budgets, reports other than In and out and Money flow, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },
