@@ -1,7 +1,7 @@
 // Order history from a store, as files the user exports (docs/specs/2026-12-16-retail-orders), and as the rows the
-// browser reads from pasted pages (docs/specs/2026-12-23-paste-store-orders). Amazon is the only store so far. The
-// parser reports what one file says; joining files and earlier imports is the importer's job.
-import type { RetailEntry, RetailItem, RetailOrder, RetailRefund } from "@gmoney/core";
+// browser reads from pasted pages (docs/specs/2026-12-23-paste-store-orders, and 2026-12-23-costco-receipts for Costco).
+// The parser reports what one file says; joining files and earlier imports is the importer's job.
+import { isRetailer, type RetailEntry, type RetailItem, type RetailOrder, type RetailRefund, type Retailer } from "@gmoney/core";
 import { parseCsvRows } from "./csv.ts";
 import { decodeText, parseAmount, parseDateAs, sha } from "./values.ts";
 import { looksLikeZip, readZip } from "./zip.ts";
@@ -10,7 +10,7 @@ export type { RetailEntry, RetailItem, RetailOrder, RetailRefund };
 
 /** What one file says, in the core's order types (`@gmoney/core`, retail-orders.ts). */
 export interface RetailFile {
-  retailer: "amazon";
+  retailer: Retailer;
   /** Which export it is, or `paste`. `amazon-zip` also covers one CSV taken out of the zip. */
   source: "extension-orders" | "extension-items" | "amazon-zip" | "paste";
   orders: RetailOrder[];
@@ -41,6 +41,15 @@ const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 // row comes before its `item` rows. Money is decimal, days are YYYY-MM-DD, and a blank cell means the page didn't say.
 // `price` is the line's (price times quantity, before tax). `cardtotal` is what the card paid; `total` includes the gift
 // card part, `giftcard`, which is positive. An entry's `amount` is signed like a transaction.
+//
+// Costco's copies (docs/specs/2026-12-23-costco-receipts) add the columns `store`, `whse`, `trm`, `trn`, `subtotal` and
+// `taxed`, and have `store` "costco" on every row; one CSV holds one store. An `order` row is an online order when it has a number in `order`, else a receipt,
+// known by `date`, `whse`, `trm` and `trn` (which are only hashed, never kept). An item's `price` is after its discount,
+// and `taxed` is "1" for a receipt's taxed items. `subtotal` is what the items add up to; `total` is the receipt's or the
+// order's, `cardtotal` what the cards paid and `giftcard` what a shop card paid. A receipt paid with several cards has
+// one `entry` row for each, with its `page`. The browser sends only what adds up; it is checked again here, so that
+// nothing of a wrong copy is stored.
+
 const PASTE_COLUMNS = ["gmoneypaste", "page", "order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled", "product", "name", "quantity", "price", "shipment", "amount", "paidwith", "reason"];
 
 const SIGNATURES: [Kind, string[]][] = [
@@ -87,6 +96,8 @@ interface Table {
 const MAX_LINES = 200_000;
 const MAX_CELLS = 3_000_000;
 const MAX_SKIPPED = 100;
+/** The core's limit on an amount. */
+const MAX_CENTS = 100_000_000_000;
 // An order file is read whole into memory, so its size and each cell's are held far below what a bank export may be.
 const MAX_CHARS = 30 * 1024 * 1024;
 const MAX_CELL = 20_000;
@@ -240,6 +251,8 @@ function extensionItems(table: Table, out: RetailFile) {
 }
 
 const ORDER_COLUMNS = ["order", "date", "cardtotal", "total", "giftcard", "tax", "shipping", "cancelled"];
+/** Not the register's numbers: with the date they may be what the receipt's barcode holds. */
+const COSTCO_ITEM_COLUMNS = ["product", "name", "quantity", "price", "taxed"];
 const ITEM_COLUMNS = ["order", "product", "name", "quantity", "price", "shipment"];
 
 function pasted(table: Table, out: RetailFile) {
@@ -296,6 +309,99 @@ function pasted(table: Table, out: RetailFile) {
   // An order with an item that can't be read is left out whole: its prices would not add up.
   out.orders.push(...[...orders].filter(([page]) => !bad.has(page)).map(([, o]) => o));
   out.wholeFoods = wholeFoods.size;
+}
+
+interface CostcoCopy {
+  row: number;
+  order: RetailOrder;
+  receipt: boolean;
+  subtotal: number;
+  /** What each card paid, when the receipt was paid with several */
+  payments: number[];
+  unreadable: boolean;
+}
+
+/** Why a copy doesn't add up, or null. The core shares what's left over its items, so a missing line would go unseen. */
+function wrongSums({ order, receipt, subtotal, payments }: CostcoCopy): string | null {
+  const total = order.total!;
+  const items = order.items.reduce((s, i) => s + i.amount!, 0);
+  if (total <= 0) return "This copy's total isn't above zero";
+  // Everything the core would refuse has to be refused here, since it keeps the payments of an order it doesn't have.
+  const amounts = [total, subtotal, order.cardTotal!, order.giftCard!, order.tax!, order.shipping ?? 0, ...order.items.map((i) => i.amount!)];
+  if (amounts.some((a) => a < 0 || a > MAX_CENTS) || order.items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1) || payments.some((p) => p >= 0)) return "This copy has an amount that can't be right, so nothing was added";
+  if (items !== subtotal || (receipt && subtotal + order.tax! !== total) || order.cardTotal! + order.giftCard! > total) return "This copy doesn't add up, so nothing was added";
+  if (receipt && order.tax && !order.items.some((i) => i.spread)) return "This receipt has tax but no taxed item";
+  if (payments.length && payments.reduce((s, p) => s - p, 0) !== order.cardTotal) return "This receipt's card payments don't add up, so nothing was added";
+  return null;
+}
+
+function costcoPasted(table: Table, out: RetailFile) {
+  const count = counter(MAX_ORDER_ROWS);
+  const copies = new Map<string, CostcoCopy>();
+  const refs = new Set<string>();
+  const day = (text: string, what: string) => required(parseDateAs(text, "YMD"), what);
+  const skip = (row: number, reason: string) => {
+    if (out.skipped.length < MAX_SKIPPED) out.skipped.push({ row, reason });
+  };
+  for (const { row, get, kept } of table.rows) {
+    const what = get("gmoneypaste");
+    const page = get("page");
+    try {
+      if (what === "order") {
+        if (copies.has(page)) throw new Unreadable("Two orders came as one, so neither was added");
+        const date = day(get("date"), "date");
+        const number = get("order").trim();
+        const receipt = !number;
+        const ref = receipt ? `W${sha([date, ...["whse", "trm", "trn"].map((c) => required(get(c).trim() || null, "receipt's number"))].join("|"))}` : required(/^\d{6,20}$/.test(number) ? number : null, "order number");
+        const order = emptyOrder(ref, date);
+        order.total = required(money(get("total")), "total");
+        order.cardTotal = receipt ? required(money(get("cardtotal")), "card total") : order.total;
+        order.giftCard = receipt ? orZero(get("giftcard"), "shop card amount") : 0;
+        order.tax = optional(get("tax"), "tax") ?? 0;
+        order.shipping = optional(get("shipping"), "shipping");
+        order.raw.push(kept(receipt ? ORDER_COLUMNS.filter((c) => c !== "order") : ORDER_COLUMNS));
+        copies.set(page, { row, order, receipt, subtotal: required(money(get("subtotal")), "subtotal"), payments: [], unreadable: false });
+      } else if (what === "item") {
+        const copy = required(copies.get(page), "order of an item");
+        if (copy.unreadable) continue;
+        count(copy.order.orderRef);
+        const quantity = required(wholeNumber(get("quantity") || "1"), "quantity");
+        const name = required(get("name") || null, "item name");
+        const amount = required(money(get("price")), "price");
+        copy.order.items.push({ ...(get("product") ? { productRef: get("product") } : {}), name, quantity, amount, total: null, spread: !copy.receipt || get("taxed") === "1" });
+        copy.order.raw.push(kept(COSTCO_ITEM_COLUMNS));
+      } else if (what === "entry") {
+        const copy = required(copies.get(page), "order of a payment");
+        count(copy.order.orderRef);
+        copy.payments.push(required(money(get("amount")) || null, "amount"));
+      } else throw new Unreadable("Couldn't read the row");
+    } catch (e) {
+      if (!(e instanceof Unreadable)) throw e;
+      // An order with a line that can't be read is left out whole: it would not add up.
+      const copy = copies.get(page);
+      if (copy) copy.unreadable = true;
+      skip(row, e.message);
+    }
+  }
+  for (const copy of copies.values()) {
+    if (copy.unreadable) continue;
+    const { row, order, receipt } = copy;
+    const problem = order.items.length ? wrongSums(copy) : "Couldn't read the order's items";
+    if (problem) {
+      skip(row, problem);
+      continue;
+    }
+    // A receipt's tax is shared over its taxed items; an online order's tax, shipping and discounts over all of them.
+    order.spread = receipt ? order.tax! : order.total! - copy.subtotal;
+    // The same one twice would count its payments twice.
+    if (refs.has(order.orderRef)) {
+      skip(row, "This copy holds one order twice");
+      continue;
+    }
+    refs.add(order.orderRef);
+    out.orders.push(order);
+    for (const amount of copy.payments) out.entries.push({ orderRef: order.orderRef, date: order.date, amount, paidWith: "card" });
+  }
 }
 
 function dayIn(timeZone: string) {
@@ -379,7 +485,14 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
     if (kind === "extension-orders" || kind === "extension-items" || kind === "paste") out.source = kind;
     if (kind === "extension-orders") extensionOrders(table, out);
     else if (kind === "extension-items") extensionItems(table, out);
-    else if (kind === "paste") pasted(table, out);
+    else if (kind === "paste") {
+      const stores = new Set(table.rows.map((r) => r.get("store") || "amazon"));
+      const [store = "amazon"] = stores;
+      if (stores.size > 1 || !isRetailer(store)) throw new Error("This copy couldn't be read: it isn't from one store gmoney knows.");
+      out.retailer = store;
+      if (store === "costco") costcoPasted(table, out);
+      else pasted(table, out);
+    }
     else if (kind === "zip-orders") zipOrders(table, out, day);
     else if (kind === "zip-refunds") zipRefunds(table, out, day);
     else out.digitalRefs.push(...new Set(table.rows.map((r) => r.get("orderid")).filter(Boolean)));
