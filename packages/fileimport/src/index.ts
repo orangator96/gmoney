@@ -5,7 +5,7 @@ export { detectCsv, applyCsvMapping, parseCsvRows, outflowSign, csvRowToTx, type
 export { FileImports, ImportError, sourceFor, type Preview, type CommitResult, type CategoriesPreview, type StatementPreview, type Choices, type StatementChoice, type ImportProfile } from "./service.ts";
 export { parseYnab, type YnabFile, type YnabAccount, type YnabRow, type YnabSplit, type YnabCategory } from "./ynab.ts";
 export { type YnabChoices, type YnabPreview, type YnabResult } from "./ynab-service.ts";
-export { parseRetailFile, type RetailFile, type RetailOrder, type RetailItem, type RetailRefund, type RetailOptions } from "./retail.ts";
+export { parseRetailFile, type RetailFile, type RetailOrder, type RetailItem, type RetailRefund, type RetailEntry, type RetailOptions } from "./retail.ts";
 export { RetailImports, MAX_RETAIL_BYTES, type RetailPreview, type RetailImported } from "./retail-service.ts";
 export { scrubFile, isGenericWord, Scrubber, type ScrubResult } from "./scrub.ts";
 export { makeDebugBundle, BundleError, type DebugBundle } from "./bundle.ts";

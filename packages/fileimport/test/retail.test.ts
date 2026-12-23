@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { crc32, deflateRawSync, gunzipSync } from "node:zlib";
 import { importRetailOrders, Ledger, openDb, openDbRaw, q } from "@gmoney/core";
 import { describe, expect, it } from "vitest";
-import { makeDebugBundle, parseRetailFile } from "../src/index.ts";
+import { makeDebugBundle, parseRetailFile, RetailImports } from "../src/index.ts";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "retail", name)));
 const opts = { timeZone: "America/Chicago" };
@@ -180,4 +180,71 @@ it("leaves nothing from an order in a debug bundle", () => {
   const events = JSON.stringify(q.all(openDbRaw(path2), "SELECT data FROM events"));
   for (const secret of ["Corner Shop", "1234.5678"]) expect(events).not.toContain(secret);
   for (const secret of ["0000006", "0000001", "B000000006", "B000000001", "Notebook", "Eraser", "4321", "38.11"]) expect(dump).not.toContain(secret);
+});
+
+describe("the rows of pasted pages", () => {
+  const columns = "gmoneypaste,page,order,date,cardtotal,total,giftcard,tax,shipping,cancelled,product,name,quantity,price,shipment,amount,paidwith,reason".split(",");
+  const paste = (...rows: Record<string, string>[]) => new TextEncoder().encode([columns.join(","), ...rows.map((r) => columns.map((c) => r[c] ?? "").join(","))].join("\n"));
+  const order = (page: string, ref: string, over: Record<string, string> = {}) => ({ gmoneypaste: "order", page, order: ref, date: "2026-03-02", ...over });
+  const item = (page: string, ref: string, name: string, over: Record<string, string> = {}) => ({ gmoneypaste: "item", page, order: ref, product: `B0${name.toUpperCase()}`, name, ...over });
+  const entry = (ref: string, amount: string, paidwith = "card") => ({ gmoneypaste: "entry", order: ref, date: "2026-03-03", amount, paidwith });
+
+  it("reads orders, unknown prices, payments and what was left out", () => {
+    const file = parseRetailFile(
+      paste(
+        order("1", "111-1", { cardtotal: "30.00" }),
+        item("1", "111-1", "Lamp", { shipment: "s1" }),
+        order("2", "111-1", { total: "30.00", giftcard: "0.00" }),
+        item("2", "111-1", "Lamp", { price: "20.00" }),
+        order("1", "D01-2", { cardtotal: "0.00" }),
+        entry("111-1", "-30.00"),
+        entry("111-1", "5.00", "giftcard"),
+        { gmoneypaste: "skipped", order: "999", reason: "wholefoods" },
+      ),
+      opts,
+    )!;
+    expect(file.source).toBe("paste");
+    expect(file.orders[0]).toMatchObject({ cardTotal: 3000, total: null, items: [{ name: "Lamp", amount: null, shipmentRef: "s1" }] });
+    expect(file.orders[1]).toMatchObject({ cardTotal: null, total: 3000, giftCard: 0, items: [{ amount: 2000 }] });
+    expect(file.orders[2]).toMatchObject({ digital: true, cardTotal: 0 });
+    expect(file.entries).toEqual([
+      { orderRef: "111-1", date: "2026-03-03", amount: -3000, paidWith: "card" },
+      { orderRef: "111-1", date: "2026-03-03", amount: 500, paidWith: "gift_card" },
+    ]);
+    expect([file.wholeFoods, file.skipped]).toEqual([1, []]);
+  });
+
+  it("leaves out an order with an item it can't read, and a payment on its own", () => {
+    const file = parseRetailFile(paste(order("1", "111-1"), item("1", "111-1", "Lamp", { price: "soon" }), order("1", "111-2"), entry("111-2", "0.00")), opts)!;
+    expect(file.orders.map((o) => o.orderRef)).toEqual(["111-2"]);
+    expect(file.entries).toEqual([]);
+    expect(file.skipped).toHaveLength(2);
+  });
+
+  it("replaces the preview's earlier paste, adds nothing when pasted again and says what got a price", () => {
+    const imports = new RetailImports(new Ledger(openDb(":memory:")));
+    const listed = [order("1", "111-1", { cardtotal: "30.00" }), item("1", "111-1", "Lamp")];
+    const first = imports.add(paste(...listed, entry("111-1", "-30.00")), "Pasted", opts)!;
+    expect(first).toMatchObject({ added: 1, payments: 1, newest: [{ total: 3000, items: ["Lamp"] }] });
+    const more = imports.add(paste(...listed, entry("111-1", "-30.00"), entry("111-1", "-30.00")), "Pasted", { ...opts, addTo: first.token })!;
+    expect(more).toMatchObject({ fileNames: ["Pasted"], payments: 2 });
+    expect(imports.commit(first.token)).toMatchObject({ added: 1, payments: 2, priced: 0 });
+    const prices = imports.add(paste(order("1", "111-1", { total: "30.00", giftcard: "0.00" }), item("1", "111-1", "Lamp", { price: "30.00" })), "Pasted", opts)!;
+    expect(prices).toMatchObject({ added: 0, updated: 1, priced: 1 });
+  });
+
+  it("refuses one order on more pages than any preview has", () => {
+    const pages = Array.from({ length: 21 }, (_, i) => order(String(i), "111-1"));
+    expect(() => parseRetailFile(paste(...pages), opts)).toThrow(/far larger/);
+  });
+
+  it("replaces the earlier paste in a preview that already holds as many files as it takes", () => {
+    const imports = new RetailImports(new Ledger(openDb(":memory:")));
+    const first = imports.add(paste(order("1", "111-1", { cardtotal: "1.00" })), "Pasted", opts)!;
+    const header = read("extension-orders.csv");
+    expect(header.source).toBe("extension-orders");
+    const file = new TextDecoder().decode(fixture("extension-orders.csv"));
+    for (let i = 0; i < 5; i++) imports.add(new TextEncoder().encode(`${file}\n${"\n".repeat(i)}`), `${i}.csv`, { ...opts, addTo: first.token });
+    expect(imports.add(paste(order("1", "111-1", { cardtotal: "2.00" })), "Pasted", { ...opts, addTo: first.token })!.fileNames).toHaveLength(6);
+  });
 });

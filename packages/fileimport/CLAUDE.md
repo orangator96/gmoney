@@ -23,20 +23,24 @@ add more SQL. Tests: `pnpm test packages/fileimport`.
   so it couldn't be undone. The preview it runs first is what rejects bad rows.
 - YNAB doesn't document the export. Report what breaks an assumption (a note), never guess.
 
-**`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports.
+**`parseRetailFile`** (`retail.ts`, `zip.ts`; `docs/specs/2026-12-16-retail-orders`): Amazon's order exports, and the
+rows of pasted pages (`source: "paste"`, one CSV the browser writes; `PASTE_COLUMNS` in `retail.ts` is the contract).
 - **In:** one file's bytes and the user's time zone. **Out:** orders with their items, refunds and skipped rows, in cents
   and local days; null when it isn't an order file, so it can be read as a bank file. **Errors:** a plain `Error` for a zip
   that can't be read, has no order files, holds two of one kind or lost a column amounts depend on, and for a file past
   the size limits. **Changes:** nothing.
 - It reports what one file says. The extension's two files are halves of the same orders (totals in one, items in the
   other); joining them belongs to whoever stores them.
+- A paste's CSV holds every page of its preview, so it replaces the upload's earlier one; pages that overlap are
+  counted once by the browser.
 - `raw` keeps only the columns read: the exports also hold names and addresses, which must never be stored.
 - An order with a row that can't be read is left out whole and listed in `skipped`: a partial total would be matched as
   if it were the charge.
 - A zip is untrusted: only the three named files are unpacked, one of each, within one size limit (`zip.ts`).
 - Memory: a CSV is held to 30 MB and a cell to 20,000 characters, and `parseCsvRows` takes cells as slices (adding a
   character at a time cost about 40 bytes of memory for each). One order number may have 1,000 rows and 100 refunds:
-  storing them costs time with the square of the count, and the whole server waits.
+  storing them costs time with the square of the count, and the whole server waits. A paste may hold 20 pages of one
+  order, for the same reason.
 - `giftCard: null` means the amount isn't known, which is different from 0.
 
 **`RetailImports`** (`retail-service.ts`): `add` reads an order file into an upload and previews it, `commit` imports
