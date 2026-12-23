@@ -168,6 +168,13 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   return true;
 }
 
+/** One source's setting as stored, also for categories none of its live records carry any more. */
+export function importCategoryMap(db: Db, key: string): { version: number | null; map: Map<string, string | null> } {
+  const version = (q.get(db, "SELECT version FROM import_category_settings WHERE key = ?", key)?.version as number | undefined) ?? null;
+  const rows = q.all(db, "SELECT source_category, category_id FROM import_category_maps WHERE key = ?", key);
+  return { version, map: new Map(rows.map((r) => [r.source_category as string, (r.category_id as string | null) ?? null])) };
+}
+
 /** Every setting with the source categories its live records carry, how many each, and what each is mapped to. */
 export function listImportCategories(db: Db): ImportCategorySetting[] {
   return q.all(db, "SELECT * FROM import_category_settings ORDER BY label, key").map((s) => ({

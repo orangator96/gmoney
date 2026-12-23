@@ -522,7 +522,7 @@ export interface ImportCategorySetting {
 export interface ImportPreview {
   token: string;
   fileName: string;
-  format: "ofx" | "csv";
+  format: "ofx" | "csv" | "ynab";
   notes: string[];
   ready: boolean;
   statements: StatementPreview[];
