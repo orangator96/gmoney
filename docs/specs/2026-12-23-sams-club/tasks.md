@@ -15,6 +15,6 @@ Spec: `spec.md` in this folder. Each section is its own pull request, in this or
 ## Later
 - [ ] Fuel from the purchase history, to tell gas from groceries at the same store. Needs a check of the copied HTML first: the
       list shows a date and total for fuel but no number.
-- [ ] Reading a receipt's PDF, once the user has chosen how receipts reach gmoney from the phone.
+- [ ] Reading a receipt's PDF from a file, if sending its text from the phone (`BACKLOG.md`) turns out not to be enough.
 - [ ] Returns, fuel receipts, the receipt of a purchase in the club and the "Print receipt" page, once a real copy of each has been checked.
 - [ ] Walmart, if its receipt turns out to have the same layout.
