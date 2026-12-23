@@ -1,4 +1,7 @@
+import { UsersError } from "@gmoney/core";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import { reportSettingsRoutes } from "../src/report-settings.ts";
 import { addMember } from "./helpers/members.ts";
 import { signedInApp } from "./helpers/auth.ts";
 
@@ -101,6 +104,19 @@ describe("/reports/settings", () => {
     await save(kit.as, { tiles: [tile] });
     h.users.removeUser(h.owner.id, kit.id, { confirm: "Kit" });
     expect(h.users.db.prepare("SELECT user_id FROM report_settings").all()).toEqual([]);
+  });
+
+  it("answers 404 where the membership went while the save was arriving", async () => {
+    const api = new Hono();
+    reportSettingsRoutes(api, {
+      householdId: "home",
+      get: () => ({ last: null, tiles: null }),
+      save: () => {
+        throw new UsersError("There's no household with that id.", "not_found");
+      },
+    });
+    const res = await api.request("/reports/settings", put({ for: "home/u1", tiles: [tile] }), { userId: "u1" });
+    expect(res.status).toBe(404);
   });
 
   it("writes nothing for someone taken out of the household while their save was arriving", async () => {
