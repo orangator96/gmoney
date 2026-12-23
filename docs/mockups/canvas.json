@@ -449,6 +449,62 @@
       "w": 1440,
       "x": 79916,
       "y": 0
+    },
+    "ReportsRing.dc.html": {
+      "h": 1060,
+      "title": "In and out with the ring",
+      "w": 1440,
+      "x": 81456,
+      "y": 0
+    },
+    "ReportsRingHover.dc.html": {
+      "h": 1000,
+      "title": "The ring: pointing at a category",
+      "w": 1440,
+      "x": 82996,
+      "y": 0
+    },
+    "ReportsRingFood.dc.html": {
+      "h": 960,
+      "title": "The ring: inside a category",
+      "w": 1440,
+      "x": 84536,
+      "y": 0
+    },
+    "ReportsRingLarge.dc.html": {
+      "h": 960,
+      "title": "The ring on its own page",
+      "w": 1440,
+      "x": 86076,
+      "y": 0
+    },
+    "ReportsRingPhone.dc.html": {
+      "h": 944,
+      "title": "The ring on a phone",
+      "w": 1754,
+      "x": 87616,
+      "y": 0
+    },
+    "ReportsFlow.dc.html": {
+      "h": 960,
+      "title": "Money flow, the second report",
+      "w": 1440,
+      "x": 89470,
+      "y": 0
+    },
+    "ReportsFlowShort.dc.html": {
+      "h": 960,
+      "title": "Money flow: more out than in",
+      "w": 1440,
+      "x": 91010,
+      "y": 0
+    },
+    "ReportsFlowPhone.dc.html": {
+      "h": 944,
+      "title": "Money flow on a phone, and its tile",
+      "w": 1900,
+      "x": 92550,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -565,7 +621,15 @@
     "ReportsTiles.dc.html",
     "ReportsPhone.dc.html",
     "ReportsGlen.dc.html",
-    "ReportsArrange.dc.html"
+    "ReportsArrange.dc.html",
+    "ReportsRing.dc.html",
+    "ReportsRingHover.dc.html",
+    "ReportsRingFood.dc.html",
+    "ReportsRingLarge.dc.html",
+    "ReportsRingPhone.dc.html",
+    "ReportsFlow.dc.html",
+    "ReportsFlowShort.dc.html",
+    "ReportsFlowPhone.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

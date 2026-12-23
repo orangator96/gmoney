@@ -20,7 +20,7 @@ interface change.
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
   its category came from. It changes nothing. The row never counts as its own evidence, so history leaves it out and the
   similar model is built without it (never cached).
-- **Read helpers** (`txquery`, `summary`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
+- **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
@@ -41,6 +41,20 @@ interface change.
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
+
+**Money in and out** (`report.ts`, `report-dates.ts`, `docs/specs/2026-12-23-reports`)
+- One calculation: `walkRows` gives each part of a row its category, amount and side; `moneyReport` and `summarize` both add
+  up what it gives. Don't total money in or out anywhere else.
+- Which rows count is SQL beside `TRACKING` in `txquery.ts`, so the list behind a number (`counted`, `exactCategory`) holds
+  the rows that make it. The side is decided twice, `sideOf` (report.ts) and `moneyIn` (txquery.ts): change both, with the
+  test that compares each number with its list. The same goes for a row's parts (`somePart`): a split that no longer adds up
+  to its row has an uncategorized rest, so in minus out still equals the rows.
+- A row that only looks like a transfer is left out until the person chose its category or split, or approved it with one. A
+  guess isn't enough, or a card payment would count on top of the card's purchases.
+- `activity_kind` is a SQLite function that `openDb`, `openDbRaw` and `openDbReadOnly` add. No index, trigger or stored column
+  may use it, or the file couldn't be opened elsewhere.
+- `report-dates.ts` is the only place that turns presets, intervals and limits into days. An interval is one entry in
+  `INTERVALS`.
 
 **The bank's balances** (`bank-balances.ts`)
 - `bank_balances` keeps one row for every time a bank or file reported a balance; `accounts.bank_balance` is only the

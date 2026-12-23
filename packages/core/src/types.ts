@@ -292,6 +292,8 @@ export interface LedgerEvent {
 /** Which transactions a list shows: everything, what's waiting for the user, what has no category yet, or transfers. */
 export type TransactionList = "all" | "review" | "uncategorized" | "transfers";
 
+export type CountedPart = "all" | "in" | "out" | "leftOut" | "unapproved";
+
 /** What a list of transactions is filtered by. The one place filters grow: `transactionWhere` reads it. */
 export interface TransactionQuery {
   show?: TransactionList;
@@ -314,6 +316,14 @@ export interface TransactionQuery {
   status?: "review" | "approved";
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
+  /**
+   * The rows behind a report's number: `all` the rows its rule counts, `in` or `out` those with a part on that side,
+   * `leftOut` the possible transfers it leaves out, `unapproved` counted rows not approved yet. A split row is listed
+   * whole. With it, "uncategorized" also finds splits that have a part with no category.
+   */
+  counted?: CountedPart;
+  /** Leaves out the categories below the picked ones. */
+  exactCategory?: boolean;
 }
 
 /** A column whose filter popover shows counts. */

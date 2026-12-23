@@ -256,6 +256,12 @@ check theirs.
 Today lists what a bank connection brought into investment accounts since your last visit, with the money that came in.
 Nothing needs reviewing; clicking a line opens the account with those rows tagged **New**.
 
+## Reports
+
+**Reports** in the sidebar shows **In and out**: money in and out as a chart, and by category and month. Pick the dates
+(this month to all time, or your own), the accounts and the chart's interval; the address holds them, so a report can be
+bookmarked. Any amount opens the transactions behind it.
+
 ## On a phone
 
 Below 1024px wide, the sidebar is a menu behind the button at the top left, and Transactions is a list: tap a row for its

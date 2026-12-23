@@ -13,6 +13,8 @@
   --accent-soft: #e3ecdf;
   --neg: #a3261b;
   --pos: #2f6b3a;
+  /* Money out in a chart: beside --pos, a red can't be told apart by some people. */
+  --spend: #b9791a;
   --warn: #9a5b00;
   --warn-soft: #fbefd9;
   --info-soft: #e7edf6;
@@ -44,6 +46,7 @@
     --accent-soft: #23332d;
     --neg: #e2877b;
     --pos: #8fcf98;
+    --spend: #c98f1c;
     --warn: #e0b060;
     --warn-soft: #3a2f1c;
     --info-soft: #22293a;

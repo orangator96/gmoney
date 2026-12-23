@@ -18,6 +18,7 @@ import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-sc
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
+import { moneyReport, type ReportSettings } from "./report.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
@@ -413,6 +414,11 @@ export class Ledger {
   /** Money in and out over a filtered set of transactions (see summary.ts). Read only. */
   summary(query: TransactionQuery, opts: { groupBy?: SummaryGroupBy; includeTransfers?: boolean } = {}) {
     return summarize(this.db, query, opts);
+  }
+
+  /** Money in and out for a report's settings (see report.ts). Read only. */
+  moneyReport(settings: ReportSettings, opts: { today: string; before?: boolean }) {
+    return moneyReport(this.db, settings, opts);
   }
 
   getAccount(id: string) {

@@ -15,6 +15,8 @@ review. Tests: `pnpm test packages/mcp`.
 - **App help** (`src/help.ts`, the `app_help` tool): one short topic per task, written from the screens, not from specs. A change that
   moves, renames or adds a feature updates its topic. `test/help.test.ts` fails when a **bold** screen or button name is gone from
   the web app; it can't tell that steps went stale.
+- `spending_summary` and `net_change` use the reports' rule (`packages/core/CLAUDE.md`, "Money in and out"): money out is net
+  of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,

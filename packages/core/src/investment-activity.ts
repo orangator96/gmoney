@@ -1,7 +1,8 @@
 // What arrived in tracking-only investment accounts since a time, for Today (docs/specs/2026-12-22-today). Read only.
 import { q, type Db } from "./db.ts";
+import { ACTIVITY_WORDS, activityKind, type ActivityKind } from "./activity-kind.ts";
 
-export type ActivityKind = "dividend" | "interest" | "contribution" | "purchase" | "sale" | "fee";
+export { activityKind, type ActivityKind };
 
 export interface InvestmentActivity {
   accountId: string;
@@ -12,27 +13,6 @@ export interface InvestmentActivity {
   /** Money in only, whole cents. */
   moneyIn: number;
   transactionIds: string[];
-}
-
-/** In the order they're listed. */
-const WORDS: [ActivityKind, RegExp][] = [
-  ["dividend", /\b(dividends?|div)\b/i],
-  ["interest", /\binterest\b/i],
-  ["contribution", /\b(contributions?|contrib)\b/i],
-  ["purchase", /\b(purchase[ds]?|buy|bought)\b/i],
-  ["sale", /\b(sale|sell|sold|redemption)\b/i],
-  ["fee", /\bfees?\b/i],
-];
-
-/**
- * A kind read from the bank's description, or null. A reinvestment is a purchase. A description that names two kinds
- * (a purchase of a fund with "dividend" in its name) isn't clear.
- */
-export function activityKind(description: string | null): ActivityKind | null {
-  if (!description) return null;
-  if (/\breinvest/i.test(description)) return "purchase";
-  const found = WORDS.filter(([, re]) => re.test(description));
-  return found.length === 1 ? found[0]![0] : null;
 }
 
 /**
@@ -65,6 +45,6 @@ export function investmentActivity(db: Db, since: string): InvestmentActivity[] 
   }
   return [...accounts.values()].map(({ entry, kinds, unclear }) => ({
     ...entry,
-    kinds: unclear ? null : WORDS.filter(([k]) => kinds.has(k)).map(([kind]) => ({ kind, count: kinds.get(kind)! })),
+    kinds: unclear ? null : ACTIVITY_WORDS.filter(([k]) => kinds.has(k)).map(([kind]) => ({ kind, count: kinds.get(kind)! })),
   }));
 }

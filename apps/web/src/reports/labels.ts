@@ -1,0 +1,67 @@
+/** How a report's settings and periods read on screen. The arithmetic behind them is the server's (core's report-dates.ts). */
+import type { Account, ClosedAccount, DatePresetId, DayRange, IntervalId, ReportAccounts } from "../api.ts";
+import { showDate } from "../dates.ts";
+
+export const PRESET_LABELS: Record<DatePresetId, string> = {
+  "this-month": "This month",
+  "last-month": "Last month",
+  "last-3-months": "Last 3 months",
+  "last-6-months": "Last 6 months",
+  "last-12-months": "Last 12 months",
+  "this-year": "This year",
+  "last-year": "Last year",
+  "all-time": "All time",
+};
+
+export const INTERVAL_LABELS: Record<IntervalId, string> = { day: "Day", week: "Week", "2-weeks": "2 weeks", month: "Month", quarter: "Quarter", year: "Year" };
+
+export const rangeText = (r: DayRange) => `${showDate(r.from)} – ${showDate(r.to)}`;
+
+export function accountsText(accounts: ReportAccounts, all: Account[], closed: ClosedAccount[]): string {
+  if (accounts === "on-budget") return "On budget";
+  if (accounts === "all") return "All accounts";
+  if (accounts === "tracking") return "Tracking only";
+  if (accounts.length !== 1) return `${accounts.length} accounts`;
+  return all.find((a) => a.id === accounts[0])?.name ?? closed.find((a) => a.id === accounts[0])?.name ?? "1 account";
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const month = (day: string) => MONTHS[Number(day.slice(5, 7)) - 1]!;
+const year = (day: string) => day.slice(0, 4);
+
+/** A table column: a month (with its year when the columns cross one), or a year. */
+export function columnLabel(c: DayRange, columns: DayRange[], byYear: boolean): string {
+  if (byYear) return year(c.from);
+  return year(columns[0]!.from) === year(columns[columns.length - 1]!.from) ? month(c.from) : `${month(c.from)} ${year(c.from)}`;
+}
+
+/** One interval in words: its month, quarter or year where it is one, else its days. */
+export function periodName(p: DayRange, interval: IntervalId): string {
+  if (interval === "month") return `${month(p.from)} ${year(p.from)}`;
+  if (interval === "quarter") return `Q${Math.floor((Number(p.from.slice(5, 7)) - 1) / 3) + 1} ${year(p.from)}`;
+  if (interval === "year") return year(p.from);
+  return p.from === p.to ? showDate(p.from) : rangeText(p);
+}
+
+/** The most labels under a chart before every few are dropped. */
+const MAX_LABELS = 12;
+
+/** What is written under each interval of a chart; "" for none. */
+export function axisLabels(periods: DayRange[], interval: IntervalId): string[] {
+  let labels: string[];
+  if (interval === "quarter") labels = periods.map((p) => `Q${Math.floor((Number(p.from.slice(5, 7)) - 1) / 3) + 1} ’${p.from.slice(2, 4)}`);
+  else if (interval === "year") labels = periods.map((p) => year(p.from));
+  else if (interval === "month") labels = periods.map((p, i) => (i > 0 && p.from.slice(5, 7) === "01" ? year(p.from) : month(p.from)));
+  else {
+    const days = periods.length ? (Date.parse(periods[periods.length - 1]!.to) - Date.parse(periods[0]!.from)) / 86_400_000 : 0;
+    // Within a month each interval is named by its first day; over longer ranges only the months are marked.
+    labels =
+      days <= 31
+        ? periods.map((p) => `${month(p.from)} ${Number(p.from.slice(8, 10))}`)
+        : periods.map((p, i) => (i === 0 || p.from.slice(0, 7) !== periods[i - 1]!.from.slice(0, 7) ? month(p.from) : ""));
+  }
+  const step = Math.ceil(labels.filter(Boolean).length / MAX_LABELS);
+  if (step <= 1) return labels;
+  let seen = 0;
+  return labels.map((l) => (l && seen++ % step === 0 ? l : ""));
+}

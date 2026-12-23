@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { categoryLabel, parseMoney, type Account, type Category, type FacetOption, type TxList, type TxQuery } from "./api.ts";
 import { BAD_DATE, localToday, parseDay, showDate, presetRange, type DatePreset } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
@@ -12,10 +12,12 @@ export interface ColumnFilters {
   amount: { dir?: "in" | "out"; min?: number; max?: number } | null;
   /** Waiting for the user, or not: the To review rule, on any tab. */
   status: "review" | "approved" | null;
+  /** The rows behind a report's number, set by opening it there; the chip takes it off. */
+  report?: Pick<TxQuery, "counted" | "exactCategory"> | null;
 }
 export const NO_FILTERS: ColumnFilters = { date: null, payees: [], categoryIds: [], accountIds: [], amount: null, status: null };
 
-export const filtersOn = (f: ColumnFilters) => !!f.date || f.payees.length > 0 || f.categoryIds.length > 0 || f.accountIds.length > 0 || !!f.amount || !!f.status;
+export const filtersOn = (f: ColumnFilters) => !!f.date || f.payees.length > 0 || f.categoryIds.length > 0 || f.accountIds.length > 0 || !!f.amount || !!f.status || !!f.report;
 
 /** The date range a filter means today. */
 export function dateRange(d: NonNullable<ColumnFilters["date"]>, today = localToday()): { dateFrom?: string; dateTo?: string } {
@@ -40,6 +42,7 @@ export function filtersToQuery(f: ColumnFilters, today = localToday()): Partial<
   if (f.amount?.min !== undefined) q.amountMin = f.amount.min;
   if (f.amount?.max !== undefined) q.amountMax = f.amount.max;
   if (f.status) q.status = f.status;
+  if (f.report) Object.assign(q, f.report);
   return q;
 }
 
@@ -74,14 +77,21 @@ export function FunnelButton(p: { label: string; on: boolean; open: boolean; dis
 }
 
 /** The popover frame: closes on Escape or a click outside (without applying), applies on Enter. */
-export function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; onApply: () => void; canApply: boolean; onClear: () => void; note?: string; children: ReactNode }) {
+export function Popover(p: { title: string; align?: "left" | "right"; onClose: () => void; /** Left out where a choice takes at once: no Apply. */
+  onApply?: () => void; canApply: boolean;
+  /** What opened it, where the clicks left to it are its own trigger's alone and not any column funnel's. */
+  anchor?: RefObject<HTMLElement | null>;
+  /** Left out where there is nothing to clear. */
+  onClear?: () => void; note?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
+  const anchor = useRef(p.anchor);
+  anchor.current = p.anchor;
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
-      if (!t || ref.current?.contains(t) || t.closest("[data-funnel]")) return;
+      if (!t || ref.current?.contains(t) || (anchor.current ? anchor.current.current?.contains(t) : t.closest("[data-funnel]"))) return;
       close.current();
     };
     document.addEventListener("mousedown", down);
@@ -102,21 +112,25 @@ export function Popover(p: { title: string; align?: "left" | "right"; onClose: (
       p.onClose();
     } else if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) {
       e.preventDefault();
-      if (p.canApply) p.onApply();
+      if (p.canApply) p.onApply?.();
     }
   };
   return (
     <div ref={ref} role="dialog" aria-label={p.title} className={`popover ${p.align === "right" ? "right" : ""}`} onKeyDown={key}>
       {p.children}
-      <div className="pop-actions">
-        <button type="button" className="link" onClick={p.onClear}>
-          Clear
-        </button>
-        <span className="grow" />
-        <button type="button" className="primary" disabled={!p.canApply} onClick={p.onApply}>
-          Apply
-        </button>
-      </div>
+      {p.onApply && (
+        <div className="pop-actions">
+          {p.onClear && (
+            <button type="button" className="link" onClick={p.onClear}>
+              Clear
+            </button>
+          )}
+          <span className="grow" />
+          <button type="button" className="primary" disabled={!p.canApply} onClick={p.onApply}>
+            Apply
+          </button>
+        </div>
+      )}
       {p.note && <span className="pop-note">{p.note}</span>}
     </div>
   );
@@ -381,6 +395,7 @@ export function FilterChips(p: {
   };
   const names = (list: string[]) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} +${list.length - 3} more` : list.join(", "));
   const chips: Chip[] = [];
+  if (f.report) chips.push({ key: "report", label: "In this report", remove: () => p.onChange({ ...f, report: null }) });
   if (f.date) {
     const text = dateText(f.date);
     if (text) chips.push({ key: "date", label: `Date: ${text}`, remove: () => p.onChange({ ...f, date: null }) });

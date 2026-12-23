@@ -1,6 +1,6 @@
 import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { q, type Db } from "./db.ts";
-import { CommandError, type FacetColumn, type TransactionList, type TransactionQuery } from "./types.ts";
+import { CommandError, type CountedPart, type FacetColumn, type TransactionList, type TransactionQuery } from "./types.ts";
 
 /**
  * A row in a tracking-only account (investments, loans, anything left out of the budget). It takes no category, is left
@@ -39,6 +39,52 @@ export const UNCATEGORIZED = `(NOT ${TRACKING} AND t.category_id IS NULL AND t.t
 
 /** Money moving between the user's accounts: linked pairs, and rows that look like one side of a transfer. */
 export const TRANSFERS = `(t.transfer_peer_id IS NOT NULL OR t.transfer_state IN ('awaiting', 'suggested', 'expected', 'before_history'))`;
+
+// The reports' rule for what counts (docs/specs/2026-12-23-reports). report.ts adds up the rows it picks, and the
+// `counted` filter lists them; summary.ts totals by it too.
+
+/** Money changing form in a tracking-only investment account: a purchase or a sale. */
+const TRADE = `(t.account_id IN (SELECT id FROM accounts WHERE on_budget = 0 AND type = 'investment')
+  AND COALESCE(activity_kind(t.bank_description), '') IN ('purchase', 'sale'))`;
+
+/** The person chose the category or split, or approved the row with one. A tracking row's stored category means nothing. */
+const CHOSEN = `(NOT ${TRACKING} AND (EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
+  OR (t.category_id IS NOT NULL AND (t.category_source IS 'user' OR t.approved = 1))))`;
+
+/** A linked transfer, or one side of a transfer older than history: settled, so in no figure of a report. */
+export const SETTLED_TRANSFER = `(t.transfer_peer_id IS NOT NULL OR ${BEFORE_HISTORY})`;
+
+/** Looks like one side of a transfer and nothing says otherwise. */
+export const POSSIBLE_TRANSFER = `(t.transfer_state IN ('awaiting', 'expected', 'before_history', 'suggested') AND NOT ${CHOSEN})`;
+
+/** A row a report can take in at all, settled transfers aside. */
+export const REPORTABLE = `(t.is_starting_balance = 0 AND NOT ${TRADE})`;
+
+const COUNTED = `(${REPORTABLE} AND NOT ${SETTLED_TRANSFER} AND NOT ${POSSIBLE_TRANSFER})`;
+const LEFT_OUT = `(${REPORTABLE} AND NOT ${SETTLED_TRANSFER} AND ${POSSIBLE_TRANSFER})`;
+
+/** The SQL twin of report.ts's `sideOf`: money in is Ready to Assign, and uncategorized money into an account that isn't owed on. */
+const moneyIn = (category: string, amount: string) =>
+  `(COALESCE(${category} IN (SELECT id FROM categories WHERE role = 'ready_to_assign'), 0)
+    OR (${category} IS NULL AND ${amount} > 0 AND t.account_id NOT IN (SELECT id FROM accounts WHERE type IN ('credit', 'loan'))))`;
+
+/**
+ * Whether some part of a row passes `test`. The parts are the ones report.ts adds up: the row itself, or its splits
+ * plus what they don't cover. A tracking row is always whole and has no category.
+ */
+function somePart(test: (category: string, amount: string) => { sql: string; params: unknown[] }): { sql: string; params: unknown[] } {
+  const hasSplits = `EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)`;
+  const rest = `(t.amount - (SELECT COALESCE(SUM(s.amount), 0) FROM splits s WHERE s.transaction_id = t.id))`;
+  const whole = test(`(CASE WHEN ${TRACKING} THEN NULL ELSE t.category_id END)`, `t.amount`);
+  const split = test(`s.category_id`, `s.amount`);
+  const left = test("NULL", rest);
+  return {
+    sql: `(((${TRACKING} OR NOT ${hasSplits}) AND ${whole.sql})
+      OR (NOT ${TRACKING} AND EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND ${split.sql}))
+      OR (NOT ${TRACKING} AND ${hasSplits} AND ${rest} <> 0 AND ${left.sql}))`,
+    params: [...whole.params, ...split.params, ...left.params],
+  };
+}
 
 /**
  * Read search text as money, by the same rule as the web's parseMoney: strip $, commas and spaces, "−" reads as "-",
@@ -102,19 +148,43 @@ export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): {
       else if (id.startsWith("transfer:")) transferAccounts.push(id.slice("transfer:".length));
       else ids.push(id);
     }
-    if (ids.length) {
-      // A picked parent includes everything under it.
-      const sub = `(WITH RECURSIVE sub(id) AS (SELECT id FROM categories WHERE id IN (${marks(ids.length)}) UNION SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id) SELECT id FROM sub)`;
-      // A category stored on a tracking row from before doesn't count.
-      ors.push(`(NOT ${TRACKING} AND (t.category_id IN ${sub} OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND s.category_id IN ${sub})))`);
-      params.push(...ids, ...ids);
+    // A picked parent includes everything under it, unless the query asks for the picked ones alone.
+    const sub = query.exactCategory
+      ? `(${marks(ids.length)})`
+      : `(WITH RECURSIVE sub(id) AS (SELECT id FROM categories WHERE id IN (${marks(ids.length)}) UNION SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id) SELECT id FROM sub)`;
+    if (query.counted) {
+      // A report's number: one part has to be in the picked category and on the asked side, not one part each.
+      if (ids.length || uncategorized) {
+        const side = query.counted === "in" || query.counted === "out" ? query.counted : null;
+        const part = somePart((category, amount) => {
+          const any = [...(ids.length ? [`${category} IN ${sub}`] : []), ...(uncategorized ? [`${category} IS NULL`] : [])].join(" OR ");
+          const sided = side ? ` AND ${side === "in" ? "" : "NOT "}${moneyIn(category, amount)}` : "";
+          return { sql: `((${any})${sided})`, params: ids };
+        });
+        ors.push(`(NOT ${TRACKING} AND ${part.sql})`);
+        params.push(...part.params);
+      }
+    } else {
+      if (ids.length) {
+        // A category stored on a tracking row from before doesn't count.
+        ors.push(`(NOT ${TRACKING} AND (t.category_id IN ${sub} OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND s.category_id IN ${sub})))`);
+        params.push(...ids, ...ids);
+      }
+      if (uncategorized) ors.push(UNCATEGORIZED);
     }
-    if (uncategorized) ors.push(UNCATEGORIZED);
     if (transferAccounts.length) {
       ors.push(`(t.transfer_peer_id IS NOT NULL AND EXISTS (SELECT 1 FROM transactions o WHERE o.id = t.transfer_peer_id AND o.account_id IN (${marks(transferAccounts.length)})))`);
       params.push(...transferAccounts);
     }
     where.push(`(t.is_starting_balance = 0 AND (${ors.join(" OR ")}))`);
+  }
+  if (query.counted === "leftOut") where.push(LEFT_OUT);
+  else if (query.counted) where.push(COUNTED);
+  if (query.counted === "unapproved") where.push(`t.approved = 0 AND NOT ${TRACKING}`);
+  // With a category picked, the side is tested on the same part, above.
+  if ((query.counted === "in" || query.counted === "out") && (omit === "category" || !query.categoryIds?.length)) {
+    const part = somePart((category, amount) => ({ sql: `${query.counted === "in" ? "" : "NOT "}${moneyIn(category, amount)}`, params: [] }));
+    where.push(part.sql);
   }
   if (query.amountDirection || query.amountMin !== undefined || query.amountMax !== undefined) {
     const lo = query.amountMin ?? 0;
@@ -187,6 +257,7 @@ export function decodeCursor(cursor: string): Cursor {
 
 const SHOWS: TransactionList[] = ["all", "review", "uncategorized", "transfers"];
 const MAX_IDS = 500;
+const COUNTED_PARTS: CountedPart[] = ["all", "in", "out", "leftOut", "unapproved"];
 
 const bad = (message: string) => new CommandError(message, "bad_query");
 
@@ -265,5 +336,13 @@ export function normalizeTransactionQuery(raw: Record<string, unknown>): Transac
     if (status !== "review" && status !== "approved") throw bad("status must be review or approved");
     out.status = status;
   }
+  const counted = text(raw, "counted");
+  if (counted !== undefined) {
+    if (!COUNTED_PARTS.includes(counted as CountedPart)) throw bad(`counted must be ${COUNTED_PARTS.join(", ")}`);
+    out.counted = counted as CountedPart;
+  }
+  const exact = raw.exactCategory;
+  if (exact === true || exact === "1" || exact === "true") out.exactCategory = true;
+  else if (exact !== undefined && exact !== null && exact !== "" && exact !== false && exact !== "0" && exact !== "false") throw bad("exactCategory must be true or false");
   return out;
 }
