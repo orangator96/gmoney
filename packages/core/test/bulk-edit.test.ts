@@ -28,10 +28,19 @@ describe("applyChanges", () => {
     expect(q.all(L.db, "SELECT * FROM payee_aliases WHERE key = 'CHECK'")).toHaveLength(0);
   });
 
-  it("one name for every row still learns it", () => {
+  const learnedName = () => q.get(L.db, "SELECT p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = 'CHECK'")?.name;
+
+  it("one name for every row with a description still learns it", () => {
+    apply(["Check # 23997", "Check # 23998", "Check # 23999"].map(byDesc).map((t) => ({ id: t.id, payee: { from: t.payee, to: "Paper checks" } })));
+    expect(learnedName()).toBe("Paper checks");
+  });
+
+  it("renames no row outside its list, and learns nothing when one has another name", () => {
     const [a, b] = ["Check # 23997", "Check # 23998"].map(byDesc);
+    const other = byDesc("Check # 23999").payee;
     apply([a, b].map((t) => ({ id: t.id, payee: { from: t.payee, to: "Paper checks" } })));
-    expect(q.get(L.db, "SELECT p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = 'CHECK'")?.name).toBe("Paper checks");
+    expect(byDesc("Check # 23999").payee).toBe(other);
+    expect(learnedName()).toBeUndefined();
   });
 
   it("is one action: one undo puts every row back", () => {
@@ -89,12 +98,11 @@ describe("applyChanges", () => {
     ]);
   });
 
-  it("undo also puts back what a learned payee renamed on rows waiting for review", () => {
+  it("undo puts back every row and forgets the learned name", () => {
     const before = rows().map((t) => [t.id, t.payee]);
-    const a = byDesc("Check # 23997");
-    const res = apply([{ id: a.id, payee: { from: a.payee, to: "Paper checks" } }]);
-    expect(rows().filter((t) => t.payee === "Paper checks").length).toBeGreaterThan(1);
+    const res = apply(["Check # 23997", "Check # 23998", "Check # 23999"].map(byDesc).map((t) => ({ id: t.id, payee: { from: t.payee, to: "Paper checks" } })));
     L.execute({ type: "undoAction", actionId: res.actionId } as Command);
+    expect(learnedName()).toBeUndefined();
     expect(rows().map((t) => [t.id, t.payee])).toEqual(before);
   });
 });

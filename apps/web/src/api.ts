@@ -1,5 +1,5 @@
 // A small client for the ledger API. Everything that changes data goes through `command`.
-import { notifySignedOut } from "./auth.ts";
+import { continuedWithoutHttps, notifySignedOut } from "./auth.ts";
 
 export interface Account {
   id: string;
@@ -209,7 +209,7 @@ export type HistoryBody =
   | { kind: "transfer_side_added"; otherAccount: string | null }
   | { kind: "starting_balance"; amount: number }
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
-  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name"; rulePattern?: string }
+  | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string } }
   | { kind: "proposed"; proposal: string; origin: { name: string; model?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
@@ -226,6 +226,7 @@ export type HistoryBody =
   | { kind: "removed" }
   | { kind: "restored" }
   | { kind: "payee_set"; payee: string }
+  | { kind: "payee_restored"; payee: string }
   | { kind: "categorized"; category: string | null }
   | { kind: "category_moved"; from: string | null; to: string | null }
   | { kind: "split"; parts?: number }
@@ -786,7 +787,46 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export interface Backup {
+  id: string;
+  at: string;
+  kind: "daily" | "manual" | "restore";
+  /** The open household is in it and you own that household */
+  canRestore: boolean;
+  downloadedAt: string | null;
+  deleted: boolean;
+  bytes?: number;
+}
+export interface BackupServer {
+  every: "day" | "week" | "off";
+  keep: number;
+  sameDisk: boolean;
+  keyFile: boolean;
+  running: boolean;
+  lastError: { at: string; message: string } | null;
+}
+export interface Backups {
+  backups: Backup[];
+  /** Only for whoever runs the server */
+  server?: BackupServer;
+}
+
+/** A whole backup, fetched rather than linked so that a refusal can be read and "Continue without HTTPS" counts. */
+export async function fetchBackup(id: string): Promise<{ blob: Blob; name: string }> {
+  const res = await fetch(`/api/backups/${encodeURIComponent(id)}/download`, { headers: continuedWithoutHttps() ? { "x-gmoney-allow-http": "1" } : {} });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+  }
+  return { blob: await res.blob(), name: `gmoney-backup-${id}.tar.gz` };
+}
+
 export const api = {
+  backups: () => call<Backups>("/backups"),
+  backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
+  setBackupSettings: (patch: { every?: string; keep?: number }) => call<unknown>("/backups/settings", { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteBackup: (id: string) => call<unknown>(`/backups/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  restoreBackup: (id: string, household: string) => call<unknown>(`/backups/${encodeURIComponent(id)}/restore`, { method: "POST", body: JSON.stringify({ household }) }),
   ai: () => call<AiState>("/ai"),
   setAiProviderShared: (id: string, shared: boolean) => call<AiState>(`/ai/providers/${id}/share`, { method: "PATCH", body: JSON.stringify({ shared }) }),
   aiProviderUsage: (id: string) => call<AiProviderUsage>(`/ai/providers/${id}/usage`),
@@ -907,12 +947,24 @@ export const api = {
 };
 
 /** Live updates: the server streams the latest sequence number after every commit. */
-export function subscribe(onSeq: (seq: number) => void) {
+/**
+ * `seen` is the highest sequence number this tab has drawn. A connection that starts below it means the household was put
+ * back to an earlier state while the tab wasn't listening, which the server says outright to a tab that was.
+ */
+export function subscribe(onSeq: (seq: number) => void, restored?: { seen: () => number; then: () => void }) {
   let es: EventSource | null = null;
   let closed = false;
   const open = () => {
+    const floor = restored?.seen() ?? 0;
+    let first = true;
     es = new EventSource("/api/stream");
-    es.addEventListener("seq", (e) => onSeq(Number((e as MessageEvent).data)));
+    es.addEventListener("seq", (e) => {
+      const seq = Number((e as MessageEvent).data);
+      if (first && seq < floor) return restored!.then();
+      first = false;
+      onSeq(seq);
+    });
+    if (restored) es.addEventListener("restored", () => restored.then());
     es.onerror = () => {
       es?.close();
       if (!closed) setTimeout(open, 3000);

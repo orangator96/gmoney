@@ -14,7 +14,7 @@ process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
 }) as typeof process.emitWarning;
 
 const require = createRequire(import.meta.url);
-const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+const { DatabaseSync, backup } = require("node:sqlite") as typeof import("node:sqlite");
 
 export type Db = InstanceType<typeof DatabaseSync>;
 export type Row = Record<string, any>;
@@ -39,6 +39,22 @@ export function openDb(path: string, opts: Omit<MigrationOptions, "path"> = {}):
     throw e;
   }
   return db;
+}
+
+/**
+ * Copies a database that may be in use to a new file, without blocking. The copy is the database at one moment: its own
+ * connection holds a read snapshot, so writes made meanwhile don't restart the copy and aren't in it.
+ */
+export async function copyDatabase(from: string, to: string): Promise<void> {
+  const src = openDbRaw(from);
+  try {
+    src.exec("BEGIN");
+    src.prepare("SELECT 1 FROM sqlite_master").get(); // the read that pins the snapshot
+    await backup(src, to);
+    src.exec("COMMIT");
+  } finally {
+    src.close();
+  }
 }
 
 type Statement = ReturnType<Db["prepare"]>;

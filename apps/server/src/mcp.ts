@@ -119,6 +119,8 @@ export function mcpRoute(households: Households, users: Users | undefined, limit
         opened = households.open(id);
       } catch (e) {
         if (e instanceof MigrationGuardError) return json(c, 503, { error: e.message, code: "migration_blocked" });
+        // Being restored, or its file is gone.
+        if (e instanceof HouseholdError) return json(c, e.code === "restoring" ? 503 : 500, { error: e.message, code: e.code });
         throw e;
       }
       if ("issues" in opened) return json(c, 503, { error: "This household needs a decision in the app before it can be read.", code: "migration_blocked" });

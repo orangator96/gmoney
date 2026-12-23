@@ -134,6 +134,18 @@ interface change.
 - An order import releases undecided matches of orders it changes, outside its batch; undoing it is refused once a match
   from it was accepted.
 
+**Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
+- `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the
+  usual one and the chooser names each row. Look a description up only through `PayeeLookup`, one per batch or re-guess run.
+- The chooser learns only from names a person set or approved (and older rows that still have the usual payee), never from its own.
+  A row a person named, here or in imported history, keeps its payee, and on a split description only that one payee's
+  category history is used.
+- A description splits when a person changes back a row that a rename moved, or one that arrived under the learned name. It is
+  part of that `setPayee`, so one Undo takes it back. A bulk change never splits.
+- Every write to an alias records `split_at`, even when null: that is how undo refuses to reverse a rename made before a split.
+  `reguessPayees` (the refresh after a category pick) never renames on a split description.
+- The test's histories are the spec's table. Change the chooser's arithmetic only with that table in hand.
+
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
@@ -147,6 +159,22 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   Approving the row accepts what's proposed (`approve` applies an open split first); choosing otherwise supersedes it. A rule idea has
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
+
+**Backups** (`backups.ts`, `docs/specs/2026-12-22-backups-and-downloads`)
+- Each database is copied by `copyDatabase` on its own connection holding a read snapshot, so writes made meanwhile don't
+  restart it. Don't copy through a household's live connection, which may be closed under it.
+- Restore takes the household offline with `Households.hold` before it first waits: its ledger is closed and opening it
+  throws `restoring`. Anything cached around that ledger must be dropped afterwards.
+- The restored copy is sanitized before the swap (`sanitize`). A new table or column that holds a credential, a link or a
+  permission to share needs its rule there.
+- The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
+  file must never meet the new one.
+- A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
+  makes the household.
+- Unpacking reads the archive to its end: gzip's checksum is what catches a flipped bit, which `quick_check` doesn't.
+- Known limit: the backup made before a restore covers every household, so one damaged or missing household file blocks all
+  restores (and scheduled backups). The README has the by-hand way for one household.
+- Errors stored for the screen (`lastError`) never name a household or a path.
 
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a

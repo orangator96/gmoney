@@ -88,8 +88,8 @@ const HIDDEN_EVENTS = [...NOT_ABOUT_A_TRANSACTION, ...Object.keys(LEFT_OUT)];
 
 /** Text shaped like an event type that isn't one: property paths and file names. */
 const NOT_EVENTS = [
-  "bundle.db", "ctx.scope", "data_sources.credentials", "events.action_id", "households.json", "index.html", "index.json",
-  "ledger.db", "northwind.example", "o.id", "opts.eval", "riverstone.example", "secret.key", "similar.ts",
+  "backups.json", "bundle.db", "ctx.scope", "data_sources.credentials", "events.action_id", "households.json", "index.html", "index.json",
+  "ledger.db", "manifest.json", "northwind.example", "o.id", "opts.eval", "riverstone.example", "secret.key", "similar.ts",
   "summitcard.example", "undo.before", "users.db",
 ];
 

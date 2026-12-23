@@ -42,7 +42,7 @@ const RULES: Record<string, Record<string, Rule>> = {
     created_at: "stamp", updated_at: "stamp", version: "keep",
   },
   payees: { id: "keep", name: "unique-text", created_at: "stamp", version: "keep", updated_at: "stamp" },
-  payee_aliases: { key: "text", payee_id: "keep" },
+  payee_aliases: { key: "text", payee_id: "keep", split_at: "stamp" },
   import_batches: { id: "keep", source: "keep", started_at: "stamp", finished_at: "stamp", summary: "json", undone: "keep" },
   transactions: {
     id: "keep", account_id: "keep", date: "date", amount: "amount", bank_description: "text", pending: "keep",

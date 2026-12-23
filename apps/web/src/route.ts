@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import type { TxList } from "./api.ts";
 
-export const SETTINGS_SECTION_IDS = ["banks", "categories", "ai", "access", "households", "people", "help"] as const;
+export const SETTINGS_SECTION_IDS = ["banks", "categories", "ai", "access", "households", "people", "backups", "help"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTION_IDS)[number];
 const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 

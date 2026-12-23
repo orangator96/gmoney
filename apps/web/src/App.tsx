@@ -31,7 +31,8 @@ import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { Today } from "./Today.tsx";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
-import { labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
+import { BackupsSettings } from "./Backups.tsx";
+import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
@@ -46,6 +47,8 @@ const SETTINGS_SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "households", label: "Households" },
   // Only for whoever runs the server.
   { id: "people", label: "People" },
+  // For whoever runs the server, and a household's owner.
+  { id: "backups", label: "Backups and data" },
   { id: "help", label: "Troubleshooting" },
 ];
 
@@ -257,12 +260,22 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // Live updates: refetch when the server reports a newer sequence number.
   useEffect(() => {
     let timer: number | undefined;
-    const off = subscribe((seq) => {
-      setLive(true);
-      if (seq <= seqRef.current) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => reload().catch(() => {}), 250);
-    });
+    const off = subscribe(
+      (seq) => {
+        setLive(true);
+        if (seq <= seqRef.current) return;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => reload().catch(() => {}), 250);
+      },
+      // The household was restored from a backup: sequence numbers started over, and undo would reverse what's gone.
+      {
+        seen: () => seqRef.current,
+        then: () => {
+          clearStacks();
+          location.reload();
+        },
+      },
+    );
     return () => {
       off();
       window.clearTimeout(timer);
@@ -734,6 +747,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         )}
         {view.kind === "today" && state.accounts.length > 0 && (
           <Today
+            openBackups={() => navigate({ kind: "settings", section: "backups" })}
             state={state}
             news={news}
             review={() => navigate({ kind: "transactions", tab: "review" })}
@@ -844,10 +858,11 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
   const serverOwner = !!useContext(UserContext)?.serverOwner;
   const canEdit = useCanEdit();
   const owner = useIsOwner();
-  // People is only for whoever runs the server; anyone else at its address goes to Settings.
+  // Some sections aren't for everyone; anyone else at such an address goes to Settings.
+  const allowed = (id: SettingsSection) => (id === "people" ? serverOwner : id === "backups" ? serverOwner || owner : true);
   useEffect(() => {
-    if (section === "people" && !serverOwner) setSection("banks", true);
-  }, [section, serverOwner]);
+    if (!allowed(section)) setSection("banks", true);
+  }, [section, serverOwner, owner]);
   useEffect(() => {
     api.batches().then(setBatches).catch(() => {});
   }, [state.seq]);
@@ -861,7 +876,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
         <h1>Settings</h1>
       </header>
       <nav className="tabs settings-tabs" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.filter((t) => t.id !== "people" || serverOwner).map((t) => (
+        {SETTINGS_SECTIONS.filter((t) => allowed(t.id)).map((t) => (
           <a key={t.id} aria-current={section === t.id ? "page" : undefined} {...linkProps({ kind: "settings", section: t.id }, () => setSection(t.id))}>
             {t.label}
           </a>
@@ -1007,6 +1022,7 @@ function Connections({ state, notify, reload, pickFile, section, setSection, onA
 
       {section === "households" && <HouseholdsCard notify={notify} />}
       {section === "people" && serverOwner && <PeopleSettings notify={notify} />}
+      {section === "backups" && allowed("backups") && <BackupsSettings notify={notify} />}
       {section === "help" && (owner ? <DebugBundleCard notify={notify} /> : <p className="sub">Only an owner of this household can make a debug bundle.</p>)}
 
       {section === "banks" && batches.length > 0 && (

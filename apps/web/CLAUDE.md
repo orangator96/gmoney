@@ -84,4 +84,6 @@ Transactions add row, add form, filter popovers and picker still take their look
   `GET /households`, and again after a 403 `view_only`/`owner_only` and on window focus. A new way to change the household
   from a main screen checks `useCanEdit`, including its keyboard shortcut. Only the main entry points are hidden; the
   server refuses the rest.
+- A restored household's sequence numbers start over, so `subscribe` reloads on a `restored` event, or when a new
+  connection starts below what the tab has drawn. Don't go back to ignoring every lower number.
 - Ask Glen's conversation is kept per tab in `sessionStorage` (`askConversation.ts`).

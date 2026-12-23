@@ -80,6 +80,7 @@ function answer(path: string): unknown {
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
+  if (path === "/backups") return { backups: [], server: { every: "day", keep: 7, sameDisk: false, keyFile: true, running: false, lastError: null } };
   if (path === "/import/profiles") return [];
   if (path === "/import/categories") return [];
   if (path === "/ai") return ai;
