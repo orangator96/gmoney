@@ -16,7 +16,7 @@ canvas without changing the files here.
 | `TransactionsNewPhone.dc.html` | The list, details and adding on a phone, light and dark |
 | `GuessCompare.dc.html` | **Built** (`docs/specs/2026-12-22-compare-guessers/`). "Compare guesses" in the details panel: what each way of guessing picks for this row and which one was used, closed and open. Ask on Glen's line came with category guesses from a model (`GuessModel`) |
 | `GuessModel.dc.html` | **Built** (`docs/specs/2026-12-23-model-category-guesses/`). Settings, AI: category guesses from a model, following Ask Glen's model or its own; testing and comparing models; Ask in Compare guesses; the phone. The scores are made up |
-| `ConnectAssistant.dc.html` | (`docs/specs/2026-12-23-connect-assistant/`). Settings, AI: the switch that lets outside assistants connect, making a token and what to copy, what other people on the server see, the link from Sign-in and tokens, and the phone |
+| `ConnectAssistant.dc.html` | **Built** (`docs/specs/2026-12-23-connect-assistant/`). Settings, AI: the switch that lets outside assistants connect, making a token and what to copy, what other people on the server see, the link from Sign-in and tokens, and the phone |
 | `PayeeQuestion.dc.html` | **Built** (`docs/specs/2026-12-22-payee-learning/`). Renaming one of several rows that share a bank description: the toast's words, on a phone too, what changing one back does, and how later rows arrive |
 | `TransactionsRail.dc.html` | *Replaced by `TransactionsNew`.* The same with the sidebar collapsed to icons |
 | `TransactionsAdd.dc.html` | *Replaced by `TransactionsNew`.* Adding a transaction as a row in the table, editing a hand-entered row, and the cleared column |
