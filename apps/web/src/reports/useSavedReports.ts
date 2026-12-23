@@ -1,6 +1,6 @@
 /** The report settings and pinned tiles a person keeps, which every device shows. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ReportSettings, type ReportTile, type SavedReports } from "../api.ts";
+import { api, type ReportSettings, type ReportTile, type SavedReports, type TileVisual } from "../api.ts";
 import { newActionId } from "../undo.ts";
 import { DEFAULT_TILES, REPORTS } from "./registry.ts";
 
@@ -79,9 +79,10 @@ export function useSavedReports(look: boolean, notify: Notify) {
     last: saved?.last ?? undefined,
     tiles: saved ? (saved.tiles ?? DEFAULT_TILES) : undefined,
     rememberLast,
-    pin(report: ReportTile["report"], settings: ReportSettings) {
+    pin(report: ReportTile["report"], settings: ReportSettings, visual?: TileVisual) {
       if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
-      const tile: ReportTile = { ...REPORTS[report].pinned, id: newActionId(), report, settings };
+      const pinned = REPORTS[report].pinned;
+      const tile: ReportTile = { ...pinned, visual: visual ?? pinned.visual, id: newActionId(), report, settings };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
     },

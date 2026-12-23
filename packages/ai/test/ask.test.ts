@@ -75,6 +75,24 @@ describe("Ask Glen", () => {
     expect(calls.find((c) => c.data_classes.length)?.data_classes).toEqual(expect.arrayContaining(["amounts"]));
   });
 
+  it("keeps the last two reports for the app's tiles, and never shows the model the tile", async () => {
+    script = [
+      reply("", [toolCall("in_and_out", { dates: "last-year" }, "a"), toolCall("in_and_out", { dates: "last-month" }, "b"), toolCall("in_and_out", { dates: "this-month", by: "week" }, "c")]),
+      reply("Here you go."),
+    ];
+    const r = await go("How are we doing?");
+    expect(r.reports).toEqual([
+      { report: "in-and-out", settings: { dates: "last-month" }, days: { from: "2026-11-01", to: "2026-11-30" }, visual: "bars" },
+      { report: "in-and-out", settings: { dates: "this-month", by: "week" }, days: { from: "2026-12-01", to: "2026-12-31" }, visual: "over-time" },
+    ]);
+    const seen = bodies[1].messages.filter((m: any) => m.role === "tool").map((m: any) => m.content);
+    expect(seen).toHaveLength(3);
+    for (const content of seen) expect(content).not.toContain("forUser");
+    // The November coffee, as the tool's text: the numbers the tile will draw.
+    expect(seen[1]).toContain("$1,234,567.89");
+    expect(r.changes).toBeUndefined();
+  });
+
   it("never offers list_households and refuses it if asked for", async () => {
     script = [reply("", [toolCall("list_households", {}, "x")]), reply("I can't see that.")];
     const r = await go("Which households are there?");

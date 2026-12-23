@@ -320,6 +320,8 @@ export interface ReportSettings {
   dates?: DatePresetId | DayRange;
   accounts?: ReportAccounts;
   by?: ReportBy;
+  /** The report for this category and those under it. */
+  categoryId?: string;
 }
 export type TileVisual = "bars" | "over-time" | "running-total";
 export type TileWidth = "quarter" | "half" | "full";
@@ -361,6 +363,7 @@ export interface ReportPeriod extends DayRange {
 export interface MoneyReport extends DayRange {
   accounts: ReportAccounts;
   accountIds: string[];
+  categoryId: string | null;
   by: ReportBy;
   interval: IntervalId;
   intervals: { id: IntervalId; allowed: boolean; reason?: string }[];
@@ -858,11 +861,20 @@ export interface BulkResult {
   unchanged: number;
   skipped: { id: string; reason: string }[];
 }
+/** A report behind Glen's answer. `days` are what its dates meant when it was asked. */
+export interface AnswerReport {
+  report: "in-and-out";
+  settings: ReportSettings;
+  days: DayRange;
+  visual: "bars" | "over-time";
+}
 export interface AskAnswer {
   text: string;
   /** Changes Glen proposed; nothing has changed until the user applies them. */
   changes?: { summary: string; rows: PreviewRow[] };
   citations: string[];
+  /** Reports Glen looked up, drawn as tiles under the answer: at most the last two. */
+  reports?: AnswerReport[];
   tools: { name: string; dataClasses: string[] }[];
   model: string;
   location: "network" | "cloud";

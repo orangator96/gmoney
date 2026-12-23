@@ -1,10 +1,10 @@
-import { useRef, useState, type RefObject } from "react";
-import { dollars, money, type Account, type ClosedAccount, type MoneyReport, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { dollars, money, type Account, type AnswerReport, type Category, type ClosedAccount, type MoneyReport, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
 import { Popover } from "../Filters.tsx";
 import { localToday } from "../dates.ts";
 import { Icon, type IconName } from "../Icons.tsx";
 import { PHONE, useMedia } from "../layout.ts";
-import { linkProps, type Navigate } from "../route.ts";
+import { linkProps, type Navigate, type Route } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
@@ -16,11 +16,16 @@ import { REPORTS } from "./registry.ts";
 import { RunningChart } from "./RunningChart.tsx";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
-interface Shared {
+/** What any tile needs, on Today or under Glen's answer. */
+interface Look {
   seq: number;
   accounts: Account[];
   closedAccounts: ClosedAccount[];
+  categories: Category[];
   navigate: Navigate;
+}
+
+interface Shared extends Look {
   onChange: (tile: ReportTile) => void;
   onRemove: (id: string) => void;
 }
@@ -42,7 +47,7 @@ export function Tiles({ tiles, ...p }: Shared & { tiles: ReportTile[] }) {
     <div className="tw:@container">
       <div className="tw:grid tw:grid-cols-4 tw:gap-4">
         {tiles.map((t) => (
-          <Tile key={t.id} tile={t} {...p} />
+          <PinnedTile key={t.id} tile={t} {...p} />
         ))}
       </div>
     </div>
@@ -52,7 +57,7 @@ export function Tiles({ tiles, ...p }: Shared & { tiles: ReportTile[] }) {
 const datesText = (dates: ReportSettings["dates"] = "this-month") => (typeof dates === "string" ? PRESET_LABELS[dates] : rangeText(dates));
 
 /** Money in and out on one scale. No bar for nothing, or for money out below zero. */
-function Bars({ totals }: { totals: { in: number; out: number } }) {
+function Bars({ totals, outOnly }: { totals: { in: number; out: number }; outOnly?: boolean }) {
   const top = Math.max(1, totals.in, totals.out);
   const row = (label: string, cents: number, color: string) => (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-1 tw:text-sm">
@@ -68,7 +73,7 @@ function Bars({ totals }: { totals: { in: number; out: number } }) {
   );
   return (
     <div className="tw:flex tw:flex-col tw:gap-2">
-      {row("In", totals.in, "tw:bg-success")}
+      {!outOnly && row("In", totals.in, "tw:bg-success")}
       {row("Out", totals.out, "tw:bg-spend")}
     </div>
   );
@@ -99,14 +104,16 @@ function Legend({ totals }: { totals: { in: number; out: number } }) {
 const CHART_HEIGHT = 64;
 
 function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
-  if (tile.visual === "bars") return <Bars totals={report.totals} />;
+  // One category's tile is about its spending: money out alone, its total in the corner.
+  const outOnly = !!tile.settings.categoryId;
+  if (tile.visual === "bars") return <Bars totals={report.totals} outOnly={outOnly} />;
   return (
     <>
-      <Legend totals={report.totals} />
+      {!outOnly && <Legend totals={report.totals} />}
       {!report.counted ? (
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>
       ) : tile.visual === "over-time" ? (
-        <InOutChart periods={report.periods} interval={report.interval} height={CHART_HEIGHT} still />
+        <InOutChart periods={report.periods} interval={report.interval} height={CHART_HEIGHT} still outOnly={outOnly} />
       ) : (
         <RunningChart periods={report.periods} interval={report.interval} before={report.before?.periods ?? null} range={report} today={localToday()} height={CHART_HEIGHT} />
       )}
@@ -114,15 +121,62 @@ function Drawn({ tile, report }: { tile: ReportTile; report: MoneyReport }) {
   );
 }
 
-function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
+function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportTile }) {
+  const [settings, setSettings] = useState(false);
+  const corner = useRef<HTMLDivElement>(null);
+  return (
+    <Tile tile={tile} {...p} raised={settings} onOpen={(route) => p.navigate(route)}>
+      <div ref={corner} className="tw:relative tw:z-10">
+        <Button variant="icon" size="icon" className="tw:-my-1 tw:-mr-2" aria-label="Tile settings" title="Tile settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+          <Icon name="more" size={18} />
+        </Button>
+        {settings && <TileSettings tile={tile} anchor={corner} close={() => setSettings(false)} onChange={onChange} onRemove={onRemove} {...p} />}
+      </div>
+    </Tile>
+  );
+}
+
+/**
+ * The tile under one of Glen's answers. It draws the days the question meant, so an old answer keeps its meaning: it
+ * names the preset ("This month") while that still means them, and the dates after. Pinning keeps the preset, so the
+ * pinned tile moves on.
+ */
+export function AnswerTile({ answer, onPin, onOpen, ...p }: Look & { answer: AnswerReport; onPin?: (settings: ReportSettings, visual: TileVisual) => void; onOpen: () => void }) {
+  const preset = typeof answer.settings.dates !== "object";
+  // What the preset means today, which only the server can say.
+  const now = useReport(preset ? answer.settings : null, p.seq);
+  if (preset && !now.report && !now.failed) return <Card className="tw:p-4 tw:text-sm tw:text-muted-foreground">Loading…</Card>;
+  const moved = !!now.report && (now.report.from !== answer.days.from || now.report.to !== answer.days.to);
+  const settings = moved ? { ...answer.settings, dates: answer.days } : answer.settings;
+  const tile: ReportTile = { id: "answer", report: answer.report, settings, visual: answer.visual, width: "half" };
+  return (
+    <Tile
+      tile={tile}
+      {...p}
+      onOpen={(route) => {
+        p.navigate(route);
+        onOpen();
+      }}
+    >
+      {onPin && (
+        <Button variant="icon" size="icon" className="tw:relative tw:z-10 tw:-my-1 tw:-mr-2" aria-label="Pin to Today" title="Pin to Today" onClick={() => onPin(answer.settings, answer.visual)}>
+          <Icon name="pin" size={16} />
+        </Button>
+      )}
+    </Tile>
+  );
+}
+
+/** One report drawn small. `children` is the button in its corner. */
+function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTile; raised?: boolean; onOpen: (route: Route) => void; children?: ReactNode }) {
   const kind = REPORTS[tile.report];
   // Only bars over time need the chart's room measured: too narrow for them, a longer interval is drawn.
   const [measure, room] = useRoom(0);
   const { report, failed } = useFittingReport(tile.settings, p.seq, tile.visual === "over-time" ? room : null, tile.visual === "running-total");
   const width = widthOf(tile);
-  const [settings, setSettings] = useState(false);
-  const corner = useRef<HTMLDivElement>(null);
   const accounts = tile.settings.accounts ?? "on-budget";
+  const category = tile.settings.categoryId;
+  const name = category ? (p.categories.find((c) => c.id === category)?.name ?? "Unknown category") : kind.name;
   // A quarter has no room to say what is usual.
   const about = [
     datesText(tile.settings.dates),
@@ -130,32 +184,28 @@ function Tile({ tile, ...p }: Shared & { tile: ReportTile }) {
     ...(tile.visual !== "bars" && report ? [`by ${INTERVAL_LABELS[report.interval].toLowerCase()}`] : []),
   ].join(" · ");
   const route = kind.route(tile.settings);
-  const net = report?.totals.net;
+  // In the corner: the difference, or what one category came to.
+  const net = category ? report?.totals.out : report?.totals.net;
   const difference = (className: string) =>
     net !== undefined && (
-      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive", className)} title={money(net)}>
-        {(net > 0 ? "+" : "") + dollars(net)}
+      <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !category && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>
+        {(!category && net > 0 ? "+" : "") + dollars(net)}
       </span>
     );
   return (
-    <Card role="group" aria-label={`${kind.name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[width], settings && "tw:z-20")}>
+    <Card role="group" aria-label={`${name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[width], raised && "tw:z-20")}>
       <div className="tw:flex tw:items-start tw:gap-2">
         <div className="tw:min-w-0 tw:flex-1">
           <h2 className="tw:m-0 tw:text-[16px] tw:font-semibold">
             {/* The link covers the tile, so a click anywhere on it opens the report. */}
-            <a {...linkProps(route, () => p.navigate(route))} className="tw:text-foreground tw:no-underline tw:after:absolute tw:after:inset-0 tw:after:rounded-2xl">
-              {kind.name}
+            <a {...linkProps(route, () => onOpen(route))} className="tw:text-foreground tw:no-underline tw:after:absolute tw:after:inset-0 tw:after:rounded-2xl">
+              {name}
             </a>
           </h2>
           <div className="tw:text-xs tw:text-muted-foreground">{about}</div>
         </div>
         {difference("tw:@max-[220px]:hidden")}
-        <div ref={corner} className="tw:relative tw:z-10">
-          <Button variant="icon" size="icon" className="tw:-my-1 tw:-mr-2" aria-label="Tile settings" title="Tile settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-            <Icon name="more" size={18} />
-          </Button>
-          {settings && <TileSettings tile={tile} anchor={corner} close={() => setSettings(false)} {...p} />}
-        </div>
+        {children}
       </div>
       {failed ? (
         <p role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{failed}</p>

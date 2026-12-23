@@ -199,15 +199,17 @@ describe("AI routes", () => {
     chat = (b) =>
       b.messages.some((m: any) => m.role === "tool")
         ? { choices: [{ message: { content: "Nothing yet. [tx:not-real]" } }], usage: { prompt_tokens: 5, completion_tokens: 5 } }
-        : { choices: [{ message: { content: "", tool_calls: [{ id: "1", type: "function", function: { name: "net_change", arguments: "{}" } }] } }], usage: { prompt_tokens: 5, completion_tokens: 5 } };
-    const r = await send("POST", "/ai/ask", { question: "How are we doing?" });
+        : { choices: [{ message: { content: "", tool_calls: [{ id: "1", type: "function", function: { name: "in_and_out", arguments: "{}" } }] } }], usage: { prompt_tokens: 5, completion_tokens: 5 } };
+    const r = await send("POST", "/ai/ask", { question: "How are we doing?", today: "2026-03-10" });
     expect(r.headers.get("content-type")).toContain("text/event-stream");
     const text = await r.text();
     expect(text).toContain("event: step");
-    expect(text).toContain('"name":"net_change"');
+    expect(text).toContain('"name":"in_and_out"');
     const answer = JSON.parse(/event: answer\ndata: (.*)/.exec(text)![1]);
     expect(answer).toMatchObject({ text: "Nothing yet.", citations: [], model: "tiny", location: "network" });
-    expect(answer.tools[0]).toMatchObject({ name: "net_change", dataClasses: ["amounts", "dates"] });
+    // The tile reaches the app beside the answer.
+    expect(answer.reports).toMatchObject([{ report: "in-and-out", settings: {}, days: { from: "2026-03-01", to: "2026-03-31" }, visual: "bars" }]);
+    expect(answer.tools[0]).toMatchObject({ name: "in_and_out", dataClasses: ["amounts", "dates", "categories", "accounts"] });
     const calls = (await json(await send("GET", "/ai/calls"))).filter((c: any) => c.feature === "ask");
     expect(calls).toHaveLength(2);
     expect((await send("POST", "/ai/ask", { question: "  " })).status).toBe(400);

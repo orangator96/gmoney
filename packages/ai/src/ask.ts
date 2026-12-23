@@ -1,4 +1,4 @@
-import { callTool, toolSpecs, PREVIEW_MAX, type Caller, type ChangePreview, type ToolContext } from "@gmoney/mcp";
+import { callTool, toolSpecs, PREVIEW_MAX, type Caller, type ChangePreview, type ReportTileRef, type ToolContext } from "@gmoney/mcp";
 import type { Ledger } from "@gmoney/core";
 import type { ChatMessage, ToolCall } from "./adapters/index.ts";
 import type { DataClassId } from "./data-classes.ts";
@@ -26,6 +26,8 @@ export interface AskResult {
   location: Location;
   /** Changes Glen proposed, for the user to apply all, some or none of. Nothing has changed yet. */
   changes?: ChangePreview;
+  /** The reports Glen looked up, at most the last two, which the app draws as tiles under the answer. */
+  reports?: ReportTileRef[];
   /** Model round trips and tokens this answer took (for evals and cost). */
   usage: { calls: number; tokensIn: number; tokensOut: number };
 }
@@ -50,7 +52,8 @@ export function systemPrompt(today: string): string {
   return [
     "You are Glen, a friendly bookkeeper gator helping one person understand their own money. Be brief, warm and plain.",
     `Today is ${today}.`,
-    "Answer only from what your tools return. Use spending_summary or net_change for any total or count, never your own arithmetic; list_transactions is for showing or finding transactions.",
+    "Answer only from what your tools return. Use in_and_out or spending_summary for any total or count, never your own arithmetic; list_transactions is for showing or finding transactions.",
+    "For money in, money out, one category's spending, or amounts by week, month or year, call in_and_out (with `by` when the question is by period); the app shows that report as a small chart under your answer. spending_summary is for payees and other filters.",
     "Call tools that don't depend on each other together in one turn (for example, find_payees once for each spelling or nickname).",
     "If the data isn't there, say so. No investment, tax or legal advice.",
     "For how to do something in gmoney, where something is, or whether it can do something, call app_help and answer from that topic: give the steps, say plainly when gmoney can't do it, and never make up a screen, button or setting.",
@@ -130,12 +133,13 @@ export async function ask(o: AskOptions): Promise<AskResult> {
   const sent = new Set<DataClassId>();
   const ran: { name: string; dataClasses: string[] }[] = [];
   const seen = new Set<string>();
-  const ctx: ToolContext = { ...o.ctx, caller: CALLER };
+  const ctx: ToolContext = { ...o.ctx, caller: CALLER, today };
   let used = 0;
   const usage = { calls: 0, tokensIn: 0, tokensOut: 0 };
   const last: { model?: string; location?: Location } = {};
   const preview = new Map<string, NonNullable<ChangePreview["rows"]>[number]>();
   const summaries: string[] = [];
+  const reports: ReportTileRef[] = [];
   const evalOpts = o.eval ? { eval: { ...o.eval, data: o.ctx.ledger as Ledger } } : {};
 
   // Tools stay declared even when the model may not use them: a conversation with tool results needs them (Anthropic).
@@ -195,8 +199,15 @@ export async function ask(o: AskOptions): Promise<AskResult> {
         for (const c of classes) sent.add(c as DataClassId);
         transactionIds(res.value, seen);
         // A preview is for the user's eyes only: the model is told how many, never handed the rows back.
-        const v = res.value as { forUser?: ChangePreview } | null;
-        if (v && typeof v === "object" && v.forUser) {
+        const v = res.value as { forUser?: ChangePreview | ReportTileRef } | null;
+        if (v && typeof v === "object" && v.forUser && "report" in v.forUser) {
+          // The tile is the app's to draw; the model has the numbers already.
+          const { forUser, ...rest } = v as { forUser: ReportTileRef };
+          const same = reports.findIndex((r) => JSON.stringify(r) === JSON.stringify(forUser));
+          if (same >= 0) reports.splice(same, 1);
+          reports.push(forUser);
+          value = rest;
+        } else if (v && typeof v === "object" && v.forUser) {
           const { forUser, ...rest } = v as { forUser: ChangePreview };
           // A second call for the same transaction adds its fields to the first rather than dropping them.
           for (const r of forUser.rows) if (preview.size < PREVIEW_MAX || preview.has(r.id)) preview.set(r.id, { ...preview.get(r.id), ...r });
@@ -221,5 +232,5 @@ export async function ask(o: AskOptions): Promise<AskResult> {
   const text = stripCitations(raw);
   const changes = preview.size ? { summary: summaries.join(" ") || "Proposed changes", rows: [...preview.values()] } : undefined;
   const fallback = changes ? "Here's what I'd change. Nothing has changed yet: pick the ones you want and apply them." : "I couldn't put an answer together from that. Try asking another way.";
-  return { text: text || fallback, citations, tools: ran, model: last.model!, location: last.location!, usage, ...(changes ? { changes } : {}) };
+  return { text: text || fallback, citations, tools: ran, model: last.model!, location: last.location!, usage, ...(changes ? { changes } : {}), ...(reports.length ? { reports: reports.slice(-2) } : {}) };
 }

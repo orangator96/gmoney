@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, dollars, money, num, type Account, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
+import { api, dollars, money, num, type Account, type Category, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
 import { localToday } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
 import { PhoneBarContext } from "../phoneBar.ts";
@@ -41,6 +41,7 @@ export function InAndOut(p: {
   seq: number;
   accounts: Account[];
   closedAccounts: ClosedAccount[];
+  categories: Category[];
   openList: (list: ReportList) => void;
   /** Pins what is on screen to Today. Left out until the tiles are known. */
   onPin?: () => void;
@@ -52,7 +53,7 @@ export function InAndOut(p: {
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
   const [picked, setPicked] = useState<string | null>(null);
   const period = phone ? report?.periods.find((x) => x.from === picked) : undefined;
-  const one = useReport(period ? { accounts: p.settings.accounts, dates: { from: period.from, to: period.to } } : null, p.seq);
+  const one = useReport(period ? { accounts: p.settings.accounts, categoryId: p.settings.categoryId, dates: { from: period.from, to: period.to } } : null, p.seq);
   // What the lists and the table are about: nothing until a tapped interval's own report is in.
   const shown = period ? (one.current ? one.report : undefined) : report;
   const change = (patch: Partial<ReportSettings>) => {
@@ -71,7 +72,7 @@ export function InAndOut(p: {
     ) : (
       <span className="tw:tabular-nums">{rangeText(dates)}</span>
     );
-  const list = (counted: ReportList["counted"]) => shown && p.openList({ from: shown.from, to: shown.to, accountIds: shown.accountIds, counted });
+  const list = (counted: ReportList["counted"]) => shown && p.openList({ from: shown.from, to: shown.to, accountIds: shown.accountIds, categoryIds: shown.categoryId ? [shown.categoryId] : undefined, counted });
   const link = "tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-primary tw:hover:underline tw:pointer-coarse:min-h-11";
   const notes = shown && (
     <div className="tw:flex tw:flex-wrap tw:gap-x-6 tw:gap-y-1 tw:max-lg:flex-col tw:max-lg:items-start">
@@ -99,6 +100,8 @@ export function InAndOut(p: {
     <InOutChart periods={report.periods} interval={report.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} />
   );
   const empty = shown && shown.counted === 0;
+  const category = p.settings.categoryId;
+  const categoryName = category && (p.categories.find((c) => c.id === category)?.name ?? "Unknown category");
 
   return (
     <section className="tw:flex tw:flex-col tw:gap-4">
@@ -126,6 +129,14 @@ export function InAndOut(p: {
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         <DatesPicker value={dates} label={datesLabel} onChange={(v) => change({ dates: v })} className="tw:max-lg:flex-1" />
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => change({ accounts: v })} className="tw:max-lg:flex-1" />
+        {categoryName && (
+          <span className="filter-chip">
+            Category: {categoryName}
+            <button type="button" aria-label="Remove the category filter" onClick={() => change({ categoryId: undefined })}>
+              <Icon name="close" size={12} />
+            </button>
+          </span>
+        )}
         {!phone && <div className="tw:ml-auto">{notes}</div>}
       </div>
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}

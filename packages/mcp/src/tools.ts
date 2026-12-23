@@ -1,4 +1,4 @@
-import { CommandError, normalizeTransactionQuery, scopeAtLeast, type ProposalItem, type ProposalOrigin, type ProposalResult, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -48,6 +48,8 @@ export interface ToolContext {
   propose?: (origin: ProposalOrigin, items: ProposalItem[], actor?: string) => ProposalResult[];
   /** Who is acting, passed to `propose` as the event actor (user:<id>/token:<tid> for a token); the host's default otherwise. */
   actor?: string;
+  /** The person's local day, which date presets like this month mean; the server's day when left out. */
+  today?: string;
   /** For an in-app feature: the model it runs on and the AI call row behind this call, recorded with its proposals. */
   feature?: { model?: string | null; aiCallId?: string | null };
 }
@@ -86,6 +88,62 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
 const accountsRaw = (ctx: ToolContext) => ctx.ledger.listAccounts() as Record<string, any>[];
 const NEVER = "never account numbers, last four digits, bank ids or connection secrets";
+
+/**
+ * The report behind an `in_and_out` answer, for the app to draw as a tile. The model never sees it: it rides in
+ * `forUser`, only for gmoney's own features. `days` are what the settings' dates meant when asked.
+ */
+export interface ReportTileRef {
+  report: "in-and-out";
+  settings: ReportSettings;
+  days: { from: string; to: string };
+  visual: "bars" | "over-time";
+}
+
+const serverDay = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+type Category = ReturnType<ReadLedger["listCategories"]>[number];
+
+/** The ids of a category and those under it, from the tree: a money-in line names no parent. */
+function categoryAndUnder(tree: Category[], id: string): Set<string> {
+  const ids = new Set([id]);
+  for (const c of tree) if (c.parent_id && ids.has(c.parent_id)) ids.add(c.id);
+  return ids;
+}
+
+/**
+ * Category lines with their full path, so a parent's total (which includes its children's) reads as one. In a report
+ * about one category, the lines above it hold only its money, so they are left to the path.
+ */
+function reportLines(lines: ReportLine[], paths: Map<string, string>, only: Set<string> | null) {
+  return lines.filter((l) => !only || only.has(l.id!)).map((l) => ({ id: l.id, category: maskNumbers(paths.get(l.id!) ?? l.name), total: l.total, totalText: money(l.total) }));
+}
+
+const both = <K extends string>(key: K, cents: number) => ({ [key]: cents, [`${key}Text`]: money(cents) }) as Record<K | `${K}Text`, number | string>;
+
+function projectReport(r: MoneyReport, withPeriods: boolean, tree: Category[], only: Set<string> | null) {
+  const paths = new Map(tree.map((c) => [c.id, c.path.join(" > ")]));
+  const side = (s: MoneyReport["out"]) => ({
+    categories: reportLines(s.categories, paths, only),
+    ...(s.uncategorized ? { uncategorized: both("total", s.uncategorized.total) } : {}),
+    ...(s.tracking.length ? { trackingAccounts: s.tracking.map((l) => ({ account: maskNumbers(l.name), ...both("total", l.total) })) } : {}),
+  });
+  return {
+    from: r.from,
+    to: r.to,
+    accounts: Array.isArray(r.accounts) ? "the ones asked for" : r.accounts,
+    totals: { ...both("in", r.totals.in), ...both("out", r.totals.out), ...both("net", r.totals.net) },
+    ...(withPeriods ? { interval: r.interval, periods: r.periods.map((p) => ({ from: p.from, to: p.to, ...both("in", p.in), ...both("out", p.out) })) } : {}),
+    moneyIn: side(r.in),
+    moneyOut: side(r.out),
+    transactions: r.counted,
+    notApproved: r.unapproved,
+    ...(r.leftOut.count ? { possibleTransfersLeftOut: { count: r.leftOut.count, ...both("amount", r.leftOut.amount) } } : {}),
+  };
+}
 
 const READ_TOOLS: readonly ToolDef[] = [
   tool({
@@ -193,15 +251,40 @@ const READ_TOOLS: readonly ToolDef[] = [
     },
   }),
   tool({
-    name: "net_change",
-    title: "Income, spending and net",
-    description: "Money in (income), money out (spending) and the net over a date range, exact integer cents, with the same filters as list_transactions. Refunds lower spending rather than count as income. Starting balances are left out, and so are transfers between accounts, including rows that only look like one side of a transfer, and tracking-only accounts (investments, loans) unless accountId or accountIds names them (their purchases and sales never count).",
-    shares: "total money in, money out and the net over the range, and how many transactions it covers",
-    dataClasses: ["amounts", "dates"],
-    inputSchema: { ...FILTERS },
-    handler: ({ ledger }, filters) => {
-      const t = ledger.summary(normalizeTransactionQuery(filters)).totals;
-      return { income: t.inflow, incomeText: money(t.inflow), spending: t.outflow, spendingText: money(t.outflow), net: t.net, netText: money(t.net), transactions: t.count };
+    name: "in_and_out",
+    title: "Money in and out",
+    description:
+      "The In and out report: money in, money out and the difference over a date range, by category, and by week, month or year when `by` is given. Use it for totals, for one category's spending and for how spending changed over time. Money in is Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so it can be below zero). Starting balances, transfers between accounts and rows that look like one side of a transfer are left out. A category's total includes the categories under it, so don't add a parent to its children. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. Accounts are the ones on budget unless `accounts` or `accountIds` says otherwise. Amounts are integer cents.",
+    shares: "totals of money in and out by category and by period, tracking account names with their totals, and how many transactions are counted, not approved or left out",
+    dataClasses: ["amounts", "dates", "categories", "accounts"],
+    inputSchema: {
+      dates: z.enum(DATE_PRESETS).optional().describe("A preset; year-to-date ends today, this-year runs to December 31"),
+      dateFrom: date.optional().describe("First day, YYYY-MM-DD, instead of a preset"),
+      dateTo: date.optional().describe("Last day; today when left out"),
+      accounts: z.enum(["on-budget", "all", "tracking"]).optional().describe("Default on-budget"),
+      accountIds: z.array(z.string()).optional().describe("Only these accounts"),
+      categoryId: z.string().optional().describe("Only this category and those under it (an id from list_categories)"),
+      by: z.enum(BY_CHOICES).optional().describe("Give the amounts for each day, week, 2 weeks, month, quarter or year too; a range with too many gets the next longer one"),
+    },
+    handler: (ctx, { dates, dateFrom, dateTo, accounts, accountIds, categoryId, by }) => {
+      const today = ctx.today ?? serverDay();
+      if (!dateFrom && dateTo) throw new CommandError("Give dateFrom with dateTo, or a preset in dates.");
+      const ids = accountIds?.length ? [...new Set(accountIds)] : undefined;
+      const settings = parseReportSettings({
+        dates: dateFrom ? `${dateFrom}..${dateTo ?? today}` : dates,
+        accounts: ids ? ids.join(",") : accounts,
+        by,
+        category: categoryId,
+      });
+      const report = ctx.ledger.moneyReport(settings, { today });
+      // The report falls back to the accounts on budget for ids it doesn't know, which would answer another question.
+      if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
+      const tile: ReportTileRef = { report: "in-and-out", settings, days: { from: report.from, to: report.to }, visual: by && by !== "auto" ? "over-time" : "bars" };
+      const tree = ctx.ledger.listCategories();
+      const only = categoryId ? categoryAndUnder(tree, categoryId) : null;
+      // A category's tile draws money out, so one holding Ready to Assign (money in) would read wrong: no tile.
+      const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.role === READY_TO_ASSIGN);
+      return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
     },
   }),
   tool({
