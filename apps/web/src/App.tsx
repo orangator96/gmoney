@@ -7,8 +7,9 @@ import { NewRowsContext, TransactionsView, type Batch } from "./transactions/ind
 import { showDate, showMoment } from "./dates.ts";
 import { Categories } from "./Categories.tsx";
 import { AiSettings } from "./AISettings.tsx";
-import { ImportDialog, ImportSettings, ImportWorking, describeImport } from "./ImportDialog.tsx";
+import { ImportDialog, ImportSettings, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
 import { RetailImportDialog } from "./RetailImportDialog.tsx";
+import { YnabImport } from "./YnabImport.tsx";
 import { ImportCategoriesSettings } from "./ImportCategories.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
@@ -290,7 +291,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
         const r = await api.command(cmd, newActionId());
         await reload();
         const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
-        if (r.undoable) recordAction({ actionId: r.actionId, label: text ?? labelFor(cmd) });
+        // A rename's toast says what followed, which reads wrong after "Undid:".
+        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)) });
         if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
         return r.result;
       } catch (e) {
@@ -474,6 +476,15 @@ export function App({ joined }: { /** The household just joined by invite, said 
     [notify, reload, undoImport],
   );
 
+  // A history import's Undo takes back its whole batch.
+  const notifyImport = useCallback(
+    (r: ImportResult) => {
+      const batch = historyBatch(r);
+      notify(describeImport(r), "done", batch ? () => undoImport(batch) : undefined);
+    },
+    [notify, undoImport],
+  );
+
   const nextFile = useCallback(async () => {
     const file = queue.current.shift();
     if (!file) return;
@@ -505,7 +516,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         setWorking({ name: file.name, size: file.size, step: "importing" });
         const r = await api.commitImport(preview.token);
         setWorking(null);
-        notify(describeImport(r), "done");
+        notifyImport(r);
         await reload();
         return nextFile();
       }
@@ -516,7 +527,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       notify(`${file.name}: ${(e as Error).message}`, "trouble");
       return nextFile();
     }
-  }, [notify, reload, importOrders]);
+  }, [notify, reload, importOrders, notifyImport]);
 
   const addFiles = useCallback(
     (files: FileList | File[] | null) => {
@@ -638,7 +649,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   };
   const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
-    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
+    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
         e.target.value = "";
       }} />
@@ -810,11 +821,27 @@ export function App({ joined }: { /** The household just joined by invite, said 
           onImport={async () => {
             await importOrders(orders.token);
             setOrders(null);
+          }}
+        />
+      )}
+      {importing?.ynab && (
+        <YnabImport
+          preview={importing}
+          accounts={[...state.accounts, ...(state.closedAccounts ?? [])]}
+          categories={state.categories}
+          onClose={() => {
+            setImporting(null);
+            nextFile();
+          }}
+          onDone={async (r) => {
+            setImporting(null);
+            notifyImport(r);
+            await reload();
             nextFile();
           }}
         />
       )}
-      {importing && (
+      {importing && !importing.ynab && (
         <ImportDialog
           preview={importing}
           accounts={state.accounts}
@@ -825,7 +852,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           }}
           onDone={async (r) => {
             setImporting(null);
-            notify(describeImport(r), "done");
+            notifyImport(r);
             await reload();
             nextFile();
           }}

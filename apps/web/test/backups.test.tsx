@@ -52,6 +52,13 @@ describe("the Backups settings", () => {
     expect(screen.getByText("No backups yet")).toBeTruthy();
   });
 
+  it("shows which household a backup left out", async () => {
+    data = { backups: [row("a", { missing: { names: ["Cabin"], others: 1 } })], server: { ...server, incomplete: { at: "2026-03-10T06:00:00", names: ["Cabin"], others: 1 } } };
+    await open();
+    expect(screen.getByText("Daily · without Cabin, 1 other household")).toBeTruthy();
+    expect(screen.getByText(/left out Cabin, 1 other household: the data is damaged or missing/)).toBeTruthy();
+  });
+
   it("shows a household's owner only when they were made, with Restore, and none for a deleted one", async () => {
     data = { backups: [row("a"), row("b", { deleted: true, canRestore: false, downloadedAt: "2026-03-11T10:00:00" })] };
     await open();
@@ -100,6 +107,12 @@ describe("Today", () => {
     today(false);
     expect(screen.queryByText("The last backup failed.")).toBeNull();
     expect(calls).toEqual([]);
+  });
+
+  it("tells whoever runs the server that the last backup left a household out", async () => {
+    data = { backups: [], server: { ...server, incomplete: { at: "2026-03-10T06:00:00", names: ["Cabin"], others: 0 } } };
+    today(true);
+    expect(await screen.findByRole("button", { name: "The last backup left a household out." })).toBeTruthy();
   });
 });
 

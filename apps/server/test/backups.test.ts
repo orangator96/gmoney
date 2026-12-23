@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { addMember } from "./helpers/members.ts";
 import { signedInApp } from "./helpers/auth.ts";
@@ -131,6 +133,18 @@ describe("backup routes", () => {
     expect(next.done).toBe(false);
     expect(new TextDecoder().decode(next.value)).toContain("event: seq");
     await reader.cancel();
+  });
+
+  it("says which household a backup left out, only to someone who is in it", async () => {
+    const { h, sam, private: theirs } = await setup();
+    h.households.hold(theirs)();
+    rmSync(join(h.dir, h.households.get(theirs).file));
+    await h.req("/backups", post());
+    const owner = await json(h.req("/backups"));
+    expect(owner.server.incomplete).toMatchObject({ names: [], others: 1 });
+    expect(JSON.stringify(owner)).not.toContain("secret place");
+    const mine = await json(sam.as("/backups", { household: theirs }));
+    expect(mine.backups[0]).toMatchObject({ canRestore: false, missing: { names: ["Sam's secret place"], others: 0 } });
   });
 
   it("answers an assistant 503 while the household is being restored", async () => {

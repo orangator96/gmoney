@@ -3,7 +3,7 @@
  * schedule and makes, downloads and deletes backups; a household's owner sees when they were made and restores from one.
  */
 import { useCallback, useEffect, useState } from "react";
-import { api, fetchBackup, type Backup, type Backups, type Household } from "./api.ts";
+import { api, fetchBackup, type Backup, type Backups, type Household, type LeftOut } from "./api.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { useMedia, PHONE } from "./layout.ts";
 import { clearStacks } from "./undo.ts";
@@ -18,7 +18,8 @@ const README = "https://github.com/orangator96/gmoney#backups";
 const KIND = { daily: "Daily", manual: "By hand", restore: "Before a restore" };
 const MADE = { daily: "made on the schedule", manual: "made by hand", restore: "made before a restore" };
 const size = (bytes: number) => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
-const label = (b: Backup) => `${b.deleted ? "Deleted" : KIND[b.kind]}${b.downloadedAt ? ` · downloaded ${showDate(b.downloadedAt)}` : ""}`;
+const leftOut = ({ names, others }: LeftOut) => [...names, ...(others ? [`${others}${names.length ? " other" : ""} household${others === 1 ? "" : "s"}`] : [])].join(", ");
+const label = (b: Backup) => `${b.deleted ? "Deleted" : KIND[b.kind]}${b.downloadedAt ? ` · downloaded ${showDate(b.downloadedAt)}` : ""}${b.missing ? ` · without ${leftOut(b.missing)}` : ""}`;
 
 const SELECT = "tw:h-8 tw:rounded-md tw:border tw:border-input tw:bg-card tw:px-2 tw:text-sm tw:text-foreground tw:pointer-coarse:h-11";
 
@@ -135,6 +136,12 @@ export function BackupsSettings({ notify }: { notify: Notify }) {
       {server?.lastError && (
         <Warning>
           {showMoment(server.lastError.at)} failed: {server.lastError.message}.
+        </Warning>
+      )}
+
+      {server?.incomplete && (
+        <Warning>
+          {showMoment(server.incomplete.at)} left out {leftOut(server.incomplete)}: the data is damaged or missing.
         </Warning>
       )}
 

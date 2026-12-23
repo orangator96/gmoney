@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { showDate } from "./dates.ts";
 import { PASTED_TABLE_NAME } from "./pasteTable.ts";
 import { createForImport, ImportCategoryTable, ImportModeSwitch } from "./ImportCategories.tsx";
-import { api, money, DATE_FORMAT_LABELS, type Account, type Category, type CsvMapping, type ImportChoices, type DateFormat, type ImportPreview, type ImportProfile, type StatementChoice, type StatementPreview } from "./api.ts";
+import { api, money, num, DATE_FORMAT_LABELS, type Account, type Category, type CsvMapping, type ImportChoices, type DateFormat, type ImportPreview, type ImportProfile, type StatementChoice, type StatementPreview } from "./api.ts";
 
-const ACCOUNT_TYPES: [string, string][] = [
+export const ACCOUNT_TYPES: [string, string][] = [
   ["checking", "Checking"],
   ["savings", "Savings"],
   ["credit", "Credit card"],
@@ -42,8 +42,16 @@ export function ImportWorking(p: { name: string; size: number; step: "reading" |
   );
 }
 
+/** The batch a finished history import can be undone by; null when it brought nothing. */
+export const historyBatch = (r: ImportResult) => (r.history && r.history.added + r.history.matched ? r.history.batchId : null);
+
 /** One line for a finished import, for the toast. */
 export function describeImport(r: ImportResult) {
+  if (r.history) {
+    const { added, matched } = r.history;
+    if (!added && !matched) return "Nothing new in this YNAB file";
+    return `Added ${num(added)} ${added === 1 ? "transaction" : "transactions"} from YNAB${matched ? ` and matched ${num(matched)}` : ""}`;
+  }
   const parts = r.results.map((x) => {
     const s = x.summary;
     const have = s.autoMatched + s.unchanged + s.updatedByBank;

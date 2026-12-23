@@ -170,11 +170,14 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
   permission to share needs its rule there.
 - The swap is checkpoint, check no `-wal` is left (another process has it open), hard link, rename over. A `-wal` of the old
   file must never meet the new one.
-- A listed household whose file is missing is refused (`missing`), never created: `Households` makes the file only when it
-  makes the household.
+- A listed household whose file is missing or empty is refused (`missing`), never created: `Households` makes the file, with
+  a database header in it, only when it makes the household.
+- A file that may be damaged is read with `openDbReadOnly`, after checking it isn't empty: a normal connection writes the
+  `-wal` into it on close, and SQLite deletes the `-wal` beside an empty file.
 - Unpacking reads the archive to its end: gzip's checksum is what catches a flipped bit, which `quick_check` doesn't.
-- Known limit: the backup made before a restore covers every household, so one damaged or missing household file blocks all
-  restores (and scheduled backups). The README has the by-hand way for one household.
+- A damaged or missing household is left out (`manifest.missing`), never a reason to fail; a damaged `users.db` or a full
+  disk still fails the whole backup. Pruning keeps the last backup holding any listed household. Restoring over a damaged
+  file keeps it as `<file>.damaged-<backup id>`; nothing deletes those.
 - Errors stored for the screen (`lastError`) never name a household or a path.
 
 **Downloads and opening a file** (`export.ts`)

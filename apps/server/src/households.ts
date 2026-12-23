@@ -356,7 +356,8 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
   });
 
   // ---------- backups ----------
-  // They cross households, so they are here. No answer names a household: they speak of backups.
+  // They cross households, so they are here. Errors speak of backups, never households; the list names a
+  // left-out household only to its own people.
 
   const runsServer = (userId: string) => users.owner()?.id === userId;
   const serverOnly: MiddlewareHandler = async (c, next) =>
@@ -373,10 +374,19 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     }
     const owns = !!open && roleAtLeast(users.roleIn(me, open), "owner");
     if (!server && !owns) throw new HouseholdError("Only an owner of this household can do that.", "owner_only");
-    const list = (await backups.list())
-      .filter((b) => server || b.households.includes(open!))
-      .map((b) => ({ id: b.id, at: b.at, kind: b.kind, canRestore: owns && !b.deleted && b.households.includes(open!), downloadedAt: b.downloadedAt, deleted: b.deleted, ...(server && !b.deleted ? { bytes: b.bytes } : {}) }));
-    return c.json({ backups: list, ...(server ? { server: { ...backups.settings(), sameDisk: backups.sameDisk(), keyFile: backups.keyFile(), running: backups.running, lastError: backups.lastError() } } : {}) });
+    const all = await backups.list();
+    // What a backup left out, naming only households the reader is in. The server owner also learns how many others.
+    const readable = new Map(mine(me).filter((h) => server || h.id === open).map((h) => [h.id, h.name]));
+    const leftOut = (ids: string[]) => {
+      const names = ids.flatMap((id) => readable.get(id) ?? []);
+      return { names, others: server ? ids.length - names.length : 0 };
+    };
+    const newest = all.find((b) => !b.deleted);
+    const list = all
+      .filter((b) => server || b.households.includes(open!) || b.missing.includes(open!))
+      .map((b) => ({
+        ...(b.missing.some((id) => server || id === open) ? { missing: leftOut(b.missing) } : {}), id: b.id, at: b.at, kind: b.kind, canRestore: owns && !b.deleted && b.households.includes(open!), downloadedAt: b.downloadedAt, deleted: b.deleted, ...(server && !b.deleted ? { bytes: b.bytes } : {}) }));
+    return c.json({ backups: list, ...(server ? { server: { ...backups.settings(), sameDisk: backups.sameDisk(), keyFile: backups.keyFile(), running: backups.running, lastError: backups.lastError(), incomplete: newest?.missing.length ? { at: newest.at, ...leftOut(newest.missing) } : null } } : {}) });
   });
   app.post("/backups", sessionOnly, serverOnly, async (c) => {
     const b = await backups.make("manual");

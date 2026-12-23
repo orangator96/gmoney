@@ -29,6 +29,21 @@ export function openDbRaw(path: string): Db {
   return db;
 }
 
+/**
+ * For a database that may be damaged: unlike openDbRaw, closing this never writes its -wal into the file or removes it.
+ * Don't open an empty (0 byte) file even this way: SQLite deletes the -wal beside one.
+ */
+export function openDbReadOnly(path: string): Db {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+  return db;
+}
+
 /** Opens and migrates. Throws MigrationGuardError (see migrate.ts) when the data needs a decision first. */
 export function openDb(path: string, opts: Omit<MigrationOptions, "path"> = {}): Db {
   const db = openDbRaw(path);
@@ -46,7 +61,7 @@ export function openDb(path: string, opts: Omit<MigrationOptions, "path"> = {}):
  * connection holds a read snapshot, so writes made meanwhile don't restart the copy and aren't in it.
  */
 export async function copyDatabase(from: string, to: string): Promise<void> {
-  const src = openDbRaw(from);
+  const src = openDbReadOnly(from);
   try {
     src.exec("BEGIN");
     src.prepare("SELECT 1 FROM sqlite_master").get(); // the read that pins the snapshot
