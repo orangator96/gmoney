@@ -365,6 +365,34 @@
       "w": 1200,
       "x": 63434,
       "y": 0
+    },
+    "Payees.dc.html": {
+      "h": 1000,
+      "title": "Payees",
+      "w": 1440,
+      "x": 64734,
+      "y": 0
+    },
+    "PayeesMerge.dc.html": {
+      "h": 832,
+      "title": "Payees: merging, look-alikes",
+      "w": 1328,
+      "x": 66274,
+      "y": 0
+    },
+    "PayeesLinks.dc.html": {
+      "h": 480,
+      "title": "Payees and categories from a transaction",
+      "w": 1232,
+      "x": 67702,
+      "y": 0
+    },
+    "PayeesPhone.dc.html": {
+      "h": 908,
+      "title": "Payees on a phone",
+      "w": 1298,
+      "x": 69034,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -469,7 +497,11 @@
     "SettingsSections.dc.html",
     "SettingsPhone.dc.html",
     "AmazonPaste.dc.html",
-    "CostcoReceipts.dc.html"
+    "CostcoReceipts.dc.html",
+    "Payees.dc.html",
+    "PayeesMerge.dc.html",
+    "PayeesLinks.dc.html",
+    "PayeesPhone.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
