@@ -34,14 +34,16 @@ const cited = {
 const account = { id: "chk", name: "Everyday Checking", type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 0, posted_balance: 0, bank_balance: null, bank_balance_date: null, unapproved: 0, synced: 0, has_files: 0 };
 
 it.each([
-  ["from another screen", false],
-  ["with an account filter left on All accounts", true],
-])("opens a cited transaction's details on the first click %s", async (_, filtered) => {
+  ["from another screen", false, false],
+  ["with an account filter left on All accounts", true, false],
+  ["of a split, with Edit set apart from the categories", false, true],
+])("opens a cited transaction's details on the first click %s", async (_, filtered, split) => {
+  const row = split ? { ...cited, splits: [{ category: "Food", category_id: "a", amount: -4000, memo: null }, { category: "Home", category_id: "b", amount: -512, memo: null }] } : cited;
   sessionStorage.setItem("gmoney.ask", JSON.stringify({
     household: "home",
     turns: [
       { role: "user", content: "Where did I shop?" },
-      { role: "glen", content: "At the grocer.", cited: [cited], answer: { text: "At the grocer.", citations: ["t1"], figures: [], unbacked: [], tools: [], preview: null } },
+      { role: "glen", content: "At the grocer.", cited: [row], answer: { text: "At the grocer.", citations: ["t1"], figures: [], unbacked: [], tools: [], preview: null } },
     ],
   }));
   vi.stubGlobal("fetch", async (url: string) => {
@@ -49,8 +51,8 @@ it.each([
     const answers: Record<string, unknown> = {
       "/state": { seq: 1, accounts: [account], closedAccounts: [], categories: [], sources: [], fileAccounts: [], reviewCounts: {} },
       "/today/visit": { accounts: [] },
-      "/transactions": { rows: [cited], total: 1, approvable: 0, next: null },
-      "/transactions/t1/detail": { transaction: cited, mergedInto: null, records: [], history: [] },
+      "/transactions": { rows: [row], total: 1, approvable: 0, next: null },
+      "/transactions/t1/detail": { transaction: row, mergedInto: null, records: [], history: [] },
       "/transactions/counts": { review: 0, uncategorized: 1 },
       "/review": { suggestions: [], unapproved: 0, proposals: [] },
       "/households": { current: "home", households: [{ id: "home", name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] },
@@ -74,5 +76,9 @@ it.each([
   }
   fireEvent.click(await screen.findByRole("button", { name: /Ask Glen/ }));
   fireEvent.click(await screen.findByTitle("Open its details"));
-  expect(await screen.findByRole("complementary", { name: "Transaction details" })).toBeTruthy();
+  const details = await screen.findByRole("complementary", { name: "Transaction details" });
+  if (split) {
+    expect(details.textContent).toContain("Food · Home Edit");
+    expect(screen.getAllByRole("button", { name: "Edit" }).some((b) => b.textContent === "Edit" && details.contains(b))).toBe(true);
+  }
 });

@@ -19,6 +19,10 @@ it("scrolls a narrow strip so that the chosen tab is in view", () => {
   const view = render(<Tabs label="Which" items={items} value="three" onChange={() => {}} />);
   const strip = screen.getByRole("tablist");
   expect(strip.scrollLeft).toBe(3 * 140 + 4 - 300);
+  // A redraw with the same choice leaves a swiped strip where it is.
+  strip.scrollLeft = 10;
+  view.rerender(<Tabs label="Which" items={[...items]} value="three" onChange={() => {}} />);
+  expect(strip.scrollLeft).toBe(10);
   view.rerender(<Tabs label="Which" items={items} value="one" onChange={() => {}} />);
   expect(strip.scrollLeft).toBeLessThanOrEqual(0);
 });

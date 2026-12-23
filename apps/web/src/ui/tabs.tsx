@@ -13,6 +13,8 @@ export interface TabItem<K extends string> {
 export function Tabs<K extends string>(p: { label: string; items: TabItem<K>[]; value: K; onChange: (key: K) => void; className?: string }) {
   // Where the strip scrolls sideways (a narrow phone), the chosen tab is kept in view. Only the strip moves, never the page.
   const strip = useRef<HTMLDivElement>(null);
+  // Again only when the choice or a label changes, so a strip someone has swiped isn't pulled back by an unrelated redraw.
+  const shown = p.items.map((t) => `${t.label} ${t.count ?? ""}`).join("|");
   useEffect(() => {
     const box = strip.current;
     const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -21,7 +23,7 @@ export function Tabs<K extends string>(p: { label: string; items: TabItem<K>[]; 
     const right = tab.offsetLeft - box.offsetLeft + tab.offsetWidth + 4;
     if (left < box.scrollLeft) box.scrollLeft = left;
     else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
-  });
+  }, [p.value, shown]);
   return (
     <div
       ref={strip}

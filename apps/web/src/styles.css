@@ -714,7 +714,9 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
   .auth-card button, .auth-card input:not([type="checkbox"]):not([type="radio"]), .welcome button, .cat-menu button,
   .user-menu .menu button, .topbar-pill, .ask-head button { min-height: 44px; }
   .auth-card summary { padding-block: 12px; }
-  .picker li:not(.group):not(.none), .cat-options li:not(.none) { padding-block: 12px; }
+  .picker li:not(.group):not(.none), .cat-options li:not(.none) { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
+  .popover .pop-actions button, .popover .presets button, .popover .option, .popover .radio, .filter-chips button,
+  .rule-idea button, .ask-foot button, .split button, .split button:not(.link), .split input { min-height: 44px; }
   /* Keyboard keys mean nothing without a keyboard. */
   .picker-keys { display: none; }
 }
