@@ -43,10 +43,9 @@ all of it (409). For each row, through the row writers:
 2. **Its file records** (every one, undone ones too) are filed under the new account with a `record.moved` event: `account_id`, the source's
    account part (`file:<format>:<account>`) and the fingerprint. What the bank sent (id, date, amount, description, raw) is never touched.
    A row without an id whose fingerprint the new account already has takes the next free occurrence number.
-3. **Open transfer questions** on the row are closed, and both rows go back with `resting`. Pairing then runs again, as after an import,
-   for the moved rows that aren't approved, split or given a category by the user: linking clears a category, and a move never clears one the
-   user chose. A learned pair links at once, as today, and a guessed category goes with it.
-4. **Duplicate questions** are asked where the table below says so.
+3. **Duplicate questions** are asked where the table below says so. Open transfer questions on the row are closed, and both rows go back with `resting`.
+4. **Transfer pairing** then runs again, as after an import, for the moved rows with no duplicate question that aren't approved, split or given a category by the user:
+   linking clears a category, and a move never clears one the user chose. A learned pair links at once, as today, and a guessed category goes with it.
 5. **Starting balances** of both accounts are recomputed.
 
 ### Duplicates
@@ -55,16 +54,18 @@ Each moved row is compared with the live rows of the new account, one to one, be
 typed and the cross-source window otherwise. Every pair is compared, two file rows of the same format included, except two typed rows.
 
 Merge (`acceptSuggestion`) keeps `other_transaction_id`, copies date, amount, description and pending from the row it drops, and loses whatever the user did on that one. So a
-question is asked only when nothing can be lost. *Worked on* means `user_touched` (before the move), approved, a memo, splits or an accepted store order.
+question is asked only when nothing can be lost. *Worked on* means `user_touched` (before the move), approved, a memo, splits, an accepted store order, or linked to a
+transfer (Merge would pass the link on and clear the kept row's category).
 
 | Moved row | Row already there | What happens |
 | --- | --- | --- |
 | Typed or file | From a bank or file, posted, not worked on, not reconciled | Question; the moved row is kept |
 | Typed | The same, but pending | Question; the moved row is kept |
-| File, not worked on | Typed, not worked on or worked on | Question; the typed row is kept |
+| File, not worked on | Typed and not reconciled, worked on or not | Question; the typed row is kept |
 | Anything else that looks alike | | The row is refused |
 
-`acceptSuggestion` also starts refusing two rows in different accounts, whatever raised the question.
+`acceptSuggestion` also starts refusing a *duplicate* question between two accounts, whatever raised it. Transfer questions are always between two accounts
+and stay as they are. What the user does to a row after the question is asked is handled as for an import's question today.
 
 ### Why the records move too
 
@@ -79,8 +80,9 @@ rows to the old account again. So a preview whose account comes from a profile i
 standing `transaction.moved` event). It asks for the account, with the remembered one filled in and the reason "You moved rows from this account to
 Riverstone CU Visa". Importing sets `last_import_at`, which ends it. The profile itself isn't changed. Someone who still picks the old account gets the rows there again, shown as new.
 
-Correcting a profile with "apply again" (`updateProfile` with `reapply`) skips records with a standing `record.moved` event, in both accounts: they were read with the old account's
-columns and signs, and the new account's settings would misread them.
+Correcting a profile with "apply again" (`updateProfile` with `reapply`) skips records with a standing `record.moved` event, in both accounts: they were read with the old account's columns and signs, and the new
+account's settings would misread them. If the new account's settings are corrected this way, a file without ids that holds the moved rows may then show them as
+new or as possible duplicates.
 
 A sync of the new account that returns the same purchase matches the moved row as it matches any file or hand-typed row today.
 
@@ -104,9 +106,13 @@ The ordinary undo of the action, then both starting balances are recomputed in i
 - the row got a record or a merge the move didn't bring (a sync, another file, an answered duplicate question), or was reconciled;
 - a starting balance was created in either account, with or without the row;
 - the old account got a record with the same format and id, or the same fingerprint, undone ones included;
-- the import that brought the row was undone, or the old account was deleted.
+- the import that brought the row was undone;
+- the old account was deleted, closed, or switched between on budget and tracking only.
 
 Version and field conflicts are caught as usual. Check these before writing: `undoAction` doesn't turn a constraint error on an update into a refusal.
+
+**There is no Redo of a move.** Between the undo and a redo the file may have been imported into the right account, or a starting balance worked out with the row, and a redo replays
+the change without a move's checks. `undoAction` refuses to undo the undo of a move ("Move them again instead"), and the web app doesn't offer it. Moving again runs every check.
 
 Undoing an older action must not reach across a move either: `undoAction` refuses a reversal that would leave two rows of one account linked as a transfer.
 
