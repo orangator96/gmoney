@@ -1,9 +1,13 @@
 // The details panel's Order section (board AmazonDetails): what this charge paid for, then the order's other charges.
 import { money, type OrderItem, type TransactionOrder } from "../api.ts";
 import { showDate } from "../dates.ts";
+import { OrderLink } from "../OrderLink.tsx";
+import { go, linkProps } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import type { Run } from "./types.ts";
+
+const ALL_ORDERS = { kind: "orders", tab: "all" } as const;
 
 export function OrderSection({ order, run, canEdit }: { order: TransactionOrder; run: Run; canEdit: boolean }) {
   return (
@@ -12,12 +16,7 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
         <div key={o.id} className="tw:flex tw:flex-col tw:gap-2">
           <div className="tw:flex tw:items-center tw:gap-2">
             <h3 className="tw:m-0 tw:flex-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">Order {showDate(o.date)}</h3>
-            <a className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:font-semibold tw:text-primary tw:tabular-nums tw:no-underline" href={o.url} target="_blank" rel="noreferrer">
-              {o.orderRef}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5" />
-              </svg>
-            </a>
+            <OrderLink url={o.url} orderRef={o.orderRef} className="tw:font-semibold" />
           </div>
           <Items items={o.items} />
           {o.otherCharges.map((c) => (
@@ -33,6 +32,9 @@ export function OrderSection({ order, run, canEdit }: { order: TransactionOrder;
           ))}
         </div>
       ))}
+      <a className="tw:self-start tw:text-sm tw:font-semibold tw:text-primary tw:no-underline" {...linkProps(ALL_ORDERS, () => go(ALL_ORDERS))}>
+        All orders
+      </a>
       {canEdit && (
         <Button variant="link" className="tw:self-start" onClick={() => run({ type: "dismissOrderMatch", chargeId: order.chargeId, version: order.version }, "Order taken off")}>
           Not this order

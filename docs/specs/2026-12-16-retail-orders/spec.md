@@ -270,7 +270,8 @@ Proposals get an origin kind `order` that only core code can set, never MCP or t
 
 Boards: `AmazonOrders`, `AmazonOrdersCompact`, `AmazonOrdersMore`, approved December 22, 2026.
 
-A table of the imported orders that works like the Transactions register. Comfortable rows show the date, the items with
+A table of the imported orders that works like the Transactions register. It holds every store's orders, so it is titled
+"Store orders" and nothing in its address, components or route names a store; a Store column comes with the second store. Comfortable rows show the date, the items with
 the order number under them, the order total, and the card charges that paid for it, or "No match". Compact rows are one
 line, with the order number in its own column; an order with several charges shows the first and "+1". The order number
 opens that order at the retailer in a new tab. Choosing a charge opens its transaction.
@@ -282,6 +283,10 @@ opens that order at the retailer in a new tab. Choosing a charge opens its trans
 - "Import" is the page's main button. It is opened from the import screen ("Imported orders") and from the Order section
   ("All orders"), not from the sidebar.
 - On a phone: search, filter and import in the top bar, the tabs below, and the order number in each row.
+
+What the funnels open: Date and Total are the register's date and amount pickers (totals have no money in or out), Items
+and Order pick from the values listed, and Card charge is "Matched" or "No match". The only shortcuts here are `/` and `?`.
+Cancelled orders aren't listed.
 
 Its data is `GET /api/retail/orders`.
 

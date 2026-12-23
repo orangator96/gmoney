@@ -55,5 +55,7 @@ describe("web types match the core's", () => {
     fits<web.RetailImported, files.RetailImported>();
     fits<web.TransactionOrder, core.TransactionOrder>();
     fits<web.OrderItem, core.RetailOrderItem>();
+    fits<web.OrderListing, core.RetailOrderListing>();
+    fits<web.OrderCharge, core.RetailOrderCharge>();
   });
 });
