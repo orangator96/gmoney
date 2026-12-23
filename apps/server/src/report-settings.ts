@@ -1,0 +1,79 @@
+/**
+ * `/api/reports/settings`: the report settings a person last looked at and the tiles they pinned to Today, per person and
+ * household (docs/specs/2026-12-23-reports). Kept in users.db; only the shape is checked here.
+ */
+import { BY_CHOICES, CommandError, parseReportSettings, type ReportSettings } from "@gmoney/core";
+import type { Hono } from "hono";
+
+export interface ReportSettingsStore {
+  get(userId: string): { last: unknown; tiles: unknown };
+  save(userId: string, patch: { last?: unknown; tiles?: unknown }): void;
+}
+
+const MAX_TILES = 12;
+const REPORTS = ["in-and-out"];
+const VISUALS = ["bars", "over-time", "running-total"];
+const WIDTHS = ["quarter", "half", "full"];
+
+const bad = (message: string) => new CommandError(message, "bad_query");
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown, max = 100) => typeof v === "string" && v.length > 0 && v.length <= max;
+
+/** A report's settings as sent, held to what the report's own route takes. */
+function settings(value: unknown): ReportSettings {
+  if (!isObject(value)) throw bad("A report's settings must be an object");
+  const { dates, accounts, by } = value;
+  const list = Array.isArray(accounts) && accounts.every((a) => text(a) && !(a as string).includes(","));
+  if (accounts !== undefined && !list && !["on-budget", "all", "tracking"].includes(accounts as string)) throw bad("accounts must be a preset or a list of ids");
+  if (by !== undefined && !(BY_CHOICES as readonly string[]).includes(by as string)) throw bad(`by must be ${BY_CHOICES.join(", ")}`);
+  if (dates !== undefined && typeof dates !== "string" && !(isObject(dates) && text(dates.from) && text(dates.to))) throw bad("dates must be a preset or { from, to }");
+  return parseReportSettings({
+    dates: isObject(dates) ? `${dates.from as string}..${dates.to as string}` : (dates as string | undefined),
+    accounts: list ? (accounts as string[]).join(",") : (accounts as string | undefined),
+    by: by as string | undefined,
+  });
+}
+
+function tiles(value: unknown) {
+  if (!Array.isArray(value) || value.length > MAX_TILES) throw bad(`tiles must be a list of at most ${MAX_TILES}`);
+  return value.map((t) => {
+    if (!isObject(t) || !text(t.id) || !REPORTS.includes(t.report as string) || !VISUALS.includes(t.visual as string) || !WIDTHS.includes(t.width as string)) throw bad("A tile needs an id, a report, a visual and a width");
+    return { id: t.id as string, report: t.report as string, settings: settings(t.settings), visual: t.visual as string, width: t.width as string };
+  });
+}
+
+/** What was stored, or null where it no longer has the shape (a newer version's, say). */
+const kept = <T>(value: unknown, check: (v: unknown) => T): T | null => {
+  if (value === null) return null;
+  try {
+    return check(value);
+  } catch {
+    return null;
+  }
+};
+
+export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | undefined) {
+  // They belong to a person in the browser: an API token neither reads nor changes them.
+  const person = (env: unknown) => {
+    const e = env as { userId?: string; tokenId?: string } | undefined;
+    return { userId: e?.userId, token: !!e?.tokenId };
+  };
+  const refused = { error: "Report settings belong to someone signed in to the app; an API token can't use them.", code: "forbidden" };
+
+  api.get("/reports/settings", (c) => {
+    const { userId, token } = person(c.env);
+    if (token) return c.json(refused, 403);
+    const saved = (userId && store?.get(userId)) || { last: null, tiles: null };
+    return c.json({ last: kept(saved.last, settings), tiles: kept(saved.tiles, tiles) });
+  });
+
+  api.put("/reports/settings", async (c) => {
+    const { userId, token } = person(c.env);
+    if (token) return c.json(refused, 403);
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    if (!isObject(body)) throw bad("Send what changed: last, tiles, or both");
+    const patch = { last: body.last === undefined ? undefined : settings(body.last), tiles: body.tiles === undefined ? undefined : tiles(body.tiles) };
+    if (userId) store?.save(userId, patch);
+    return c.json({ ok: true });
+  });
+}

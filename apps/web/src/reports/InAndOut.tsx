@@ -1,34 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, dollars, money, num, type Account, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
 import { localToday } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
+import { PhoneBarContext } from "../phoneBar.ts";
+import { Icon } from "../Icons.tsx";
+import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
 import { PRESET_LABELS, accountsText, periodName, rangeText } from "./labels.ts";
+import { useReport } from "./useReport.ts";
 
 export type { ReportList };
-
-/** The report for these settings, asked for again when the ledger changes. The last one stays up meanwhile. */
-function useReport(settings: ReportSettings | null, seq: number) {
-  const key = settings && JSON.stringify(settings);
-  const [state, setState] = useState<{ key: string; report?: MoneyReport; failed?: string }>();
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    api.inAndOut(JSON.parse(key), localToday()).then(
-      (report) => live && setState({ key, report }),
-      (e) => live && setState({ key, failed: (e as Error).message }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [key, seq]);
-  // An error is the request's it came from: one for other settings isn't told under these.
-  return { report: state?.report, failed: state?.key === key ? state?.failed : undefined, current: state?.key === key };
-}
 
 /** The narrowest an interval of the chart gets: an 8px pair of bars and its padding. */
 const SLOT = 10;
@@ -92,8 +78,11 @@ export function InAndOut(p: {
   accounts: Account[];
   closedAccounts: ClosedAccount[];
   openList: (list: ReportList) => void;
+  /** Pins what is on screen to Today. Left out until the tiles are known. */
+  onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
+  const bar = useContext(PhoneBarContext);
   const [chartBox, room] = useRoom(phone ? 0 : AXIS);
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room);
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
@@ -150,7 +139,26 @@ export function InAndOut(p: {
   return (
     <section className="tw:flex tw:flex-col tw:gap-4">
       {/* On a phone the bar names it. */}
-      {!phone && <h1 className="tw:m-0 tw:text-xl tw:font-bold">In and out</h1>}
+      {!phone && (
+        <header className="tw:flex tw:items-center tw:justify-between tw:gap-3">
+          <h1 className="tw:m-0 tw:text-xl tw:font-bold">In and out</h1>
+          {p.onPin && (
+            <Button variant="outline" size="control" onClick={p.onPin}>
+              <Icon name="pin" size={14} />
+              Pin to Today
+            </Button>
+          )}
+        </header>
+      )}
+      {phone &&
+        p.onPin &&
+        bar.actions &&
+        createPortal(
+          <Button variant="icon" size="icon" className="tw:size-11" aria-label="Pin to Today" title="Pin to Today" onClick={p.onPin}>
+            <Icon name="pin" size={20} />
+          </Button>,
+          bar.actions,
+        )}
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         <DatesPicker value={dates} label={datesLabel} onChange={(v) => change({ dates: v })} className="tw:max-lg:flex-1" />
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => change({ accounts: v })} className="tw:max-lg:flex-1" />

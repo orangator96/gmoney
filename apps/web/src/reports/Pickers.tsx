@@ -86,7 +86,7 @@ function Picker(p: {
   );
 }
 
-const CHOICE = "tw:h-8 tw:px-3 tw:pointer-coarse:h-11 tw:aria-pressed:border-primary tw:aria-pressed:bg-primary tw:aria-pressed:text-primary-foreground";
+export const CHOICE = "tw:h-8 tw:px-3 tw:pointer-coarse:h-11 tw:aria-pressed:border-primary tw:aria-pressed:bg-primary tw:aria-pressed:text-primary-foreground";
 
 export function DatesPicker(p: { value: ReportSettings["dates"]; label: ReactNode; onChange: (v: DatePresetId | { from: string; to: string }) => void; className?: string }) {
   const [preset, setPreset] = useState<DatePresetId>();

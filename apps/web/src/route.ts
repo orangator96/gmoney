@@ -20,7 +20,7 @@ export type Route =
   /** The In and out report. Its settings are its query, so a report can be linked, reloaded and gone back to. */
   | { kind: "report"; settings: ReportSettings };
 
-const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "this-year", "last-year", "all-time"];
+const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"];
 const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
 const REPORT_PATH = "/reports/in-and-out";
 

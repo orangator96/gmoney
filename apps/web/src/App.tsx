@@ -29,6 +29,8 @@ import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
+import { Tiles } from "./reports/Tiles.tsx";
+import { useSavedReports } from "./reports/useSavedReports.ts";
 import { importedText, needsFile } from "./freshness.ts";
 import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
@@ -200,6 +202,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
     },
     [reload, notify],
   );
+
+  const reports = useSavedReports(view.kind === "today", notify);
+  // What the sidebar's Reports opens is the report as last looked at.
+  const reportShown = view.kind === "report" ? view.settings : null;
+  const { rememberLast } = reports;
+  useEffect(() => {
+    if (reportShown) rememberLast(reportShown);
+  }, [reportShown, rememberLast]);
 
   // Looking at Today records a visit, so a tab left in the background doesn't ask.
   const todaySeq = view.kind === "today" ? state?.seq : undefined;
@@ -743,7 +753,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
     accounts: state.accounts,
     reviewCount: state.reviewCounts.toReview ?? 0,
     live,
-    go: fromMenu((pl: Place) => navigate(placeRoute(pl))),
+    report: reports.last,
+    go: fromMenu((pl: Place) => navigate(placeRoute(pl, reports.last))),
     pickFile: fromMenu(pickFile),
     onAddAccount: fromMenu(() => setAddingAccount(true)),
     onAccountDetails: fromMenu(setAccountDetails),
@@ -886,6 +897,19 @@ export function App({ joined }: { /** The household just joined by invite, said 
             settings={() => navigate({ kind: "settings", section: "banks" })}
             pickFile={pickFile}
             hideGlen={askOpen}
+            tiles={
+              reports.tiles && (
+                <Tiles
+                  tiles={reports.tiles}
+                  seq={state.seq}
+                  accounts={state.accounts}
+                  closedAccounts={state.closedAccounts ?? []}
+                  navigate={navigate}
+                  onChange={reports.change}
+                  onRemove={reports.remove}
+                />
+              )
+            }
           />
         )}
         {view.kind === "report" && (
@@ -896,6 +920,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             accounts={state.accounts}
             closedAccounts={state.closedAccounts ?? []}
             openList={openReportList}
+            onPin={reports.tiles && (() => reports.pin("in-and-out", view.settings))}
           />
         )}
         {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} id={view.id} selectPayee={(id) => navigate({ kind: "settings", section: "payees", id }, { replace: true })} payeeTransactions={(payee) => {

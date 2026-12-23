@@ -485,12 +485,40 @@ export class Users {
     });
   }
 
+  /** What a person keeps about a household's reports. A value never saved, or one that no longer reads, is null. */
+  reportSettings(userId: string, householdId: string): { last: unknown; tiles: unknown } {
+    const row = this.get("SELECT last, tiles FROM report_settings WHERE user_id = ? AND household_id = ?", userId, householdId);
+    const read = (text: unknown) => {
+      try {
+        return typeof text === "string" ? (JSON.parse(text) as unknown) : null;
+      } catch {
+        return null;
+      }
+    };
+    return { last: read(row?.last), tiles: read(row?.tiles) };
+  }
+
+  /** Writes only the fields given, so remembering `last` on one device never touches the tiles pinned on another. */
+  saveReportSettings(userId: string, householdId: string, patch: { last?: unknown; tiles?: unknown }, now = new Date()): void {
+    const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
+    this.tx(() => {
+      this.requireNotRemoved(userId);
+      this.run(
+        `INSERT INTO report_settings (user_id, household_id, last, tiles, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, household_id) DO UPDATE SET last = COALESCE(excluded.last, last),
+           tiles = COALESCE(excluded.tiles, tiles), updated_at = excluded.updated_at`,
+        userId, householdId, json(patch.last), json(patch.tiles), iso(now),
+      );
+    });
+  }
+
   forgetHousehold(householdId: string, now = new Date()) {
     this.tx(() => {
       this.run("DELETE FROM memberships WHERE household_id = ?", householdId);
       this.run("DELETE FROM invites WHERE household_id = ?", householdId);
       this.run("DELETE FROM known_households WHERE household_id = ?", householdId);
       this.run("DELETE FROM visits WHERE household_id = ?", householdId);
+      this.run("DELETE FROM report_settings WHERE household_id = ?", householdId);
       this.revokeTokensForHousehold(householdId, now);
     });
   }
@@ -866,6 +894,7 @@ export class Users {
       if (this.lastOwner(householdId, userId)) throw new UsersError("A household needs an owner. Make someone else one first.", "last_owner");
       this.run("DELETE FROM memberships WHERE household_id = ? AND user_id = ?", householdId, userId);
       this.run("DELETE FROM visits WHERE household_id = ? AND user_id = ?", householdId, userId);
+      this.run("DELETE FROM report_settings WHERE household_id = ? AND user_id = ?", householdId, userId);
       this.revokeTokensForHousehold(householdId, now, userId);
       this.log(leaving ? "member_left" : "member_removed", by, { householdId, subject: userId }, now);
     });
@@ -905,7 +934,7 @@ export class Users {
       }
 
       for (const p of promote) this.writeRole(by, p.householdId, p.member, "owner", now);
-      for (const table of ["passkeys", "passwords", "sessions", "reset_codes", "recovery_codes", "api_tokens", "memberships", "visits"]) this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+      for (const table of ["passkeys", "passwords", "sessions", "reset_codes", "recovery_codes", "api_tokens", "memberships", "visits", "report_settings"]) this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
       this.run("DELETE FROM invites WHERE created_by = ? AND used_at IS NULL", userId);
       // Their AI models hold their own keys, which must not go on being used.
       this.run("DELETE FROM ai_provider_usage WHERE provider_id IN (SELECT id FROM ai_providers WHERE owner_user_id = ?)", userId);
