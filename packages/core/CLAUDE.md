@@ -53,6 +53,9 @@ interface change.
   read that rather than comparing `bank_balance` with a sum of their own.
 - The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
 - `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
+  It refuses a row typed before the bank's starting balance was worked out (`inStartingBalance`, decided by event order),
+  because that balance counted it; `reconcileReport` still shows the pair, with `canMerge: false`. Deleting such a row
+  doesn't move the starting balance, so a screen offering it says the total changes by the row's amount.
 - A reconciled row counts as one a person kept when a bank or file import is undone.
 
 **Rows**

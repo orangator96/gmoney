@@ -621,7 +621,7 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
   requireHandEntered(db, hand);
   if (bankRecordCount(db, bank.id) === 0) throw new CommandError("The other transaction didn't come from your bank.");
   if (hand.account_id !== bank.account_id) throw new CommandError("Both transactions have to be in the same account.");
-  if (inStartingBalance(db, hand)) throw new CommandError("You typed this before the account's first import, so it's part of the starting balance. Delete it or keep it instead.");
+  if (inStartingBalance(db, hand)) throw new CommandError("You typed this before the account's first import, so it's part of the starting balance and can't be merged.");
   if (hand.transfer_peer_id) throw new CommandError("Unlink the transfer on the one you typed first.");
 
   // Approving doesn't set user_touched, but what was approved is the user's too.
