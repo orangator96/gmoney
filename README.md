@@ -847,7 +847,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
 | `get_transaction` | one transaction with what each bank record said and its history |
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month |
-| `net_change` | income, spending and the net over a date range |
+| `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
 | `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |

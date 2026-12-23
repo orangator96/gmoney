@@ -830,6 +830,12 @@ export function App({ joined }: { /** The household just joined by invite, said 
           onClose={() => setAskOpen(false)}
           settings={() => navigate({ kind: "settings", section: "ai" })}
           openTransaction={openTransaction}
+          seq={state.seq}
+          accounts={state.accounts}
+          closedAccounts={state.closedAccounts ?? []}
+          categories={state.categories}
+          navigate={navigate}
+          onPin={reports.tiles && ((settings, visual) => reports.pin("in-and-out", settings, visual))}
         />
       )}
       <NewRowsContext.Provider value={newRows}>
@@ -912,6 +918,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
                   seq={state.seq}
                   accounts={state.accounts}
                   closedAccounts={state.closedAccounts ?? []}
+                  categories={state.categories}
                   navigate={navigate}
                   onChange={reports.change}
                   onRemove={reports.remove}
@@ -927,6 +934,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             seq={state.seq}
             accounts={state.accounts}
             closedAccounts={state.closedAccounts ?? []}
+            categories={state.categories}
             openList={openReportList}
             onPin={reports.tiles && (() => reports.pin("in-and-out", view.settings))}
           />

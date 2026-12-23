@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { localDay } from "@gmoney/simplefin";
 import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
 import { SHIPPED_BENCHMARKS, rateModel, runSuite } from "@gmoney/eval/ai";
 import { createGuessJob, type GuessJobOptions } from "./guess-job.ts";
@@ -305,6 +306,8 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
       .filter((m: any) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
       .map((m: any) => ({ role: m.role as "user" | "assistant", content: String(m.content).slice(0, 4000) }))
       .slice(-12);
+    // The person's own day, so "this month" means theirs and the report under the answer agrees with it.
+    const today = b.today === undefined ? localDay() : reportDay(b.today, "today");
     // Say why up front, in plain words, before any stream starts.
     const f = listAiFeatures(ledger).find((x) => x.feature === "ask");
     const def = FEATURES.find((x) => x.id === "ask")!;
@@ -322,7 +325,7 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
       stream.onAbort(() => ac.abort());
       try {
         const r = await ask({
-          question, prior, runner, signal: ac.signal,
+          question, prior, runner, today, signal: ac.signal,
           ctx: { ledger, households: { list: () => [], current: () => "" } },
           onStep: (step) => void stream.writeSSE({ event: "step", data: JSON.stringify(step) }),
         });

@@ -87,7 +87,7 @@ describe("/mcp", () => {
     await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } }, fetch: ((u: any, i: any) => app.request(new Request(u, i))) as typeof fetch }));
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["app_help", "find_payees", "get_account_balance_history", "get_bank_balance", "get_transaction", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "net_change", "spending_summary"].sort(),
+      ["app_help", "find_payees", "get_account_balance_history", "get_bank_balance", "get_transaction", "in_and_out", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "spending_summary"].sort(),
     );
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
     await client.close();

@@ -44,6 +44,7 @@ const NONE: OrderFilters = { date: null, store: [], order: [], items: [], total:
 const isOn = (f: OrderFilters, c: Column) => (c === "store" || c === "order" || c === "items" ? f[c].length > 0 : !!f[c]);
 
 const itemNames = (o: OrderListing) => o.items.map((i) => i.name);
+const moreItems = (n: number) => `+${n} more ${n === 1 ? "item" : "items"}`;
 
 /** Whether an order gets past every filter, leaving out the one being picked from (for its counts). */
 function passes(o: OrderListing, f: OrderFilters, except?: Column): boolean {
@@ -99,6 +100,8 @@ export function OrdersView(p: {
   const [filters, setFilters] = useState(NONE);
   const [open, setOpen] = useState<Column | null>(null);
   const [compact, setCompact] = useRowHeight();
+  /** Orders whose every item is shown, on a phone */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const searchBox = useRef<HTMLInputElement>(null);
   const shortcuts = useRef<ShortcutsHandle>(null);
 
@@ -257,9 +260,29 @@ export function OrdersView(p: {
             return (
               <div key={o.id} ref={window_.virt.measureElement} data-index={v.index} className="tw:flex tw:flex-col tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-4 tw:py-2 tw:text-sm">
                 <div className="tw:flex tw:gap-2">
-                  <span className="tw:min-w-0 tw:flex-1 tw:line-clamp-2 tw:break-words">{itemNames(o).join(" · ")}</span>
+                  <span className="tw:min-w-0 tw:flex-1 tw:line-clamp-2 tw:break-words">{itemNames(o)[0]}</span>
                   <span className="tw:tabular-nums">{o.total !== null && money(o.total)}</span>
                 </div>
+                {o.items.length > 1 && (
+                  <>
+                    {expanded.has(o.id) &&
+                      itemNames(o)
+                        .slice(1)
+                        .map((name, i) => (
+                          <span key={i} className="tw:line-clamp-2 tw:break-words">
+                            {name}
+                          </span>
+                        ))}
+                    <button
+                      type="button"
+                      aria-expanded={expanded.has(o.id)}
+                      className="tw:m-0 tw:flex tw:min-h-11 tw:cursor-pointer tw:items-center tw:self-start tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:font-semibold tw:text-primary"
+                      onClick={() => setExpanded((open) => (open.has(o.id) ? new Set([...open].filter((id) => id !== o.id)) : new Set([...open, o.id])))}
+                    >
+                      {expanded.has(o.id) ? "Show less" : moreItems(o.items.length - 1)}
+                    </button>
+                  </>
+                )}
                 <div className="tw:flex tw:justify-between tw:gap-2">
                   <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">
                     {showDate(o.date)}
@@ -304,7 +327,10 @@ export function OrdersView(p: {
                     </td>
                   )}
                   <td className={td}>
-                    <div className="tw:truncate" title={itemNames(o).join("\n")}>{itemNames(o).join(" · ")}</div>
+                    <div className="tw:flex tw:gap-2" title={itemNames(o).join("\n")}>
+                      <span className="tw:min-w-0 tw:truncate">{itemNames(o)[0]}</span>
+                      {o.items.length > 1 && <span className="tw:whitespace-nowrap tw:text-muted-foreground">{moreItems(o.items.length - 1)}</span>}
+                    </div>
                     {!compact && !o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                   </td>
                   <td className={cn(td, "tw:text-right tw:tabular-nums")}>{o.total !== null && money(o.total)}</td>
