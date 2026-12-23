@@ -58,6 +58,9 @@ interface change.
 - **A move is never redone,** and no action is redone on a row that is in another account than when it first ran. A redo
   replays writes without a command's checks. `checkRedo`, `checkUndoMove` and `checkTransfers` (`undo.ts`) refuse before
   or instead of writing; the starting balances of both accounts are recomputed after an undone move (`commands.ts`).
+- Any undo also refuses to leave a record on a row of another account (`checkRecords`), and closes a transfer question
+  it left between two rows of one account.
+- A closed account is refused as the source too, not only as the destination: the move couldn't be undone.
 - A row moved earlier counts as worked on (`user_touched`), so a second identical row moved alone is refused; moved
   together they both go.
 - `movedOutTo` and `recordWasMoved` answer for `fileimport`: a remembered file asks for its account again after a move,

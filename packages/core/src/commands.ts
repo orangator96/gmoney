@@ -154,6 +154,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       if (s.kind === "transfer") {
         const a = tx(s.transaction_id);
         const b = tx(s.other_transaction_id);
+        if (a.account_id === b.account_id) throw new CommandError("A transfer needs two different accounts");
         if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked to another transfer");
         linkTransfer(ledger, a.id, b.id);
         return { linked: [a.id, b.id] };
@@ -614,7 +615,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "undoAction": {
       const { movedAccounts, ...r } = undoAction(ledger, cmd.actionId);
-      for (const id of movedAccounts) recomputeStartingBalance(ledger, id);
+      for (const id of movedAccounts) recomputeStartingBalance(ledger, id, { amountOnly: true });
+      closeOneAccountQuestions(ledger);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
@@ -1001,6 +1003,27 @@ function markTransfer(ledger: Ledger, cmd: Extract<Command, { type: "markTransfe
 /** A row gmoney added as the other side of a transfer the user marked (see markTransfer). */
 function isTransferSide(db: Db, id: string): boolean {
   return (q.get(db, "SELECT type FROM events WHERE entity_id = ? ORDER BY seq LIMIT 1", id)?.type as string | undefined) === TRANSFER_SIDE_ADDED;
+}
+
+/**
+ * An undo can leave a transfer question between two rows of one account: a move taken back after a sync asked it, or an
+ * answer taken back after one of the two moved. It is closed, and both rows rest.
+ */
+function closeOneAccountQuestions(ledger: Ledger) {
+  const db = ledger.db;
+  const asked = q.all(
+    db,
+    `SELECT s.id, s.transaction_id AS a, s.other_transaction_id AS b FROM match_suggestions s
+       JOIN transactions x ON x.id = s.transaction_id JOIN transactions y ON y.id = s.other_transaction_id
+      WHERE s.status = 'open' AND s.kind = 'transfer' AND x.account_id = y.account_id`,
+  );
+  for (const s of asked) {
+    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
+    for (const id of [s.a, s.b]) {
+      const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id)!;
+      if (t.transfer_state === "suggested") ledger.updateRow("transactions", t.id, resting(db, t), "transfer.state_reset");
+    }
+  }
 }
 
 /** Open transfer questions about these rows are answered: close them, and free the row on the other end of each. */

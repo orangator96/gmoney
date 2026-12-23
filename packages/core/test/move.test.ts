@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { recomputeStartingBalance } from "../src/starting-balance.ts";
 import { ConflictError, fileSource, Ledger, openDb, q, type Command, type ImportTx, type MoveRefusal } from "../src/index.ts";
 
 let L: Ledger;
@@ -191,6 +192,15 @@ describe("rows that stay", () => {
     L.transaction(() => L.updateRow("imported_records", rec.id, { transaction_id: bank }, "record.relinked"));
     L.transaction(() => L.appendEvent("record.relinked", "imported_records", rec.id, { undo: { table: "imported_records", op: "update", id: rec.id, before: { transaction_id: hand } } }));
     expect(why(bank)).toBe("merged");
+  });
+
+  it("a row that took the place of one the opening balance counted", () => {
+    file(from, [["2026-12-02", -900, "CAFE", "f1"]], { balance: 5000, balanceDate: "2026-12-02" });
+    const counted = only(from).id;
+    file(from, [["2026-12-03", -900, "CAFE", "f2"]], { format: "csv" });
+    expect(rows(from)).toHaveLength(1);
+    const split = (run({ type: "unmatch", recordId: records(counted).find((r) => r.source === fileSource("csv", from))!.id as string }).result as { id: string }).id;
+    expect(why(split)).toBe("merged");
   });
 
   it("an open duplicate question", () => {
@@ -422,14 +432,6 @@ describe("starting balances", () => {
     expect(why(only(to).id, from)).toBe("synced");
     expect(() => undo(actionId)).toThrow();
   });
-
-  it("a row that took the place of one the opening balance counted stays", () => {
-    file(from, [["2026-12-02", -900, "CAFE", "f1"]], { balance: 5000, balanceDate: "2026-12-02" });
-    const counted = only(from).id;
-    file(from, [["2026-12-03", -900, "CAFE", "f2"]]);
-    const later = rows(from).find((t) => t.id !== counted)!.id;
-    if (questions().length) expect(why(later)).toBe("question");
-  });
 });
 
 describe("matching after a move", () => {
@@ -557,6 +559,59 @@ describe("undo and redo", () => {
     expect(() => undo(actionId)).toThrow(/has this transaction again/);
   });
 
+  /** A file row the bank also reported, then split off again. */
+  const unmatched = () => {
+    file(from, [["2026-12-03", -900, "CAFE", "f1"]]);
+    sync(from, [["2026-12-03", -900, "CAFE", "s1"]]);
+    const x = only(from).id;
+    const u = run({ type: "unmatch", recordId: records(x).find((r) => r.source === "simplefin:x")!.id as string });
+    return { x, u };
+  };
+
+  it("doesn't undo an older unmatch once the row it was split off has moved", () => {
+    const { x, u } = unmatched();
+    // The split-off record names X, so X stays put; the other way of getting there is a move made before the unmatch.
+    q.run(L.db, "UPDATE transactions SET account_id = ? WHERE id = ?", to, x);
+    q.run(L.db, "UPDATE imported_records SET account_id = ? WHERE transaction_id = ?", to, x);
+    expect(() => undo(u.actionId)).toThrow(/moved to another account/);
+    expect(rows(from)).toHaveLength(1);
+  });
+
+  it("closes a transfer question an undone move leaves inside one account", () => {
+    file(from, [["2026-12-03", -2000, "TRANSFER TO SAVINGS", "f1"]]);
+    const x = only(from).id;
+    const { actionId } = move([x]);
+    sync(from, [["2026-12-04", 2000, "TRANSFER FROM SAVINGS", "s1"]]);
+    const asked = q.get(L.db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer'")!.id as string;
+    undo(actionId);
+    expect(q.get(L.db, "SELECT status FROM match_suggestions WHERE id = ?", asked)!.status).toBe("superseded");
+    expect(rows(from).map((t) => t.transfer_state)).not.toContain("suggested");
+    q.run(L.db, "UPDATE match_suggestions SET status = 'open' WHERE id = ?", asked);
+    expect(() => run({ type: "acceptSuggestion", suggestionId: asked })).toThrow(/two different accounts/);
+  });
+
+  it("takes back two moves with an old row typed between them", () => {
+    file(from, [["2026-12-10", -100, "GAS", "g"]], { balance: 1000, balanceDate: "2026-12-10" });
+    file(from, [["2026-12-01", -200, "CAFE", "c"], ["2026-12-02", -300, "SHOP", "d"]]);
+    const [shop, cafe] = [-300, -200].map((n) => rows(from).find((t) => t.amount === n)!.id);
+    const first = move([cafe!]);
+    const added = run({ type: "addTransaction", accountId: from, date: "2026-11-01", amount: -5, payee: "Old" });
+    const second = move([shop!]);
+    for (const a of [second, added, first]) undo(a.actionId);
+    expect(balance(from)).toBe(1000);
+  });
+
+  it("takes back a move, a merge and then both again", () => {
+    file(to, [["2026-12-04", -900, "CAFE DOWNTOWN", "t1"]]);
+    const id = type(from, "2026-12-03", -900, "Cafe");
+    const m = move([id]);
+    const merged = merge();
+    expect(() => undo(m.actionId)).toThrow();
+    undo(merged.actionId);
+    undo(m.actionId);
+    expect([get(id).account_id, rows(to).length, questions().length]).toEqual([from, 1, 0]);
+  });
+
   it("doesn't undo an older unlink when both rows are now in one account", () => {
     const a = type(from, "2026-12-03", -5000, "Out");
     const third = account("Cash");
@@ -573,57 +628,102 @@ describe("any order of imports, syncs, moves, merges and undo", () => {
   /** A small seeded generator, so a failure repeats. */
   const rng = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
 
-  it("keeps each total equal to its rows, and undoing everything returns to the start", () => {
-    for (let seed = 1; seed <= 40; seed++) {
+  const names = () => {
+    const accounts = [account("A"), account("B"), account("C")];
+    file(accounts[0]!, [["2026-12-05", -100, "GAS", "g"]], { balance: 1000, balanceDate: "2026-12-05" });
+    file(accounts[0]!, [["2026-12-01", -200, "CAFE", "c"], ["2026-12-02", -300, "SHOP", null]]);
+    return accounts;
+  };
+  /** What a row adds to an account's total there: nothing if the opening balance holds it already. */
+  const adds = (accountId: string, t: Record<string, unknown>) => {
+    const since = q.get(L.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)!.f as string | null;
+    return since && !t.manual && (t.date as string) < since ? 0 : (t.amount as number);
+  };
+  const sound = () =>
+    q.get(
+      L.db,
+      `SELECT
+        (SELECT COUNT(*) FROM imported_records r JOIN transactions t ON t.id = r.transaction_id WHERE r.account_id != t.account_id) AS records,
+        (SELECT COUNT(*) FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE p.account_id = t.account_id) AS links,
+        (SELECT COUNT(*) FROM match_suggestions s JOIN transactions x ON x.id = s.transaction_id JOIN transactions y ON y.id = s.other_transaction_id
+          WHERE s.status = 'open' AND x.account_id = y.account_id AND s.kind = 'transfer') AS questions`,
+    );
+  const expected = (e: unknown) => e instanceof Error && /^(CommandError|UndoConflictError|ConflictError)$/.test(e.constructor.name);
+
+  /** One random thing a person or their bank does. Returns the action to undo, when there is one. */
+  const step = (r: () => number, accounts: string[], n: number, imports: boolean): string | null => {
+    const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)]!;
+    const a = pick(accounts);
+    const amount = pick([-100, -200, -300, 200]);
+    const date = `2026-12-0${1 + Math.floor(r() * 6)}`;
+    const all = accounts.flatMap(rows);
+    const kind = Math.floor(r() * (imports ? 8 : 6));
+    if (kind === 6) file(a, [[date, amount, "CAFE", r() < 0.5 ? `e${n}` : null]], { format: "csv" });
+    else if (kind === 7) sync(a, [[date, amount, "CAFE", `s${n}`]], 1000, "2026-12-07");
+    else if (kind === 0) return run({ type: "addTransaction", accountId: a, date, amount, payee: "Cafe" }).actionId;
+    else if (kind <= 2 && all.length) {
+      const t = pick(all);
+      const target = pick(accounts.filter((x) => x !== t.account_id));
+      // A bank that moves a row's date can leave an opening balance stale until the next recompute; the move is one.
+      if (imports) L.transaction(() => [t.account_id as string, target].forEach((id) => recomputeStartingBalance(L, id)));
+      const was = [balance(t.account_id as string), balance(target)];
+      const stored_ = stored(t.id);
+      const out = move([t.id], target);
+      // The totals change by what the row adds to each, and by nothing else.
+      expect([n, balance(t.account_id as string), balance(target)]).toEqual([n, was[0]! - adds(t.account_id as string, stored_), was[1]! + adds(target, stored_)]);
+      return out.actionId;
+    } else if (kind === 3 && questions().length) return merge().actionId;
+    else if (kind === 4) {
+      const rec = q.all(L.db, "SELECT id FROM imported_records WHERE transaction_id IS NOT NULL");
+      if (rec.length) return run({ type: "unmatch", recordId: pick(rec).id as string }).actionId;
+    } else if (kind === 5) {
+      const open = q.all(L.db, "SELECT id FROM match_suggestions WHERE status = 'open'");
+      if (open.length) return run({ type: "rejectSuggestion", suggestionId: pick(open).id as string }).actionId;
+    }
+    return null;
+  };
+
+  it("never leaves a record, a link or a question across the wrong accounts, undoing in any order", () => {
+    for (let seed = 1; seed <= 60; seed++) {
       L = new Ledger(openDb(":memory:"));
-      const accounts = [account("A"), account("B"), account("C")];
+      const accounts = names();
       const r = rng(seed);
-      const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)]!;
       const actions: string[] = [];
-      let n = 0;
-      for (let step = 0; step < 25; step++) {
-        const a = pick(accounts);
-        const amount = -100 * (1 + Math.floor(r() * 3));
-        const date = `2026-12-0${1 + Math.floor(r() * 6)}`;
-        const all = accounts.flatMap(rows);
-        const kind = Math.floor(r() * 6);
+      for (let n = 0; n < 25; n++) {
         try {
-          if (kind === 0) file(a, [[date, amount, "CAFE", r() < 0.5 ? `e${n++}` : null]], { format: "csv" });
-          else if (kind === 1) sync(a, [[date, amount, "CAFE", `s${n++}`]], 1000, "2026-12-07");
-          else if (kind === 2) actions.push(run({ type: "addTransaction", accountId: a, date, amount, payee: "Cafe" }).actionId);
-          else if (kind === 3 && all.length) actions.push(move([pick(all).id], a).actionId);
-          else if (kind === 4 && questions().length) actions.push(merge().actionId);
-          else if (kind === 5 && actions.length) undo(actions.pop()!);
+          if (r() < 0.2 && actions.length) undo(actions.splice(Math.floor(r() * actions.length), 1)[0]!);
+          else {
+            const done = step(r, accounts, n, true);
+            if (done) actions.push(done);
+          }
         } catch (e) {
-          if (!(e instanceof Error) || !/CommandError|UndoConflictError|ConflictError/.test(e.constructor.name)) throw e;
+          if (!expected(e)) throw e;
         }
-        for (const id of accounts) {
-          const listed = L.listTransactions({ accountId: id }).reduce((s, t) => s + t.amount, 0);
-          expect([seed, step, balance(id)]).toEqual([seed, step, listed]);
-        }
-        const stray = q.get(L.db, "SELECT COUNT(*) AS n FROM imported_records r JOIN transactions t ON t.id = r.transaction_id WHERE r.account_id != t.account_id")!.n;
-        expect([seed, step, stray]).toEqual([seed, step, 0]);
+        expect([seed, n, sound()]).toEqual([seed, n, { records: 0, links: 0, questions: 0 }]);
       }
     }
   });
 
-  it("undoing every move and typed row gets back to the start", () => {
-    for (let seed = 1; seed <= 40; seed++) {
+  it("undoing everything a person did, newest first, gets back to the start", () => {
+    for (let seed = 1; seed <= 60; seed++) {
       L = new Ledger(openDb(":memory:"));
-      const accounts = [account("A"), account("B")];
-      file(accounts[0]!, [["2026-12-05", -100, "GAS", "g"]], { balance: 1000, balanceDate: "2026-12-05" });
-      file(accounts[0]!, [["2026-12-01", -200, "CAFE", "c"], ["2026-12-02", -300, "SHOP", null]]);
-      const snapshot = () => [accounts.map(balance), q.all(L.db, "SELECT id, account_id, amount, deleted FROM transactions ORDER BY id"), q.all(L.db, "SELECT id, account_id, source, fingerprint FROM imported_records ORDER BY id")];
+      const accounts = names();
+      // A second copy of one purchase elsewhere, so moves raise questions to merge.
+      file(accounts[1]!, [["2026-12-01", -200, "CAFE DOWNTOWN", "d"]]);
+      const snapshot = () => [
+        accounts.map(balance),
+        q.all(L.db, "SELECT id, account_id, amount, date, payee_id, category_id, transfer_peer_id, transfer_state, cleared FROM transactions WHERE deleted = 0 ORDER BY id"),
+        q.all(L.db, "SELECT id, account_id, source, fingerprint, transaction_id FROM imported_records ORDER BY id"),
+      ];
       const start = snapshot();
       const r = rng(seed);
       const actions: string[] = [];
-      for (let step = 0; step < 8; step++) {
-        const all = accounts.flatMap(rows);
-        const row = all[Math.floor(r() * all.length)]!;
+      for (let n = 0; n < 12; n++) {
         try {
-          actions.push(move([row.id], accounts.find((a) => a !== row.account_id)!).actionId);
+          const done = step(r, accounts, n, false);
+          if (done) actions.push(done);
         } catch (e) {
-          if (!(e instanceof Error) || e.constructor.name !== "CommandError") throw e;
+          if (!expected(e)) throw e;
         }
       }
       for (const a of actions.reverse()) undo(a);

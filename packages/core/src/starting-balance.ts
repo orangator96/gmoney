@@ -83,13 +83,16 @@ export function adjustStartingBalance(ledger: Ledger, accountId: string, date: s
  * row gmoney added as the other side of a transfer the user marked (markTransfer): dated before the balance's
  * coverage, that money was already in it. Migration 10
  * repaired existing data before that rule, except for merged copies; the next recompute of such an account applies it.
+ *
+ * `amountOnly` leaves the row alone when just its date would change: after an undone move, a date moved for a row typed
+ * since would make the undo of an older action find the balance changed.
  */
-export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
+export function recomputeStartingBalance(ledger: Ledger, accountId: string, { amountOnly = false } = {}) {
   const db = ledger.db;
   const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
   const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
   if (!sb || !from) return;
-  if (isFromHistory(db, sb)) return applyHistoryStartingBalance(ledger, accountId, sb);
+  if (isFromHistory(db, sb)) return applyHistoryStartingBalance(ledger, accountId, sb, amountOnly);
   const created = q.get(db, "SELECT seq, data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
   const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
   if (typeof base !== "number") return;
@@ -99,7 +102,7 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string) {
   const patch: Row = {};
   if (amount !== sb.amount) patch.amount = amount;
   if (date !== sb.date) patch.date = date;
-  if (!Object.keys(patch).length) return;
+  if (!Object.keys(patch).length || (amountOnly && patch.amount === undefined)) return;
   ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
 }
 
@@ -228,7 +231,7 @@ export function isFromHistory(db: Db, sb: Row): boolean {
  * began must be inside its opening balance. Dated the day before the account's oldest row. It reads only the rows as
  * they are, so it is safe to apply again, after any change. `starting_balance_from` never moves.
  */
-function applyHistoryStartingBalance(ledger: Ledger, accountId: string, sb: Row) {
+function applyHistoryStartingBalance(ledger: Ledger, accountId: string, sb: Row, amountOnly = false) {
   const db = ledger.db;
   const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;
   const created = q.get(db, "SELECT data FROM events WHERE type = 'transaction.starting_balance' AND entity_id = ? ORDER BY seq LIMIT 1", sb.id);
@@ -250,6 +253,6 @@ function applyHistoryStartingBalance(ledger: Ledger, accountId: string, sb: Row)
   const patch: Row = {};
   if (amount !== sb.amount) patch.amount = amount;
   if (date !== sb.date) patch.date = date;
-  if (!Object.keys(patch).length) return;
+  if (!Object.keys(patch).length || (amountOnly && patch.amount === undefined)) return;
   ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { delta: sb.amount - amount, recomputed: true } });
 }
