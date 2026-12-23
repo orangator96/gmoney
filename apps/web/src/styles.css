@@ -155,6 +155,8 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .welcome img { width: 100%; border-radius: 18px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.18); }
 .welcome h2 { margin: 26px 0 6px; color: #1f4d3f; font-size: 22px; }
 .welcome p { margin: 0 0 18px; color: #555; font-size: 16px; }
+.welcome .buttons { flex-wrap: wrap; }
+.welcome .buttons button { white-space: nowrap; }
 @keyframes splash-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .splash img { animation: none; } }
 
@@ -164,7 +166,7 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .drop-overlay { position: fixed; inset: 0; background: rgb(31 77 63 / 0.94); color: #f3ead2; display: grid; place-content: center; text-align: center; z-index: 30; pointer-events: none; border: 3px dashed #e3b341; }
 .drop-overlay div { font-size: 28px; font-weight: 700; }
 .drop-overlay p { margin: 6px 0 0; opacity: 0.85; }
-.modal-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: grid; place-items: start center; overflow: auto; padding: 40px 16px; z-index: 20; }
+.modal-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: grid; grid-template-columns: minmax(0, 1fr); place-items: start center; overflow: auto; padding: 40px 16px; z-index: 20; }
 .modal { background: var(--bg); border-radius: 12px; width: min(860px, 100%); padding: 20px 22px; box-shadow: 0 16px 48px rgb(0 0 0 / 0.25); }
 .modal header { margin-bottom: 12px; }
 .modal h1 { font-size: 19px; overflow-wrap: anywhere; }
@@ -174,7 +176,9 @@ table.register { width: 100%; border-collapse: separate; border-spacing: 0; back
 .statement.skipped { opacity: 0.6; }
 .modal .grow { flex: 1; min-width: 0; }
 .account-pick { margin-top: 10px; flex-wrap: wrap; }
-.account-pick label { display: flex; align-items: center; gap: 6px; }
+.account-pick label { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+/* A long option (an account name, a column) must not make a dialog wider than the screen. */
+.modal select { min-width: 0; max-width: 100%; }
 .check { margin: 8px 0 0; padding: 6px 10px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; font-size: 13px; }
 table.sample { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .sample td { padding: 4px 6px; border-top: 1px solid var(--line); }
@@ -188,7 +192,7 @@ table.sample { width: 100%; border-collapse: collapse; margin-top: 10px; }
 .column-editor .raw table { border-collapse: collapse; font-size: 12px; }
 .column-editor .raw th, .column-editor .raw td { padding: 3px 8px; white-space: nowrap; border-bottom: 1px solid var(--line); text-align: left; }
 .column-editor .raw th { position: sticky; top: 0; background: var(--panel); color: var(--muted); }
-.column-editor .grid { display: grid; grid-template-columns: 96px 1fr; gap: 8px 10px; align-items: center; }
+.column-editor .grid { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
 .column-editor .grid > label { color: var(--muted); font-size: 13px; }
 .column-editor .grid > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
@@ -430,7 +434,8 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .tpl-preview { overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; font-size: 13px; }
 .preview-row { padding-top: 2px; padding-bottom: 2px; }
 .cat-nudge { margin: 4px 12px; }
-@media (max-width: 639px) { .tpl-body { grid-template-columns: 1fr; } }
+/* Stacked, the two lists take their own height and the dialog scrolls; a fixed height would let one run over the buttons. */
+@media (max-width: 639px) { .tpl-body { grid-template-columns: 1fr; max-height: none; } .tpl-list { overflow: visible; } .tpl-preview { max-height: 30vh; } }
 
 /* Account details (AccountDetailsDialog): the add-account form's layout with a few more fields. */
 .modal.account-details { width: min(560px, 100%); }
@@ -443,6 +448,7 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .account-details .pair { display: flex; gap: 8px; flex-wrap: wrap; }
 .account-details .pair select { flex: 1; min-width: 10em; }
 .account-details .with-unit { display: flex; align-items: center; gap: 6px; }
+.account-details .date-field { justify-self: start; }
 .account-details .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .account-details .seg button { font-size: 12px; padding: 4px 10px; }
 .account-details .seg button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -699,3 +705,40 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
 .phone-full .add-form .add-amount input { flex: 1; }
 .phone-full button.funnel { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
 .phone-full .popover { position: static; width: auto; margin-bottom: 12px; box-shadow: none; }
+
+/* Under a finger (docs/agents/ui.md). Fields are 16px, or iOS zooms in on them: `!important`, because a field's own
+   text size (here or a utility) is meant for a mouse. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+  .modal footer button, .modal .seg button, .modal button.link, .modal select, .modal input:not([type="checkbox"]):not([type="radio"]),
+  .auth-card button, .auth-card input:not([type="checkbox"]):not([type="radio"]), .welcome button, .cat-menu button,
+  .user-menu .menu button, .topbar-pill, .ask-head button { min-height: 44px; }
+  .auth-card summary { padding-block: 12px; }
+  .picker li:not(.group):not(.none), .cat-options li:not(.none) { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
+  .popover .pop-actions button, .popover .presets button, .popover .option, .popover .radio, .filter-chips button,
+  .rule-idea button, .ask-foot button, .split button, .split button:not(.link), .split input { min-height: 44px; }
+  /* The two that are only an × are as wide as they are tall, with the glyph in the middle. */
+  .filter-chip button, .rule-idea button.icon { display: inline-flex; min-width: 44px; align-items: center; justify-content: center; }
+  .filter-chip { padding-block: 0; }
+  /* Keyboard keys mean nothing without a keyboard. */
+  .picker-keys { display: none; }
+}
+/* A narrow screen: the import preview's descriptions wrap rather than shrink to a few letters, and a new account's name gets a line. */
+@media (max-width: 639px) {
+  .sample tr { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line); }
+  .sample td { border-top: 0; }
+  .sample .desc { grid-row: 2; grid-column: 1 / -1; max-width: none; white-space: normal; overflow-wrap: anywhere; padding-top: 0; }
+  .account-pick > input.grow { flex-basis: 100%; }
+}
+/* The import preview's category pairs on a phone: the name and its rows on one line, what it becomes under them. */
+table.register.import-categories { min-width: 0; }
+@media (max-width: 639px) {
+  .import-categories, .import-categories tbody { display: block; }
+  .import-categories thead { display: none; }
+  .import-categories tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .import-categories tr:last-child { border-bottom: 0; }
+  .register.import-categories td { position: relative; border: 0; height: auto; padding: 2px 10px; overflow-wrap: anywhere; }
+  .register.import-categories td:last-child { grid-column: 1 / -1; }
+  .import-categories .cat-button { max-width: 100%; min-height: 44px; }
+  .import-categories .picker { width: min(300px, 100%); }
+}

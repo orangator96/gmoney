@@ -113,6 +113,9 @@ ledger core touches the database.
   can count it twice; the user fixes that by hand. Chosen as what people do with a new account.)
 - **The bank's original is kept.** `imported_records` stores every row a source ever reported, exactly as received, and
   is never edited.
+- **Undoing a bank or file import hides rows rather than deleting them.** A row exists while an import that hasn't been
+  undone reports it, or a person edited it, and importing it again brings back the same row. So a charge two sources
+  reported survives undoing one, and the order of undos doesn't matter.
 - **Modules** extend the shared core with labels, per-module JSON metadata and typed links. They may add tables with
   foreign keys into the core but never copies of core facts, and everything they add is covered by export, backup and
   migrations.
@@ -515,6 +518,7 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |
+| Deleting undone rows, then pairing re-imported ones to them by date and amount | The pair breaks as soon as the bank corrects a row; keeping the row's identity needs no pairing. |
 | Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
 | Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |
 | Invites for people who already sign in | Adding them directly is one step instead of two. The server owner picks from a list; other owners type the exact name, so nobody else learns who has an account. |

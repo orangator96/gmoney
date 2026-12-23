@@ -41,6 +41,9 @@ Transactions add row, add form, filter popovers and picker still take their look
 
 ## Layouts and dialogs
 
+- The end of `styles.css` has the rules for a finger (`pointer: coarse`): every field's text is 16px there, with `!important`, so no class or
+  utility can bring back iOS's zoom; and the old stylesheet's buttons, menu items and picker options are 44px. A Tailwind control sets its own
+  `tw:pointer-coarse:` size. A table or select inside a dialog must be able to shrink to the screen: a wide one pushes the dialog's buttons off it.
 - Every window-width limit is in `layout.ts`. Up to 1023px the app has the phone's bar (`PhoneBar.tsx`), the sidebar as a menu and, on
   Transactions, a list. The stylesheet doesn't repeat that limit: it styles under `.shell.phone`. A media query for it would drift.
 - A screen puts its own buttons in the phone's bar with `createPortal` into the two slots of `PhoneBarContext` (`phoneBar.ts`): one takes the
