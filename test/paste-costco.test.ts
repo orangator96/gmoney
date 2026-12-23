@@ -110,15 +110,23 @@ describe("a receipt", () => {
 });
 
 const link = (path: string, text: string) => `<a href="https://www.costco.com${path}">${text}</a>`;
+const lines = (...all: string[]) => all.map((l) => `<div>${l}</div>`).join("");
+// The layout the spec records, with made-up values.
 const product = (id: string, name: string, price: string, quantity: number, total: string) =>
-  `<div>${link(`/thing.product.${id}.html`, name)}<div>Item ${id}</div><div>${price}</div><div>Quantity ${quantity}</div><div>Total</div><div>${total}</div><div>${link(`/thing.product.${id}.html`, name)}</div><div>Item ${id}</div></div>`;
-const summary = (lines: [string, string][]) => lines.map(([l, v]) => `<div>${l}</div><div>${v}</div>`).join("");
-const LINES: [string, string][] = [["Subtotal", "$50.00"], ["Shipping", "$5.00"], ["Tax", "$3.00"], ["Total", "$58.00"]];
-const page = (lines = LINES, more = "") =>
-  `<nav>${link("/sofa.product.1.html", "Deals")}<div>Sam Sample</div></nav><h1>Order Details</h1><div>Order Number 1234567890</div><div>Order Placed December 18, 2026</div><div>Sam Sample<br>1 Nowhere Road<br>555-0100<br>sam@example.com</div>${product("111", "Desk lamp with a shade", "$20.00", 2, "$40.00")}${product("222", "Box of pens", "$10.00", 1, "$10.00")}${summary(lines)}${more}<div>VISA ending in 4321</div>`;
+  lines(link(`/thing.product.${id}.html`, name), `Item ${id}`, price, `Quantity ${quantity}`, "Total", total, name, id, link("/returns", "Return or Replace Item"), `Item ${id}`);
+const CARD = ["Visa", "Ending in", "1111"];
+const TOTALS = ["Subtotal", "$50.00", "Shipping", "$5.00", "Tax", "$3.00", "Total", "$58.00"];
+const ORDERED = product("111", "Desk lamp with a shade", "$20.00", 2, "$40.00") + product("222", "Box of pens", "$10.00", 1, "$10.00");
+const page = ({ head = ["Order Number 1234567890", "|", "Order Date 12/18/2026"], payment = CARD, totals = TOTALS, items = ORDERED }: { head?: string[]; payment?: string[]; totals?: string[]; items?: string } = {}) =>
+  `<nav>${link("/sofa.product.1.html", "Deals")}${lines("Sam Sample")}</nav>` +
+  lines("Order Details", ...head, link("/print", "Print Invoice"), "Shipping Address", "Sam Sample", "1 Nowhere Road", "Contact Information", "555-0100", "sam@example.com", "Billing Address", "1 Nowhere Road") +
+  (totals.length ? lines("Payment Method", ...payment, "Membership Number", "999999999999", ...totals) : "") +
+  lines("Want to buy all of your items again?", "Delivered on 12/22/2026", "Order Placed", "December 18") +
+  items;
+const problemOf = (html: string) => (readCostcoPage(html, "") as CostcoProblem).problem;
 
 describe("a Costco.com order", () => {
-  it("gives its number, date, items once each and the whole total", () => {
+  it("gives its number, date, items once each and the whole total, and nothing personal", () => {
     const copy = readCostcoPage(page(), "") as CostcoCopy;
     expect(copy).toMatchObject({ order: "1234567890", date: "2026-12-18", subtotal: 5000, shipping: 500, tax: 300, total: 5800, cardTotal: 5800 });
     expect(copy.items.map((i) => [i.product, i.name, i.quantity, i.price])).toEqual([
@@ -128,58 +136,52 @@ describe("a Costco.com order", () => {
     const file = parsed(copy);
     expect(file.skipped).toEqual([]);
     const sent = costcoCsv(copy);
-    for (const secret of ["Sam Sample", "Nowhere", "555-0100", "example.com", "4321", "Deals"]) expect(sent).not.toContain(secret);
+    for (const secret of ["Sam Sample", "Nowhere", "555-0100", "example.com", "1111", "999999999999", "Deals"]) expect(sent).not.toContain(secret);
   });
 
-  it("is refused without totals, when it doesn't add up, or when paid another way", () => {
-    expect(readCostcoPage(page([]), "")).toEqual({ problem: COSTCO_PROBLEMS.noTotal });
-    expect(readCostcoPage(page([["Subtotal", "$50.00"], ["Total", "$58.00"]]), "")).toEqual({ problem: COSTCO_PROBLEMS.order });
-    expect(readCostcoPage(page(LINES, "<div>Shop Card</div><div>$5.00</div>"), "")).toEqual({ problem: COSTCO_PROBLEMS.payment });
+  it("reads labels and their values on one line or two", () => {
+    const other = page({ head: ["Order Number", "1234567890", "Order Date", "12/18/2026"], payment: ["Visa Ending in 1111"], totals: ["Subtotal $50.00", "Shipping $5.00", "Tax $3.00", "Total $58.00"] });
+    expect(readCostcoPage(other, "")).toMatchObject({ order: "1234567890", date: "2026-12-18", total: 5800 });
   });
 
-  it("refuses every other way of paying, with an amount or without", () => {
-    for (const more of [
-      "<div>Costco Shop Card ending in 9999</div><div>Amount</div><div>$5.00</div><div>Visa ending 4321</div><div>$53.00</div>",
-      "<div>Payment Method</div><div>Costco Shop Card</div>",
-      "<div>PayPal</div><div>$58.00</div>",
-      "<div>2% Reward</div><div>$5.00</div>",
-      "<div>Visa ending 4321</div><div>$38.00</div>",
-      "<div>Visa</div><div>ending in 4321</div><div>Exp 01/28</div><div>$38.00</div>",
-      "<div>Shop Cards</div><div>-$5.00</div>",
-      "<div>Visa ending in 4321</div><div>Total charged</div><div>$38.00</div>",
-      "<div>Visa ending in 4321</div><div>Total charged: $38.00</div>",
-      "<div>Visa ending in 4321</div><div>Saved card</div><div>$38.00</div>",
-      "<div>Visa</div><div>Freedom ending 4321</div><div>$38.00</div>",
-      "<div>Shop Cards</div><div>Total applied</div><div>-$20.00</div><div>Visa ending in 4321</div>",
-      "<div>Shop Cards</div><div>ending in 9999</div><div>-$20.00</div><div>Visa ending in 4321</div>",
+  it("asks for the order's details when the copy has no totals", () => {
+    expect(problemOf(page({ totals: [] }))).toBe(COSTCO_PROBLEMS.noTotal);
+  });
+
+  it("refuses any payment block but one card", () => {
+    for (const payment of [
+      ["Shop Card", "Ending in", "9999"],
+      [...CARD, "Shop Card", "Ending in", "9999"],
+      [...CARD, "Mastercard", "Ending in", "2222"],
+      [...CARD, "$38.00"],
+      ["PayPal"],
+      [],
     ])
-      expect(readCostcoPage(page(LINES, more), ""), more).toEqual({ problem: COSTCO_PROBLEMS.payment });
-    // A menu's link and a card shown with the whole total say nothing.
-    expect(readCostcoPage(page(LINES, `${link("/shop-cards.html", "Gift Cards")}<div>Visa ending 4321</div><div>$58.00</div>`), "")).toHaveProperty("total", 5800);
+      expect(problemOf(page({ payment })), payment.join(" ")).toBe(COSTCO_PROBLEMS.payment);
   });
 
-  it("takes only the day a label says the order was placed", () => {
-    const arriving = page().replace("<div>Order Placed December 18, 2026</div>", "<div>Arriving January 5, 2027</div><div>Order Placed December 18, 2026</div>");
-    expect(readCostcoPage(arriving, "")).toHaveProperty("date", "2026-12-18");
-    // The label may stand above the order's number, name the weekday, or be worded another way.
-    const above = page().replace("<div>Order Number 1234567890</div><div>Order Placed December 18, 2026</div>", "<div>Ordered on Fri, December 18, 2026</div><div>Order Number 1234567890</div><div>Arriving January 5, 2027</div>");
-    expect(readCostcoPage(above, "")).toHaveProperty("date", "2026-12-18");
-    for (const unlabelled of ["December 18, 2026", "Arriving January 3, 2027 - January 5, 2027", "Get it by 1/5/2027"])
-      expect(readCostcoPage(page().replace("Order Placed December 18, 2026", unlabelled), ""), unlabelled).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+  it("refuses totals with anything else among them", () => {
+    for (const totals of [
+      ["Subtotal", "$50.00", "Discount", "-$5.00", "Shipping", "$5.00", "Tax", "$3.00", "Total", "$53.00"],
+      ["Subtotal", "$50.00", "Shipping", "$5.00", "Tax", "$3.00", "Shop Card", "-$5.00", "Total", "$53.00"],
+      ["Subtotal", "$50.00", "Total", "$58.00"],
+    ])
+      expect(problemOf(page({ totals })), totals.join(" ")).toBe(COSTCO_PROBLEMS.payment);
   });
 
-  it("isn't misled by other days worded like an order's", () => {
-    for (const other of ["Pick up your order on January 5, 2027", "Expect your order on January 5, 2027", "Reorder on January 5, 2027", "Return Order Date 1/5/2027"])
-      expect(readCostcoPage(page().replace("<div>Order Placed", `<div>${other}</div><div>Order Placed`), ""), other).toHaveProperty("date", "2026-12-18");
-    const two = page().replace("<div>Order Placed", "<div>Order Date 1/5/2027</div><div>Order Placed");
-    expect(readCostcoPage(two, "")).toEqual({ problem: COSTCO_PROBLEMS.unreadable });
+  it("is refused when it doesn't add up", () => {
+    expect(problemOf(page({ totals: TOTALS.map((l) => (l === "$58.00" ? "$59.00" : l)) }))).toBe(COSTCO_PROBLEMS.order);
+    expect(problemOf(page({ items: product("111", "Desk lamp", "$20.00", 2, "$40.00") }))).toBe(COSTCO_PROBLEMS.order);
   });
 
-  it("reads a card named above the items or the totals", () => {
-    const card = "<div>Visa ending in 4321</div>";
-    expect(readCostcoPage(page().replace("<div>Subtotal</div>", `${card}<div>Subtotal</div>`), "")).toHaveProperty("total", 5800);
-    expect(readCostcoPage(page().replace("Order Placed December 18, 2026</div>", `Order Placed December 18, 2026</div>${card}`), "")).toHaveProperty("total", 5800);
-    expect(readCostcoPage(page(LINES, `${card}<div>Free delivery over $75.00</div>`), "")).toHaveProperty("total", 5800);
+  it("needs one order number and one order date of its own label", () => {
+    for (const head of [
+      ["Order Number 1234567890"],
+      ["Order Number 1234567890", "Arriving 12/22/2026"],
+      ["Order Number 1234567890", "Order Date 12/18/2026", "Order Date 12/19/2026"],
+      ["Order Number 1234567890", "Order Date 12/18/2026", "Order Number 2234567890"],
+    ])
+      expect(problemOf(page({ head })), head.join(" ")).toBe(COSTCO_PROBLEMS.unreadable);
   });
 
   it("asks for the page itself when only its text was copied", () => {

@@ -3,7 +3,7 @@
 // number, the barcode, card digits, approval lines, names and addresses are never read. The copy never leaves the
 // browser; `costcoCsv` writes what was read as the rows the server takes (packages/fileimport: keep the two in step).
 
-import { day, flatten, type Link } from "./pageText.ts";
+import { flatten, type Link } from "./pageText.ts";
 
 export interface CostcoItem {
   product: string;
@@ -43,7 +43,7 @@ export const COSTCO_PROBLEMS = {
   order: `This order doesn't add up, ${NOT_ADDED}`,
   zero: `This receipt's total isn't above zero, ${NOT_ADDED}`,
   noTotal: "This copy has no total. Open the order's details on Costco's page and copy it again.",
-  payment: `gmoney can't read this way of paying yet, ${NOT_ADDED}`,
+  payment: `This kind of order isn't supported yet, ${NOT_ADDED}`,
   plain: "Copy the page itself, not just its text, and paste it again.",
   unreadable: "Couldn't read this page. Costco may have changed it.",
 };
@@ -157,76 +157,85 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
 }
 
 // ---- one Costco.com order's page, "Order Details" ----
+// Only the layout the spec records is read: anything else in the parts that matter is refused, never worked out.
 
 const isProduct = (l: Link) => /\.product\./i.test(l.href);
 const SIGNED = "([-+−]?\\s?\\$\\s?\\d[\\d,]*\\.\\d\\d)";
 const signed = (text: string) => (/[-−]/.test(text) ? -cents(text) : cents(text));
+const MONEY = new RegExp(`^${SIGNED}$`);
+/** The one card an order may show: its network and last digits, however the lines break. */
+const ONE_CARD = /^(visa|master ?card|american express|amex|discover) ending in \d{4}$/i;
 
-const DATE = "(?:\\d{1,2}/\\d{1,2}/\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.? +\\d{1,2}, +\\d{4})";
-function isoDate(written: string): string {
-  const numeric = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(written);
-  if (numeric) return `${numeric[3]}-${numeric[1].padStart(2, "0")}-${numeric[2].padStart(2, "0")}`;
-  const [, month, d, year] = /^([a-z]+)\.? +(\d{1,2}), +(\d{4})$/i.exec(written)!;
-  return day(month, d, year);
+interface Line {
+  text: string;
+  start: number;
+}
+const linesOf = (text: string): Line[] => [...text.matchAll(/[^\n]+/g)].map((m) => ({ text: m[0].replace(/\s+/g, " ").trim(), start: m.index })).filter((l) => l.text && l.text !== "|");
+
+/** What a label says, on its own line or the next, and the line after that; null when the line isn't the label's. */
+function labelled(lines: Line[], i: number, label: string): { value: string; next: number } | null {
+  const m = new RegExp(`^${label}(?![A-Za-z])\\s*[:#]?\\s*(.*)$`, "i").exec(lines[i]?.text ?? "");
+  if (!m) return null;
+  return m[1] ? { value: m[1], next: i + 1 } : { value: lines[i + 1]?.text ?? "", next: i + 2 };
 }
 
-/**
- * The day the order was placed, only as a label of its own names it; the label may stand just above the order's number.
- * A page shows other days too (arrival, pickup), and no list of their wordings would be complete, so none is guessed.
- */
-function orderDate(around: string): string | null {
-  // Each label starts its line: "Reorder on" or "Pick up your order on" says nothing about when it was placed.
-  const label = "^[^\\S\\n]*(?:(?:Order(?:ed)? +(?:Placed|Date)|Ordered|Placed)(?: +on)?|Date +Ordered)\\b";
-  const written = around.matchAll(new RegExp(`${label}\\s*:?\\s*(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? +)?(${DATE})`, "gim"));
-  const all = new Set([...written].map((m) => isoDate(m[1])));
+/** The one value every line with this label gives, when it has this shape; null when there is none, or two. */
+function only(lines: Line[], label: string, shape: RegExp): string | null {
+  const all = new Set(lines.flatMap((_, i) => {
+    const value = labelled(lines, i, label)?.value;
+    return value && shape.test(value) ? [value] : [];
+  }));
   return all.size === 1 ? [...all][0] : null;
 }
 
-/** An amount on one line, and the few short lines that may stand between it and the name of what paid it. */
-const INLINE = "([-+−]?[^\\S\\n]?\\$[^\\S\\n]?\\d[\\d,]*\\.\\d\\d)";
-// What ends the search: a line that is nothing but the summary's or an item's own label. A looser word would hide the
-// amount under it ("Total charged", "Saved card").
-const ENDS = "(?:(?:Subtotal|Shipping(?: & Handling)?|Tax|(?:Order )?Total|Item \\d+|Quantity \\d+)[^\\S\\n]*:?[^\\S\\n]*(?:\\n|$)|[^\\n]*\\bfree (?:delivery|shipping)\\b)";
-const BETWEEN = `[^$\\n]{0,40}?(?:\\n(?!${ENDS})[^$\\n]{0,40}?){0,4}?`;
-/** Ways of paying that are refused however they appear, and words that only count with an amount (menus use them). */
-const OTHER_WAY = /\b(shop ?card|gift ?card|costco cash|pay ?pal|store credit|affirm)\b/i;
-const OTHER_PAID = new RegExp(`\\b(?:rewards?|shop ?cards|gift ?cards)\\b${BETWEEN}${INLINE}`, "i");
-
-/**
- * Only an order the card paid whole can be read: what else was used isn't known well enough. Links are left out, so a
- * menu's "Shop Cards" or an item that is a gift card says nothing; and a card shown with another amount didn't pay it all.
- */
-function paidAnotherWay(text: string, start: number, links: Link[], total: number): boolean {
-  let own = "";
-  let from = start;
-  for (const l of links.filter((x) => x.end > start).sort((a, b) => a.start - b.start)) {
-    own += `${text.slice(from, Math.max(l.start, from))}\n`;
-    from = Math.max(from, l.end);
+/** Subtotal, Shipping, Tax and Total, one after the other with nothing else between. */
+function totalsAt(lines: Line[], from: number): { subtotal: number; shipping: number; tax: number; total: number; next: number } | null {
+  const amounts: number[] = [];
+  let next = from;
+  for (const label of ["Subtotal", "Shipping", "Tax", "Total"]) {
+    const found = labelled(lines, next, label);
+    if (!found || !MONEY.test(found.value)) return null;
+    amounts.push(signed(found.value));
+    next = found.next;
   }
-  own += text.slice(from);
-  const cards = own.matchAll(new RegExp(`(?:visa|master ?card|amex|american express|discover|debit)\\b${BETWEEN}${INLINE}`, "gi"));
-  return OTHER_WAY.test(own) || OTHER_PAID.test(own) || [...cards].some((m) => signed(m[1]) !== total);
+  const [subtotal, shipping, tax, total] = amounts;
+  return { subtotal, shipping, tax, total, next };
+}
+
+/** Whether the payment block is one card, with nothing after it but the membership number. */
+function oneCard(lines: Line[], totals: number): boolean {
+  const from = lines.findIndex((l) => /^Payment Method\b/i.test(l.text));
+  if (from < 0 || from > totals) return false;
+  const block = lines.slice(from, totals).map((l) => l.text).join(" ");
+  const m = /^Payment Method\s*:?\s*(.*?)(?: Membership Number\s*:?(?: \d+)?)?$/i.exec(block);
+  return !!m && ONE_CARD.test(m[1].trim());
 }
 
 function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   // Everything above the order's number is menus.
-  const start = text.search(/Order Number/i);
-  const order = /Order Number\s*:?\s*#?\s*(\d{6,20})\b/i.exec(text)?.[1];
-  const rest = text.slice(start);
-  const date = orderDate(text.slice(Math.max(0, start - 300)));
-  if (!order || !date) return fail("unreadable");
+  const all = linesOf(text);
+  const first = all.findIndex((l) => /^Order Number\b/i.test(l.text));
+  if (first < 0) return fail("unreadable");
+  const lines = all.slice(first);
+  const order = only(lines, "Order Number", /^\d{6,20}$/);
+  const written = only(lines, "Order Date", /^\d{1,2}\/\d{1,2}\/\d{4}$/);
+  if (!order || !written) return fail("unreadable");
+  const [month, dayOfMonth, year] = written.split("/");
 
-  const products = links.filter((l) => l.start >= start && isProduct(l));
-  const summary = text.slice(start).search(/\bSubtotal\b/i);
-  const summaryAt = summary < 0 ? text.length : start + summary;
+  const at = lines.findIndex((_, i) => labelled(lines, i, "Subtotal"));
+  // Items have a "Total" line each, so a copy without the order's summary has no total at all.
+  if (at < 0) return fail("noTotal");
+  const sum = totalsAt(lines, at);
+  if (!sum || !oneCard(lines, at)) return fail("payment");
+
+  // The items follow the order's totals.
+  const after = lines[sum.next]?.start ?? text.length;
+  const products = links.filter((l) => l.start >= after && isProduct(l));
   const items: CostcoItem[] = [];
   let added = true;
   products.forEach((l, i) => {
-    // An item's own lines run to the next product link or to the order's summary.
-    let end = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
-    if (summaryAt >= l.end && summaryAt < end) end = summaryAt;
-    const block = text.slice(l.end, end);
-    const m = new RegExp(`\\bItem\\b\\s*#?\\s*:?\\s*(\\d+)[^$]*?${SIGNED}[^$]*?\\bQuantity\\b\\s*:?\\s*(\\d+)[^$]*?\\bTotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(block);
+    const end = products.slice(i + 1).find((x) => x.start >= l.end)?.start ?? text.length;
+    const m = new RegExp(`\\bItem\\b\\s*#?\\s*:?\\s*(\\d+)[^$]*?${SIGNED}[^$]*?\\bQuantity\\b\\s*:?\\s*(\\d+)[^$]*?\\bTotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(text.slice(l.end, end));
     // The name and number are repeated below each item, with no price of their own.
     if (!m) return;
     const quantity = Number(m[3]);
@@ -234,24 +243,13 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
     if (signed(m[2]) * quantity !== total) added = false;
     items.push({ product: m[1], name: l.text, quantity, price: total, taxed: false });
   });
-
-  const tail = text.slice(summaryAt);
-  const sub = new RegExp(`\\bSubtotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(tail);
-  const totalAt = sub ? new RegExp(`\\bTotal\\b\\s*:?\\s*${SIGNED}`, "i").exec(tail.slice(sub.index + sub[0].length)) : null;
-  if (!sub || !totalAt) return fail(items.length || products.length ? "noTotal" : "unreadable");
   if (!items.length) return fail("unreadable");
-
-  const between = tail.slice(sub.index + sub[0].length, sub.index + sub[0].length + totalAt.index);
-  const lines = [...between.matchAll(new RegExp(`([^$]*?)\\s*${SIGNED}`, "g"))].map((m) => ({ label: m[1].toLowerCase(), amount: signed(m[2]) }));
-  const subtotal = signed(sub[1]);
-  const total = signed(totalAt[1]);
+  const { subtotal, shipping, tax, total } = sum;
   if (total <= 0) return fail("zero");
-  if (paidAnotherWay(text, start, links, total)) return fail("payment");
-  if (!added || items.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + lines.reduce((s, x) => s + x.amount, 0) !== total) return fail("order");
-  const named_ = (re: RegExp) => lines.filter((x) => re.test(x.label)).reduce((s, x) => s + x.amount, 0);
+  if (!added || items.reduce((s, i) => s + i.price, 0) !== subtotal || subtotal + shipping + tax !== total) return fail("order");
   return {
     order,
-    date,
+    date: `${year}-${month.padStart(2, "0")}-${dayOfMonth.padStart(2, "0")}`,
     whse: "",
     trm: "",
     trn: "",
@@ -259,8 +257,8 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
     total,
     cardTotal: total,
     giftCard: 0,
-    tax: named_(/\btax\b/),
-    shipping: named_(/shipping|delivery/),
+    tax,
+    shipping,
     items,
     payments: [],
   };
