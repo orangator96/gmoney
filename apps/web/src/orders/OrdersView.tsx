@@ -257,7 +257,7 @@ export function OrdersView(p: {
             return (
               <div key={o.id} ref={window_.virt.measureElement} data-index={v.index} className="tw:flex tw:flex-col tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-4 tw:py-2 tw:text-sm">
                 <div className="tw:flex tw:gap-2">
-                  <span className="tw:min-w-0 tw:flex-1 tw:truncate">{itemNames(o).join(" · ")}</span>
+                  <span className="tw:min-w-0 tw:flex-1 tw:line-clamp-2 tw:break-words">{itemNames(o).join(" · ")}</span>
                   <span className="tw:tabular-nums">{o.total !== null && money(o.total)}</span>
                 </div>
                 <div className="tw:flex tw:justify-between tw:gap-2">

@@ -69,6 +69,8 @@ export function Header(p: {
   if (p.phone)
     return p.account ? (
       <header>
+        {/* The bar's title cuts a long name off, so the whole of it is here. */}
+        <p className="tw:m-0 tw:text-sm tw:font-semibold tw:break-words">{p.account.name}</p>
         {balance}
         {details && <div className="tw:flex tw:gap-4">{details}</div>}
       </header>

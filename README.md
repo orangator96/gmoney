@@ -228,7 +228,7 @@ curl -X POST localhost:8787/admin/household-2026/advance -H 'content-type: appli
 ```
 
 The mock's dates are in 2026, so when you sync against it, also give the matching simulated date.
-Use the "Simulated day" box next to **Sync now**, or `POST /api/sources/<id>/sync` with `{"today":"2026-09-02"}`.
+Open **Settings** with `?testing` at the end of the address and use the "Simulated day" box next to **Sync now**, or `POST /api/sources/<id>/sync` with `{"today":"2026-09-02"}`.
 `MOCK_AUTO_ADVANCE=1 pnpm mock` moves a scenario forward one day on each fetch instead.
 
 ## Connect your real accounts

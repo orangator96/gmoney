@@ -40,7 +40,7 @@ Open http://localhost:3000. A new data folder with no `GMONEY_CLAIM_CODE` offers
 don't work in a headless browser, so choose **Use a password**, then tick **I've saved these codes** and **Continue**.
 
 The first sync (`simplefin connect`) asks for the 90 days before the real date, which may hold little or nothing of the
-made-up bank. In **Settings → Banks and files**, type `2026-11-22` in **Simulated day (testing)** and press **Sync now**.
+made-up bank. Open http://localhost:3000/settings?testing (the box is hidden without `?testing`), type `2026-11-22` in **Simulated day (testing)** and press **Sync now**.
 That fills all four accounts.
 
 A cloud session already has Chromium and Playwright: `require('playwright')` and `chromium.launch()` work as they are.
