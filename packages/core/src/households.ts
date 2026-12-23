@@ -3,7 +3,7 @@
 // No login yet, so anyone who can reach the app can switch households; roles come with login.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { openDb, openDbRaw } from "./db.ts";
 import { MigrationGuardError, markDevData, type MigrationIssue } from "./migrate.ts";
@@ -40,6 +40,8 @@ export class HouseholdError extends Error {
 export class Households {
   private list_: Household[];
   private open_ = new Map<string, Ledger>();
+  /** Households whose file is being replaced: nothing may open them. */
+  private held_ = new Set<string>();
   private readonly registry: string;
 
   constructor(readonly dataDir: string) {
@@ -48,7 +50,11 @@ export class Households {
     this.list_ = existsSync(this.registry)
       ? JSON.parse(readFileSync(this.registry, "utf8"))
       : [{ id: "home", name: "Home", file: "ledger.db", autoSync: true, createdAt: new Date().toISOString() }];
-    if (!existsSync(this.registry)) this.save();
+    if (!existsSync(this.registry)) {
+      // A listed household always has a file, so a missing one later means it was lost, never that it's new.
+      touch(join(dataDir, this.list_[0]!.file));
+      this.save();
+    }
   }
 
   list(): Household[] {
@@ -77,11 +83,40 @@ export class Households {
     return (h ?? list[0]).id;
   }
 
+  /**
+   * Takes a household offline while its file is replaced: its ledger is closed, and until the returned function is called
+   * every attempt to open it fails with "restoring".
+   */
+  hold(id: string): () => void {
+    this.get(id);
+    this.requireNotHeld(id);
+    this.open_.get(id)?.db.close();
+    this.open_.delete(id);
+    this.held_.add(id);
+    return () => void this.held_.delete(id);
+  }
+
+  held(id: string): boolean {
+    return this.held_.has(id);
+  }
+
+  private requireNotHeld(id: string) {
+    if (this.held_.has(id)) throw new HouseholdError("This household is being restored. Try again in a moment.", "restoring");
+  }
+
+  /** The path of a household's file, which must be there: opening a missing one would start an empty ledger in its place. */
+  private fileOf(id: string): string {
+    const path = join(this.dataDir, this.get(id).file);
+    if (!existsSync(path)) throw new HouseholdError("This household's data file is missing. Restore it from a backup.", "missing");
+    return path;
+  }
+
   /** The household's ledger. Throws MigrationGuardError when its data needs a decision first (use open() to ask). */
   ledger(id: string): Ledger {
+    this.requireNotHeld(id);
     let l = this.open_.get(id);
     if (!l) {
-      l = new Ledger(openDb(join(this.dataDir, this.get(id).file)));
+      l = new Ledger(openDb(this.fileOf(id)));
       this.open_.set(id, l);
     }
     return l;
@@ -98,10 +133,11 @@ export class Households {
   }
 
   private openWith(id: string, accept: MigrationIssue["kind"][]): { ledger: Ledger } | { issues: MigrationIssue[] } {
+    this.requireNotHeld(id);
     const cached = this.open_.get(id);
     if (cached) return { ledger: cached };
     try {
-      const l = new Ledger(openDb(join(this.dataDir, this.get(id).file), { accept }));
+      const l = new Ledger(openDb(this.fileOf(id), { accept }));
       this.open_.set(id, l);
       return { ledger: l };
     } catch (e) {
@@ -112,7 +148,10 @@ export class Households {
 
   create(name: string, opts: NewHousehold = {}): Household {
     const h = this.add(name, {}, opts);
-    this.undoing(h, opts, () => this.ledger(h.id));
+    this.undoing(h, opts, () => {
+      touch(join(this.dataDir, h.file));
+      this.ledger(h.id);
+    });
     return h;
   }
 
@@ -181,6 +220,7 @@ export class Households {
   /** Removed from the list; the file moves to households/removed so it can still be recovered by hand. */
   remove(id: string) {
     const h = this.get(id);
+    this.requireNotHeld(id);
     if (this.list_.length === 1) throw new HouseholdError("This is the only household, so it can't be removed.");
     this.open_.get(id)?.db.close();
     this.open_.delete(id);
@@ -254,6 +294,12 @@ export class Households {
     writeFileSync(tmp, JSON.stringify(this.list_, null, 2) + "\n", { mode: 0o600 });
     renameSync(tmp, this.registry);
   }
+}
+
+/** An empty file is an empty database, which the first open migrates. */
+function touch(path: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "", { flag: "a" });
 }
 
 /** Clones and bundles are disposable copies: mark them dev data so a dev build migrates them without asking. */
