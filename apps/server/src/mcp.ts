@@ -4,13 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import { capScope, HouseholdError, MigrationGuardError, logAiCall, proposer, type Households, type TokenScope, type Users } from "@gmoney/core";
 import { createMcpServer, type ToolLogEntry } from "@gmoney/mcp";
+import { mcpEnabled } from "./auth/assistants.ts";
 import { badToken, bearerLimited, bearerOf, resolveBearer } from "./auth/bearer.ts";
 import { named } from "./households.ts";
 import type { Limits } from "./auth/ratelimit.ts";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-
-/** GMONEY_MCP=1 turns /mcp on; what a client may do is its token's access level (read, or read and suggest). */
-export const mcpEnabled = () => process.env.GMONEY_MCP === "1";
 
 /** The client name an HTTP client may send when it has none to give at connect time (stateless requests carry none). */
 const clientHeader = (v: string | undefined) => {
@@ -33,7 +31,7 @@ const tokenMatches = (header: string | undefined, token: string) => {
 export const SHARED_TOKEN_HINT = "[mcp] a client used the shared GMONEY_MCP_TOKEN; make a personal token in Settings → API tokens and switch to it.";
 
 /**
- * The MCP endpoint (POST /mcp), stateless: a new server and transport per request. Off unless GMONEY_MCP=1, and then
+ * The MCP endpoint (POST /mcp), stateless: a new server and transport per request. While off (`mcpEnabled`) it is
  * 404 for every method, so it never falls through to the web app. A client sends a personal API token as
  * `Authorization: Bearer gm_...` (made in Settings → API tokens): it acts as its user, in the households that token
  * reaches, with its access level. The shared GMONEY_MCP_TOKEN still works as a read-only fallback acting as the owner.
@@ -47,7 +45,7 @@ export function mcpRoute(households: Households, users: Users | undefined, limit
   app.all(
     "*",
     async (c, next) => {
-      if (!mcpEnabled()) return json(c, 404, { error: "Not found.", code: "not_found" });
+      if (!mcpEnabled(users)) return json(c, 404, { error: "Not found.", code: "not_found" });
       return next();
     },
     async (c, next) => {

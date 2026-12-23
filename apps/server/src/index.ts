@@ -8,7 +8,8 @@ import { openBackupsFromEnv, openHouseholdsFromEnv, openUsersFromEnv, snapshotWr
 import { Claim } from "./auth/claim.ts";
 import { createLimits } from "./auth/ratelimit.ts";
 import { checkDefaultHousehold, createHouseholdApp } from "./households.ts";
-import { mcpEnabled, mcpRoute, mcpToken } from "./mcp.ts";
+import { mcpEnabled, mcpLocked } from "./auth/assistants.ts";
+import { mcpRoute, mcpToken } from "./mcp.ts";
 import { hourlyRun } from "./schedule.ts";
 
 const { secrets, dataDir, households } = openHouseholdsFromEnv();
@@ -70,9 +71,15 @@ if (users) {
   blocked.all("*", (c) => c.json({ code: "users_blocked", error: "gmoney's user database needs a decision before anyone can sign in. See the server log." }, 503));
   app.route("/api", blocked);
 }
-// Registered before the static handler so /mcp never falls through to index.html; answers 404 unless GMONEY_MCP=1.
+// Registered before the static handler so /mcp never falls through to index.html; answers 404 while it's off.
 app.route("/mcp", mcpRoute(households, users, limits));
-if (mcpEnabled()) console.log(`MCP: on /mcp (personal API tokens from Settings → API tokens)${mcpToken() ? "; the shared GMONEY_MCP_TOKEN is also accepted, read-only" : ""}`);
+// Said once at start; the switch in Settings takes effect on the next request without a restart.
+const why = mcpLocked() ? "kept off by GMONEY_MCP=0" : users?.assistantsChoice() !== undefined ? "set in Settings" : process.env.GMONEY_MCP === "1" ? "GMONEY_MCP=1" : "not switched on";
+console.log(
+  mcpEnabled(users)
+    ? `MCP: on /mcp, ${why} (personal API tokens from Settings)${mcpToken() ? "; the shared GMONEY_MCP_TOKEN is also accepted, read-only" : ""}`
+    : `MCP: off, ${why}`,
+);
 
 // Serve the built web app when present (pnpm build). In development, Vite serves it instead.
 // The container sets GMONEY_WEB_DIST, since the bundled server no longer sits next to apps/web.

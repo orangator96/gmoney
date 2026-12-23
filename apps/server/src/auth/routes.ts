@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { TOKEN_EXPIRY_DAYS, TOKEN_SCOPES, UsersError, checkUserName, normalizeRecovery, type TokenScope, type Users, MAX_LENGTH, checkPassword, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from "@gmoney/core";
 import { randomUUID } from "node:crypto";
+import { createAssistantRoutes } from "./assistants.ts";
 import { Claim, type Ticket } from "./claim.ts";
 import { clientIp, fromOwnNetwork, insecureRefused, pageOrigin, trustProxy } from "./origin.ts";
 import { createPeopleRoutes } from "./people.ts";
@@ -388,6 +389,7 @@ export function createAuthRoutes({ users, claim, limits, householdIds, household
   });
 
   signed.route("/", createPeopleRoutes({ users, householdIds, removeHousehold }));
+  signed.route("/", createAssistantRoutes(users));
 
   // ---------- personal API tokens ----------
 

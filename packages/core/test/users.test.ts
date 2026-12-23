@@ -110,6 +110,20 @@ describe("users.db", () => {
     expect(u.owner()?.name).toBe("Alex");
   });
 
+  it("version 9 adds the server settings to a filled users.db, with the switch never used", () => {
+    const d = dir();
+    const raw = openDbRaw(join(d, "users.db"));
+    migrate(raw, USERS_MIGRATIONS.slice(0, 8), { env: {}, channel: "dev", path: join(d, "users.db") });
+    raw.exec("INSERT INTO users (id, name, created_at, updated_at) VALUES ('a', 'Alex', 't', 't')");
+    raw.close();
+    const u = Users.open(d, { env: {}, channel: "dev" });
+    expect(u.assistantsChoice()).toBeUndefined();
+    expect(() => u.setAssistants("someone else", true, false)).toThrow(UsersError);
+    u.setAssistants("a", true, false);
+    expect(u.assistantsChoice()).toBe(true);
+    expect(u.owner()?.name).toBe("Alex");
+  });
+
   it("caps a token at its person's role", () => {
     expect(roleAtLeast("member", "member")).toBe(true);
     expect(roleAtLeast("view-only", "member")).toBe(false);
