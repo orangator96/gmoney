@@ -32,6 +32,9 @@ let proposals: unknown[];
 let order: unknown;
 let listed: unknown[] = [];
 let orderHistory: unknown[] = [];
+let possibleOrder: unknown;
+/** What a command does to the canned answers. */
+let onCommand: (() => void) | undefined;
 /** What the server says an upload of orders would add. */
 let upload: Record<string, unknown>;
 const UPLOAD = { token: "up", fileNames: ["orders.csv"], from: "2026-03-02", to: "2026-03-09", added: 2, updated: 1, unchanged: 4, cancelled: 1, priced: 0, payments: 0, wholeFoods: 0, newest: [{ date: "2026-03-09", items: ["Lamp", "Ruler", "Pen"], total: 3000 }], skipped: [] };
@@ -88,7 +91,7 @@ function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/accounts/chk/reconcile") return reconcile;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
-  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order };
+  if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order, possibleOrder };
   if (path === "/retail/import") return upload;
   if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, items: 8, retailer: "costco", skipped: [], toReview: 1 };
   if (path === "/review") return { suggestions: [], unapproved: 2, proposals };
@@ -132,6 +135,8 @@ beforeEach(() => {
   rows = BANK_ROWS;
   proposals = [];
   order = null;
+  possibleOrder = null;
+  onCommand = undefined;
   role = "owner";
   unanswered = [];
   complaints = [];
@@ -144,6 +149,7 @@ beforeEach(() => {
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
+      onCommand?.();
     }
     const body = path === "/commands" ? { result: rows[0] } : answer(path);
     if (body === undefined) unanswered.push(url);
@@ -1214,6 +1220,47 @@ describe("store orders", () => {
     expect(screen.queryByRole("img", { name: /From your order/ })).toBeNull();
   });
 
+  const offered = () => {
+    orderHistory = [];
+    rows = [{ ...BANK_ROWS[0], approved: true, possible_order: true }, BANK_ROWS[1]];
+    possibleOrder = { chargeId: "c7", version: 3, state: "candidate", orders: [{ id: "o1", orderRef: "112-1", url: "https://example.test/112-1", date: "2026-03-07", items: [{ name: "Dish soap", quantity: 1, amount: 900 }], partial: true, otherCharges: [] }] };
+  };
+
+  for (const width of [390, 1440]) {
+    it(`marks a row an order may belong to at ${width}px, and attaches it from the details`, async () => {
+      windowWidth(width);
+      offered();
+      await open();
+      if (width === 390) fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+      fireEvent.click(sidebar().getByRole("link", { name: "Transactions, 2 to review" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Order?" }));
+      const box = within(await screen.findByRole("region", { name: "Possible order" }));
+      expect(box.getByRole("heading", { name: "Possible order · 03/07/2026" })).toBeTruthy();
+      expect(box.getByText("Paid for some of these")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Order" })).toBeNull();
+      onCommand = () => {
+        rows = [{ ...rows[0], possible_order: false, store_order: { suggested: false, items: ["Dish soap"] } }, BANK_ROWS[1]];
+        order = { ...(possibleOrder as object), state: "accepted" };
+        possibleOrder = null;
+      };
+      fireEvent.click(box.getByRole("button", { name: "Attach" }));
+      expect(await screen.findByRole("region", { name: "Order" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Possible order" })).toBeNull();
+      expect(commands).toEqual([{ type: "attachOrder", chargeId: "c7", version: 3 }]);
+    });
+  }
+
+  it("tells an attached order in the history, and offers no answer to someone who can only look", async () => {
+    offered();
+    role = "view-only";
+    orderHistory = [{ seq: 1, by: "you", via: null, at: "2026-03-09T12:00:00Z", who: null, kind: "order_accepted", retailer: "amazon", orders: ["112-9"], receipts: [], attached: true }];
+    await list();
+    fireEvent.click(await screen.findByRole("button", { name: "Order?" }));
+    expect(await screen.findByRole("region", { name: "Possible order" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Attach" })).toBeNull();
+    expect(screen.getByText("You attached order 112-9")).toBeTruthy();
+  });
+
   it("previews order files, then imports them with a way back", async () => {
     await open();
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -1230,9 +1277,9 @@ describe("store orders", () => {
 });
 
 describe("the list of imported orders", () => {
-  const charge = (transactionId: string, date: string, amount: number) => ({ transactionId, date, amount });
+  const charge = (transactionId: string, date: string, amount: number) => ({ transactionId, date, amount, account: "Everyday Checking", accountLast4: null as string | null });
   const listing = (id: string, orderRef: string, name: string, total: number, charges: unknown[], status = charges.length ? "matched" : "open") => ({
-    id, orderRef, url: `https://example.test/${orderRef}`, date: "2026-03-07", total, status, items: [{ name, quantity: 1, amount: total }], charges,
+    id, orderRef, url: `https://example.test/${orderRef}`, date: "2026-03-07", total, status, items: [{ name, quantity: 1, amount: total }], charges, closest: [] as unknown[],
   });
   const openOrders = async () => {
     listed = [
@@ -1244,6 +1291,73 @@ describe("the list of imported orders", () => {
     render(<App />);
     await screen.findByText("Board game");
   };
+
+  const closest = { chargeId: "c7", version: 3, transactionId: "t1", date: "2026-03-09", amount: -3851, approved: true, account: "Rewards Card", accountLast4: "1234" };
+  const openClosest = async (extra: object = {}) => {
+    listed = [{ ...listing("o2", "112-2", "Board game", 3851, []), closest: [closest], ...extra }];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    return within(await screen.findByRole("group", { name: "Closest match" }));
+  };
+
+  it("says which account paid, with its digits unless the name ends with them", async () => {
+    windowWidth(1440);
+    listed = [
+      listing("o1", "112-1", "Dish soap", 4512, [
+        { ...charge("t1", "2026-03-08", -3336), account: "Rewards Card", accountLast4: "1234" },
+        { ...charge("t9", "2026-03-10", -1176), account: "Joint Checking ...5678", accountLast4: "5678" },
+      ]),
+    ];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    expect((await screen.findByTitle("Rewards Card")).textContent).toBe("Rewards Card••1234");
+    expect(screen.getByTitle("Joint Checking ...5678").textContent).toBe("Joint Checking ...5678");
+  });
+
+  for (const width of [390, 1440]) {
+    it(`offers the closest match at ${width}px, and attaches it or turns it down`, async () => {
+      windowWidth(width);
+      const box = await openClosest();
+      expect(box.getByText("Closest match · already approved")).toBeTruthy();
+      expect(box.getByText("••1234")).toBeTruthy();
+      expect(screen.queryByText("No match", { selector: "span" })).toBeNull();
+      // Still no match until it's attached.
+      expect(width === 390 || screen.getByRole("tab", { name: "No match 1" })).toBeTruthy();
+      const attach = box.getByRole("button", { name: "Attach" });
+      fireEvent.click(attach);
+      fireEvent.click(attach);
+      await vi.waitFor(() => expect(commands).toEqual([{ type: "attachOrder", chargeId: "c7", version: 3 }]));
+      expect(await screen.findByText("Order attached")).toBeTruthy();
+      expect((box.getByRole("button", { name: "Not this one" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  }
+
+  it("turns a closest match down, and asks again when that's refused", async () => {
+    windowWidth(1440);
+    const box = await openClosest();
+    const plain = globalThis.fetch;
+    let asks = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/retail/orders") asks++;
+      if (!url.startsWith("/api/commands")) return plain(url, init);
+      commands.push(JSON.parse(String(init!.body)));
+      return new Response(JSON.stringify({ error: "That order is no longer offered for this transaction" }), { status: 404 });
+    });
+    fireEvent.click(box.getByRole("button", { name: "Not this one" }));
+    await vi.waitFor(() => expect(asks).toBe(1));
+    expect(commands).toEqual([{ type: "dismissOrderMatch", chargeId: "c7", version: 3 }]);
+    expect((box.getByRole("button", { name: "Attach" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the closest match below an order's charges, with no buttons for someone who can only look", async () => {
+    windowWidth(1440);
+    role = "view-only";
+    const box = await openClosest({ charges: [charge("t9", "2026-03-10", -1176)] });
+    await vi.waitFor(() => expect(box.queryByRole("button", { name: "Attach" })).toBeNull());
+    expect(box.queryByRole("button", { name: "Not this one" })).toBeNull();
+    expect(screen.getByRole("button", { name: /03\/10\/2026/ })).toBeTruthy();
+    expect(box.getByRole("button", { name: /03\/09\/2026/ })).toBeTruthy();
+  });
 
   it("lists orders with their charges, narrows to the unmatched, and searches by order number", async () => {
     windowWidth(1440);
@@ -1400,7 +1514,7 @@ describe("the way from the import preview to the orders", () => {
 describe("the Needs prices tab", () => {
   const row = (id: string, orderRef: string, extra: object) => ({
     id, orderRef, url: `https://www.amazon.com/gp/css/summary/print.html?orderID=${orderRef}`, date: "2026-03-07", total: 3000, status: "matched",
-    items: [{ name: orderRef, quantity: 1, amount: null }], charges: [{ transactionId: "t1", date: "2026-03-08", amount: -3000 }], needsPrices: false, hasEntries: false, ...extra,
+    items: [{ name: orderRef, quantity: 1, amount: null }], charges: [{ transactionId: "t1", date: "2026-03-08", amount: -3000, account: "Everyday Checking", accountLast4: null }], closest: [], needsPrices: false, hasEntries: false, ...extra,
   });
 
   it("is offered only while an order needs prices, and lists just those", async () => {

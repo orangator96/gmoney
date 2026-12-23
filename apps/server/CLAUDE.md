@@ -72,8 +72,8 @@ report tile under it are the same month.
 commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.
 
 **Store orders:** `POST /api/retail/import` (and `/:token/commit`) takes order files, with its own 100 MB cap;
-`GET /api/retail/orders` lists them. Matching and dismissing are the core's (`dismissOrderMatch` goes through
-`/api/commands`).
+`GET /api/retail/orders` lists them. Matching, attaching and dismissing are the core's (`attachOrder` and
+`dismissOrderMatch` go through `/api/commands`).
 
 **Category guesses** (`guess-job.ts`, `docs/specs/2026-12-23-model-category-guesses`): one job per household, in the
 background. It starts a moment after imported rows (found in the event log, so a new way to import needs no call) and after

@@ -355,6 +355,8 @@ Amazon charges your card per shipment, often for amounts that match nothing you 
 gmoney (the two CSVs from the Order History Reporter browser extension, together, or the zip from Amazon's "Request
 Your Data") and each charge it can pair with an order shows what you bought and a suggested split by category. Nothing
 is filed until you approve it, and "Not this order" in the transaction's details takes a wrong pairing off for good.
+A charge you had already approved is never linked on its own: the order offers it as a **Closest match**, and its
+transaction is marked "Order?", until you press **Attach** (which changes nothing on the transaction) or **Not this one**.
 The imported orders have their own list, **Store orders**, in the sidebar (in the menu on a phone).
 
 The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the

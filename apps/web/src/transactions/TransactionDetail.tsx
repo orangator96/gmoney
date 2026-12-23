@@ -17,7 +17,7 @@ import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { Guesses } from "./Guesses.tsx";
 import { markOf, SourceMark } from "./SourceMark.tsx";
-import { OrderSection } from "./OrderSection.tsx";
+import { OrderSection, PossibleOrder } from "./OrderSection.tsx";
 import { storeName } from "../orders/stores.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
@@ -59,6 +59,8 @@ export function TransactionDetail(p: {
   const [gone, setGone] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [everything, setEverything] = useState(false);
+  /** Bumped when answering a possible order failed, to fetch again. */
+  const [again, setAgain] = useState(0);
   const shown = useRef<string | null>(null);
   // API token names for "via <name>", fetched once while the panel is open (revoked ones included, so old history keeps its names).
   const [tokenNames, setTokenNames] = useState<Map<string, string>>(new Map());
@@ -66,7 +68,7 @@ export function TransactionDetail(p: {
     auth.tokens().then((l) => setTokenNames(new Map(l.map((x) => [x.id, x.name])))).catch(() => {});
   }, []);
 
-  // Fetch when the cursor row, or its version, changes. A reply for a row no longer under the cursor is dropped.
+  // Fetch when the cursor row, its version or its order changes (attaching an order leaves the version alone). A reply for a row no longer under the cursor is dropped.
   useEffect(() => {
     let live = true;
     if (shown.current !== t.id) {
@@ -92,7 +94,7 @@ export function TransactionDetail(p: {
     return () => {
       live = false;
     };
-  }, [t.id, t.version, t.store_order?.suggested, t.store_order === null, t.store_order?.items.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t.id, t.version, t.store_order?.suggested, t.store_order === null, t.store_order?.items.join(), t.possible_order, again]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const starting = !!t.is_starting_balance;
   const here = p.accounts.find((a) => a.id === t.account_id);
@@ -212,6 +214,7 @@ export function TransactionDetail(p: {
           </section>
 
           {detail?.order && detail.transaction.id === t.id && <OrderSection order={detail.order} run={run} canEdit={canEdit} />}
+          {detail?.possibleOrder && detail.transaction.id === t.id && <PossibleOrder order={detail.possibleOrder} run={run} canEdit={canEdit} onFailed={() => setAgain((n) => n + 1)} />}
 
           <section className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-background tw:p-3">
             <h3 className={heading}>As downloaded</h3>
@@ -595,7 +598,7 @@ function phrase(b: HistoryBody): string {
     case "order_matched":
       return "matched to an order";
     case "order_accepted":
-      return "kept the order match";
+      return b.attached ? `attached ${orderNames(b)}` : "kept the order match";
     case "order_dismissed":
       return "dismissed the order match";
     default:
@@ -686,6 +689,7 @@ export function sentence(e: HistoryEntry): ReactNode {
     case "order_matched":
       return `Matched to ${storeName(e.retailer)} ${orderNames(e)}`;
     case "order_accepted":
+      if (e.attached) return `${you} attached ${orderNames(e)}`;
       return e.byItem ? `${you} filed ${e.byItem} items from the ${orderNames(e)} one by one` : `${you} kept the match to ${orderNames(e)}`;
     case "order_dismissed":
       return `${you} dismissed the match to ${orderNames(e)}`;

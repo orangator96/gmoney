@@ -37,8 +37,12 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   replace otherwise. The six slice colors (`--slice-1`…) are for slices only.
   `StackedChart.tsx` is the Spending bars (`chart=spending`, a tile's visual `stacked`): its pieces are `stackPieces` over
   the whole range, so a category keeps its place and color in every bar.
-- `src/orders/` is the list of imported store orders (`/orders`), read only and filtered in the browser. A row names its
+- `src/orders/` is the list of imported store orders (`/orders`), filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
+  Its one change is answering a closest match (`ClosestMatch.tsx`: `attachOrder` or `dismissOrderMatch`, also used by the
+  details panel), which is never counted or searched as a match. The buttons stay off until new data arrives; a refused
+  command asks for it again, since `run` reloads nothing after a 404. `Charge.tsx` and `AccountName.tsx` draw a charge: the
+  account's digits are never cut, and compact rows under 1280px show the digits alone.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
   pickers and chips), that is the register's look: a new table uses these rather than drawing its own.

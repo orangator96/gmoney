@@ -15,6 +15,8 @@ import { PROPOSAL_LIMITS } from "./types.ts";
  * two orders (or sets of items) fit one charge, or one order fits two charges, nothing is linked or suggested; the
  * candidates are returned, not stored. It runs after every bank and order import and works out every undecided match
  * afresh, so new data can settle a tie, or make one and take an earlier suggestion back. Accepted matches stand.
+ * The one explanation may be a row the user already decided: that one is kept as a `candidate`, never linked by
+ * itself (docs/specs/2026-12-23-closest-match).
  *
  * An order whose card payments the store listed (`retail_entries`) is matched only by them: its real charges are
  * known, so nothing is estimated from it.
@@ -55,7 +57,7 @@ interface Tx extends Row {
   payee_id: string | null;
 }
 
-/** Bank rows at the store that no accepted match explains. A row the user decided stays a candidate, so it can't be skipped over, but is never linked. */
+/** Bank rows at the store that no accepted match explains. A row the user decided is here too, so it can't be skipped over, but is only ever a `candidate` for the user to attach. */
 function candidates(db: Db, names: string[], since: string): Tx[] {
   const rows = q.all(
     db,
@@ -304,22 +306,25 @@ export function matchRetail(ledger: Ledger): { ambiguous: AmbiguousMatch[] } {
   );
 }
 
+type Planned = { offer: Offer; tx: Tx; state: "suggested" | "candidate" };
+
 /** Makes the store's undecided matches equal to the plan: the ones that still hold stay as they are. */
-function apply(ledger: Ledger, retailer: Retailer, plan: { offer: Offer; tx: Tx }[]) {
+function apply(ledger: Ledger, retailer: Retailer, plan: Planned[]) {
   const db = ledger.db;
-  const key = (txId: string, amount: number, orderIds: string[], itemIds: string[]) => JSON.stringify([txId, amount, [...orderIds].sort(), [...itemIds].sort()]);
-  const wanted = new Map(plan.map((p) => [key(p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
+  // The state is part of what a match is: a row the user has decided since, or has stopped deciding, is linked again.
+  const key = (state: string, txId: string, amount: number, orderIds: string[], itemIds: string[]) => JSON.stringify([state, txId, amount, [...orderIds].sort(), [...itemIds].sort()]);
+  const wanted = new Map(plan.map((p) => [key(p.state, p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
   const stale: Row[] = [];
   const kept: { charge: Row; tx: Tx }[] = [];
-  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) {
-    const k = key(c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id));
+  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state IN ('suggested', 'candidate')", retailer)) {
+    const k = key(c.state, c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id));
     const p = wanted.get(k);
     if (p && wanted.delete(k)) kept.push({ charge: c, tx: p.tx });
     else stale.push(c);
   }
   for (const c of stale) releaseCharge(ledger, c);
-  for (const k of kept) refresh(ledger, retailer, k.charge, k.tx);
-  for (const p of wanted.values()) link(ledger, retailer, p.offer, p.tx);
+  for (const k of kept) if (k.charge.state === "suggested") refresh(ledger, retailer, k.charge, k.tx);
+  for (const p of wanted.values()) link(ledger, retailer, p);
 }
 
 function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
@@ -332,8 +337,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   const orders = listed.filter((o) => o.refunded > 0 || anyRefundEntry.has(o.id) || !orderMatched(db, o.id));
   const reported = q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'reported' AND state != 'accepted' AND amount > 0", retailer);
   const ambiguous: AmbiguousMatch[] = [];
-  const plan: { offer: Offer; tx: Tx }[] = [];
-  if (!orders.length && !reported.length && ![...entries.values()].some((e) => e.length) && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state = 'suggested'", retailer)) return ambiguous;
+  const plan: Planned[] = [];
+  if (!orders.length && !reported.length && ![...entries.values()].some((e) => e.length) && !q.get(db, "SELECT 1 FROM retail_charges WHERE retailer = ? AND state IN ('suggested', 'candidate')", retailer)) return ambiguous;
   const earliest = [...orders, ...reported, ...[...entries.values()].flat()].reduce((min, x) => (x.date < min ? (x.date as string) : min), "9999-12-31");
   // A charge may be dated before the order it pays for, by the store's days.
   const since = daysBefore && earliest !== "9999-12-31" ? new Date(Date.parse(`${earliest}T12:00:00Z`) - daysBefore * 86_400_000).toJSON().slice(0, 10) : earliest;
@@ -541,8 +546,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer): AmbiguousMatch[] {
   }
   for (const o of sure) {
     const t = byId.get(o.txId)!;
-    // The one fit is a row the user already dealt with: theirs stays as it is.
-    if (!decided(t)) plan.push({ offer: o, tx: t });
+    // The one fit is a row the user already dealt with: theirs stays as it is, and the order only offers to attach.
+    plan.push({ offer: o, tx: t, state: decided(t) ? "candidate" : "suggested" });
   }
   apply(ledger, retailer, plan);
   return ambiguous;
@@ -588,17 +593,20 @@ function refresh(ledger: Ledger, retailer: Retailer, charge: Row, t: Tx) {
   if (id || p) ledger.updateRow("retail_charges", charge.id, { proposal_id: id }, "retail_charge.updated");
 }
 
-/** Writes the match and, when there's something to say about the category, the suggestion. */
-function link(ledger: Ledger, retailer: Retailer, offer: Offer, t: Tx) {
+/** Writes the match and, for a suggestion with something to say about the category, the proposal. A candidate never has one. */
+function link(ledger: Ledger, retailer: Retailer, { offer, tx: t, state }: Planned) {
   const db = ledger.db;
   const now = ledger.now();
   const orderId = offer.orderIds.length === 1 ? offer.orderIds[0] : null;
-  const fields = { transaction_id: t.id, state: "suggested", score: offer.score, reasons: JSON.stringify(offer.reasons) };
+  const fields = { transaction_id: t.id, state, score: offer.score, reasons: JSON.stringify(offer.reasons) };
   const id = offer.chargeId ?? ledger.id();
-  if (offer.chargeId) ledger.updateRow("retail_charges", id, fields, "retail.matched", { extra: { retailer } });
-  else ledger.insertRow("retail_charges", { id, retailer, order_id: orderId, date: t.date, amount: t.amount, kind: "inferred", ...fields, created_at: now, updated_at: now }, "retail.matched", { retailer });
+  // A candidate is no match yet, so it has an event of its own, which history doesn't show.
+  const type = state === "candidate" ? "retail_charge.candidate" : "retail.matched";
+  if (offer.chargeId) ledger.updateRow("retail_charges", id, fields, type, { extra: { retailer } });
+  else ledger.insertRow("retail_charges", { id, retailer, order_id: orderId, date: t.date, amount: t.amount, kind: "inferred", ...fields, created_at: now, updated_at: now }, type, { retailer });
   for (const itemId of offer.itemIds) ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: id, item_id: itemId }, "retail_charge_item.added");
 
+  if (state === "candidate") return;
   const proposalId = proposeFromOrder(ledger, t.id, suggest(db, retailer, offer.itemIds, offer.orderIds, t.amount, t.payee_id), retailer);
   if (proposalId) ledger.updateRow("retail_charges", id, { proposal_id: proposalId }, "retail_charge.updated");
 }

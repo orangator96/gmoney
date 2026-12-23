@@ -162,6 +162,8 @@ export type Command =
   | { type: "dismissProposals"; ids: string[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }
+  /** Attach the order offered for a row the user had already decided (retail-settle.ts): accepts it, leaves the row alone. */
+  | { type: "attachOrder"; chargeId: string; version: number }
   /**
    * File a suggested store match item by item (retail-split.ts): every item of the charge once, each with a category.
    * It accepts the match and stores one split per category, or the one category on the whole row.
@@ -388,7 +390,7 @@ export type HistoryBody =
   | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   /** A store order paired with this charge, and what the user said about it */
   /** `orders`: the numbers of the orders; `receipts`: the dates of the ones that are receipts, shown by date instead */
-  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; /** how many items the user filed one by one */ byItem?: number }
+  | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; /** how many items the user filed one by one */ byItem?: number; /** `order_accepted`: the user attached the order to a row they had already decided */ attached?: true }
   | { kind: "posted"; description?: string }
   | { kind: "bank_changed"; changes: { field: "date" | "amount" | "description" | "pending"; before: unknown; after: unknown }[] }
   | { kind: "bank_conflict"; changes: { field: string; after: unknown }[] }
