@@ -170,18 +170,22 @@ function isoDate(written: string): string {
   return day(month, d, year);
 }
 
+/** What a date that isn't the order's follows. */
+const LATER = /(arriv|deliver|estimat|ship|expect|pick|return|cancel)[^\n\d]{0,30}\n?[^\n\d]{0,15}$/i;
+
 /**
- * The day the order was placed: the one its label names. Without the label, the only date above the items; a page also
- * shows when things arrive, so two different ones can't be told apart.
+ * The day the order was placed: the one its label names, which may stand just above the order's number. Without the
+ * label, the only date above the items that doesn't say it is something else; two different ones can't be told apart.
  */
-function orderDate(rest: string, head: string): string | null {
-  const labelled = new RegExp(`Order(?:ed)? +(?:Placed|Date)(?: +on)?\\s*:?\\s*(${DATE})`, "i").exec(rest)?.[1];
+function orderDate(around: string, head: string): string | null {
+  const labelled = new RegExp(`Order(?:ed)? +(?:Placed|Date)(?: +on)?\\s*:?\\s*(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? +)?(${DATE})`, "i").exec(around)?.[1];
   if (labelled) return isoDate(labelled);
-  const all = new Set((head.match(new RegExp(`\\b${DATE}`, "gi")) ?? []).map(isoDate));
+  const dates = [...head.matchAll(new RegExp(`\\b${DATE}`, "gi"))].filter((m) => !LATER.test(head.slice(0, m.index)));
+  const all = new Set(dates.map((m) => isoDate(m[0])));
   return all.size === 1 ? [...all][0] : null;
 }
 
-const OTHER_WAY = /\b(shop ?card|gift ?card|costco cash|pay ?pal|store credit|affirm)\b|\brewards?\b[^\n$]{0,40}\n?\s*[-−]?\s?\$\s?\d/i;
+const OTHER_WAY = /\b(shop ?card|gift ?card|costco cash|pay ?pal|store credit|affirm)\b|\b(?:rewards?|shop ?cards|gift ?cards)\b[^\n$]{0,40}\n?\s*[-−]?\s?\$\s?\d/i;
 
 /**
  * Only an order the card paid whole can be read: what else was used isn't known well enough. Links are left out, so a
@@ -195,7 +199,7 @@ function paidAnotherWay(text: string, start: number, links: Link[], total: numbe
     from = Math.max(from, l.end);
   }
   own += text.slice(from);
-  const cards = own.matchAll(new RegExp(`(?:visa|master ?card|amex|american express|discover|debit)\\b[^$\\n]{0,40}\\n?(?:Amount\\s*:?\\s*)?${SIGNED}`, "gi"));
+  const cards = own.matchAll(new RegExp(`(?:visa|master ?card|amex|american express|discover|debit)\\b(?:(?![^$\\n]*(?:total|tax|shipping))[^$\\n]{0,40}\\n){0,3}?(?:Amount\\s*:?\\s*)?[^$\\n]{0,40}?${SIGNED}`, "gi"));
   return OTHER_WAY.test(own) || [...cards].some((m) => signed(m[1]) !== total);
 }
 
@@ -205,7 +209,7 @@ function readOrder(text: string, links: Link[]): CostcoCopy | CostcoProblem {
   const order = /Order Number\s*:?\s*#?\s*(\d{6,20})\b/i.exec(text)?.[1];
   const rest = text.slice(start);
   const firstProduct = links.find((l) => l.start >= start && isProduct(l))?.start ?? text.length;
-  const date = orderDate(rest, text.slice(start, firstProduct));
+  const date = orderDate(text.slice(Math.max(0, start - 300)), text.slice(start, firstProduct));
   if (!order || !date) return fail("unreadable");
 
   const products = links.filter((l) => l.start >= start && isProduct(l));
