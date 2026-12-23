@@ -175,7 +175,9 @@ describe("rows imported before the bank's payee was used", () => {
   });
 
   it("thousands of ATM withdrawals are renamed quickly, once, and say why", () => {
-    old(Array.from({ length: 3000 }, (_, i) => tx(`CARD ${100000 + i} SPRINGFIELD IL`, undefined, -1000 - i, `old${i}`)), "ATM Withdrawal");
+    // Spread over many days: 3000 rows on one day make setting up, not the renaming, take most of the test's time.
+    const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + (i % 600))).toISOString().slice(0, 10);
+    old(Array.from({ length: 3000 }, (_, i) => ({ ...tx(`CARD ${100000 + i} SPRINGFIELD IL`, undefined, -1000 - i, `old${i}`), date: day(i) })), "ATM Withdrawal");
     let started = Date.now();
     sync(tx("BOOK NOOK", undefined, -5));
     expect(Date.now() - started).toBeLessThan(10_000);
