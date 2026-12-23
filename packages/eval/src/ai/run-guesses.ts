@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { addEvalResult, categoryPaths, discardEvalRun, finishEvalRun, startEvalRun } from "@gmoney/core";
 import { AiError, GUESS_BATCH, RateLimits, classify, guessRequest, readGuesses } from "@gmoney/ai";
 import { guessCases, MIN_HISTORY_PAYEES, type GuessCase } from "./guess-cases.ts";
-import { FATAL, percentile, type EvalMetrics, type EvalRun, type RunSuiteOptions } from "./run.ts";
+import { FATAL, percentile, type EvalMetrics, type EvalRun, type RunSuiteOptions } from "./run-shared.ts";
 
 /**
  * Tests a model's category guesses, in the batches and through the request real use has. An answer is right when it is

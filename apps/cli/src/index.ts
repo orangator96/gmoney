@@ -4,9 +4,10 @@ import { basename, join, resolve } from "node:path";
 import { BUILD, Households, findLookalikeByName, MigrationGuardError, ProviderStore, listAiCalls, listAiFeatures, proposer } from "@gmoney/core";
 import { createMcpServer } from "@gmoney/mcp";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { AiRunner, FEATURES, classify } from "@gmoney/ai";
+import { AiRunner, FEATURES } from "@gmoney/ai";
 import { MODEL_CLASSES, categorizeRows, householdCategorizeRows, rateModel, replayCategorize, runBenchmark, runSuite, withoutModel, SHIPPED_BENCHMARKS, type ModelClass } from "@gmoney/eval/ai";
 import { resetOwner } from "./reset-owner.ts";
+import { historyAllowance } from "./eval-consent.ts";
 import { openFromEnv, openUsersFromEnv, snapshotWriter } from "@gmoney/core/config";
 import { FileImports, makeDebugBundle, scrubFile, type Choices } from "@gmoney/fileimport";
 import { claim, compareSnapshots, connectSimplefin, formatReport, probe, syncSimplefin, type SfAccountSet } from "@gmoney/simplefin";
@@ -341,14 +342,7 @@ async function main() {
           const source = opt("source", "builtin");
           if (source !== "builtin" && source !== "history") throw new Error("Give --source builtin or history.");
           if (source === "history" && feature !== "categorize") throw new Error("Only category guesses can be tested on your own transactions.");
-          // Sending your own rows to a cloud service takes a yes for each run here, whatever the app was told.
-          let allowed: { providerId: string; epoch: number } | undefined;
-          if (source === "history" && (await classify(p.base_url as string)) === "cloud") {
-            if (!has("allow-cloud")) throw new Error(`This sends your transactions (bank descriptions, payees and amounts, with category names) to ${p.name}. Add --allow-cloud to allow it for this run.`);
-            const fresh = store.get(p.id as string)!;
-            if (fresh.location !== "cloud") store.refreshLocation(p.id as string, "cloud");
-            allowed = { providerId: p.id as string, epoch: store.get(p.id as string)!.consent_epoch as number };
-          }
+          const allowed = source === "history" ? await historyAllowance(store, p.id as string, has("allow-cloud")) : undefined;
           const run = await runSuite({
             ledger, runner, feature, providerId: p.id as string, model, source, allowed, version: BUILD.commit,
             onProgress: (d, t) => process.stderr.write(`\r  ${d}/${t} questions`),

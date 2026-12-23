@@ -183,11 +183,19 @@ export function similarModel(ledger: Ledger): SimilarModel {
  */
 export function similarGuessesWithoutPayee(ledger: Ledger, rows: { payeeId: string | null; description: string; accountId: string | null; amount: number }[]): (string | null)[] {
   const db = ledger.db;
+  // A model is rebuilt for each payee, which takes seconds on a long history, so the answer is kept until something changes.
+  const key = `${cacheKey(db)}|${q.get(db, "SELECT COALESCE(SUM(version),0) AS v FROM categories")?.v}|${JSON.stringify(rows)}`;
+  const hit = comparisons.get(db);
+  if (hit?.key === key) return hit.guesses;
   const training = trainingRows(db, SIMILAR.maxTraining);
   const whole = trainedModel(db, undefined, training);
   const known = new Set(training.map((r) => r.payee_id as string | null));
-  return rows.map((row) => {
+  const guesses = rows.map((row) => {
     const model = row.payeeId && known.has(row.payeeId) ? trainedModel(db, (r) => r.payee_id === row.payeeId, training) : whole;
     return model.guess({ text: row.description, payeeId: row.payeeId, accountId: row.accountId, amount: row.amount }, (id) => categoryVisible(db, id))?.categoryId ?? null;
   });
+  comparisons.set(db, { key, guesses });
+  return guesses;
 }
+
+const comparisons = new WeakMap<Db, { key: string; guesses: (string | null)[] }>();

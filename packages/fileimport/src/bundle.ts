@@ -99,7 +99,8 @@ const RULES: Record<string, Record<string, Rule>> = {
     id: "keep", feature: "keep", provider_id: "keep", model: "keep", location: "keep", suite: "keep", source: "keep",
     started_at: "stamp", finished_at: "stamp", metrics: "json", gmoney_version: "keep",
   },
-  // Outputs are only ever stored for the built-in suite (made-up data); runs on the user's history store none.
+  // A built-in run keeps made-up names; a run on the user's own rows keeps their transaction and category ids, and its
+  // rows are deleted from the bundle (scrubDatabase).
   ai_eval_results: {
     run_id: "keep", case_id: "keep", passed: "keep", confident: "keep", invalid: "keep", latency_ms: "keep",
     tokens_in: "keep", tokens_out: "keep", output: "json",

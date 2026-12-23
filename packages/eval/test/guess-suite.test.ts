@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, ProviderStore, Secrets, Users, guessTestRows, listEvalResults, listEvalRuns, openDb } from "@gmoney/core";
-import { AiRunner, type FetchLike } from "@gmoney/ai";
+import { AiRunner, FEATURES, type FetchLike } from "@gmoney/ai";
 import { buildGuessHousehold, guessCases, rateModel, runSuite, withoutModel, type BenchmarkFile } from "../src/ai/index.ts";
 
 const lookup = async (h: string) => (h === "home.lan" ? ["192.168.1.5"] : ["8.8.8.8"]);
@@ -114,6 +114,26 @@ describe("a test on your own rows", () => {
     // A yes given for the provider as it was doesn't count once it has moved.
     await expect(suite(cloud, { source: "history", allowed: { providerId: cloud, epoch: yes().epoch - 1 } })).rejects.toThrow(/haven't allowed/);
     await expect(suite(cloud, { source: "history", allowed: { providerId: local, epoch: yes().epoch } })).rejects.toThrow(/haven't allowed/);
+    expect(sent).toHaveLength(after);
+  });
+
+  it("runs on the feature's stored permission, until the provider or what is shared changes", async () => {
+    fill(22);
+    const def = FEATURES.find((f) => f.id === "categorize")!;
+    run({ type: "setAiFeature", feature: "categorize", providerId: cloud, model: "tiny", consent: true, manifestVersion: def.manifestVersion, providerLocation: "cloud", providerEpoch: yes().epoch });
+    await suite(cloud, { source: "history" });
+    expect(sent.length).toBeGreaterThan(0);
+    const after = sent.length;
+    def.manifestVersion++;
+    try {
+      await expect(suite(cloud, { source: "history" })).rejects.toThrow(/haven't allowed/);
+    } finally {
+      def.manifestVersion--;
+    }
+    // A new address is a new place to send to.
+    const p = store.get(cloud)!;
+    store.update("u", cloud, { name: p.name as string, adapter: "openai", baseUrl: "https://other.example.com/v1", location: "cloud", key: "keep", models: ["tiny"] });
+    await expect(suite(cloud, { source: "history" })).rejects.toThrow(/haven't allowed/);
     expect(sent).toHaveLength(after);
   });
 

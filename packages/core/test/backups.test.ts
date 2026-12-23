@@ -6,7 +6,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import * as tar from "tar-stream";
-import { Backups, Households, Users, openDb, q, type BackupOptions, type Ledger } from "../src/index.ts";
+import { Backups, Households, Users, addEvalResult, openDb, q, startEvalRun, type BackupOptions, type Ledger } from "../src/index.ts";
 
 let root: string;
 let data: string;
@@ -62,6 +62,17 @@ describe("making a backup", () => {
     expect(names(restored.ledger("home"))).toContain("Checking");
     expect(names(restored.ledger(other.id))).toEqual(["Jar"]);
     Users.open(fresh);
+  });
+
+  it("keeps a model test on your own rows, with its results", async () => {
+    const home = households.ledger("home");
+    startEvalRun(home, { id: "run", feature: "categorize", provider_id: "p", model: "m", location: "network", suite: "categorize-history-v1", source: "history", started_at: "2026-03-10T00:00:00Z", gmoney_version: null });
+    addEvalResult(home, "run", { case_id: "row", passed: true, confident: false, invalid: false, latency_ms: 1, tokens_in: 1, tokens_out: 1, output: { guess: "c", right: "c" } }, true);
+    const backups = make();
+    const fresh = join(root, "fresh");
+    mkdirSync(fresh);
+    await unpackAll((await backups.file((await backups.make()).id)).path, fresh);
+    expect(q.all(new Households(fresh).ledger("home").db, "SELECT case_id FROM ai_eval_results")).toEqual([{ case_id: "row" }]);
   });
 
   it("includes a household waiting on a migration decision without migrating it", async () => {

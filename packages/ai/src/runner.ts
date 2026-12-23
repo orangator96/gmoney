@@ -73,7 +73,7 @@ const withModel = (row: Record<string, any>, uses: FeatureModel): Record<string,
 const DAY = 86_400_000;
 
 const synthetic = new WeakSet<object>();
-/** Marks a ledger as the made-up eval household. Only a ledger marked this way may be used in an `{eval}` call. */
+/** Marks a ledger as made up: an `{eval}` call on it needs no permission. See `EvalCall` for real data. */
 export function markSynthetic(ledger: Ledger): Ledger {
   synthetic.add(ledger);
   return ledger;
@@ -148,9 +148,9 @@ export class AiRunner {
   }
 
   /**
-   * `opts.eval` runs a feature's built-in test: made-up data only, so it needs neither the switch nor cloud consent, and
-   * works on any saved provider and model (the point is to find out before switching on). Limits still apply and the
-   * call is logged as feature "eval:<id>".
+   * `opts.eval` runs a test of a feature: it needs no switch and works on any saved provider and model (the point is to
+   * find out before switching on). Made-up data needs no cloud consent; the person's own rows (category guesses only) need
+   * the stored permission or `allowed` for this run. Limits still apply and the call is logged as feature "eval:<id>".
    */
   async call(featureId: string, req: FeatureRequest, opts: { eval?: EvalCall } = {}): Promise<RunResult> {
     const def = featureDef(featureId);

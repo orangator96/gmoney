@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, type ImportTx } from "@gmoney/core";
+import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
 import { FEATURES } from "@gmoney/ai";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
@@ -389,9 +389,12 @@ describe("the files that leave", () => {
     home.execute({ type: "setAiFeature", feature: "ask", providerId: "p", model: "tiny", enabled: true, providerLocation: "network" });
     home.execute({ type: "setAiFeature", feature: "categorize", follow: true, followed: "p", enabled: true, providerLocation: "network" });
     recordAsked(home, ["row"], { feature: "categorize", providerId: "p", model: "tiny", callId: "c" });
+    startEvalRun(home, { id: "run", feature: "categorize", provider_id: "p", model: "tiny", location: "network", suite: "categorize-history-v1", source: "history", started_at: "2026-11-01T00:00:00Z", gmoney_version: null });
+    addEvalResult(home, "run", { case_id: "row", passed: true, confident: false, invalid: false, latency_ms: 1, tokens_in: 1, tokens_out: 1, output: { guess: "c", right: "c" } }, true);
     const copy = cabin.ledger(cabin.clone("home", "Clone").id);
     expect(q.all(copy.db, "SELECT enabled FROM ai_features").map((f) => f.enabled)).toEqual([0, 0]);
     expect(q.all(copy.db, "SELECT transaction_id FROM ai_asked")).toEqual([{ transaction_id: "row" }]);
+    expect(q.all(copy.db, "SELECT case_id FROM ai_eval_results")).toEqual([{ case_id: "row" }]);
 
     const H = new Households(mkdtempSync(join(tmpdir(), "households-guess-")));
     const opened = H.openFile(file, "Copy");
@@ -456,6 +459,16 @@ describe("testing a model on your own rows, and asking about one row", () => {
     const F = openDbRaw(file);
     expect(q.get(F, "SELECT COUNT(*) AS n FROM ai_eval_results")!.n).toBe(0);
     F.close();
+  });
+
+  it("starts a test on the stored permission alone, until the provider moves", async () => {
+    fill();
+    await useForAsk(cloud);
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch() });
+    await settle();
+    expect((await test({ providerId: cloud })).text).toContain("event: done");
+    await send("PATCH", `/ai/providers/${cloud}`, { baseUrl: "https://other.example.com/v1" });
+    expect((await test({ providerId: cloud })).body.code).toBe("consent_required");
   });
 
   it("answers for one row, leaving its payee out of the examples and changing nothing", async () => {

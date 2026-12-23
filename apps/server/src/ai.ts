@@ -478,6 +478,7 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     if (!compared) throw new CommandError("Transaction not found", "not_found");
     if (!compared.length) throw new CommandError("This row has nothing to guess.");
     const ready = await runner.ready(FOLLOWS_ASK);
+    if (ready.state === "not_allowed") throw new CommandError(`Allow category guesses to send data to ${ready.providerName} in Settings, then AI, first.`);
     if (ready.state !== "ready") throw new CommandError("Turn on category guesses in Settings, then AI, first.");
     const row = ledger.modelRows([id])[0]!;
     const { request, categoryIds } = guessRequest(ledger, [row], { leaveOut: [row.payee] });
