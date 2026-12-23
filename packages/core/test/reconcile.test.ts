@@ -167,3 +167,82 @@ describe("undoing a file import", () => {
     expect(find(-800).cleared).toBe("reconciled");
   });
 });
+
+describe("taking the bank's amount", () => {
+  const type4530 = (extra: Record<string, unknown> = {}) => type("2026-12-03", -4530, "Fuel Stop", { cleared: "cleared", ...extra });
+  const bankRow = () => sync([row("2026-12-04", -5430, "FUEL STOP 0042")], 44570, "2026-12-04");
+  const postedTotal = () => L.listAccounts()[0]!.posted_balance;
+
+  it("keeps the total right when the starting balance had counted the typed row", () => {
+    L = new Ledger(openDb(":memory:"));
+    id = (run({ type: "createAccount", name: "Everyday Checking" }).result as { id: string }).id;
+    const hand = type4530();
+    sync([row("2026-12-02", -3000, "GROCER")], 50000, "2026-12-02");
+    bankRow();
+    expect(check().agrees).toBe(true);
+    const { actionId } = merge(hand, -5430);
+    expect([postedTotal(), check().agrees]).toEqual([44570, true]);
+    run({ type: "undoAction", actionId: actionId! });
+    expect(postedTotal()).toBe(44570);
+  });
+
+  it("carries the category to the bank's row and leaves its record alone", () => {
+    L.db.prepare("INSERT INTO categories (id, name, sort, hidden, created_at, updated_at) VALUES ('fuel', 'Fuel', 99, 0, '2026-12-01', '2026-12-01')").run();
+    const hand = type4530({ categoryId: "fuel" });
+    bankRow();
+    const before = L.db.prepare("SELECT amount, description, date FROM imported_records WHERE amount = -5430").get();
+    merge(hand, -5430);
+    expect(find(-5430).category_id).toBe("fuel");
+    expect(L.db.prepare("SELECT amount, description, date FROM imported_records WHERE amount = -5430").get()).toEqual(before);
+  });
+
+  it("doesn't replace what the user approved on the bank's row", () => {
+    const hand = type4530({ memo: "typed" });
+    bankRow();
+    const b = find(-5430);
+    run({ type: "setPayee", id: b.id, version: b.version, payee: "Their Choice" });
+    merge(hand, -5430);
+    expect(find(-5430)).toMatchObject({ payee: "Their Choice", memo: "typed" });
+  });
+
+  it("brings splits over and asks about them, without approving", () => {
+    const hand = type4530();
+    const h = L.getTransaction(hand)!;
+    run({ type: "split", id: hand, version: h.version, splits: [{ categoryId: null, amount: -4000 }, { categoryId: null, amount: -530 }] });
+    bankRow();
+    merge(hand, -5430);
+    expect(find(-5430)).toMatchObject({ needs_review: "split_mismatch", approved: false });
+    expect(find(-5430).splits).toHaveLength(2);
+  });
+
+  it("refuses a row that changed since it was read", () => {
+    const hand = type4530();
+    bankRow();
+    const b = find(-5430);
+    expect(() => run({ type: "useBankAmount", handId: hand, handVersion: 0, bankId: b.id, bankVersion: b.version })).toThrow(/changed/);
+  });
+
+  it("doesn't offer two different purchases of a close amount", () => {
+    type("2026-12-03", -4500, "Book Shop");
+    sync([row("2026-12-03", -4700, "CITY WATER")], 45300, "2026-12-03");
+    expect(report().typed).toEqual([]);
+  });
+
+  it("finds the wrong row while another only waits for the bank", () => {
+    type("2026-12-03", -450, "Kiosk");
+    type("2026-12-03", 250, "Refund", { cleared: "cleared" });
+    sync([], 50000, "2026-12-03");
+    expect(kinds()).toEqual(["size"]);
+  });
+});
+
+describe("undoing an import with a question on a reconciled row", () => {
+  it("takes the question back and leaves the row reconciled", () => {
+    reconcile();
+    const grocer = find(-3000);
+    const record = L.db.prepare("SELECT external_id FROM imported_records WHERE transaction_id = ?").get(grocer.id)!.external_id as string;
+    const { batchId } = sync([{ externalId: record, date: "2026-12-02", amount: -3200, description: "GROCER", pending: false }], 49800, "2026-12-03", "file:ofx");
+    run({ type: "undoBatch", batchId });
+    expect(L.getTransaction(grocer.id)).toMatchObject({ amount: -3000, cleared: "reconciled", needs_review: null, bank_conflict: null });
+  });
+});

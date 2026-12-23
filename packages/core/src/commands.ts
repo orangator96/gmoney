@@ -260,7 +260,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "reconcile": {
       const total = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared != 'uncleared' AND date <= ?", cmd.accountId, cmd.throughDate)!.s;
-      if (total !== cmd.balance) throw new CommandError("The transactions changed since you looked. Check the balance again.", "changed");
+      const bank = ledger.getAccount(cmd.accountId)?.bank_balance as number | null | undefined;
+      if (total !== cmd.balance || (bank != null && total !== bank)) throw new CommandError("The transactions or the bank's balance changed since you looked. Check again.", "changed");
       const rows = q.all(db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.throughDate);
       for (const r of rows) ledger.updateRow("transactions", r.id, { cleared: "reconciled" }, "transaction.reconciled");
       return { reconciled: rows.length };
@@ -600,7 +601,6 @@ function checkCents(v: unknown, nonzero: boolean) {
   if (nonzero && v === 0) throw new CommandError("An amount can't be zero");
 }
 
-/** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
 /**
  * A row typed by hand and the bank's row are the same purchase with different amounts: keep the bank's row, give it what
  * the user wrote where the user hasn't written on it, and retire the hand row. The bank's record and imported fields are
@@ -623,13 +623,17 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
   if (hand.account_id !== bank.account_id) throw new CommandError("Both transactions have to be in the same account.");
   if (hand.transfer_peer_id) throw new CommandError("Unlink the transfer on the one you typed first.");
 
-  const own = !!bank.user_touched;
+  // Approving doesn't set user_touched, but what was approved is the user's too.
+  const own = !!bank.user_touched || !!bank.approved;
+  // A linked transfer takes no category.
+  const takesCategory = !bank.transfer_peer_id;
   const patch: Row = { user_touched: 1 };
-  if (!own && hand.payee_id) patch.payee_id = hand.payee_id;
+  if (hand.payee_id && (!own || !bank.payee_id)) patch.payee_id = hand.payee_id;
   if (!bank.memo && hand.memo) patch.memo = hand.memo;
   const splitsOf = (id: string) => q.all(db, "SELECT * FROM splits WHERE transaction_id = ?", id);
   const parts = splitsOf(hand.id);
-  if (parts.length && !splitsOf(bank.id).length && (!own || !bank.category_id)) {
+  const fill = takesCategory && !splitsOf(bank.id).length && (!own || !bank.category_id);
+  if (fill && parts.length) {
     for (const s of parts) ledger.insertRow("splits", { id: ledger.id(), transaction_id: bank.id, category_id: s.category_id, amount: s.amount, memo: s.memo }, "split.added");
     patch.category_id = null;
     patch.category_source = "user";
@@ -638,23 +642,34 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
       patch.needs_review = "split_mismatch";
       patch.approved = 0;
     }
-  } else if (hand.category_id && (!own || !bank.category_id) && !splitsOf(bank.id).length) {
+  } else if (fill && hand.category_id) {
     patch.category_id = hand.category_id;
     patch.category_source = hand.category_source;
   }
-  if (hand.approved && patch.needs_review !== "split_mismatch") patch.approved = 1;
+  // A question still open on the bank's row is answered first, as `approve` requires.
+  if (hand.approved && !bank.needs_review && !patch.needs_review) patch.approved = 1;
   for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", hand.id)) {
     ledger.updateRow("imported_records", r.id, { transaction_id: bank.id, match_kind: "accepted" }, "record.relinked");
   }
+  // Whether the bank's balance already held the typed amount when the starting balance was set can't be read from the
+  // rows. The balance says: if leaving the total as it is comes closer than moving it, the hand amount goes back into
+  // the starting balance instead of the bank's row taking its place (starting-balance.ts).
+  const account = ledger.getAccount(bank.account_id)!;
+  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", bank.account_id)!.s as number;
+  const apart = account.bank_balance != null && Math.abs(posted - (account.bank_balance as number)) < Math.abs(posted - hand.amount - (account.bank_balance as number));
   ledger.updateRow("transactions", bank.id, patch, "transaction.bank_updated");
   releaseTransaction(ledger, hand.id);
-  ledger.updateRow("transactions", hand.id, { deleted: 1 }, "transaction.merged", { extra: { into: bank.id } });
+  ledger.updateRow("transactions", hand.id, { deleted: 1 }, "transaction.merged", { extra: { into: bank.id, apart } });
   settleProposals(ledger, hand.id, { how: "gone" });
+  if (patch.category_source) {
+    settleProposals(ledger, bank.id, parts.length ? { how: "split", parts: parts.map((s) => ({ categoryId: s.category_id, amount: s.amount })) } : { how: "categorize", categoryId: patch.category_id });
+  }
   recomputeStartingBalance(ledger, bank.account_id);
   retireLinks(ledger, hand.id);
   return ledger.getTransaction(bank.id);
 }
 
+/** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
 function requireHandEntered(db: Db, t: Row) {
   if (!t.manual || bankRecordCount(db, t.id) > 0) throw new CommandError("This came from your bank, so the bank owns its date and amount.");
   if (t.cleared === "reconciled") throw new CommandError("Reconciled transactions are locked.");

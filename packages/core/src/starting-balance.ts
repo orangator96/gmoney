@@ -123,6 +123,7 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
             (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) AS first_seq,
             (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) AS first_type,
             (SELECT json_extract(e.data, '$.into') FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged' ORDER BY e.seq DESC LIMIT 1) AS into_id,
+            (SELECT json_extract(e.data, '$.apart') FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.merged' ORDER BY e.seq DESC LIMIT 1) AS apart,
             EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.import_undone') AS undone,
             -- Undoing a history import hides its rows without an event of their own.
             EXISTS (SELECT 1 FROM import_batches b JOIN events e ON e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > :seq
@@ -178,10 +179,12 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
     used.add(by);
     replaced.add(old.id);
   };
+  // A merge the user made may say no row took its place (useBankAmount).
+  const replaceable = gone.filter((r) => !r.apart);
   // Its own record first, then where it was merged, then a record split off the row it was merged into.
-  for (const r of gone) take(r, places.find(([id, ids]) => !used.has(id) && ids.has(r.id))?.[0]);
-  for (const r of gone) if (r.into_id && takesPlaces(end(r))) take(r, end(r).id);
-  for (const r of gone) if (r.into_id) take(r, places.find(([id, ids]) => !used.has(id) && ids.has(end(r).id))?.[0]);
+  for (const r of replaceable) take(r, places.find(([id, ids]) => !used.has(id) && ids.has(r.id))?.[0]);
+  for (const r of replaceable) if (r.into_id && takesPlaces(end(r))) take(r, end(r).id);
+  for (const r of replaceable) if (r.into_id) take(r, places.find(([id, ids]) => !used.has(id) && ids.has(end(r).id))?.[0]);
   for (const r of gone) if (!replaced.has(r.id)) amount += r.was_amount as number;
   return amount;
 }

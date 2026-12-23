@@ -83,7 +83,13 @@ const PER_KIND = 3;
 const DUPLICATE_DAYS = 3;
 const TYPED_DAYS = 5;
 
-type Full = ReconcileRow & { pending: boolean; deleted: boolean; manual: boolean; starting: boolean; createdAt: string; needsReview: string | null; conflict: string | null };
+type Full = ReconcileRow & { pending: boolean; deleted: boolean; manual: boolean; starting: boolean; createdAt: string; needsReview: string | null; conflict: string | null; description: string | null };
+
+const words = (t: Full) => new Set(`${t.payee ?? ""} ${t.description ?? ""}`.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+const sharesWord = (a: Full, b: Full) => {
+  const mine = words(a);
+  return [...words(b)].some((w) => mine.has(w));
+};
 
 const slim = ({ id, version, date, amount, payee, cleared }: Full): ReconcileRow => ({ id, version, date, amount, payee, cleared });
 
@@ -104,7 +110,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     .map((t) => ({
       id: t.id as string, version: t.version as number, date: t.date as string, amount: t.amount as number, payee: t.payee as string | null,
       cleared: t.cleared as string, pending: !!t.pending, deleted: !!t.deleted, manual: !!t.manual, starting: !!t.is_starting_balance,
-      createdAt: t.created_at as string, needsReview: t.needs_review as string | null, conflict: t.bank_conflict as string | null,
+      createdAt: t.created_at as string, needsReview: t.needs_review as string | null, conflict: t.bank_conflict as string | null, description: t.bank_description as string | null,
     }));
   const live = all.filter((t) => !t.deleted);
   const posted = live.filter((t) => !t.pending);
@@ -138,17 +144,19 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
       .filter((t) => !t.pending && t.cleared !== "reconciled" && !used.has(t.id) && t.amount !== h.amount && Math.sign(t.amount) === Math.sign(h.amount))
       .filter((t) => Math.abs(dayDiff(t.date, h.date)) <= TYPED_DAYS && fromBank(t))
       .map((t) => ({ t, gap: Math.abs(t.amount - h.amount), swapped: swappedDigits(h.amount, t.amount) }))
-      .filter((c) => c.swapped || c.gap <= Math.abs(c.t.amount) / 10)
+      // Without swapped digits a close amount isn't enough: the two also have to share a word of the name.
+      .filter((c) => c.swapped || (c.gap <= Math.abs(c.t.amount) / 10 && sharesWord(h, c.t)))
       .sort((x, y) => Number(y.swapped) - Number(x.swapped) || x.gap - y.gap)[0];
     if (!near) continue;
     used.add(near.t.id);
     typedPairs.push({ hand: h, bank: near.t, swapped: near.swapped });
   }
 
-  const causes: ReconcileCause[] = [];
-  const x = check.difference;
-  if (!check.agrees && x !== 0) {
-    const named = new Set<string>();
+  const waiting = posted.filter((t) => !t.starting && t.cleared === "uncleared");
+  /** The rows that would explain a difference of x, not looking at `skip`. Empty when nothing does. */
+  const causesOf = (x: number, skip: Set<string>): ReconcileCause[] => {
+    const causes: ReconcileCause[] = [];
+    const named = new Set<string>(skip);
     const add = (list: { ids: string[]; cause: ReconcileCause }[]) => {
       let n = 0;
       for (const { ids, cause } of list) {
@@ -180,7 +188,18 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     );
     if (x % 2 === 0) add(suspectsFirst(posted.filter((t) => !t.starting && t.amount === x / 2)).map((t) => ({ ids: [t.id], cause: { kind: "sign" as const, rows: [slim(t)] as [ReconcileRow] } })));
     add(exact.map((t) => ({ ids: [t.id], cause: { kind: "size" as const, rows: [slim(t)] as [ReconcileRow] } })));
-    if (!causes.length) causes.push({ kind: "missing", amount: -x });
+    return causes;
+  };
+
+  // The difference can hold rows that are only waiting for the bank. When nothing explains it whole, look again
+  // without them: what is cleared less the bank's balance.
+  let causes: ReconcileCause[] = [];
+  const x = check.difference;
+  if (!check.agrees && x !== 0) {
+    causes = causesOf(x, new Set());
+    const rest = x - waiting.reduce((n, t) => n + t.amount, 0);
+    if (!causes.length && waiting.length && rest !== 0) causes = causesOf(rest, new Set(waiting.map((t) => t.id)));
+    if (!causes.length) causes = [{ kind: "missing", amount: waiting.length && rest !== 0 ? -rest : -x }];
   }
 
   return {
@@ -189,7 +208,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     balanceDate: a.bank_balance_date as string | null,
     total: a.posted_balance as number,
     check,
-    waiting: posted.filter((t) => !t.starting && t.cleared === "uncleared").map(slim),
+    waiting: waiting.map(slim),
     typed: check.agrees ? typedPairs.map((p) => ({ hand: slim(p.hand), bank: slim(p.bank), swapped: p.swapped })) : [],
     days: days.slice(-DAYS_SHOWN),
     lastAgreed,
@@ -199,8 +218,10 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
   };
 }
 
-/** Two amounts that differ the way two swapped digits do: the same digits, and a difference that divides by 9. */
+/** Two amounts with two digits swapped. */
 function swappedDigits(a: number, b: number): boolean {
-  const digits = (n: number) => [...String(Math.abs(n))].sort().join("");
-  return (a - b) % 9 === 0 && digits(a) === digits(b);
+  const [x, y] = [String(Math.abs(a)), String(Math.abs(b))];
+  if (x.length !== y.length) return false;
+  const [i, j, ...more] = [...x].flatMap((d, k) => (d === y[k] ? [] : [k]));
+  return i !== undefined && j !== undefined && !more.length && x[i] === y[j] && x[j] === y[i];
 }

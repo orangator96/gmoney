@@ -35,7 +35,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     const cur = q.get(db, `SELECT * FROM ${u.table} WHERE ${pk} = ?`, u.id);
     if (!cur) return;
     const patch: Row = {};
-    for (const [c, v] of Object.entries(u.before as Row)) if (c !== "version" && c !== "updated_at" && same(cur[c], after[c])) patch[c] = v;
+    for (const [c, v] of Object.entries(u.before as Row)) if (c in after && c !== "version" && c !== "updated_at" && same(cur[c], after[c])) patch[c] = v;
     const cols = Object.keys(patch);
     if (!cols.length) return;
     if (u.table === "transactions") ledger.updateRow("transactions", u.id, patch, "transaction.import_undone");
@@ -72,7 +72,13 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
         reverted++;
       }
     } else if (u.op === "update") {
-      if (u.table === "transactions" && byPerson(row(u.id))) kept.add(u.id);
+      const t = u.table === "transactions" ? row(u.id) : undefined;
+      if (byPerson(t) && t!.cleared === "reconciled") {
+        // The row stays as it was reconciled, but a question this import raised on it goes with the import.
+        kept.add(u.id);
+        const { bank_conflict, needs_review } = (data.after ?? {}) as Row;
+        revert(u, { ...(bank_conflict !== undefined && { bank_conflict }), ...(needs_review !== undefined && { needs_review }) });
+      } else if (t?.user_touched) kept.add(u.id);
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
       else revert(u, data.after ?? {});
     } else if (u.op === "delete") {

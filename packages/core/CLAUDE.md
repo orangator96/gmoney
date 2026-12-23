@@ -49,8 +49,8 @@ interface change.
   Deleting an account deletes its rows through `deleteRow`.
 
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
-- `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; nothing else compares
-  `bank_balance` with a sum of its own.
+- `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
+  read that rather than comparing `bank_balance` with a sum of their own.
 - The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
 - `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
 - A reconciled row counts as one a person kept when a bank or file import is undone.
