@@ -19,8 +19,8 @@ const share = (fixed: number) => `calc((max(100cqw, 600px) - ${fixed}px) * 3 / 7
 const WIDTHS: Record<TableLayout, { date: number; category: number | string; account: number; amount: number; bank: number }> = {
   docked: { date: 96, category: 168, account: 0, amount: 104, bank: 56 },
   full: { date: 108, category: 208, account: 184, amount: 160, bank: 56 },
-  mid: { date: 96, category: share(608), account: 144, amount: 160, bank: 56 },
-  narrow: { date: 96, category: share(408), account: 0, amount: 104, bank: 56 },
+  mid: { date: 96, category: share(576), account: 144, amount: 160, bank: 56 },
+  narrow: { date: 96, category: share(376), account: 0, amount: 104, bank: 56 },
 };
 
 /** The table: column headings with their filters, rows pinned on top, then the window onto the list. */
