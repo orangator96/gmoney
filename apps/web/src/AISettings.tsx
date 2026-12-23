@@ -965,7 +965,7 @@ function TestResults({ ai, tick, running, runEval, stopEval }: { ai: AiState; ti
       <summary>
         <b>Test results</b> <span className="sub">{data.runs.length ? `${data.runs.length} run${data.runs.length === 1 ? "" : "s"}` : "none yet"}</span>
       </summary>
-      <p className="sub">The built-in test asks about forty questions about a made-up household, so it is safe on any provider. Testing a model here doesn't change which one a feature uses. Benchmarks are dated runs by the project's maintainer that ship with the app{data.benchmarks.length ? "" : "; none have been run so far"}.</p>
+      <p className="sub">The built-in test asks about fifty questions about a made-up household, so it is safe on any provider. Testing a model here doesn't change which one a feature uses. Benchmarks are dated runs by the project's maintainer that ship with the app{data.benchmarks.length ? "" : "; none have been run so far"}.</p>
       {testable.length > 0 && usable.length > 0 && (
         <div className="ai-runform">
           {testable.length > 1 && (

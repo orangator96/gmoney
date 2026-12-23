@@ -742,13 +742,14 @@ Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an 
 the **G** key opens it too when no field has focus. Type a question in plain words, such as "how much did we spend on
 dining out in October?" or "what was my biggest charge this year?". Glen looks things up with the same read-only tools
 an outside assistant gets (below), so every total comes from a tool that adds up exactly, never from the model's own
-arithmetic. Under each answer you see the transactions it cites (click one to open its details), which tools ran, which
+arithmetic. It also answers how to do something in gmoney ("where do I download a copy of my data?") from short help topics that ship
+with the app, and says when gmoney can't do it yet. Under each answer you see the transactions it cites (click one to open its details), which tools ran, which
 kinds of data went to the model, and which model answered and where it runs. Links and images in a reply are removed.
 The conversation lives in that browser tab only.
 
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
-size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about forty
+size. It is advice only; turning on a Not recommended model asks once. **Run the built-in test** asks about fifty
 questions about a made-up household (no data of yours is sent) and keeps the result under How it's doing, next to the
 benchmarks that ship with the app. The same test runs from the command line with `pnpm gmoney ai eval`. The project's
 maintainer refreshes the published benchmarks with `pnpm gmoney ai benchmark`, which writes `packages/eval/ai-benchmarks.json` (shipped in the image) and
@@ -788,12 +789,15 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 
 | Tool | What it returns |
 |---|---|
+| `app_help` | a short help topic on using gmoney: where something is and the steps. No data of yours |
 | `list_households` | each household's id and name, and which one this connection reads |
 | `list_accounts` | open accounts: name, type, balances (all rows, cleared, posted), rows awaiting approval, how it connects, last sync, the bank's reported balance and whether gmoney's posted total agrees |
 | `list_categories` | the category tree with each full path |
 | `find_payees` | payee names with how many transactions each has |
 | `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
 | `get_transaction` | one transaction with what each bank record said and its history |
+| `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month |
+| `net_change` | income, spending and the net over a date range |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
 | `get_bank_balance` | the balance each bank last reported, when, and the difference from gmoney's posted total |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |

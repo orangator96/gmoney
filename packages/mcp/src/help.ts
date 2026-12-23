@@ -1,0 +1,156 @@
+/**
+ * How to use gmoney, one short topic per task, for the `app_help` tool: a model reads the one it needs instead of
+ * carrying all of them in every question. Plain text with no user data.
+ *
+ * Written from the screens as they are. **Bold** is only for a screen, button or field name spelled as the web app
+ * spells it: test/help.test.ts fails when one is gone. A change that moves, renames or adds a feature updates its topic.
+ */
+export const HELP_TOPICS = {
+  "import-files": {
+    title: "Import a file from a bank",
+    text: [
+      "Download transactions from the bank's website, then drop the file anywhere in gmoney or choose **Import a file** at the bottom of the sidebar. QFX, OFX, QBO and CSV work. A table copied from a bank site can be pasted too.",
+      "The first file from a bank shows a preview and asks which account it belongs to; later files like it import without asking. Overlapping files are fine: nothing is imported twice.",
+      "Undo an import in **Settings** → **Banks and files**, under **Imports**. Each file account's **Import settings** button there changes how its files are read.",
+      "Not read yet: QIF, Excel files, loan statements, investment trades and holdings.",
+    ],
+  },
+  "connect-bank": {
+    title: "Connect a bank and sync",
+    text: [
+      "gmoney connects to banks through SimpleFIN Bridge, a paid service you sign up for yourself. Connect your banks there and create a setup token. Then paste it in **Settings** → **Banks and files**, under **Connect SimpleFIN**, and press **Connect**. Only a household owner can.",
+      "It syncs once a day. The sync button in the top bar, or **Sync now** under **Bank connections**, syncs right away. Banks are added, fixed or removed in your SimpleFIN account.",
+      "gmoney never asks for a bank password and can't move money. A SimpleFIN connection can't be removed from gmoney yet.",
+    ],
+  },
+  accounts: {
+    title: "Add, change, close or delete an account",
+    text: [
+      "**Add** next to **Accounts** in the sidebar makes an account kept by hand: name, type, on budget or tracking only, and starting balance.",
+      "For bank, name, type, terms and notes, open the account and press **Account details**, or press **Edit** next to **Accounts** and then the ⋯ button.",
+      "**Tracking only** accounts (investments, loans) count toward their balance but take no categories.",
+      "In the details, **Close account** hides it and keeps its history (reopen it under **Closed accounts** in **Settings** → **Banks and files**). **Delete account** removes it and its transactions, after you type its name, and can be undone. One a bank connection still shares comes back at the next sync.",
+    ],
+  },
+  "add-transactions": {
+    title: "Add, edit or delete a transaction by hand",
+    text: [
+      "On **Transactions**, press **Add** or the N key, fill in the row and press Enter.",
+      "A row you typed can have its date and amount edited (click them, or press E) and can be deleted from its details with **Delete transaction**. For rows from the bank, date and amount belong to the bank.",
+    ],
+  },
+  "review-and-approve": {
+    title: "Review and approve",
+    text: [
+      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Select a row and press A or Enter to approve it, or use **Approve** in its details.",
+      "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
+      "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
+    ],
+  },
+  "find-transactions": {
+    title: "Search and filter transactions",
+    text: [
+      "On **Transactions**, the search box (/ key) looks in payee, bank description, memo, category and amount. Each column header has a filter for dates, payee, category, account or amount, and **Clear filters** removes them.",
+      "The tabs are **To review**, **All**, **Uncategorized** and **Transfers**. Click an account in the sidebar to see only that account. **Today** shows what needs you.",
+    ],
+  },
+  split: {
+    title: "Split a transaction",
+    text: ["Select the row on **Transactions** and press S, or open its details and press **Split**. Give each part a category and an amount until it says **Adds up**, then **Save split**."],
+  },
+  transfers: {
+    title: "Transfers between your accounts",
+    text: [
+      "gmoney suggests matching pairs: press **Confirm** on the row. To mark one yourself, open the category box on the row and choose \"Transfer to …\" or \"Transfer from …\" with the other account.",
+      "A transfer takes no category and isn't counted as income or spending. To undo a wrong pair, press **Unlink** in its details.",
+      "Searching for the other side of a transfer by hand isn't built yet.",
+    ],
+  },
+  categories: {
+    title: "Categories",
+    text: [
+      "Set a row's category by clicking it, or press C, then type to filter. A new name can be created right there.",
+      "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions.",
+    ],
+  },
+  payees: {
+    title: "Payee names",
+    text: [
+      "Open a transaction's details (D key) and click the **Payee** to rename it. gmoney remembers the bank's description means that name and renames the other rows waiting for review. Changing one of them back splits the two names apart.",
+      "When a new payee looks like one you have, the row asks \"Same as …?\": **Merge** them or keep them separate.",
+      "There is no page listing all payees yet.",
+    ],
+  },
+  "undo": {
+    title: "Undo and redo",
+    text: [
+      "Changes to transactions, categories and accounts can be undone: the undo and redo buttons in the top bar, the **Undo** button on the message after a change, or Ctrl+Z / Cmd+Z (add Shift to redo). Each browser tab has its own list. On a phone, redo is in the menu.",
+      "A file import is undone in **Settings** → **Banks and files**, under **Imports**. Restoring a backup, sign-in and people changes, AI model settings and revoking a token can't be undone.",
+    ],
+  },
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    text: [
+      "On **Transactions**: J and K move, N add, C category, A approve, Enter pick and approve, S split, X select, D details, E edit a row you typed, / search, ? shows the list. G opens **Ask Glen** from anywhere.",
+    ],
+  },
+  "export-and-backups": {
+    title: "Download (export) your data, back up and restore",
+    text: [
+      "To export: **Settings** → **Backups and data**, then **Download** next to **gmoney file** (everything except bank links; owners only), **CSV** (transactions, all accounts or one) or **JSON**. On **Transactions**, the download button above the list (not on a phone) saves just the rows shown as CSV.",
+      "Backups are made every day and kept on the server. In the same section, whoever runs the server can change how often and press **Back up now**, and a household owner can **Restore** that household from one.",
+    ],
+  },
+  households: {
+    title: "Households, inviting people and sharing",
+    text: [
+      "A household is a separate set of accounts and data. **Settings** → **Households**: anyone can **Start a new household**. Owners of the open household can also clone it or **Open a file** (a downloaded gmoney file), and set who is in it. An owner can **Add someone** who already signs in.",
+      "Whoever runs the server invites new people in **Settings** → **People** with **Invite someone**, and can **Reset sign-in** there.",
+      "Roles: an owner can do everything; a member works with the money but can't connect banks or manage the household; view only just looks. Once you are in two households, a switcher appears in the top bar.",
+    ],
+  },
+  "sign-in": {
+    title: "Passwords, passkeys, recovery codes and assistant tokens",
+    text: [
+      "**Settings** → **Sign-in and tokens**: **Add a passkey**, **Change password** and recovery codes. **New token** there is for a script or an AI assistant such as Claude Code, with **Read only**, **Read and suggest** or **Read and write** access. An assistant also needs GMONEY_MCP=1 set on the server. Passkeys need gmoney to be reached over HTTPS.",
+      "Locked out: on the sign-in screen use a recovery or reset code.",
+    ],
+  },
+  "store-orders": {
+    title: "Amazon orders",
+    text: [
+      "Request your data from Amazon, then drop the zip Amazon sends (or the two CSVs from the Order History Reporter extension) into gmoney, or use **Import a file**. Charges that match an order show what you bought and a suggested split by category. Nothing is filed until you approve; **Not this order** in the details removes a wrong match.",
+      "Imported orders are listed on **Store orders**, with a **No match** tab for ones no charge matched. Open it with **All orders** in a matched transaction's details, or from the import preview.",
+      "gmoney never signs in to Amazon. Other stores, and pasting orders from Amazon's pages, aren't supported yet.",
+    ],
+  },
+  "from-other-apps": {
+    title: "Bring history from YNAB or Empower",
+    text: [
+      "YNAB: connect banks and import bank files first. Then export your plan from YNAB's website, unzip it, and drop the file ending in \"Register\" into gmoney. You choose where each account and category goes before anything is added.",
+      "Empower (Personal Capital): drop its transaction CSV into gmoney. Rows wait in **To review**.",
+    ],
+  },
+  "ai-setup": {
+    title: "Set up AI and Ask Glen",
+    text: [
+      "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent).",
+      "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself.",
+    ],
+  },
+  "problems": {
+    title: "Report a problem",
+    text: ["**Settings** → **Troubleshooting** → **Make a debug bundle** downloads a scrubbed copy of your data for reproducing a problem. A household owner can make one."],
+  },
+  "not-available": {
+    title: "What gmoney can't do yet",
+    text: [
+      "Not built yet: budgets, reports and charts, reconciling an account, bill reminders, investment holdings and performance, a payees page, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
+    ],
+  },
+} as const satisfies Record<string, { title: string; text: readonly string[] }>;
+
+export type HelpTopicId = keyof typeof HELP_TOPICS;
+
+export const HELP_TOPIC_IDS = Object.keys(HELP_TOPICS) as HelpTopicId[];

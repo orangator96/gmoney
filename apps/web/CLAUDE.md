@@ -9,6 +9,8 @@ already in the app. When it's done, look at it in a browser at desktop and phone
 
 Small helpers are easy, well-tested work. Screens are harder. Put a new shared piece in its own file, never inside a screen.
 
+Moving, renaming or adding something people use? Update its help topic in `packages/mcp/src/help.ts`, which Glen answers from.
+
 ## Where things are
 
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
