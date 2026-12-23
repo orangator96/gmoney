@@ -1225,6 +1225,14 @@ describe("the list of imported orders", () => {
     expect(screen.getByText("Board game")).toBeTruthy();
   });
 
+  it("gives an order's item names two lines on a phone", async () => {
+    windowWidth(390);
+    await openOrders();
+    const names = screen.getByText("Board game");
+    expect(names.className).toContain("tw:line-clamp-2");
+    expect(names.className).not.toContain("tw:truncate");
+  });
+
   it("filters by column, and opens a charge's transaction", async () => {
     windowWidth(1440);
     await openOrders();
