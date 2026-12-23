@@ -1844,6 +1844,24 @@ describe("report tiles on Today", () => {
     inside.getByRole("button", { name: /^Tiny/ });
   });
 
+  it("shows money in on a Spending tile of Ready to Assign", async () => {
+    state = { ...full, categories: [{ ...category("rta", "Ready to Assign"), role: "ready_to_assign" }] };
+    const paid = { ...line("rta", "Ready to Assign", 250000), periods: [250000] };
+    report = { ...REPORT, categoryId: "rta", totals: { in: 250000, out: 0, net: 250000 }, in: side(250000, [paid]), out: side(0, []), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 250000, out: 0, running: 0 }] };
+    savedReports = pinned("stacked", "half", { categoryId: "rta" });
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Ready to Assign, / }));
+    expect(await card.findByRole("img", { name: /: in \$2,500.00$/ })).toBeTruthy();
+    expect(card.getAllByTitle("$2,500.00").length).toBeGreaterThan(0);
+  });
+
+  it.each(["over-time", "running-total"])("lets a click on the %s chart through to the tile's link", async (visual) => {
+    savedReports = pinned(visual, "half");
+    await open();
+    const chart = await within(await tile()).findByRole("img");
+    expect(chart.closest(".tw\\:pointer-events-none")).toBeTruthy();
+  });
+
   it("refuses a thirteenth tile", async () => {
     savedReports = { for: "home/u1", last: null, tiles: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, report: "in-and-out", settings: {}, visual: "bars", width: "half" })) };
     history.replaceState(null, "", "/reports/in-and-out");
