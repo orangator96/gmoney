@@ -6,50 +6,49 @@ export interface BankBalance {
   date: string;
   /** Cents, with the ledger's sign. */
   balance: number;
-  /** When this balance was first reported for that date, and last. */
+  /** The first report of it that still stands. */
   observedAt: string;
-  seenAt: string;
 }
 
+/** A report that no undone import made. */
+const STANDING = "NOT EXISTS (SELECT 1 FROM import_batches i WHERE i.id = b.batch_id AND i.undone = 1)";
+
 /**
- * Keeps what the bank said an account held on a day. It is the bank's record, like imported_records: the balance is
- * never edited and undo leaves it alone, so it is written directly, not through a command. A repeat only says it was
- * seen again, and takes over from a batch that has been undone.
+ * Keeps what the bank said an account held on a day, one row for each time it was said. It is the bank's record, like
+ * imported_records: nothing is edited and it isn't part of undo, so it is written directly, not through a command.
  */
 export function recordBankBalance(ledger: Ledger, batchId: string, accountId: string, date: string, balance: number) {
-  const now = ledger.now();
-  q.run(
-    ledger.db,
-    `INSERT INTO bank_balances (id, account_id, date, balance, observed_at, seen_at, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (account_id, date, balance) DO UPDATE SET seen_at = excluded.seen_at,
-       batch_id = CASE WHEN EXISTS (SELECT 1 FROM import_batches b WHERE b.id = bank_balances.batch_id AND b.undone = 1)
-                       THEN excluded.batch_id ELSE bank_balances.batch_id END`,
-    ledger.id(),
-    accountId,
-    date,
-    balance,
-    now,
-    now,
-    batchId,
-  );
+  q.run(ledger.db, "INSERT INTO bank_balances (id, account_id, date, balance, reported_at, batch_id) VALUES (?, ?, ?, ?, ?, ?)", ledger.id(), accountId, date, balance, ledger.now(), batchId);
 }
 
 /**
  * One balance for each day the bank has given one, oldest day first: the one reported last (a day can go A, B, then A
- * again). Balances from an undone import don't count.
+ * again). Reports by an undone import don't count.
  */
 export function bankBalances(db: Db, accountId: string): BankBalance[] {
   const rows = q.all(
     db,
-    `SELECT b.date, b.balance, b.observed_at, b.seen_at FROM bank_balances b
-      WHERE b.account_id = ? AND NOT EXISTS (SELECT 1 FROM import_batches i WHERE i.id = b.batch_id AND i.undone = 1)
-      ORDER BY b.date, b.seen_at DESC, b.rowid DESC`,
+    `SELECT b.date, b.balance, b.reported_at FROM bank_balances b WHERE b.account_id = ? AND ${STANDING}
+      ORDER BY b.date, b.reported_at DESC, b.rowid DESC`,
     accountId,
   );
   const out: BankBalance[] = [];
-  for (const r of rows) {
-    if (out.at(-1)?.date === r.date) continue;
-    out.push({ date: r.date as string, balance: r.balance as number, observedAt: r.observed_at as string, seenAt: r.seen_at as string });
+  for (let i = 0; i < rows.length; ) {
+    const { date, balance } = rows[i]!;
+    let observedAt = rows[i]!.reported_at as string;
+    for (; i < rows.length && rows[i]!.date === date; i++) if (rows[i]!.balance === balance) observedAt = rows[i]!.reported_at as string;
+    out.push({ date: date as string, balance: balance as number, observedAt });
   }
   return out;
+}
+
+/**
+ * After a bank or file import is marked undone: each account it gave a balance for goes back to the latest report that
+ * still stands, or to none. Written directly, as the import wrote it.
+ */
+export function restoreBankBalances(db: Db, batchId: string) {
+  for (const { account_id } of q.all(db, "SELECT DISTINCT account_id FROM bank_balances WHERE batch_id = ?", batchId)) {
+    const last = q.get(db, `SELECT b.date, b.balance FROM bank_balances b WHERE b.account_id = ? AND ${STANDING} ORDER BY b.reported_at DESC, b.rowid DESC LIMIT 1`, account_id);
+    q.run(db, "UPDATE accounts SET bank_balance = ?, bank_balance_date = ? WHERE id = ?", last?.balance ?? null, last?.date ?? null, account_id);
+  }
 }

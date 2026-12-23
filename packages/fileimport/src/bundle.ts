@@ -38,7 +38,7 @@ const RULES: Record<string, Record<string, Rule>> = {
     opened_on: "date", closed_on: "date", credit_limit: "amount", interest_rate: "keep", payment_due_day: "keep",
   },
   bank_balances: {
-    id: "keep", account_id: "keep", date: "date", balance: "amount", observed_at: "stamp", seen_at: "stamp", batch_id: "keep",
+    id: "keep", account_id: "keep", date: "date", balance: "amount", reported_at: "stamp", batch_id: "keep",
   },
   categories: {
     id: "keep", parent_id: "keep", name: "text", sort: "keep", hidden: "keep", role: "keep",

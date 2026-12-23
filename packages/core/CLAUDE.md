@@ -43,9 +43,10 @@ interface change.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
 **The bank's balances** (`bank-balances.ts`)
-- `bank_balances` keeps every balance a bank or file reported, by the balance's own date; `accounts.bank_balance` is only
-  the latest. It is the bank's record, so it is written directly: undo leaves it alone, and `bankBalances` (which readers
-  use) skips rows of an undone batch. Deleting an account deletes its rows through `deleteRow`.
+- `bank_balances` keeps one row for every time a bank or file reported a balance; `accounts.bank_balance` is only the
+  latest. It is the bank's record, so it is written directly and never edited: `bankBalances` (which readers use) skips
+  reports by an undone batch, and `restoreBankBalances` puts the account's own figure back when a batch is undone.
+  Deleting an account deletes its rows through `deleteRow`.
 
 **Rows**
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,

@@ -18,19 +18,21 @@ beforeEach(() => {
 });
 
 describe("the bank's balances", () => {
-  it("keeps one per day, and a repeat adds nothing", () => {
+  const bank = () => [L.getAccount(id)!.bank_balance, L.getAccount(id)!.bank_balance_date];
+  const undo = (batchId: string) => run({ type: "undoBatch", batchId });
+
+  it("shows one per day, and keeps every report", () => {
     report(1000, "2026-12-01");
     report(1000, "2026-12-01");
     report(2500, "2026-12-02");
     expect(kept()).toEqual([["2026-12-01", 1000], ["2026-12-02", 2500]]);
-    expect(count()).toBe(2);
+    expect(count()).toBe(3);
   });
 
   it("takes the one reported last for a day, even when it was also the first", () => {
     report(1000, "2026-12-01");
     report(1200, "2026-12-01");
     expect(kept()).toEqual([["2026-12-01", 1200]]);
-    L.db.prepare("UPDATE bank_balances SET seen_at = '2000-01-01T00:00:00.000Z'").run();
     report(1000, "2026-12-01");
     expect(kept()).toEqual([["2026-12-01", 1000]]);
   });
@@ -40,12 +42,37 @@ describe("the bank's balances", () => {
     expect(count()).toBe(0);
   });
 
-  it("ignores a balance from an undone import until it is reported again", () => {
+  for (const [name, order] of [["first then second", [0, 1]], ["second then first", [1, 0]]] as const) {
+    it(`keeps a balance two sources reported until both are undone, ${name}`, () => {
+      const ids = [report(1000, "2026-12-01", "file:ofx").batchId, report(1000, "2026-12-01").batchId];
+      undo(ids[order[0]]!);
+      expect(kept()).toEqual([["2026-12-01", 1000]]);
+      expect(bank()).toEqual([1000, "2026-12-01"]);
+      undo(ids[order[1]]!);
+      expect(kept()).toEqual([]);
+      expect(bank()).toEqual([null, null]);
+    });
+
+    it(`goes back to what still stands, ${name}`, () => {
+      report(500, "2026-11-30");
+      const ids = [report(1200, "2026-12-01").batchId, report(1000, "2026-12-01", "file:ofx").batchId];
+      undo(ids[order[0]]!);
+      const left = order[0] === 0 ? 1000 : 1200;
+      expect(kept()).toEqual([["2026-11-30", 500], ["2026-12-01", left]]);
+      expect(bank()).toEqual([left, "2026-12-01"]);
+      undo(ids[order[1]]!);
+      expect(kept()).toEqual([["2026-11-30", 500]]);
+      expect(bank()).toEqual([500, "2026-11-30"]);
+    });
+  }
+
+  it("doesn't let an undone report win", () => {
+    report(1000, "2026-12-01");
+    report(1200, "2026-12-01");
     const { batchId } = report(1000, "2026-12-01", "file:ofx");
-    run({ type: "undoBatch", batchId });
-    expect(kept()).toEqual([]);
-    report(1000, "2026-12-01", "file:ofx");
-    expect(kept()).toEqual([["2026-12-01", 1000]]);
+    undo(batchId);
+    expect(kept()).toEqual([["2026-12-01", 1200]]);
+    expect(bank()).toEqual([1200, "2026-12-01"]);
   });
 
   it("goes with a deleted account and comes back with undo", () => {
@@ -68,6 +95,6 @@ describe("migration 25", () => {
       ('a2', 'Savings', 2000, NULL, '${now}', '${now}'),
       ('a3', 'Cash', NULL, NULL, '${now}', '${now}')`);
     migrate(db, MIGRATIONS, { env: {}, channel: "release" });
-    expect(db.prepare("SELECT account_id, date, balance FROM bank_balances").all()).toEqual([{ account_id: "a1", date: "2026-11-30", balance: 1000 }]);
+    expect(db.prepare("SELECT account_id, date, balance, batch_id FROM bank_balances").all()).toEqual([{ account_id: "a1", date: "2026-11-30", balance: 1000, batch_id: null }]);
   });
 });
