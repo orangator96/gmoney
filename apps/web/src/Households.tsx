@@ -3,6 +3,11 @@ import { api, type Household } from "./api.ts";
 import { UserContext, auth, type PendingInvite } from "./auth.ts";
 import { HouseholdMembers, PRIVACY_LINE } from "./HouseholdMembers.tsx";
 import { restartAtHome } from "./route.ts";
+import { Box, FIELD, Tag } from "./settings/Block.tsx";
+import { RowMenu, type MenuItem } from "./settings/RowMenu.tsx";
+import { Button } from "./ui/button.tsx";
+import { cn } from "./ui/cn.ts";
+import { Icon } from "./Icons.tsx";
 
 type Notify = (t: string, k?: any) => void;
 
@@ -84,94 +89,91 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
 
   return (
     <>
-      <h2>Households</h2>
-      <p className="hint">Each household keeps its own accounts, budget and connections. Only its members can open it.</p>
       {data.households.map((h) => {
         const owner = h.role === "owner";
+        const menu: MenuItem[] = [];
+        if (owner) {
+          menu.push({
+            label: "Rename",
+            disabled: busy,
+            onSelect: () => {
+              const n = window.prompt("New name for this household", h.name);
+              if (n && n !== h.name) attempt(() => api.updateHousehold(h.id, { name: n }), false);
+            },
+          });
+          if (data.households.length > 1)
+            menu.push({
+              label: "Remove",
+              disabled: busy,
+              danger: true,
+              onSelect: () => {
+                if (window.confirm(`Remove "${h.name}"? Its database file is moved aside in the data folder, not deleted, so it can be recovered by hand.`)) attempt(() => api.removeHousehold(h.id), h.id === data.current);
+              },
+            });
+        }
+        const origin = !h.origin ? "" : h.origin.startsWith("clone:") ? `Copy of ${data.households.find((x) => x.id === h.origin!.slice(6))?.name ?? "a removed household"}` : h.origin === "bundle" ? "From a debug bundle" : h.origin === "file" ? "From a file" : "";
         return (
-          <div key={h.id} className="card household">
-            <div className="household-head">
-              <div className="grow">
-                <b>{h.name}</b> {h.id === data.current && <span className="pill">Open now</span>}
-                {h.origin && (
-                  <div className="sub">
-                    {h.origin.startsWith("clone:") ? `Copy of ${data.households.find((x) => x.id === h.origin!.slice(6))?.name ?? "a removed household"}` : h.origin === "bundle" ? "From a debug bundle" : h.origin === "file" ? "From a file" : ""}
-                  </div>
-                )}
-              </div>
-              {h.role === "view-only" && <span className="sub">You can view this household</span>}
-              {owner && (
-                <label>
-                  <input type="checkbox" checked={h.autoSync} disabled={busy} onChange={(e) => attempt(() => api.updateHousehold(h.id, { autoSync: e.target.checked }), false)} /> Sync banks daily
+          <HouseholdMembers
+            key={h.id}
+            household={h}
+            serverOwner={serverOwner}
+            invites={invites.filter((i) => i.householdId === h.id)}
+            notify={notify}
+            onChanged={() => {
+              load();
+              loadInvites();
+            }}
+            extra={
+              <>
+                {h.id === data.current && <Tag>Open now</Tag>}
+                {origin && <span className="tw:text-xs tw:text-muted-foreground">{origin}</span>}
+                {h.role === "view-only" && <span className="tw:text-xs tw:text-muted-foreground">You can view this household</span>}
+              </>
+            }
+            sync={
+              owner && (
+                <label className="tw:flex tw:min-h-8 tw:items-center tw:gap-2 tw:pointer-coarse:min-h-11">
+                  <input type="checkbox" className="tw:m-0" checked={h.autoSync} disabled={busy} onChange={(e) => attempt(() => api.updateHousehold(h.id, { autoSync: e.target.checked }), false)} /> Sync banks daily
                 </label>
-              )}
-              {h.id !== data.current && (
-                <button className="link" disabled={busy} onClick={() => attempt(() => api.switchHousehold(h.id))}>
+              )
+            }
+            open={
+              h.id !== data.current && (
+                <Button variant="outline" size="control" disabled={busy} onClick={() => attempt(() => api.switchHousehold(h.id))}>
                   Open
-                </button>
-              )}
-              {owner && (
-                <button
-                  className="link"
-                  disabled={busy}
-                  onClick={() => {
-                    const n = window.prompt("New name for this household", h.name);
-                    if (n && n !== h.name) attempt(() => api.updateHousehold(h.id, { name: n }), false);
-                  }}
-                >
-                  Rename
-                </button>
-              )}
-              {owner && data.households.length > 1 && (
-                <button
-                  className="link"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Remove "${h.name}"? Its database file is moved aside in the data folder, not deleted, so it can be recovered by hand.`)) attempt(() => api.removeHousehold(h.id), h.id === data.current);
-                  }}
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-            <HouseholdMembers
-              household={h}
-              serverOwner={serverOwner}
-              invites={invites.filter((i) => i.householdId === h.id)}
-              notify={notify}
-              onChanged={() => {
-                load();
-                loadInvites();
-              }}
-            />
-          </div>
+                </Button>
+              )
+            }
+            menu={<RowMenu label={`More for ${h.name}`} items={menu} />}
+          />
         );
       })}
 
       {mode === "" ? (
-        <div className="household-new">
-          <button onClick={() => (setMode("new"), setName(""))}>Start a new household</button>
-          <span className="grow" />
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+          <Button variant="outline" size="control" className="tw:max-lg:h-11 tw:max-lg:w-full" onClick={() => (setMode("new"), setName(""))}>
+            <Icon name="add" size={16} />
+            Start a new household
+          </Button>
+          <span className="tw:flex-1" />
           {cur.role === "owner" && (
             <>
-              <button className="link" onClick={() => (setMode("clone"), setName(`${cur.name} (copy)`))}>
+              <Button variant="ghost" size="control" onClick={() => (setMode("clone"), setName(`${cur.name} (copy)`))}>
                 Clone {cur.name}
-              </button>
-              <button className="link" onClick={() => (setMode("file"), setName(""))}>
+              </Button>
+              <Button variant="ghost" size="control" onClick={() => (setMode("file"), setName(""))}>
                 Open a file
-              </button>
+              </Button>
             </>
           )}
         </div>
       ) : (
-        <div className="card">
+        <Box className="tw:flex tw:flex-col tw:gap-2 tw:p-4 tw:text-sm">
           <b>{mode === "clone" ? `Clone ${cur.name}` : mode === "new" ? "Start a new household" : "Open a file"}</b>
-          <div className="row">
-            <input className="grow" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          {mode === "new" && <p className="sub">{PRIVACY_LINE}</p>}
+          <input className={cn(FIELD, "tw:w-full")} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          {mode === "new" && <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">{PRIVACY_LINE}</p>}
           {mode === "clone" && (
-            <p className="sub">
+            <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">
               <label>
                 <input type="checkbox" checked={withConnections} onChange={(e) => setWithConnections(e.target.checked)} /> Include bank connections
               </label>
@@ -193,12 +195,13 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
               }}
             />
           )}
-          <div className="buttons">
-            <button className="link" onClick={() => setMode("")}>
+          <div className="tw:flex tw:justify-end tw:gap-2">
+            <Button variant="ghost" size="control" onClick={() => setMode("")}>
               Cancel
-            </button>
-            <button
-              className="primary"
+            </Button>
+            <Button
+              variant="primary"
+              size="control"
               disabled={busy || !name.trim()}
               onClick={() => {
                 if (mode === "clone") attempt(() => api.cloneHousehold(cur.id, name, withConnections));
@@ -211,9 +214,9 @@ export function HouseholdsCard({ notify }: { notify: Notify }) {
               }}
             >
               {busy ? "Working…" : mode === "clone" ? "Clone" : mode === "new" ? "Create" : "Open"}
-            </button>
+            </Button>
           </div>
-        </div>
+        </Box>
       )}
     </>
   );

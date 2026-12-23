@@ -3,6 +3,13 @@ import { showDate } from "./dates.ts";
 import { api, type Household } from "./api.ts";
 import { auth, type ApiToken, type NewToken, type TokenScope } from "./auth.ts";
 import { CopyButton } from "./CopyButton.tsx";
+import { Block, ROW_LINE, Row, RowName } from "./settings/Block.tsx";
+import { Glyph } from "./settings/icons.tsx";
+import { Icon } from "./Icons.tsx";
+import { PHONE, useMedia } from "./layout.ts";
+import { Button } from "./ui/button.tsx";
+import { cn } from "./ui/cn.ts";
+import { Modal } from "./ui/modal.tsx";
 
 type Notify = (t: string, k?: "info" | "error" | "done" | "trouble") => void;
 
@@ -27,6 +34,7 @@ export function ApiTokensSettings({ notify }: { notify: Notify }) {
   const [shown, setShown] = useState<{ token: string; info: ApiToken } | null>(null);
   const [confirm, setConfirm] = useState<ApiToken | null>(null);
   const [busy, setBusy] = useState(false);
+  const phone = useMedia(PHONE);
   const load = useCallback(() => auth.tokens().then(setTokens).catch(() => {}), []);
   useEffect(() => {
     load();
@@ -51,27 +59,45 @@ export function ApiTokensSettings({ notify }: { notify: Notify }) {
 
   return (
     <>
-      <h2 id="api-tokens">API tokens</h2>
-      <div className="card api-tokens">
-        <div className="row">
-          <div className="grow sub">Let an AI assistant or a script use your gmoney as you, without your password. Each token can be revoked on its own.</div>
-          <button className="primary" onClick={() => setCreating(true)}>
+      <Block
+        id="api-tokens"
+        title="API tokens"
+        hint="Let an AI assistant or a script use your gmoney as you, without your password. Each token can be revoked on its own."
+        actions={
+          <Button variant="primary" size="control" onClick={() => setCreating(true)}>
+            <Icon name="add" size={16} />
             New token
-          </button>
-        </div>
-        {active.length === 0 && <div className="explain">No tokens yet.</div>}
+          </Button>
+        }
+      >
+        {active.length === 0 && <Row className="tw:text-muted-foreground">No tokens yet.</Row>}
         {active.map((t) => (
-          <TokenRow key={t.id} t={t} action={<button disabled={busy} onClick={() => setConfirm(t)}>Revoke</button>} />
+          <TokenRow
+            key={t.id}
+            t={t}
+            phone={phone}
+            action={
+              phone ? (
+                <Button variant="icon" size="icon" aria-label={`Revoke ${t.name}`} title="Revoke" disabled={busy} onClick={() => setConfirm(t)}>
+                  <Glyph name="trash" />
+                </Button>
+              ) : (
+                <Button variant="ghost" size="control" disabled={busy} onClick={() => setConfirm(t)}>
+                  Revoke
+                </Button>
+              )
+            }
+          />
         ))}
         {gone.length > 0 && (
-          <details className="token-gone">
-            <summary>Revoked and expired ({gone.length})</summary>
+          <details className="tw:px-4 tw:py-2 tw:text-muted-foreground">
+            <summary className="tw:cursor-pointer tw:pointer-coarse:py-2">Revoked and expired ({gone.length})</summary>
             {gone.map((t) => (
-              <TokenRow key={t.id} t={t} />
+              <TokenRow key={t.id} t={t} phone={phone} inner />
             ))}
           </details>
         )}
-      </div>
+      </Block>
       {creating && (
         <NewTokenDialog
           onClose={() => setCreating(false)}
@@ -84,8 +110,8 @@ export function ApiTokensSettings({ notify }: { notify: Notify }) {
       )}
       {shown && <CopyDialog made={shown} onClose={() => setShown(null)} />}
       {confirm && (
-        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && setConfirm(null)}>
-          <div className="modal api-token-dialog" role="dialog" aria-label="Revoke token">
+        <Modal label="Revoke token" onClose={() => setConfirm(null)} locked={busy}>
+          <div className="modal api-token-dialog">
             <header>
               <h1>Revoke “{confirm.name}”?</h1>
             </header>
@@ -97,24 +123,22 @@ export function ApiTokensSettings({ notify }: { notify: Notify }) {
               </button>
             </footer>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );
 }
 
-function TokenRow({ t, action }: { t: ApiToken; action?: React.ReactNode }) {
+/** `inner` is a row inside the folded list, which the fold already pads. */
+function TokenRow({ t, action, phone, inner }: { t: ApiToken; action?: React.ReactNode; phone: boolean; inner?: boolean }) {
   const state = t.state === "revoked" ? `revoked ${when(t.revokedAt)}` : t.state === "expired" ? `expired ${when(t.expiresAt)}` : t.expiresAt ? `expires ${when(t.expiresAt)}` : "never expires";
+  const where = t.household ? t.household.name : "All households";
+  const used = t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used";
   return (
-    <div className="row token-row">
-      <div className="grow">
-        <b>{t.name}</b> <code className="prefix">{t.prefix}…</code> <span className={`access ${t.scope}`}>{ACCESS[t.scope].label}</span>
-        <div className="sub">
-          {t.household ? t.household.name : "All households"} · created {when(t.createdAt)} · {t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used"} · {state}
-        </div>
-      </div>
+    <Row className={cn("tw:flex-nowrap tw:text-foreground", inner && cn(ROW_LINE, "tw:pl-0"))} title={`${t.prefix}… · created ${when(t.createdAt)}`}>
+      <RowName name={t.name} sub={(phone ? [ACCESS[t.scope].label, state] : [ACCESS[t.scope].label, where, state, used]).join(" · ")} />
       {action}
-    </div>
+    </Row>
   );
 }
 
@@ -140,8 +164,8 @@ function NewTokenDialog({ onClose, onMade }: { onClose: () => void; onMade: (r: 
     }
   };
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <form className="modal api-token-dialog" role="dialog" aria-label="New token" onSubmit={(e) => (e.preventDefault(), save())}>
+    <Modal label="New token" onClose={onClose} locked={busy}>
+      <form className="modal api-token-dialog" onSubmit={(e) => (e.preventDefault(), save())}>
         <header>
           <h1>New token</h1>
         </header>
@@ -192,7 +216,7 @@ function NewTokenDialog({ onClose, onMade }: { onClose: () => void; onMade: (r: 
           </button>
         </footer>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -204,8 +228,8 @@ function CopyDialog({ made, onClose }: { made: { token: string; info: ApiToken }
   const mcp = `claude mcp add --transport http --scope user gmoney ${origin}/mcp --header "Authorization: Bearer ${made.token}"`;
   const curl = `curl -H "Authorization: Bearer ${made.token}" ${origin}/api/accounts`;
   return (
-    <div className="modal-backdrop">
-      <div className="modal api-token-dialog" role="dialog" aria-label="Copy your token">
+    <Modal label="Copy your token" onClose={onClose} locked>
+      <div className="modal api-token-dialog">
         <header>
           <h1>Copy it now</h1>
         </header>
@@ -231,6 +255,6 @@ function CopyDialog({ made, onClose }: { made: { token: string; info: ApiToken }
           </button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
