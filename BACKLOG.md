@@ -61,6 +61,10 @@ Worked top to bottom by `/run-backlog`. Each item is one feature; an item here c
 - [ ] Reports: In and out (spec: docs/specs/2026-12-23-reports; mockups: docs/mockups/Reports.dc.html and the five beside it): what came in, what went out and on what, over chosen dates and accounts; tiles pinned to Today; the tile in Ask Glen's answers. Steps 1 to 5 of its tasks.md
 - [ ] Reports: the ring of spending by category, and going inside a category (docs/specs/2026-12-23-reports/ring.md; step 6)
 - [ ] Reports: Money flow (docs/specs/2026-12-23-reports/money-flow.md; step 7)
+- [ ] Reports: What changed, two stretches of time compared, with the reasons (what-changed.md in the same folder; steps 8 and 9)
+- [ ] Reports: charts that move, and Play for any dates (play.md; step 10)
+- [ ] Reports: Year in review (year-in-review.md; step 11)
+- [ ] Reports: a calendar of spending by day, after the ones above; not designed
 - [ ] Arrange Today (after the tiles; docs/mockups/ReportsArrange.dc.html): move, remove and add cards, the built-in ones too
 - [ ] Pin a report by asking Glen in words (after reports in Ask Glen)
 - [ ] Pick a paid model for each request automatically: with a cloud provider that offers several models (OpenRouter, Anthropic, OpenAI), let a feature be set to "Automatic" so gmoney picks a model per request from what the task needs (a quick category guess goes to a fast, cheap model; a multi-step Ask Glen question to a stronger one), within the provider's limits and the consent already given (this includes a person being able to pick a stronger model for deeper tasks once Ask Glen has more sophisticated operations; one option to weigh is OpenRouter's Auto Router, `openrouter/auto`, which picks a model per prompt, takes `allowed_models` to limit it and adds no fee, though a built-in test of "auto" doesn't describe one model, so it may need limiting to models that test well), and shows which model answered and what it cost in Activity. Decide with the owner how it chooses (fixed tiers per task, or the built-in test's ratings and prices) and whether a person can cap the cost per request. Spec first (design doc: the AI features)

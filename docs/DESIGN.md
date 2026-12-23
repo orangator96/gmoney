@@ -529,6 +529,9 @@ choice.
 | A report's settings are in its address | It can be reloaded, linked and opened from a tile or an answer of Glen's the same way. |
 | A chart opened large is a page with its own address, not a dialog | Back, reload, bookmarks and a new tab work, and a phone gets the whole screen. Pop-ups are for small choices such as dates. |
 | Charts are drawn by hand as SVG, without a chart library | The few shapes needed (bars, a ring, streams in fixed columns) are small functions that can be tested, follow the app's colors and add nothing to download. |
+| Why spending changed is worked out from the transactions (how often, how much each time, new payees), not written by an AI model | The reasons add up to the change to the cent, can be opened and checked, and work without AI. Glen repeats them. |
+| A month in progress is compared with the same days of another month | Against a whole month, spending would always look lower until the last day. |
+| Charts move between states, but at rest every number is a real one | Movement shows what turned into what. A figure from halfway between two months would be made up. |
 
 ## Decided against
 

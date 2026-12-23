@@ -1,6 +1,6 @@
 # Tasks
 
-Spec: [spec.md](spec.md), and for steps 6 and 7 [ring.md](ring.md) and [money-flow.md](money-flow.md). Seven pull requests, in this order; each is useful by itself. Sonnet builds; the reviewer is named on each.
+Spec: [spec.md](spec.md), and from step 6 on [ring.md](ring.md), [money-flow.md](money-flow.md), [what-changed.md](what-changed.md), [play.md](play.md) and [year-in-review.md](year-in-review.md). Eleven pull requests, in this order; each is useful by itself. Sonnet builds; the reviewer is named on each.
 
 ## 1. One calculation (core, server, MCP descriptions; Opus review)
 
@@ -22,8 +22,9 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 - [x] Test 6; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
 - [x] `apps/web/CLAUDE.md`, `routing.md`, `README.md`, `packages/mcp/src/help.ts`
 
-## 3. Tiles on Today (`users.db`, server, web; Opus review)
+## 3. Tiles on Today (core, `users.db`, server, web; Opus review)
 
+- [ ] The preset Year to date (`year-to-date`), and "All" as the label of `all-time`, in the core, the address and the labels, here and in Transactions' dates; tests 4 and 6 for them, and its period before
 - [ ] Migration, the settings routes, `last`
 - [ ] The list of reports, the Bars tile in three widths, Pin to Today, tile settings, Remove
 - [ ] Test 5; the same comparison with the boards
@@ -57,7 +58,37 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 - [ ] `money-flow.md`'s tests; the same comparison with the boards
 - [ ] `apps/web/CLAUDE.md`, `README.md`, `help.ts`
 
+## 8. What changed: the numbers (core, server, MCP; Opus review)
+
+Useful alone: Glen can say why spending changed.
+
+- [ ] The two ranges, `whatChanged`, its route; `against` in a report's settings and the server's check of them
+- [ ] The `what_changed` tool and Glen's prompt (its tile comes with step 9)
+- [ ] `what-changed.md`'s tests 1 to 4 and 6; the Ask Glen eval before and after
+- [ ] The three packages' `CLAUDE.md`, `help.ts`, `README.md`
+
+## 9. What changed: the page (web; Sonnet review)
+
+- [ ] The tab, Against, the steps chart, the table, phone, the tile, also in Glen's answer
+- [ ] Test 5; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [ ] `apps/web/CLAUDE.md`, `routing.md`, `help.ts`
+
+## 10. Motion and Play (web; Sonnet review)
+
+- [ ] The glide between states, on every report
+- [ ] The player on In and out and Money flow
+- [ ] `play.md`'s tests; reduced motion; a real phone's size and a slow processor (6x in the browser's tools)
+- [ ] `docs/agents/ui.md` (motion), `apps/web/CLAUDE.md`, `help.ts`
+
+## 11. Year in review (web; Sonnet review)
+
+- [ ] The rules as plain functions, the cards, the year's menu
+- [ ] `year-in-review.md`'s tests; phone, dark, keyboard
+- [ ] `README.md`, `help.ts`
+
 ## Later, in the backlog
+
+- A calendar of spending by day
 
 - Arranging Today
 - Pinning a report by asking Glen
