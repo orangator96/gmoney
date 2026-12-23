@@ -21,9 +21,13 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - Shared with other screens: `CategoryPicker.tsx` (the picker and its new-category step), `dates.ts`, where every date on screen
   is written and typed ones are read, and `DateField.tsx`, the box they're typed into. `num` and `money` are in `api.ts`.
 
+- `src/settings/` is the Settings page: `SettingsPage.tsx` (the strip of sections), a file per section that had none of its own, and the parts
+  they're built from. A section is one or more `Block`s (a heading with its actions over one bordered box of `Row`s, `Block.tsx`); a row's extra
+  actions go in `RowMenu.tsx`. The Imports table (`Imports.tsx`) reuses the register's parts in `src/table/` and `Filters.tsx`.
+
 ## Styles: two systems while screens move over
 
-The sidebar, the phone's bar, Today and the Transactions screen use Tailwind with shadcn/ui components; everything else still uses `styles.css`. The
+The sidebar, the phone's bar, Today, the Transactions screen, Store orders and Settings use Tailwind with shadcn/ui components; everything else still uses `styles.css`. Settings' dialogs and forms inside them, the
 Transactions add row, add form, filter popovers and picker still take their look from `styles.css` too. Don't convert another screen unless asked.
 
 - `tailwind.css` is the entry. Utilities carry the `tw:` prefix (`tw:flex`, `tw:hover:bg-accent`), so they can't collide with old class names.
