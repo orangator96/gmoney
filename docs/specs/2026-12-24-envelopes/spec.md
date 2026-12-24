@@ -43,7 +43,7 @@ neither is stored as the truth.
   money filed there raises it, as a refund does; the reports count it the same way.
 - **In use.** `used_from` on the category says since when its envelope counts. Empty means not in use: its spending comes straight out of To distribute, it shows no "over", and Available is empty. The first money put in, or the first goal, sets it to
   the first of this month (*Proposal*), or to the day the budget started when that is later. Rows dated before it are paid by To distribute, also when they arrive late, so old spending never uses up new money. Clearing a goal or emptying the envelope doesn't end it;
-  starting the budget again does.
+  starting the budget again does. When it is set, moves that already point into the envelope are evened out by an `adjust` in the same action, so it starts with nothing but its spending since then. An undo that would clear it is refused while another counting move points into the envelope.
 - **Uncategorized spending** comes out of To distribute.
 - **To distribute** is an envelope with no row of its own: it is what the others leave.
 - **Each card has a payment envelope,** also without a row. A card is an on-budget account of type `credit` or `loan`. Every other on-budget account is **cash**.
@@ -140,8 +140,10 @@ instead puts To distribute back at 0.
   - **Every:** an amount every N days, weeks or months, or every payday. It means "put this much in each time", so it doesn't depend on what's available.
   - **By a date:** X by the end of a month. To put in now = what's missing ÷ paydays left, this one included (months when no payday is known). A missed one raises the later ones, and the details say so once.
 - **When a goal with a date is spent,** the person chose: *Hide it* hides the category, and what's available returns to To distribute. *Save again* moves the goal to the same month a year later.
-  *Proposal:* it is spent once purchases since `goal_since` (when it was set or last moved on) come to at least 90% of its amount, or purchases have emptied it. Money moved out doesn't count. A month that passes unspent changes nothing: the money stays,
-  nothing more is suggested or filled, and the goal reads "Was due Jun 2027". The daily run below does this, as an action of its own.
+  *Proposal:* it is spent once purchases dated on or after `goal_since` (the day the person set the goal) and after `goal_done_on` come to at least 90% of its amount or, in the goal's month or later, once such a purchase has emptied it. `goal_done_on` is the day it was
+  last handled. It stays when the goal moves on a year or that is undone, so the same purchases never count twice and next year's do. Money moved out doesn't count. A month that passes unspent changes nothing: the money stays, nothing more is suggested or filled, and
+  the goal reads "Was due Jun 2027". The daily run below does this, as an action of its own.
+  "Other" can't be hidden on its own: there, *Hide it* removes the goal and returns what "other" has to To distribute, and leaves the category and the envelopes under it alone. The same holds when a category with such a goal is split.
 - **The usual** month is the median of the last 6 full calendar months of the envelope's rows, and a usual day is that ÷ 30.4. An envelope is **everyday** when it has at least 3
   purchases in a usual month. "About 16 days" (available ÷ usual day) shows for everyday envelopes with 3 full months of history.
 - **Payday** is estimated from money that came from one payee at similar gaps (the last 3 within 4 days of each other), the earliest payer first. Nobody is asked for it and it isn't stored.
@@ -162,10 +164,10 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 - **When there wasn't enough** (*Proposal*), an amount every so often keeps the missing part of its latest fill in `auto_owed` and gets it at the next run that finds money. Older missing parts are dropped, so they never pile up. A goal by a date
   keeps nothing: its later amounts rise.
 - **Only while the budget runs:** `style` is `envelopes`, the category isn't hidden, and a goal by a date isn't reached. After stopping and starting again, the next day is worked out from today and nothing is owed.
-- **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be from the same payee
-  and at least half the usual gap later. So a paycheck that posts a day later, is changed or is imported again fills once.
+- **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be
+  at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
 - **Undo** takes the money back, and the same day isn't filled again. `undoAction` reverses everything in an action, so a run writes two in one database transaction: the first moves the dates, `auto_owed` and `goal_done_on` on and isn't offered for undo; the second has
-  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. `goal_done_on` keeps a spent goal from being handled twice, and changing the goal clears it.
+  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a new goal clears `goal_done_on`.
 - **Redo** of any money move checks the same limits as the command, and is refused when the money is no longer there.
 - To distribute says what was filled last: "Giving got $100 automatically on 12/15", or "5 categories got $430 automatically on 12/15".
 
@@ -177,8 +179,8 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 - **Put in** and **Spent** count the window. Put in is everything moved in less everything moved out, with `cover` and `adjust` moves left out. A card's Put in counts only what was moved there, not what purchases filled.
 - **Available** is the balance at the end of the window, or today. So had + put in − spent = available. A `cover` or `adjust` move in the window gets its own line in the details, "Covered by To distribute" or "Categories changed", and belongs in the sum; had and the sum are below zero while it is over.
 - **The arrows** step to earlier windows, which are view-only. There is no later one than today's. To distribute is always today's.
-- **Levels are today's,** also in earlier windows. An envelope has balances only from its `used_from`: a window before it shows Spent alone, as for one not in use. A window that holds the day starts there: "Had on 12/23", and Put in and Spent from that day, counting rows only.
-  So had + put in − spent holds in the month the budget starts and after a split.
+- **Levels are today's,** also in earlier windows. An envelope shows balances only from the later of its `used_from` and `level_since`. A window before that day shows Spent alone, as for one not in use. A window that holds it starts there: "Had on 12/23", then Put in and Spent
+  from that day, counting rows only. After a split, had is what the envelope got by the split plus what was spent that day: the split's `adjust` is part of had, not a line of its own, and a late row dated before the split lowers had.
 
 ## Core
 
@@ -187,7 +189,7 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 | Table | Columns |
 |---|---|
 | `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
-| `category_budgets` | `category_id` (primary key), `split`, `used_from`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
+| `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
 | `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
 
 A category without a row in `category_budgets` isn't split and has no goal. There is no table of envelopes and nothing that says which categories an envelope holds: the tree says it. Show by and which rows are open are columns on `report_settings`, in the users database.
@@ -214,7 +216,7 @@ in its own action, every envelope's `raw` before, makes the change, works it out
 | Change | What each envelope must have after |
 |---|---|
 | Back to one envelope | the sum of those below that were in use, "other" included; one that was over lowers it, and To distribute gets that part back |
-| Split | the ones directly under it share what was available by their usual month (*Proposal*; to the cent, the rest of the division to the largest). Without history, or when it was over, "other" keeps it all. Each new one's `used_from` is today. Not in use before: nothing |
+| Split | the ones directly under it share what was available by their usual month (*Proposal*; to the cent, the rest of the division to the largest). Without history, or when it was over, "other" keeps it all. Each new one takes the parent's `used_from`, so a purchase that arrives late or posts with another date still comes out of its envelope, and today is its `level_since`. Not in use before: nothing |
 | A category that is an envelope, or a group of them, moves under a split parent or to the top level | the same as before |
 | One moves into an envelope, or is merged into one | the two sums together |
 | A part of an envelope moves or is merged elsewhere | both the same as before, so a part brings no money |
@@ -283,6 +285,7 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 4. A purchase dated before a payment and imported after it corrects the shortfall.
 5. Levels, four deep: every row lands in exactly one envelope or "other"; groups add up to what is under them. Every line of the table under "One rule when envelopes change", each with both sides in use, one, and none, one side over, and a flag or goal deeper down: every
    envelope and To distribute have what the table says, checked against their values before and not only by the equation, and one Undo restores everything. An envelope put in use after months of spending. A late refund to a hidden category.
+   A late row, and a pending row that posts with another date, across a split. Two people putting money in a new envelope and the first one undoing; a part with old moves merged into an envelope not in use. A goal to hide on "other".
 6. Splits, a split that no longer adds up, uncategorized rows, subcategories in another envelope, pending rows that post with another amount.
 7. A card switched to tracking only and back, closed, or deleted, with purchases paid off and with money in its envelope: the other envelopes keep what they had. The same for a bank account.
    Deleting the card, and separately the bank account, the day after a linked payment: right that day and after 14 days.
@@ -290,6 +293,6 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 8. Two people distributing at once; more than there is; stopping and starting again on the same day.
 9. Suggestions: no history, no known payday, too little money, a year between paychecks.
    Filling automatically: twice on one day, after days off, two runs at once, half the money, nothing to distribute, an undone fill, a paycheck that posts a day later or is imported again, a goal reached, stopping and starting again, a redo without the money.
-   A bill paid a month late, a goal emptied by moving money out, a spent goal handled once.
+   A bill paid a month late, a goal emptied by moving money out, a spent goal handled once: two daily runs after it moved on, the second year's bill, and a small early purchase that empties it. A new employer.
 10. Show by: every choice adds up to had + put in + covered + changed − spent = available, on the days around a month's end, the start and a change of level; typing an amount up and down in each.
 11. Export, backup, restore and the debug bundle hold the new tables, and the bundle no names or amounts in the clear.
