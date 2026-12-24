@@ -65,7 +65,7 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   distribute when it arrives late. On a card it shows as not covered.
 - **A transfer that straddles the start.** When one side of a linked transfer doesn't count, neither does the other. So a card payment that left the bank before the start lowers what's owed when
   it reaches the card, and takes nothing from the payment envelope.
-- **A card that joins later** (switched on budget, back from tracking only, added, or changed to a card type while the budget runs) joins at
+- **A card that joins later** (switched on budget, back from tracking only, added by hand or by a bank sync, or changed to a card type) joins at
   that moment, stored with its day, and starts empty. A row on it counts only if it was added after that moment and is dated on or after that
   day, for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
   card transfer once either row was added after the later join (the new card has nothing to hand over); with both rows older, each side stands

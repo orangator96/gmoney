@@ -9,6 +9,7 @@ import { hasPossibleOrder, rowOrder, transactionOrder, type TransactionOrder } f
 import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
+import { cardJoin } from "./budget-commands.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { previewMove } from "./move.ts";
@@ -815,6 +816,7 @@ export class Ledger {
           name: !ext.institution || ext.name.toLowerCase().includes(ext.institution.split(" ")[0].toLowerCase()) ? ext.name : `${ext.name} (${ext.institution})`,
           type,
           on_budget: onBudgetByDefault(type) ? 1 : 0,
+          ...cardJoin(this, null, { type, onBudget: onBudgetByDefault(type) }),
           last4,
           institution: ext.institution ?? null,
           created_at: this.now(),

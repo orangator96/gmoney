@@ -25,31 +25,31 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
   const f = loadBudget(ledger.db, ledger.now().slice(0, 10));
   const cards = walkCards(f);
   const end = (category: unknown, account: unknown): MoveEnd => (category ? { categoryId: category as string } : account ? { accountId: account as string } : null);
-  const net = new Map<string, { end: MoveEnd; amount: number }>();
-  const add = (e: MoveEnd, amount: number, createdAt?: string) => {
-    const key = JSON.stringify(endKey(f, e, createdAt));
-    net.set(key, { end: e, amount: (net.get(key)?.amount ?? 0) + amount });
+  // Kept by the place each end counts now (null is To distribute): a move older than a card's join counts there.
+  type Key = ReturnType<typeof endKey>;
+  const net = new Map<string, { key: Key; amount: number }>();
+  const covered = new Map<string, { key: Key; amount: number }>();
+  const add = (map: typeof net, key: Key, amount: number) => {
+    const id = JSON.stringify(key);
+    map.set(id, { key, amount: (map.get(id)?.amount ?? 0) + amount });
   };
-  const covered = new Map<string, { end: MoveEnd; amount: number }>();
   for (const m of moves) {
-    const from = end(m.from_category_id, m.from_account_id);
-    const to = end(m.to_category_id, m.to_account_id);
+    const from = endKey(f, end(m.from_category_id, m.from_account_id), m.created_at as string);
+    const to = endKey(f, end(m.to_category_id, m.to_account_id), m.created_at as string);
     if (m.kind === "cover") {
-      const key = JSON.stringify(endKey(f, to, m.created_at as string));
-      covered.set(key, { end: to, amount: (covered.get(key)?.amount ?? 0) + (m.amount as number) });
+      add(covered, to, m.amount as number);
       continue;
     }
-    add(from, -(m.amount as number), m.created_at as string);
-    add(to, m.amount as number, m.created_at as string);
+    add(net, from, -(m.amount as number));
+    add(net, to, m.amount as number);
   }
   // A cover takes nothing only as far as something is still over; the rest comes out of To distribute.
   for (const c of covered.values()) {
-    const key = endKey(f, c.end);
-    const over = !key ? 0 : "envelope" in key ? Math.max(-envelopeRaw(f, key.envelope), 0) : cardAt(cards.get(key.card)).over;
-    if (c.amount > over) add(null, -(c.amount - over));
+    const over = !c.key ? 0 : "envelope" in c.key ? Math.max(-envelopeRaw(f, c.key.envelope), 0) : cardAt(cards.get(c.key.card)).over;
+    if (c.amount > over) add(net, null, -(c.amount - over));
   }
   for (const n of net.values()) {
-    if (n.amount < 0 && -n.amount > available(f, n.end)) throw cantUndo("The money this moved isn't there any more.");
+    if (n.amount < 0 && -n.amount > available(f, n.key)) throw cantUndo("The money this moved isn't there any more.");
   }
   const extra = moves.map((m) => ({
     id: m.id as string,
@@ -65,8 +65,7 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
   }
 }
 
-function available(f: BudgetFacts, end: MoveEnd): number {
-  const key = endKey(f, end);
+function available(f: BudgetFacts, key: ReturnType<typeof endKey>): number {
   if (!key) return toDistribute(f);
   return "envelope" in key ? Math.max(envelopeRaw(f, key.envelope), 0) : cardAt(walkCards(f).get(key.card)).left;
 }
@@ -80,7 +79,7 @@ export function stillFundedCheck(ledger: Ledger, actionId: string, events: Undon
   const envelopes = events.filter((e) => e.data?.undo?.table === "category_budgets");
   // The start itself, or the redo of one: not the redo of a stop.
   const started = events.find((e) => e.data?.undo?.table === "budget" && (e.type === "budget.started" || (e.type === "undo.applied" && e.data.of === "budget.started" && e.data.redo)));
-    // Turning a split on or off changes which envelopes count, so money left behind by an undo can come back with it.
+  // Turning a split on or off changes which envelopes count, so money left behind by an undo can come back with it.
   const resplit = envelopes.some((e) => !!(e.data.undo.op === "insert" ? e.data.undo.row?.split : e.data.undo.before?.split) !== !!(e.data.undo.op === "delete" ? e.data.undo.row?.split : e.data.after?.split));
   if (!envelopes.length && !started) return () => {};
   const f = loadBudget(db, ledger.now().slice(0, 10));

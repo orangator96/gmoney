@@ -1097,6 +1097,55 @@ describe("a card that joins the budget", () => {
     }
   });
 
+  describe("a move made before the card came back", () => {
+    function undone() {
+      const s = setUp();
+      onBudget(s.x, true);
+      const { actionId } = distribute([[env(s.food), 5000], [card(s.x), 1000]]);
+      const redo = undo(actionId);
+      onBudget(s.x, false);
+      onBudget(s.x, true);
+      return { ...s, redo };
+    }
+
+    it("is redone while its money is still in To distribute", () => {
+      const s = undone();
+      const before = td();
+      undo(s.redo);
+      expect(td()).toBe(before - 5000);
+      nothingOnIt(s.x);
+    });
+
+    it("is not redone once that money went elsewhere, whatever the card's envelope holds now", () => {
+      const s = undone();
+      move(null, card(s.x), 5000);
+      move(null, env(s.fun), td());
+      expect(() => undo(s.redo)).toThrow(/isn't there/);
+      expect(td()).toBe(0);
+    });
+  });
+
+  it("is empty when a bank sync adds it", () => {
+    account("Everyday Checking", "checking", 50000);
+    start();
+    const before = td();
+    const source = L.createDataSource("simplefin", "Bridge", null);
+    const id = L.ensureSourceAccount(source, { id: "c1", name: "Summit Card", type: "credit" });
+    add(id, -2500, null, new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10));
+    expect(td()).toBe(before);
+    nothingOnIt(id);
+  });
+
+  it("is empty when it joined while the budget was stopped and the stop is undone", () => {
+    const s = setUp();
+    const before = kept(s);
+    const { actionId } = run({ type: "stopBudget" });
+    onBudget(s.x, true);
+    undo(actionId);
+    expect(kept(s)).toEqual(before);
+    nothingOnIt(s.x);
+  });
+
   it("is undone and redone", () => {
     const s = setUp();
     const off = figures();

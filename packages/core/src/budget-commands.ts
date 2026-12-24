@@ -321,10 +321,13 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
   return result;
 }
 
-/** What to store when an account becomes a card on budget while the budget runs: it joins now, with an empty envelope. */
+/**
+ * What to store when an account becomes a card on budget: it joins now, with an empty envelope. Stored whether or not a
+ * budget runs, since undoing a stop brings one back; a join from before the budget's start is ignored.
+ */
 export function cardJoin(ledger: Ledger, before: Row | null, after: { type: string; onBudget: boolean }): Row {
   const isCard = (type: unknown, onBudget: unknown) => !!onBudget && (type === "credit" || type === "loan");
-  if (!running(ledger) || !isCard(after.type, after.onBudget) || (before && isCard(before.type, before.on_budget))) return {};
+  if (!isCard(after.type, after.onBudget) || (before && isCard(before.type, before.on_budget))) return {};
   return { budget_joined_at: ledger.now(), budget_joined_date: serverDay(ledger) };
 }
 
