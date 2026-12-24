@@ -77,6 +77,9 @@ household and person it read (`for`), so a tab left open on another household ge
 an API token may not. `POST /api/ai/ask` takes the person's local `today` too, so "this month" in Glen's answer and in the
 report tile under it are the same month.
 
+**Budget:** `GET /api/budget`, `/api/budget/categories/:id` and `/api/budget/cards/:accountId` take `today`, `from` and `to`.
+Changes are commands.
+
 **Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are
 commands (`renamePayee`, `setPayeesHidden`, `mergePayees`, `keepPayeesApart`); merging several is `/api/commands/batch`.
 

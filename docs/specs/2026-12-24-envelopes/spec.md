@@ -65,6 +65,17 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   distribute when it arrives late. On a card it shows as not covered.
 - **A transfer that straddles the start.** When one side of a linked transfer doesn't count, neither does the other. So a card payment that left the bank before the start lowers what's owed when
   it reaches the card, and takes nothing from the payment envelope.
+- **A card that joins later** (switched on budget, back from tracking only, added by hand or by a bank sync, or changed to a card type) joins at
+  that moment, stored with its day, and starts empty. A row on it counts only if it was added after that moment and is dated on or after that
+  day (stored as the day before the server's, since west of UTC the person is still on it in the evening), for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
+  card transfer once either row was added after the later join (the new card has nothing to hand over); with both rows older, each side stands
+  alone, as it did before. A move naming the card's envelope counts for it only if made after the join; an older one stays with To distribute.
+  So joining changes no envelope, no other card and not To distribute, and writes no move. It is worked out from the rows, not cancelled by a
+  move, because a card transfer can be added before or after the switch and dated either side of it, and no date on a move is right for all.
+- *Known gap* (BACKLOG.md): a row moved (`moveTransactions`) to a card that joined later is older than the join, so it stops counting and its
+  envelope gets the money back.
+- **Redoing a join, or undoing a card leaving,** isn't refused when its envelope's money has been given out again since: To distribute goes
+  below zero by that much, which already says more was given out than there is.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
   counting row is *held* while it waits for its other side: `transfer_state` is `awaiting` or `suggested`, `POSSIBLE_TRANSFER` holds and `SETTLED_TRANSFER` doesn't, and it is
   dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
@@ -111,7 +122,7 @@ Working by whole days makes the order within a day irrelevant, and a purchase th
   never does it alone, and doing nothing is fine.
 - **Interest** is a purchase in an Interest category, paid by that category's envelope or by To distribute.
 - **A refund** goes back to its category's envelope and out of the payment envelope.
-- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start.
+- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start (see "A card that joins later").
   Nothing is asked.
 - *Proposal:* when the envelope holds more than is owed (paid too much, then bought something), offer to move the difference to To distribute.
 
@@ -168,6 +179,7 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
   at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
 - **Undo** takes the money back, and the same day isn't filled again. `undoAction` reverses everything in an action, so a run writes two in one database transaction: the first moves the dates, `auto_owed` and `goal_done_on` on and isn't offered for undo; the second has
   the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a goal where there was none, or after removing one, clears `goal_done_on` and sets `goal_since`; changing the amount, month or rhythm of one does neither, and a change of kind counts as setting a new goal.
+- **Undo of the start** is refused while money another action moved since still stands, wherever it went.
 - **Redo** of any money move checks the same limits as the command, and is refused when the money is no longer there.
 - To distribute says what was filled last: "Giving got $100 automatically on 12/15", or "5 categories got $430 automatically on 12/15".
 
@@ -190,6 +202,7 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 | Table | Columns |
 |---|---|
 | `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
+| `accounts` (added) | `budget_joined_at`, `budget_joined_date`: when a card joined the running budget; empty is since its start |
 | `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
 | `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
 
@@ -206,7 +219,7 @@ An end that is a card no longer on budget reads as To distribute. `deleteAccount
 - `setEnvelopeLevel { categoryId, split, version }`, `setGoal { categoryId, goal, auto, version }`.
 - `moveMoney { from, to, amount, date, lastMoveId }`: refuses more than the source has available, To distribute included, since envelopes only hold money that has arrived.
   A move is dated the day it is made, never in the past, and is refused if it would raise `over` on any day.
-- `setPutIn { to, windowFrom, putIn, lastMoveId }`: what typing in the list does. It writes one `move` for the difference between the typed amount and what the window has, from To distribute, or back to it when the amount is lower. The same limits apply.
+- `setPutIn { to, windowFrom, putIn, date, lastMoveId }`: what typing in the list does. It writes one `move` for the difference between the typed amount and what the window has, from To distribute, or back to it when the amount is lower. The same limits apply.
 - `distribute { amounts, date, lastMoveId }`: writes the `cover` moves, then one move per amount. Refuses more in total than To distribute has.
 
 All three ways of moving money answer 409 when `lastMoveId` isn't the newest move, so a double click or two people can't move the same money twice.
@@ -223,7 +236,7 @@ in its own action, every envelope's `raw` before, makes the change, works it out
 | A part of an envelope moves or is merged elsewhere | both the same as before, so a part brings no money |
 | Deleted | its money is in To distribute. `deleteCategory` already refuses one that is still used by rows unless they get a target, which makes it a merge |
 | Hidden | nothing: what was available is in To distribute |
-| Accounts | the same as before. A payment envelope that goes away gives what it held to To distribute |
+| Accounts | the same as before. A payment envelope that goes away gives what it held to To distribute, and one that appears (a card switched on budget, or back) starts empty, as a card added with a balance does (see "A card that joins later") |
 
 - When two come together and one was in use, the result is, from the earlier `used_from`. The moves of a merged or deleted category point to the target or to To distribute (`CATEGORY_REFS`).
 - An envelope that comes to hold others clears their `split`, goals and `auto`, at any depth, so nothing hidden comes back with a later split; the screen says so before. On a split the goal stays on "other". Before the budget is started, levels are only stored.
@@ -234,7 +247,7 @@ Applying a category scheme and importing categories go through the same commands
 
 **Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute with its reasons (over, on the way, filled automatically), the tree with had, put in, spent, available and over for
 each envelope, sums for the groups above and Spent for what is grouped below, and each card with owed and not covered; `envelopeDetail` adds months, entries and how much was spent on cards; `suggestSplit(db, { today, until })`. Everything the screens, Today and assistants show
-comes from these. A household with 20,000 rows since the start answers in under 100 ms, with a test.
+comes from these. A household with 20,000 rows since the start answers in about 100 ms; the test allows three times that, so a busy machine doesn't fail it.
 
 **Server.** `GET /api/budget`, `GET /api/budget/categories/:id`, `GET /api/budget/cards/:accountId`, `GET /api/budget/suggestion`. Commands go through `/api/commands` and need the right to edit.
 

@@ -38,7 +38,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   by itself; it does count toward a pair with a matching row. Nothing links without asking unless `mayAutoLink` says so:
   not over a category the user gave, nor two rows they unlinked or undid.
 - `WAITING_STATES` are `awaiting` (gmoney's), `expected` and `before_history` (the user's word, never replaced by anything
-  gmoney works out). Test for waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`.
+  gmoney works out; the one exception is deleting an account, which marks the other side of its linked transfers
+  `expected` itself, so that the budget never counts that money as on its way). Test for waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`.
 - `BEFORE_HISTORY` is the rule for "older than history". The automatic case is worked out on each read and never stored
   (the row stays `awaiting`; `TransactionView.transfer_state` says `before_history`). Anything that counts waiting,
   uncategorized or spending has to use it.

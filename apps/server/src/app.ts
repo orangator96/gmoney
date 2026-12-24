@@ -269,6 +269,17 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const today = c.req.query("today");
     return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1", detail: c.req.query("detail") === "1" }));
   });
+  // Envelope budgeting, read only; changes are commands. `today` is the person's own day, `from` and `to` the window.
+  const budgetWindow = (c: Context) => {
+    const day = (name: string) => {
+      const v = c.req.query(name);
+      return v ? reportDay(v, name) : undefined;
+    };
+    return { today: day("today") ?? localDay(), from: day("from"), to: day("to") };
+  };
+  api.get("/budget", (c) => c.json(ledger.budgetView(budgetWindow(c))));
+  api.get("/budget/categories/:id", (c) => c.json(ledger.envelopeDetail(c.req.param("id"), budgetWindow(c))));
+  api.get("/budget/cards/:accountId", (c) => c.json(ledger.cardDetail(c.req.param("accountId"), budgetWindow(c))));
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));
   api.get("/batches", (c) => c.json(ledger.listBatches()));

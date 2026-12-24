@@ -609,7 +609,7 @@ Under **Settings → Backups and data**, everyone in a household can download it
 |---|---|---|
 | gmoney file (`.gmoney`) | The household's whole database: every bank record as received, rules, history. No bank links, saved AI models or AI call log, and every AI feature off. It is an ordinary SQLite database | Owners, signed in (never an API token) |
 | CSV | Transactions of all accounts, or the ones you pick. The Transactions screen's download button gives exactly the rows its list shows | Every role; also a read token |
-| JSON | Accounts, the bank's balances by day, categories, payees, rules and transactions | Every role; also a read token |
+| JSON | Accounts, the bank's balances by day, categories, payees, rules, transactions and the budget | Every role; also a read token |
 
 To open a gmoney file, use **Settings → Households → Open a file** (up to 500 MB). It becomes a new household of yours and
 never replaces one. It has no bank links, and connecting a bank in it makes new accounts, as in a clone without connections.
@@ -622,7 +622,8 @@ leading `'`, so a spreadsheet doesn't run it as a formula. The amounts add up to
 `GET /api/export/csv`, which takes the transaction list's filters and `account=<id>`.
 
 **JSON** (`GET /api/export/json`) is one object: `format` (`"gmoney"`), `version` (1), `exportedAt`, `household`, and the
-lists `accounts`, `categories`, `payees`, `rules` and `transactions`. Amounts are whole cents, ids are gmoney's own, a
+lists `accounts`, `categories`, `payees`, `rules`, `transactions`, `categoryBudgets` and `envelopeMoves`, with `budget`
+(null before budgeting starts). Amounts are whole cents, ids are gmoney's own, a
 category's `parentId` gives the tree, and a transaction holds its `splits`. Deleted rows are left out, and so are Amazon
 orders (the gmoney file has them). A new field keeps the version; a changed or removed one raises it.
 

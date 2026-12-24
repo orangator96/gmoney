@@ -1,24 +1,63 @@
-# core: budgeting (planned)
+# core: budgeting
 
-Planned, not built. Overview of the module: [../DESIGN.md](../DESIGN.md).
+The ledger side of envelopes is built; goals, the screens and the other styles are not. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 
-### Budgeting (planned)
+### Envelopes
 
-The first part is specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
+Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
 
 - **One ledger, two views.** Accounts say where money is and envelopes say what it's for; both are sums over the same rows. Cash always equals To distribute plus what's available in the envelopes.
 - **No period in the ledger.** Envelope balances run on and never reset. The period picked on the budget screen (a week to a year, or the last 30 days) is only a window for looking. Plan is the one style that needs one.
 - **Envelopes are the category tree.** In each branch the person picks the level that is an envelope. Everything below is grouped into it, at any depth, and levels above only add up. Rows filed above the envelopes have an "other" envelope. To begin with, every top-level category is one.
 - **Overspending** stops the envelope at zero and lowers To distribute, which may go negative. The envelope keeps saying how much it is over until money is moved in or the next money is distributed.
 - **Credit cards:** each card's payment is an envelope that spending on the card fills and payments empty. Debt is what is owed on the card less that envelope, calculated and never stored. There is no setting for how someone pays.
+- **Code:** `budget.ts` reads everything once and works it out; `budget-commands.ts` holds the commands and
+  `keepingEnvelopes`; `budget-undo.ts` what an undo refuses. Three tables: `budget` (one row), `category_budgets` (a
+  category's level, day it was put in use, later its goal) and `envelope_moves` (both ends in one row, so a move can't be
+  unbalanced). No balance is stored.
+- **To distribute is a remainder:** cash less what every envelope and card payment envelope has. So the equation can't
+  break, and tests of it say nothing about the parts; test the parts against numbers.
 - **Goals** are a setting on a category: an amount every so often or by a date. One can be filled automatically, which never takes To distribute below zero.
 - **Styles:** Envelopes first, filled fully or lightly; then Plan, which budgets income before it arrives and compares; Vibe and None are smaller. No style is forced.
 
 - **Savings buckets:** goals that divide one savings account, for people who don't use envelopes. Not used together with envelopes.
 - **A first budget from history:** suggested amounts from past spending.
 - **Reports** show overspent and underfunded categories plainly.
+
+## Rules and traps
+
+- A row counts only if it is dated on or after the start day **and** was added after the start (`created_at`). Moves count
+  from `started_at` on; older ones are kept and ignored.
+- A card payment seen on one side, or only suggested as a pair, is held for 14 days: it changes neither To distribute nor a
+  payment envelope. `expected` is never held, which is why deleting an account leaves the other side `expected`.
+- Money in the envelopes is `walkRows`' `counted` parts. A card's payment envelope reads the card's rows itself, transfers
+  included, day by day.
+- Every change that can move what an envelope counts goes through `keepingEnvelopes`, which writes `adjust` moves in the
+  same action. Undo reverses them and works nothing out.
+- The moves a level change writes carry the moment of the split (`level_since`) as their `created_at`: a window from that
+  day reads them as what each envelope started with.
+- A card's `had` in a later window is what was left, not what was over, and transfers between cards are in none of its
+  figures, so a card's line doesn't add up the way an envelope's does. Decide that before the cards screen.
+- Money put into an envelope that is over is limited by what To distribute has, though covering the shortfall takes
+  none of it (the spec's limit).
+- Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
+- A card that joins a running budget stores `accounts.budget_joined_at` / `_date` (`cardJoin`), and everything older
+  is ignored rather than cancelled: rows in `loadBudget`'s test (so `spends` and `cardRows` agree), moves in `endKey`
+  (pass it the move's `created_at`). A card pair newer than the later join is a card transfer. Don't write an `adjust`
+  to empty a card: a transfer added afterwards takes the money first, at any date, and leaves a false "over".
+- The join day is stored as the day before the server's, `moveDay`'s tolerance. A late row dated that day may count;
+  its envelope and the card change together, so nothing goes out of step.
+- Known gap, not intended (BACKLOG.md): a row moved to a card that joined later stops counting, so its envelope gets that
+  money back. To distribute stays right.
+- Redoing a join or undoing a card's leaving can give out money twice. It isn't refused: To distribute goes below zero,
+  which is how the budget says so.
+- A card's `adjust` moves restore what a change shouldn't have moved, so `walkCards` applies them after everything
+  else that day, card-to-card transfers included, and they are dated no earlier than the card's last counted day (rows
+  can be dated ahead of the server). Applied any earlier, a take-out finds nothing and counts as overspending.
+- Undoing a split of an envelope that isn't in use leaves the parts' rows and moves behind, not counted. Redoing it is
+  refused if their money has since left To distribute (any undo or redo that turns a split on or off checks this).
 
 ## Why it's built this way
 

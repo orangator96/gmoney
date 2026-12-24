@@ -36,9 +36,20 @@ const RULES: Record<string, Record<string, Rule>> = {
     bank_balance: "amount", bank_balance_date: "date", created_at: "stamp", updated_at: "stamp", version: "keep",
     starting_balance_from: "date", sort_order: "keep", institution: "keep", subtype: "keep", notes: "text",
     opened_on: "date", closed_on: "date", credit_limit: "amount", interest_rate: "keep", payment_due_day: "keep",
+    budget_joined_at: "stamp", budget_joined_date: "date",
   },
   bank_balances: {
     id: "keep", account_id: "keep", date: "date", balance: "amount", reported_at: "stamp", batch_id: "keep",
+  },
+  budget: { id: "keep", style: "keep", start_date: "date", started_at: "stamp", version: "keep", created_at: "stamp", updated_at: "stamp" },
+  category_budgets: {
+    category_id: "keep", split: "keep", used_from: "date", level_since: "stamp", goal_kind: "keep", goal_amount: "amount", goal_n: "keep",
+    goal_unit: "keep", goal_month: "date", goal_after: "keep", goal_since: "date", goal_done_on: "date", auto: "keep", auto_next_on: "date",
+    auto_payday: "date", auto_owed: "amount", auto_move_id: "keep", version: "keep", created_at: "stamp", updated_at: "stamp",
+  },
+  envelope_moves: {
+    id: "keep", date: "date", amount: "amount", from_category_id: "keep", from_account_id: "keep", to_category_id: "keep",
+    to_account_id: "keep", kind: "keep", created_at: "stamp",
   },
   categories: {
     id: "keep", parent_id: "keep", name: "text", sort: "keep", hidden: "keep", role: "keep",
@@ -139,9 +150,10 @@ const SAFE_KEYS = new Set(
   `type kind status cleared source transfer_state needs_review match_kind category_source format layout actor currency
    mode delimiter decimal institution download_url entity reasons on_budget closed pending approved deleted manual
    user_touched transfer_like changed_by_bank is_starting_balance invert version sort sort_order hidden category_confidence
-   match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by paid_with`.split(/\s+/).filter(Boolean),
+   match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by paid_with
+   split style goal_kind goal_n goal_unit goal_after auto`.split(/\s+/).filter(Boolean),
 );
-const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|card_total|refunded)s?$/i;
+const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|card_total|refunded|owed)s?$/i;
 const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key|order_ref|product_ref|product_key|shipment_ref)$|^(order ?id|asin)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_SOURCE = /^file:[a-z]+:[0-9a-f-]{36}$/i;

@@ -124,7 +124,7 @@ How each part works: [ai](../packages/ai/DESIGN.md) and [mcp](../packages/mcp/DE
 
 ### Budgeting and reports
 
-Envelopes on the existing category tree are next ([budgeting](../packages/core/design/budgeting.md)); money in and out is one calculation
+Envelopes on the existing category tree have their ledger side, with no screen yet ([budgeting](../packages/core/design/budgeting.md)); money in and out is one calculation
 ([reports](../packages/core/design/reports.md)).
 
 ## Security and privacy

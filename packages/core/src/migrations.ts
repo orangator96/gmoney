@@ -713,4 +713,56 @@ INSERT INTO bank_balances (id, account_id, date, balance, reported_at)
   PRIMARY KEY (transaction_id, feature, provider_id, model)
 );`,
   },
+  {
+    version: 28,
+    // Envelope budgeting (docs/specs/2026-12-24-envelopes). No balances are stored: envelopes are the category tree, and
+    // what each has is worked out from the rows and the moves. A move has both its ends in one row, so it can't be
+    // unbalanced; an end with neither column set is To distribute. The account ends have no foreign key: a card that is
+    // gone reads as To distribute.
+    sql: `CREATE TABLE budget (
+  id TEXT PRIMARY KEY,
+  style TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE category_budgets (
+  category_id TEXT PRIMARY KEY REFERENCES categories(id),
+  split INTEGER NOT NULL DEFAULT 0,
+  used_from TEXT,
+  level_since TEXT,
+  goal_kind TEXT,
+  goal_amount INTEGER,
+  goal_n INTEGER,
+  goal_unit TEXT,
+  goal_month TEXT, -- the first day of the month
+  goal_after TEXT,
+  goal_since TEXT,
+  goal_done_on TEXT,
+  auto INTEGER NOT NULL DEFAULT 0,
+  auto_next_on TEXT,
+  auto_payday TEXT,
+  auto_owed INTEGER NOT NULL DEFAULT 0,
+  auto_move_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- When a card joined a running budget, and its day; empty is since the budget's start.
+ALTER TABLE accounts ADD COLUMN budget_joined_at TEXT;
+ALTER TABLE accounts ADD COLUMN budget_joined_date TEXT;
+CREATE TABLE envelope_moves (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  from_category_id TEXT REFERENCES categories(id),
+  from_account_id TEXT,
+  to_category_id TEXT REFERENCES categories(id),
+  to_account_id TEXT,
+  kind TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);`,
+  },
 ];

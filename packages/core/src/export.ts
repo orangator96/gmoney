@@ -119,7 +119,7 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
     accounts: accounts.map((a) => ({
       id: a.id, name: a.name, type: a.type, subtype: a.subtype, onBudget: !!a.on_budget, closed: !!a.closed, last4: a.last4, currency: a.currency,
       institution: a.institution, notes: a.notes, openedOn: a.opened_on, closedOn: a.closed_on, creditLimit: a.credit_limit,
-      interestRate: a.interest_rate, paymentDueDay: a.payment_due_day, bankBalance: a.bank_balance, bankBalanceDate: a.bank_balance_date, balance: a.balance,
+      interestRate: a.interest_rate, paymentDueDay: a.payment_due_day, budgetJoinedAt: a.budget_joined_at, budgetJoinedDate: a.budget_joined_date, bankBalance: a.bank_balance, bankBalanceDate: a.bank_balance_date, balance: a.balance,
     })),
     // Every balance the bank reported, one for each day.
     bankBalances: accounts.flatMap((a) => bankBalances(db, a.id as string).map((b) => ({ accountId: a.id, date: b.date, balance: b.balance }))),
@@ -127,6 +127,19 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
     payees: q.all(db, "SELECT id, name, hidden_at AS hiddenAt FROM payees ORDER BY name COLLATE NOCASE, id"),
     rules: q.all(db, "SELECT * FROM rules ORDER BY priority, created_at, id").map((r) => ({
       id: r.id, matchType: r.match_type, pattern: r.pattern, payee: r.set_payee, categoryId: r.set_category_id, priority: r.priority,
+    })),
+    // Budgeting: what was set, and every move of money between envelopes. An end with neither id is To distribute.
+    budget: q.all(db, "SELECT style, start_date AS startDate, started_at AS startedAt FROM budget")[0] ?? null,
+    categoryBudgets: q.all(db, "SELECT * FROM category_budgets ORDER BY category_id").map((r) => ({
+      categoryId: r.category_id, split: !!r.split, usedFrom: r.used_from, levelSince: r.level_since,
+      goal: r.goal_kind
+        ? { kind: r.goal_kind, amount: r.goal_amount, n: r.goal_n, unit: r.goal_unit, month: r.goal_month, after: r.goal_after, since: r.goal_since, doneOn: r.goal_done_on }
+        : null,
+      auto: r.auto ? { nextOn: r.auto_next_on, payday: r.auto_payday, owed: r.auto_owed } : null,
+    })),
+    envelopeMoves: q.all(db, "SELECT * FROM envelope_moves ORDER BY date, created_at, rowid").map((r) => ({
+      id: r.id, date: r.date, amount: r.amount, kind: r.kind, createdAt: r.created_at,
+      fromCategoryId: r.from_category_id, fromAccountId: r.from_account_id, toCategoryId: r.to_category_id, toAccountId: r.to_account_id,
     })),
   };
   yield JSON.stringify(head).slice(0, -1) + ',"transactions":[';
