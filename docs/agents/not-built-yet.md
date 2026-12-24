@@ -32,23 +32,12 @@ the budget engine, investments, long-term planning. Design detail that exists is
   Never on a server, never with stored bank passwords. And CSV presets shared between installs.
 - **Moving from other apps:** YNAB first, alongside the budget engine; then Actual, Monarch and Quicken (QIF).
 
-## The budget engine
+## Budgeting
 
-Don't start without the user. Read [budget-engine-review.md](../budget-engine-review.md) first, an architecture review the user
-brought in, and reconcile it with DESIGN.md "Budgeting", raising the differences instead of picking silently:
+Designed, not started: [the envelopes spec](../specs/2026-12-24-envelopes/spec.md), with its steps in `tasks.md`. It waits for the user's yes to
+the boards and for the stabilization round to end. The model is in DESIGN.md "Budgeting". Lines marked *Proposal* in the spec aren't the user's decisions, so
+ask before relying on one that is hard to change later.
 
-- It assumes PostgreSQL. gmoney is SQLite, decided.
-- Its "bucket" is the budgeting unit; DESIGN.md uses "savings buckets" for parts of one account. Pick distinct names.
-- It maps categories to buckets; DESIGN.md budgets at one level per branch of the category tree. Likely the same idea.
-- Its rollover policies and cadences answer the open "running totals" and "budgeting horizon" questions differently.
-- It splits the single `approved` flag into classification, review and allocation states.
-
-Its main ideas: categories describe spending and each maps to one default bucket that funds it; splits for mixed purchases; a
-separate allocation ledger beside the financial one, so moving money between buckets is never spending; explicit cadences,
-periods and rollover; a deterministic "Vibe" safe-to-spend number.
-
-Decided so far: envelope (the default, built first) and tracking (targets as the budget, no assigning) run on one engine; other
-styles are presets of buckets, assign-or-compare, a headline number and the period; one budget level per branch, with spending at or below
-it rolling up; labels cut across the tree; carried card balances are uncovered debt paid down from the payment category. Still
-open, decide with the user first: whether card overspending is plain category overspending or becomes card debt as in YNAB
-(leading idea: a setting per card).
+After envelopes comes Plan, with its own spec, then Vibe. [budget-engine-review.md](../budget-engine-review.md) is an older review kept for its reasoning: its
+separate allocation ledger lives on as `envelope_moves`, and its periods, opening and closing balances and rollover policies were dropped. Splitting
+`approved` into several states was never decided.
