@@ -46,6 +46,36 @@ beforeEach(() => {
   sav = account("Savings", "savings");
 });
 
+describe("undoing the sync that dropped one side of a transfer, when the person had edited the other", () => {
+  /** A pending row in checking that reads as one transfer with a row in savings, which has a memo. */
+  function pendingPair() {
+    sync(chk, [tx("a", "2026-03-02", -50_00, "ONLINE TRANSFER TO SAVINGS", { pending: true })]);
+    sync(sav, [tx("b", "2026-03-02", 50_00, "ONLINE TRANSFER FROM CHECKING")]);
+    const [a, b] = [rows(chk)[0].id, rows(sav)[0].id];
+    return { a, b, memo: () => run({ type: "setMemo", ...versioned(b), memo: "rent" }) };
+  }
+
+  it("links both sides again", () => {
+    const { a, b, memo } = pendingPair();
+    accept(open("transfer")[0].id);
+    memo();
+    const drop = sync(chk, []);
+    expect(rows(chk)).toHaveLength(0);
+    undoImport(drop.batchId);
+    expect([raw(a).transfer_peer_id, raw(b).transfer_peer_id]).toEqual([b, a]);
+  });
+
+  it("asks about both sides again", () => {
+    const { a, b, memo } = pendingPair();
+    memo();
+    const drop = sync(chk, []);
+    expect(open("transfer")).toHaveLength(0);
+    undoImport(drop.batchId);
+    expect(open("transfer")).toHaveLength(1);
+    expect([raw(a).transfer_state, raw(b).transfer_state]).toEqual(["suggested", "suggested"]);
+  });
+});
+
 describe("undoing a bank import of rows an imported history added", () => {
   it("takes the row away when the history is undone too", () => {
     const h = history(chk, "2026-03-02", -12_34);
@@ -72,6 +102,15 @@ describe("undoing a bank import of rows an imported history added", () => {
 });
 
 describe("duplicate questions", () => {
+  it("isn't reopened by undoing \"not the same\" once the other row is gone", () => {
+    const first = sync(chk, [tx("s1", "2026-03-02", -12_34)]);
+    load(chk, [tx(null, "2026-03-06", -12_34)]);
+    const { actionId } = run({ type: "rejectSuggestion", suggestionId: open()[0].id as string });
+    undoImport(first.batchId);
+    undo(actionId);
+    expect(open()).toHaveLength(0);
+  });
+
   it("is asked again when a row whose question closed comes back", () => {
     sync(chk, [tx("s1", "2026-03-02", -12_34)]);
     const f = load(chk, [tx(null, "2026-03-06", -12_34)]);

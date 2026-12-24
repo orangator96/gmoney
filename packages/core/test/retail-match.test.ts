@@ -661,6 +661,39 @@ describe("one charge, one order", () => {
     expect(paid(l, id)).toEqual([]);
   });
 
+  it("doesn't put a charge back on a row that became a transfer since, when Undo takes back a dismissal", () => {
+    const { l, bank, orders } = setup();
+    const { id: other } = l.execute({ type: "createAccount", name: "Checking" }).result as { id: string };
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("doesn't bring back a suggestion for another amount than the row has now, when Undo takes back a dismissal", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000, { externalId: "lamp" });
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    bank(-2100, { externalId: "lamp" });
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("doesn't reopen an order's category suggestion once its charge is gone, when Undo takes back a category choice", () => {
+    const { l, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: null });
+    // A second charge fits as well, so neither is suggested any more.
+    bank(-2000, { date: "2026-03-05" });
+    l.execute({ type: "undoAction", actionId });
+    expect([live(l, id), proposal(l, id), tx(l, id).category_id]).toEqual([[], undefined, null]);
+  });
+
   it("keeps the split and its memos when an approved order is taken off", () => {
     const { l, bank, orders, category } = setup();
     const home = category("Home");

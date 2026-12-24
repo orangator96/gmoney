@@ -155,14 +155,16 @@ export function restoreGuess(ledger: Ledger, p: Row) {
   }
 }
 
+function withdrawOrderGuess(ledger: Ledger, p: Row) {
+  ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
+  restoreGuess(ledger, p);
+}
+
 /** Takes back a match: its open suggestion is withdrawn, and the items are free to match again. */
 export function releaseCharge(ledger: Ledger, charge: Row) {
   const db = ledger.db;
   const p = charge.proposal_id ? q.get(db, "SELECT * FROM proposals WHERE id = ?", charge.proposal_id) : undefined;
-  if (p?.status === "open") {
-    ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
-    restoreGuess(ledger, p);
-  }
+  if (p?.status === "open") withdrawOrderGuess(ledger, p);
   dropChargeItems(ledger, charge.id);
   if (charge.kind === "reported") {
     ledger.updateRow("retail_charges", charge.id, { transaction_id: null, state: "open", score: null, reasons: null, proposal_id: null }, "retail_charge.updated");
@@ -209,19 +211,43 @@ export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The
 
 /**
  * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
- * for the same items since (the later choice stands). A charge can't come back stripped of its items: whatever takes
- * them changes the charge too, which refuses the undo, and `restoreReleased` checks that each is still there.
+ * for the same items since (the later choice stands), and an undecided one if its row has another amount by now. A
+ * charge can't come back stripped of its items: whatever takes them changes the charge too, which refuses the undo, and
+ * `restoreReleased` checks that each is still there.
  */
 export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
   const db = ledger.db;
   for (const id of new Set(chargeIds)) {
-    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state = 'accepted'", id);
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state IN ('accepted', 'suggested', 'candidate')", id);
     if (!c) continue;
+    if (isUndecided(c)) {
+      const t = q.get(db, "SELECT amount FROM transactions WHERE id = ?", c.transaction_id);
+      if (t && t.amount !== c.amount) releaseCharge(ledger, c);
+      continue;
+    }
     if (rivals(db, c).some((r) => r.state === "accepted")) {
       forget(ledger, c.id);
       releaseCharge(ledger, c);
     }
   }
+}
+
+/**
+ * An undo can reopen an order's category suggestion, or bring back a charge whose suggestion is open, with no suggested
+ * charge behind it any more. Such a proposal is withdrawn and the row gets its earlier guess back. Looks at the proposals
+ * the action wrote and those of the charges it wrote.
+ */
+export function dropStrandedOrderGuesses(ledger: Ledger, actionId: string) {
+  const stranded = q.all(
+    ledger.db,
+    `SELECT p.* FROM proposals p WHERE p.origin_kind = 'order' AND p.status = 'open'
+       AND NOT EXISTS (SELECT 1 FROM retail_charges c WHERE c.proposal_id = p.id AND c.state = 'suggested')
+       AND (p.id IN (SELECT entity_id FROM events WHERE action_id = ? AND entity = 'proposals')
+         OR p.id IN (SELECT c.proposal_id FROM events e JOIN retail_charges c ON c.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'retail_charges'))`,
+    actionId,
+    actionId,
+  );
+  for (const p of stranded) withdrawOrderGuess(ledger, p);
 }
 
 /**

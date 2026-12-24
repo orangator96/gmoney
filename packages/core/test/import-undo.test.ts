@@ -73,6 +73,18 @@ describe("undoing a bank or file import", () => {
     void s;
   });
 
+  it("keeps the row a person separated from a match when the import that made it had been undone", () => {
+    const f = file();
+    const g = grocers()[0];
+    L.execute({ type: "setMemo", id: g.id, version: g.version, memo: "kept" });
+    undo(f);
+    sync(GROCER);
+    const record = L.transactionDetail(g.id)!.records.find((r) => r.source === "file:ofx:a")!;
+    L.execute({ type: "unmatch", recordId: record.id });
+    undo(file());
+    expect(grocers()).toHaveLength(2);
+  });
+
   it("keeps an edited row, and importing again doesn't add a second", () => {
     const f = file();
     sync();

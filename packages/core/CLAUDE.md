@@ -46,7 +46,8 @@ interface change.
   a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
   or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
   reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
-  The command then closes transfer questions whose amounts stopped being opposite and questions about rows it hid, and
+  The command then closes transfer questions whose amounts stopped being opposite and questions about rows that are
+  hidden (it looks at both rows of each question and at the rows of the order charges it wrote), and
   recomputes the starting balance wherever a row came, went or changed its amount.
   Another person's action is refused (`not_yours`).
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
@@ -145,7 +146,8 @@ interface change.
   `imported_records` with `external_id IS NULL` names its index (`INDEXED BY`), or SQLite reads every record of the source
   (`test/import-speed.test.ts`), and a subscriber can name the event types it wants.
 - Wherever a transaction's amount changes, call `amountChanged` (`transfers.ts`): it takes apart transfer links and
-  questions that no longer add up, and import undo puts them back through `restorePair`. That link is marked `restored`:
+  questions that no longer add up. Import undo puts back through `restorePair`, both rows together, every link or
+  question the import took apart or withdrew, whatever the reason. A link put back is marked `restored`:
   it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`).
 - A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
   Asking runs after the pending cleanup.
@@ -203,6 +205,8 @@ interface change.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
+- Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
+  holds it, so the next one that claims the record couldn't take it away otherwise.
 - `undoAction` refuses a reversal that would leave a standing record on a hidden row, or a row with only undone records.
   So the edit or reconcile that kept a row when its import was undone can't itself be undone.
 - The starting balance (`openingAmount`): a row it counted and that was hidden since goes back into it, unless another
@@ -280,7 +284,8 @@ interface change.
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
   brings it back; releasing a suggestion or a candidate doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
-  is accepted twice. `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
+  is accepted twice and no undecided match stands on a row with another amount. An undo also withdraws an open order
+  proposal left without a suggested charge (`dropStrandedOrderGuesses`). `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
   only if it is still as the release left it and everything it points at exists.
 - A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher
   inside the undo.
