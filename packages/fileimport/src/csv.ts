@@ -69,9 +69,9 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
       // Taken as one slice: adding a character at a time costs some 40 bytes of memory for each one in a long cell.
       let end = text.indexOf('"', i);
       while (end >= 0 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
-      if (end < 0) {
-        // Never closed: an ordinary character, or the rest of the file would be its cell. This search happens once:
-        // past here every run of quotes is even, so a later quote that opens a cell closes within its own run.
+      if (end < 0 || !closes(text, i, end, delimiter)) {
+        // A stray quote, or the rows after it would be its cell: an ordinary character. Reading stays linear, as the
+        // next quote that can open a cell and reach past its own run of quotes is at `end` or later.
         cell = '"';
         quoted = false;
         continue;
@@ -119,6 +119,14 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
     rows.push(row);
   }
   return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some((c) => c !== ""));
+}
+
+/** Whether the quote at `end` can close the cell from `start`: one that holds a line break must end the cell. */
+function closes(text: string, start: number, end: number, delimiter: string) {
+  if (!/[\r\n]/.test(text.slice(start, end))) return true;
+  let i = end + 1;
+  while (i < text.length && text[i] !== delimiter && text[i] !== "\r" && text[i] !== "\n" && !text[i].trim()) i++;
+  return i >= text.length || text[i] === delimiter || text[i] === "\r" || text[i] === "\n";
 }
 
 export function detectDelimiter(text: string): string {

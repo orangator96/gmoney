@@ -66,7 +66,8 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
 
 - A CSV row is left out of `rows` only if it is a total or balance line, or is short of cells and holds no date; what
   can't be read is counted in `skipped`. A "Total ..." first cell with a date and an amount is read as a shop's name.
-  Columns are judged on whole rows only. A quote that is never closed is an ordinary character.
+  Columns are judged on whole rows only. A quote that is never closed is an ordinary character, and so is
+  one whose cell would cross a line end without closing right before a separator, line end or the end of the file.
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.
 - Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
   there has the steps.

@@ -362,6 +362,22 @@ describe("rows that don't look like the rest", () => {
     expect(s.transactions.map((t) => t.amount)).toContain(-4510);
   });
 
+  it("does not let a stray quote swallow the rows up to a later quoted cell", () => {
+    const text = '01/15/2026,"Wine Shop,-45.10\n01/16/2026,Grove Market,-42.10\n01/17/2026,"Acme, Inc",2500.00\n';
+    expect(parseCsvRows(text, ",")).toEqual([["01/15/2026", '"Wine Shop', "-45.10"], ["01/16/2026", "Grove Market", "-42.10"], ["01/17/2026", "Acme, Inc", "2500.00"]]);
+    const { s } = read(`Date,Description,Amount\n${text}`);
+    expect(s.transactions.map((t) => t.amount)).toEqual([-4510, -4210, 250000]);
+  });
+
+  it("ends a quoted cell that holds line breaks at a separator or line end, spaces allowed", () => {
+    expect(parseCsvRows('"say ""hi""\r\nthere"  ,b\r\nc,"one\ntwo" \r\nd,"x\ny"', ",")).toEqual([['say "hi"\r\nthere', "b"], ["c", "one\ntwo"], ["d", "x\ny"]]);
+    expect(parseCsvRows('"one\ntwo"\tb\n', "\t")).toEqual([["one\ntwo", "b"]]);
+  });
+
+  it("reads loose quotes inside a one-line cell as before", () => {
+    expect(parseCsvRows('"Joe\'s "Best" Pizza",-5.00\n"Smith, "Bob"",-5.00\n', ",")).toEqual([['Joe\'s Best" Pizza"', "-5.00"], ['Smith, Bob""', "-5.00"]]);
+  });
+
   it("keeps a quoted cell that holds line breaks together", () => {
     expect(parseCsvRows('a,"one\ntwo",c\nd,"",f\n', ",")).toEqual([["a", "one\ntwo", "c"], ["d", "", "f"]]);
     expect(parseCsvRows('a,"open,c\nd,"",f\n', ",")).toEqual([["a", '"open', "c"], ["d", "", "f"]]);
