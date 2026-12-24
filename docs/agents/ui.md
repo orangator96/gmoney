@@ -70,7 +70,7 @@ Add each to `src/ui/` when the first screen needs it, and use it from then on.
 | A small floating panel | the browser's `popover` attribute |
 | A dialog, or the sidebar on a phone | the browser's `<dialog>` with `showModal()`: focus, Escape and the backdrop come with it |
 
-No Radix or Base UI: the browser covers what we need (see `docs/DESIGN.md`). jsdom may lack `showModal` and `showPopover`; stub them in the test setup.
+No Radix or Base UI: the browser covers what we need (see `apps/web/DESIGN.md`). jsdom may lack `showModal` and `showPopover`; stub them in the test setup.
 Give a floating panel or `<dialog>` an explicit `role="dialog"` and an `aria-label`: the shortcut handler in Transactions looks for that attribute to stay out of the way.
 The category picker and the column filters keep their own code and get this page's look.
 

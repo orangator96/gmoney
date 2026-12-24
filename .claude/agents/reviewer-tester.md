@@ -20,7 +20,7 @@ an Opus review: if you are not Opus, FAIL and say so. Report in the same form.
 ## Steps
 
 1. Read `CLAUDE.md`, the spec's `spec.md` and `tasks.md` if there is one, the diff (`git diff origin/main...<branch>`), and the
-   `CLAUDE.md` of every module it touches, with the notes it lists for what changed. Read other specs only if this one names them.
+   `CLAUDE.md` of every module it touches, with the feature designs and notes it lists for what changed. Read other specs only if this one names them.
 2. Go through the checklist in order. Read the code around the diff where a point needs it.
 3. Run the checks:
    - `pnpm typecheck`, `pnpm test`, and `pnpm eval --every 1`, `2`, `3` and `5`; every scenario must be clean. GitHub

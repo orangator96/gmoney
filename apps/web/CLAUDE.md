@@ -4,6 +4,8 @@ React 19 + Vite. Talks to the server over HTTP only, through `src/api.ts` and `s
 code. Tests: `pnpm test apps/web`. `test/screens.test.tsx` renders the main screens and the sidebar against canned server answers; add an answer
 there when a screen makes a new request.
 
+What this module is and why: [DESIGN.md](DESIGN.md).
+
 Before building a screen, read its board in `docs/mockups/` (rules in the README there). New screens need an approved mockup; additions copy the patterns
 already in the app. When it's done, look at it in a browser at desktop and phone width, and take screenshots (sample data: `docs/agents/running.md`).
 

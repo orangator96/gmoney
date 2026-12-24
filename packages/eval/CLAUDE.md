@@ -3,6 +3,8 @@
 Replays made-up banks through the real import and scores the result; also the AI features' tests, ratings and benchmarks
 (`src/ai`, shipped results in `ai-benchmarks.json`).
 
+What this module is and why: [DESIGN.md](DESIGN.md).
+
 **Changes here need Opus.** This is the safety net for matching: a wrong change can hide real errors. Never loosen a score or drop a
 scenario to get a clean run.
 

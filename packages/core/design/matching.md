@@ -1,0 +1,106 @@
+# core: import and matching
+
+How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
+
+## How it works
+
+- A source's own rows are recognized by its ids. Each row also gets a fingerprint (account, day, amount, cleaned
+   description, pending, occurrence) so the same row is recognized when a source has no stable ids. A bank feed can give
+   rows it already sent new ids, so there a posted row with an unknown id that says exactly the same (day, amount,
+   description as sent) as a posted one whose id the feed stopped sending is that row. A pending row never counts as
+   another: one that drops out goes away by itself (or is flagged, if the person worked on it), and taking it over could
+   lose a second real charge. A posted row that also differs a little (another day, a
+   slightly different description) may be a second purchase, so it is asked about. Merging two real, identical charges
+   without a word is worse than a duplicate that is flagged: whenever gmoney can't tell, both rows stay and it asks.
+- Pending rows are matched to their posted versions even when the amount or description changes (tips, holds).
+   **Bought and posted:** a file can date a charge when it was bought and the bank when it posted, further apart than
+   two sources are matched by date. A posted row is matched by its day of purchase when a pending copy or the source says
+   it, and the transaction ends dated when it posted. With no purchase day known, the same amount a few days apart may be
+   one purchase or two, so it is asked about and never merged. When a file could be
+   dated either way, it asks. A row only an imported history knows is asked about whatever it is called, since its name
+   is the person's own.
+
+- Every matching change is measured against a scorecard over a corpus of simulated banks, replayed at several sync
+   intervals; the scorecard must stay at zero errors.
+- Cards on one account (authorized users, replacement cards) are one account, never one account per card: one bill,
+   one balance, one payment. Any issuer can do it and it reaches gmoney in several shapes: a CSV whose account or card
+   column holds several numbers, a card member column, an OFX statement per card, or a bank connection that lists a
+   card as its own account. The rule is the same for all of them: each card number is mapped to an account (several
+   cards to one), the mapping is remembered, and every transaction keeps which card it was on (bank-owned, from the
+   imported record) so it can be filtered and totalled by card or person. When a file holds several card or account
+   numbers, the import asks once whether they're cards on one account or separate accounts. A new number in a file
+   whose other numbers all map to one account (a replaced card) goes to that account, with a note in the preview.
+   Nothing about this is specific to one issuer.
+
+- A source without ids (a CSV export) re-sent with a row changed (a tip added, a date moved) brings the changed row in
+   as new, since its fingerprint changed. After a file is read, a new row that looks like an earlier record of that source
+   the file didn't return again (inside the dates the file spans, same sign, same amount or a similar description) is
+   suggested as a duplicate of it, never merged. A row missing from a newer file stays as it was: file rows are never
+   marked gone, because an aggregator can drop rows for its own reasons. Flagging them is left for later.
+
+## Rules and traps
+
+- `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and
+  `starting-balance.ts` creates, adjusts and recomputes starting balances.
+- Keep per-row work free of table scans (30,000 rows import in about 7 seconds): an import holds payee names and history
+  defaults for its batch (`categorizeMemo`; empty `history` wherever a batch changes an existing row), a query on
+  `imported_records` with `external_id IS NULL` names its index (`INDEXED BY`), or SQLite reads every record of the source
+  (`test/import-speed.test.ts`), and a subscriber can name the event types it wants.
+
+- A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
+  Asking runs after the pending cleanup.
+- Merging a duplicate into a reconciled row (`acceptSuggestion`) keeps the row's facts, and raises a bank conflict when
+  the amount differs. When only the row that goes away was reconciled, the kept one becomes reconciled if it ends up
+  with that amount.
+- Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
+  the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
+  that far apart would question ordinary repeat purchases, so it's left to Reconcile.
+- Merging two real, identical charges without a word is worse than a duplicate that is flagged, so a row takes over a
+  record only when nothing else is possible; when gmoney can't tell, both rows stay and it asks.
+- A source's own row is found by its id. A feed (an account that came with a `window`) also hands out new ids for rows
+  it already sent, so a posted row with an id no record has takes over a posted record there with the same date, amount
+  and description, exactly as sent (not only the same description key: check numbers tell rows apart), whose id the
+  response no longer has (`unlistedRecord`, event `record.reissued`), one record per row. Of two posted records on a row,
+  only the newest can be taken over. A pending row never takes one over: one that drops out goes away by itself, so a new
+  id makes no double (a row the person worked on stays, flagged `pending_disappeared`), while taking it over lost the
+  second of two identical charges for good. Files never do this: one that lacks an id says nothing about it.
+  A dropped row's open questions close as the sync's (`by: "sync"`, so History says nothing), and are asked again if the
+  row comes back under its id (`reopenDropped`), except a same payee question answered or gone stale meanwhile.
+  The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
+  seen. Undoing an import leaves the new id.
+- A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing
+  (up to 3 days, a like description) is asked about, never merged (`reissuedRows`).
+- Known limit: when an answer leaves out the first of two identical posted charges just as the second arrives, gmoney takes
+  the second for the first under a new id and has one; once the first is listed again it adds the second row, without a
+  question, since both are listed.
+- Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
+  longer has stay.
+- A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
+  same date, then by purchase day (`purchaseDayMatch`), then on a date only near (`findCandidates`). A purchase day is a
+  pending copy's date (from the event log if the id was kept) or a stated day, and counts only when it is at least two
+  days before the posting. With none known it only asks (`askAcrossSources`, also for a row that just posted).
+- A purchase fit is *blocked* when another row of the batch is dated like that transaction, and *taken* when this source
+  already has a row on it that fits it less well (`takenFit`). Neither is matched: a new row asks about it.
+  A claimed transaction still counts as a rival for a date match, so an unclear one isn't made silently.
+- A purchase-day match ends dated the day it posted, whichever source came first. A plain date match within 3 days still
+  takes the later import's date. Stage B must not stop at another source's row the batch already matched, or a real
+  purchase is lost.
+- A pending copy seen for the first time can turn a file's posted row pending, since a feed may lag a file; one seen again
+  never takes a posted row back (`refreshRecord`). A posted row that then joins the file's record by fingerprint posts that
+  row (stage B).
+- A row whose posted amount the bank corrects is asked about like one that just posted (`ctx.posted`).
+- A row only another app's history knows needn't sound like a posted row to be asked about (up to 3 days apart): its
+  names are the person's own words.
+- A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
+
+## Why it's built this way
+
+| Choice | Why |
+|---|---|
+| Matching is measured by a scorecard over made-up banks | Matching bugs lose or duplicate money and are hard to spot by eye; the scorecard shows them before a merge. |
+
+## Decided against
+
+| Idea | Why not |
+|---|---|
+| A wider date window between sources | It would merge two real purchases of one amount. The day of purchase says which it is, and without it the person is asked. |

@@ -13,7 +13,7 @@ what matters when changing it.
 - **No automatic image cleanup:** multi-arch images have untagged child manifests that deleting by age would break.
 - **A preview stack** uses a copy of the data folder, never the real one.
 - **Dev and release data:** builds carry a channel baked in at bundle time; the migration guard uses it
-  (`packages/core/CLAUDE.md`).
+  (`packages/core/design/migrations.md`).
 - **Settings:** people without a terminal should never have to edit a stack, so every setting passed as an environment
   variable should one day also be in the app, with the variable as the override. `GMONEY_SECRET_KEY` is the exception: the key
   that encrypts stored secrets can't live in the database it protects.

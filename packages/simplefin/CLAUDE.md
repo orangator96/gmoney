@@ -3,6 +3,8 @@
 Ready for Sonnet, with an Opus review when `sync.ts` changes. Depends on core only and never touches the database itself. Tests: `pnpm test packages/simplefin`; `pnpm mock`
 runs a fake SimpleFIN server.
 
+What this module is and why: [DESIGN.md](DESIGN.md).
+
 ## Interface (`src/index.ts`)
 
 - **In:** a setup token, or a data source id with a ledger and the secrets store.

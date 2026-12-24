@@ -1,0 +1,57 @@
+# core: categories and category guesses
+
+How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
+
+## How it works
+
+- **Category guesses** (`packages/core/src/categorize.ts`, Dec 2026) go in a fixed order and record where they came from
+  (`category_source`): the user's rules (`rule`); then an inflow to an on-budget checking, savings or cash account
+  goes to Ready to Assign (`inflow`); then the payee's default (`history`), YNAB's rule: the default starts as the
+  payee's first categorized row and moves only when 2 of its 3 most recent rows agree on a different category, so one
+  odd purchase doesn't move it. Only reviewed rows count (approved, or categorized by hand), never split rows,
+  transfers, starting balances or inflows to cash accounts. The add row's guess uses the same default. A guess always
+  waits in To review. One categorized row is enough to start a default, and picking a category or approving a row
+  refreshes the guesses on that payee's other rows waiting for review (the server runs `reguessPayees` two seconds after the last one,
+  so a bulk categorize or a quick run of picks never trips the version checks of the rows it's about to send).
+  The fourth step is a local guess from similar rows (`similar`, `packages/core/src/similar.ts`, Dec 2026, no LLM; always on, like the look-alike payee check: neither uses a model or sends anything, so they have no switch and aren't listed in Settings → AI. A `similar_guess` or `lookalike_payees` row an older version left in `ai_settings` is ignored):
+  multinomial naive Bayes over the user's own training rows (the same rows the payee default counts, the most recent
+  50,000) using the description's words, the payee, the account and the sign and size of the amount. It lives in
+  memory and is rebuilt from the database when approved rows or accounts change (no migration, cached per database);
+  importing unapproved rows doesn't retrain it. It abstains below 30 training rows, below 3 similar rows (rows in
+  the winning category sharing a description word or the payee) or below a 0.8 posterior, so a new merchant with
+  nothing like it stays uncategorized. Only after this does an LLM (Ask Glen's suggest tools) see a row. It shows as
+  Glen's guess (gold ✦) with the reason "like N similar rows you approved"; the count is kept in the event data
+  (`similar_count`). `gmoney ai eval --feature categorize` compares it with payee history, with no provider. With `--provider` it tests a
+  model's guesses: on made-up rows, or on the person's own with that run's permission, always beside what the similar-rows
+  guess does with the same payee left out.
+
+- Categories that come with a source (a file's Category column, as in an Empower export) are a per-source setting, asked
+   once: map them to gmoney categories or ignore them. They are only ever guesses, ranked after the payee's history and
+   before the similar-rows guess, waiting in To review with their own mark; they never approve a row and never replace a
+   category the user chose. Changing the map redoes only unapproved, guess-only rows of that source.
+
+- **Categories** are a tree of any depth (built). Reports show a parent's own transactions as an extra line beside its children. Labels that cut across the tree are still planned.
+- **Starter category schemes:** four ready-made trees (Simple, Everyday detail, Envelope starter, Needs wants savings;
+  `packages/core/src/category-schemes.ts`, original names). Envelope starter seeds a new database. Settings →
+  Categories applies one with `applyCategoryScheme`: `replace` on a fresh start (nothing but Ready to Assign in use),
+  `add` (only the paths not there yet, any case) once categories are in use; one undoable action either way.
+- **Creating a category from a picker:** every category picker offers "+ New category" for typed text that matches no
+  path, with an "Under:" step (default: the row's current category; a typed path like "Dining out › Lunch" skips it).
+  Top level always stays on that step's list, and a name typed there that no category has is offered as a new
+  top-level parent ("Reimbursement › Acme" makes both; so does typing that path when Reimbursement doesn't exist yet).
+  The category is created and applied in one action, so one undo takes both back.
+
+## Rules and traps
+
+**Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
+then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
+agree on another category. `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
+0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
+similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
+
+## Decided against
+
+| Idea | Why not |
+|---|---|
+| Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
+| Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |

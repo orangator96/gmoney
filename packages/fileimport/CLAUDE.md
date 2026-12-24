@@ -4,6 +4,8 @@ OFX/QFX/QBO and CSV for any bank, import settings per account, the scrubber and 
 The parsers are ready for Sonnet. `service.ts` and `bundle.ts` read core tables with their own SQL: keep jobs there small, and don't
 add more SQL. Tests: `pnpm test packages/fileimport`.
 
+What this module is and why: [DESIGN.md](DESIGN.md).
+
 ## Interface (`src/index.ts`)
 
 **Parsers** (`csv`, `ofx`, `values`, `account-type`, `scrub`)
@@ -77,7 +79,7 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
 - `scrub.ts` scrubs a register by column (`Scrubber.ynabCell`), and the debug bundle uses the same on the lines kept in a record's `raw`.
 - File rows use the source `file:<format>:<accountId>`. In `import_profiles` the account key is a hash, never an account number.
 - A CSV's own Category column is found by its header (`CsvMapping.category`) and kept on the record. It is only ever a guess: map or
-  ignore is asked once per source (`packages/core/CLAUDE.md`).
+  ignore is asked once per source (`packages/core/design/categories.md`).
 - **Every column of every table needs a rule in `RULES`** (`bundle.ts`). One without a rule stops the bundle, so a migration that adds a column
   adds its rule. Category names are `text`, since users write them. New event data keys need covering too.
 - `ai_asked` (which rows a model was asked about) keeps its ids; it holds no text.

@@ -39,7 +39,8 @@ both sides context.
 - What must not change (the interface, a behavior next to it).
 - The tests to add and run.
 
-A fresh thread should need the root `CLAUDE.md`, one module's `CLAUDE.md` and the code it's changing, and nothing else.
+A fresh thread should need the root `CLAUDE.md`, one module's `CLAUDE.md`, the feature design that lists for the job and the code it's
+changing, and nothing else.
 
 ## When Sonnet stops
 
