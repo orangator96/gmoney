@@ -9,7 +9,7 @@ import { Modal } from "./ui/modal.tsx";
 const TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"] as const;
 /** Tracking only (net worth, not the budget) is the default for these. */
 export const TRACKING_BY_DEFAULT = new Set(["investment", "loan"]);
-const OWED = new Set(["credit", "loan"]);
+export const OWED = new Set(["credit", "loan"]);
 
 /**
  * Add an account kept by hand: a name, a type, on budget or tracking only, and a starting balance (what you owe, for a

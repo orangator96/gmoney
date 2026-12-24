@@ -82,6 +82,7 @@ let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
 let reconcile: unknown;
+let statement: unknown;
 /** The action id each command was sent with. */
 let actions: unknown[];
 /** Every request made, with its query string. */
@@ -90,6 +91,7 @@ let asked: string[];
 function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/accounts/chk/reconcile") return reconcile;
+  if (path === "/accounts/chk/statement-check") return statement;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order, possibleOrder };
   if (path === "/retail/import") return upload;
@@ -533,6 +535,57 @@ describe("main screens", () => {
     fireEvent.click(panel.getByRole("button", { name: "Compare the two" }));
     expect(panel.getByText("From the bank: FUEL STOP 0042")).toBeTruthy();
     expect(panel.getByText("Typed by hand")).toBeTruthy();
+  });
+
+  const openStatement = async (type: string, answer: object) => {
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { type })] };
+    statement = { accountId: "chk", date: "2026-11-30", total: 0, difference: 0, notCounted: [], startsOn: "2026-01-01", ...answer };
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    fireEvent.click(await screen.findByRole("button", { name: "Check a statement" }));
+    return within(await screen.findByRole("dialog", { name: "Check a statement for Everyday Checking" }));
+  };
+  const fill = (panel: ReturnType<typeof within>, field: string, value: string) => fireEvent.change(panel.getByLabelText(field, { selector: "input" }), { target: { value } });
+
+  it("checks a statement on an account with no bank balance, typing a card's debt without a minus", async () => {
+    const panel = await openStatement("credit", { status: "off", total: -124100, difference: 900 });
+    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
+    fill(panel, "Statement date", "11/30/2026");
+    fill(panel, "Amount owed", "1250.00");
+    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+    expect(await panel.findByText("Off by $9.00. gmoney adds up to $1,241.00.")).toBeTruthy();
+    expect(asked).toContain("/api/accounts/chk/statement-check?date=2026-11-30&balance=-125000");
+    expect(asked.some((a) => a.startsWith("/api/accounts/chk/reconcile"))).toBe(false);
+    // An old answer never sits beside new numbers.
+    fill(panel, "Amount owed", "1241.00");
+    expect(panel.queryByText(/Off by/)).toBeNull();
+    expect(commands).toEqual([]);
+  });
+
+  it("opens the statement check inside the Reconcile panel, and lists what it didn't count", async () => {
+    const waiting = { ...line("h1", -450, "Kiosk"), cleared: "uncleared" };
+    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [waiting], startsOn: "2026-01-01" };
+    const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
+    fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
+    fill(panel, "Statement date", "11/30/2026");
+    fill(panel, "Ending balance", "1");
+    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+    expect(await panel.findByText("Adds up through 11/30/2026.")).toBeTruthy();
+    expect(panel.getByText("Not counted, still uncleared")).toBeTruthy();
+    expect(panel.getByText(/Kiosk/)).toBeTruthy();
+  });
+
+  it.each([
+    ["an investment", "investment", "owner"],
+    ["someone who can only view", "checking", "view-only"],
+  ])("offers neither check for %s", async (_what, type, as) => {
+    role = as as typeof role;
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { type })] };
+    await open();
+    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    expect(await screen.findByText("Corner Grocer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check a statement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
   });
 
   it("marks cleared the rows the bank's total already holds, as one action", async () => {

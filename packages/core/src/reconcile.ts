@@ -4,6 +4,7 @@ import { bankBalances } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount } from "./history-records.ts";
 import { dayDiff, shift } from "./match.ts";
+import { reportDay } from "./report.ts";
 import { inStartingBalance } from "./starting-balance.ts";
 import { CommandError } from "./types.ts";
 
@@ -227,6 +228,61 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     suspects: check.agrees ? 0 : rows.filter(inWindow).length,
     causes,
   };
+}
+
+export interface StatementCheck {
+  accountId: string;
+  date: string;
+  /** What was typed, in the ledger's sign: money owed is below zero. */
+  balance: number;
+  status: "adds_up" | "off" | "too_early";
+  /** The total that was compared: all posted rows through the date or, when only that matches, without uncleared ones. */
+  total: number;
+  /** total less balance; 0 unless it is off. */
+  difference: number;
+  /** Uncleared rows through the date, when it adds up only without them. Otherwise empty. */
+  notCounted: ReconcileRow[];
+  /** The first day the account can answer for, or null with no posted rows. */
+  startsOn: string | null;
+}
+
+/** Whether an account's transactions add up to a statement's ending balance on its ending date. Read only. */
+export function statementCheck(db: Db, accountId: string, date: string, balance: number): StatementCheck {
+  const a = q.get(db, "SELECT type FROM accounts WHERE id = ?", accountId);
+  if (!a) throw new CommandError("There's no account with that id.", "not_found");
+  if (a.type === "investment") throw new CommandError("An investment account's value moves with the market, so it can't be checked against a statement.", "bad_query");
+  reportDay(date, "date");
+  if (!Number.isSafeInteger(balance)) throw new CommandError("balance must be a whole number of cents", "bad_query");
+
+  const startsOn = q.get(
+    db,
+    `SELECT COALESCE(
+       (SELECT MIN(date) FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND is_starting_balance = 1),
+       (SELECT MIN(date) FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0)) AS d`,
+    accountId,
+    accountId,
+  )!.d as string | null;
+  const answer = { accountId, date, balance, startsOn, difference: 0, notCounted: [] as ReconcileRow[] };
+  if (!startsOn || startsOn > date) return { ...answer, status: "too_early", total: 0 };
+
+  const posted = q
+    .all(
+      db,
+      `SELECT t.id, t.version, t.date, t.amount, t.cleared, t.bank_description AS description, p.name AS payee
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+       WHERE t.account_id = ? AND t.deleted = 0 AND t.pending = 0 AND t.date <= ?
+       ORDER BY t.date DESC, t.created_at DESC`,
+      accountId,
+      date,
+    )
+    .map((t) => ({ ...t }) as unknown as ReconcileRow);
+  const sum = (rows: ReconcileRow[]) => rows.reduce((n, t) => n + t.amount, 0);
+  const total = sum(posted);
+  if (total === balance) return { ...answer, status: "adds_up", total };
+  // What the statement's bank hasn't seen yet, such as a check just written, mustn't spoil a match.
+  const without = sum(posted.filter((t) => t.cleared !== "uncleared"));
+  if (without === balance) return { ...answer, status: "adds_up", total: without, notCounted: posted.filter((t) => t.cleared === "uncleared") };
+  return { ...answer, status: "off", total, difference: total - balance };
 }
 
 /** Two amounts with two digits swapped. */

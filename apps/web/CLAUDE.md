@@ -17,7 +17,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
-  account agrees is the server's `bank_check`; no screen compares balances itself.
+  account agrees is the server's `bank_check`; no screen compares balances itself. `StatementCheck.tsx` in it checks a
+  typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
 - `src/reports/` is the reports: a page each (`InAndOut.tsx`, `MoneyFlow.tsx`, which fetch), what they share (`common.tsx`: the
   header with a tab per report, figures, the ways into a category and out), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A

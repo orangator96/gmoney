@@ -10,6 +10,27 @@ One click when gmoney's balance agrees with the bank's. When it doesn't, a helpe
 disappeared, missing days, duplicates. That needs a per-account history of the bank's reported balances (`bank_balances`; what was
 kept starts when it was added, so an older break can't be dated).
 
+### Checking against a statement
+
+For a paper or PDF statement: its ending date and balance are typed, and `statementCheck` (`reconcile.ts`) says whether
+the account adds up to it (`docs/specs/2026-12-24-statement-check`). It totals the posted rows through the date, the
+starting balance included. If all of them don't match, it tries without the uncleared ones and lists those. Pending and
+removed rows never count. A date before the starting balance (or before the first row, with none) is `too_early`, not
+off. Investments are refused. The balance is in the ledger's sign, so money owed is below zero.
+
+## Why it's built this way
+
+- A statement check only reads. The question is whether it adds up, and it works for accounts with no bank balance.
+- It tries two totals because rows typed by hand start uncleared (a hand-kept account would never match on cleared rows
+  alone), while a check the bank hasn't seen yet mustn't spoil a match.
+
+## Decided against
+
+| Idea | Why not |
+|---|---|
+| Lock an older month from a typed balance | It means loosening `reconcile`, which refuses any total but the bank's. |
+| Allow rows a few days either side of the date | It could call a wrong total right. |
+
 ## Rules and traps
 
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)

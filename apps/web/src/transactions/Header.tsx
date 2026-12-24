@@ -49,9 +49,9 @@ export function Header(p: {
   const canEdit = useCanEdit();
   const details = canEdit && p.account && p.onAccountDetails && (
     <>
-      {p.account.bank_check && p.onReconcile && (
-        <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title="Check this account against the bank's balance">
-          Reconcile
+      {p.onReconcile && p.account.type !== "investment" && (
+        <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title={p.account.bank_check ? "Check this account against the bank's balance" : "Check this account against a paper or PDF statement"}>
+          {p.account.bank_check ? "Reconcile" : "Check a statement"}
         </Button>
       )}
       <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
