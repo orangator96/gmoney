@@ -56,4 +56,12 @@ describe("the household a page was loaded for", () => {
     expect(results.map((r) => r.status)).toEqual(Array(6).fill("rejected"));
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("starts the page over when the person was removed from their last household", async () => {
+    await api.api.households();
+    api.seenHousehold("home");
+    expect(reload).not.toHaveBeenCalled();
+    api.seenHousehold(null);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

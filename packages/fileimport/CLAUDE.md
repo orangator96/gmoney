@@ -64,8 +64,10 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   whose account comes from a profile isn't `ready` when a file row of that format was moved out of it since
   `last_import_at` (`movedOutTo`), and applying a corrected mapping skips moved records (`recordWasMoved`).
 
-- A CSV row is left out of `rows` only if it is a total or balance line, or is short of cells and holds no date; what
-  can't be read is counted in `skipped`. A "Total ..." first cell with a date and an amount is read as a shop's name.
+- A CSV line is left out of `rows` only when it is a footer: a summary cell ("Total", "Total debits", "Closing balance",
+  see `SUMMARY_CELL`) first, or anywhere in a short line (two or more cells missing); or no date, and short or starting
+  "Total". Anything else is read or counted in `skipped`, so a shop named "Total Something" is kept. A row that can't be
+  read never makes an account of its own.
   Columns are judged on whole rows only. A quote that is never closed is an ordinary character, and so is
   one whose cell would cross a line end without closing right before a separator, line end or the end of the file.
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.

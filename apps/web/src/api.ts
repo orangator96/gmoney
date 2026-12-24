@@ -1039,6 +1039,10 @@ export function seenHousehold(current: string | null) {
   pageHousehold ??= current;
   if (current !== pageHousehold) startOver();
 }
+/** For a sign-out or sign-in without a reload: the next account has households of its own. */
+export function forgetHousehold() {
+  pageHousehold = null;
+}
 /** A refusal as an error. A household switched in another tab also starts this one over. */
 function refused(status: number, body: any): ApiError {
   if (status === 409 && body.code === "household_switched") startOver();

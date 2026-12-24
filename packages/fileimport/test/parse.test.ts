@@ -356,6 +356,47 @@ describe("rows that don't look like the rest", () => {
     expect(skipped(s)).toBe(1);
   });
 
+  const six = "Date,Description,Amount,Category,Tags,Notes\n01/14/2026,Corner Cafe,-5.50,Food,a,b\n01/15/2026,Wine Shop,-45.10,Food,a,b\n01/16/2026,Grove Market,-42.10,Food,a,b\n01/17/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/30/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/18/2026,Metro,-2.75,Bus,a,b\n";
+
+  it.each([
+    "01/31/2026,Ending balance,5904.55",
+    "01/31/2026,Closing Balance,5904.55",
+    "01/31/2026,Total debits,904.55",
+    "01/31/2026,SUBTOTAL:,904.55",
+    "01/31/2026,Total,904.55",
+    "Closing balance,01/31/2026,5904.55,,,",
+    "Beginning balance,,5904.55,,,",
+    "Subtotal,01/31/2026,904.55,,,",
+    "Total for January,01/31/2026,904.55,,,",
+  ])("leaves the summary line %s out", (line) => {
+    const { s } = read(`${six}${line}\n`);
+    expect(s.transactions).toHaveLength(6);
+    expect(skipped(s)).toBe(0);
+  });
+
+  it("leaves a balance line out when the description comes first", () => {
+    const { s } = read("Description,Date,Amount\nClosing balance,01/31/2026,5904.55\nCorner Cafe,01/14/2026,-5.50\nWine Shop,01/15/2026,-45.10\nGrove Market,01/16/2026,-42.10\nMetro,01/18/2026,-2.75\nAcme Payroll deposit,01/17/2026,2500.00\n");
+    expect(s.transactions).toHaveLength(5);
+  });
+
+  it("keeps a shop whose name starts with Total, and counts its row when the amount can't be read", () => {
+    const { s } = read("Merchant,Date,Amount\nCorner Cafe,01/14/2026,-5.50\nTotal Garden,01/15/2026,on hold\nTotal Garden,01/15/2026,-45.10\nGrove Market,01/16/2026,-42.10\nMetro,01/18/2026,-2.75\nAcme Payroll deposit,01/17/2026,2500.00\nAcme Payroll deposit,01/30/2026,2500.00\n");
+    expect(s.transactions).toHaveLength(6);
+    expect(skipped(s)).toBe(1);
+  });
+
+  it("reads a short row for a shop called New Balance", () => {
+    const { s } = read(`${six}01/19/2026,New Balance,-80.00\n`);
+    expect(s.transactions.map((t) => t.description)).toContain("New Balance");
+  });
+
+  it("does not make an account out of a footer in a file with several", () => {
+    const d = detectCsv("Date,Description,Amount,Account\n01/14/2026,Corner Cafe,-5.50,Checking\n01/15/2026,Wine Shop,-45.10,Checking\n01/16/2026,Grove Market,-42.10,Card\n01/18/2026,Metro,-2.75,Card\nExported,2026-01-31\n01/19/2026,Metro,on hold,Card\n" + "01/20/2026,Metro,-2.75,Card\n".repeat(6));
+    const { statements } = applyCsvMapping(d.rows, d.mapping);
+    expect(statements.map((x) => x.account.name)).toEqual(["Checking", "Card"]);
+    expect(statements.map(skipped)).toEqual([1, 1]);
+  });
+
   it("takes a quote that is never closed as an ordinary character", () => {
     const { s } = read('Date,Description,Amount,Notes\n01/14/2026,Corner Cafe,-5.50,a\n01/15/2026,"Wine Shop,-45.10,a\n01/16/2026,Grove Market,-42.10,a\n01/17/2026,Acme Payroll deposit,2500.00,a\n01/30/2026,Acme Payroll deposit,2500.00,""\n01/18/2026,Metro,-2.75,a\n');
     expect(s.transactions.length + skipped(s)).toBe(6);

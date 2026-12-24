@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Gate } from "../src/Gate.tsx";
 import { NeedsHousehold } from "../src/NoHousehold.tsx";
+import { api, seenHousehold } from "../src/api.ts";
 import { UserContext, notifySignedOut } from "../src/auth.ts";
 
 type Answer = [status: number, body: unknown];
@@ -90,6 +91,18 @@ describe("an invite link", () => {
     expect(calls).not.toContain("/api/auth/setup/check");
     click("Sign out and use it");
     await screen.findByRole("heading", { name: "You're invited" });
+  });
+
+  it("forgets the household of the account it signs out of", async () => {
+    server({ "/api/households": [200, { current: "home", households: [] }] }, { name: "Alex" });
+    const reload = vi.spyOn(location, "reload").mockImplementation(() => {});
+    await api.households();
+    open("#join=abc");
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out and use it" }));
+    await create();
+    // The new person's page takes their own household, with no refusal or extra reload.
+    seenHousehold("cabin");
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("opened over a session that had ended leaves no sign-in screen over the new account", async () => {

@@ -163,6 +163,22 @@ export function headerFingerprint(headers: string[], headerRow: number, colKinds
 
 // ---------- detection ----------
 
+/** A cell that says its line is a total or a balance. A shop's name may start with "Total" or "Balance", so what follows counts. */
+const SUMMARY_CELL =
+  /^((sub)?totals?\s*(:\s*)?($|(for|of|as of|debits|credits|withdrawals|deposits|payments|purchases|charges|fees|amount|balance|transactions)\b)|(ending|beginning|opening|closing|available|current|statement|previous|running) balance\b)/i;
+
+/**
+ * Whether a line under the header is a footer rather than a transaction: it says so in its first cell, it has no date and
+ * is short of cells or starts with "Total", or it is short and says so anywhere. Some banks leave empty trailing cells
+ * out, so a short row alone isn't enough.
+ */
+function leftOut(r: string[], width: number) {
+  if (SUMMARY_CELL.test(r[0] ?? "")) return true;
+  const short = r.length < width - 1;
+  if (!r.some((c) => dateFormatsFor([c]).length > 0) && (short || /^totals?\b/i.test(r[0] ?? ""))) return true;
+  return short && r.some((c) => SUMMARY_CELL.test(c));
+}
+
 interface Col {
   index: number;
   header: string;
@@ -203,15 +219,7 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
     }
   }
   const preamble = all.slice(0, headerRow >= 0 ? headerRow : dataStart).map((r) => r.join(" "));
-  // A total or balance line under the rows isn't a transaction, and neither is a short one with no date. The rest stay,
-  // to be read or counted as skipped: a shop's name may start with "Total", and some banks leave empty trailing cells out.
-  const dated = (r: string[]) => r.some((c) => dateFormatsFor([c]).length > 0);
-  const rows = all.slice(dataStart).filter((r) => {
-    const first = r[0] ?? "";
-    if (/^(totals?\s*:?$|(ending|beginning) balance\b)/i.test(first)) return false;
-    if (/^totals?\b/i.test(first)) return dated(r) && r.some((c) => looksLikeAmount(c) && !dateFormatsFor([c]).length);
-    return r.length >= width - 1 || dated(r);
-  });
+  const rows = all.slice(dataStart).filter((r) => !leftOut(r, width));
   // Columns are judged on whole rows, so a short or total line can't throw detection off.
   const whole = rows.filter((r) => r.length >= width - 1 && !/^totals?\b/i.test(r[0] ?? ""));
   const judged = whole.length ? whole : rows;
@@ -445,15 +453,22 @@ export function applyCsvMapping(rows: string[][], m: CsvMapping, last4?: string,
   const groups = new Map<string, { txs: ImportTx[]; skipped: Map<string, number>; balances: { i: number; date: string; amount: number; balance: number }[] }>();
   const notes: string[] = [];
   const skip = (g: { skipped: Map<string, number> }, why: string) => g.skipped.set(why, (g.skipped.get(why) ?? 0) + 1);
+  const groupOf = (acct: string) => {
+    let g = groups.get(acct);
+    if (!g) groups.set(acct, (g = { txs: [], skipped: new Map(), balances: [] }));
+    return g;
+  };
+  // Counted once every account is known: a line that can't be read (a footer, say) doesn't make an account.
+  const unread: { acct: string; why: string }[] = [];
   rows.forEach((cells) => {
     const r = mendOverflow(cells, m);
     const acct = m.account != null ? r[m.account] || "(no account)" : "";
-    let g = groups.get(acct);
-    if (!g) groups.set(acct, (g = { txs: [], skipped: new Map(), balances: [] }));
-    if (m.status != null && NOT_POSTED.test(r[m.status] ?? "")) return skip(g, "pending and scheduled rows (they come in once they post)");
     const date = parseDateAs(r[m.date.column] ?? "", m.date.format);
     const amount = amountOf(r, m);
-    if (!date || amount == null) return skip(g, "rows without a readable date or amount");
+    const pending = m.status != null && NOT_POSTED.test(r[m.status] ?? "") ? "pending and scheduled rows (they come in once they post)" : null;
+    if (!date || amount == null) return void unread.push({ acct, why: pending ?? "rows without a readable date or amount" });
+    const g = groupOf(acct);
+    if (pending) return skip(g, pending);
     if (amount === 0) return skip(g, "zero amounts");
     if (isTrade(r, m)) return skip(g, "trades inside the account (cash for shares; holdings aren't imported yet)");
     const category = categoryOf(r, m, layout);
@@ -463,6 +478,9 @@ export function applyCsvMapping(rows: string[][], m: CsvMapping, last4?: string,
       if (b != null) g.balances.push({ i: g.txs.length - 1, date, amount, balance: b });
     }
   });
+
+  const first = groups.values().next().value;
+  for (const { acct, why } of unread) skip(groups.get(acct) ?? first ?? groupOf(acct), why);
 
   const statements: FileStatement[] = [];
   for (const [acct, g] of groups) {

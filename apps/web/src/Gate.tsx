@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AuthError, SIGNED_IN_EVENT, UserContext, auth, continueWithoutHttps, continuedWithoutHttps, onSignedOut, plainHttpAtHome, type AuthStatus } from "./auth.ts";
+import { forgetHousehold } from "./api.ts";
 import { forgetConversation } from "./askConversation.ts";
 import { Join, SignedInAlready } from "./Join.tsx";
 import { dropFragment, inviteInAddress, resetInAddress } from "./route.ts";
@@ -105,6 +106,7 @@ export function Gate({ children }: { children: (user: { id: string; name: string
         signOut={async () => {
           await auth.signOut().catch(() => {});
           forgetConversation();
+          forgetHousehold();
           // A "You were signed out" that was waiting belongs to the account being left, not the next one.
           setExpired(false);
           await load();
@@ -122,6 +124,7 @@ export function Gate({ children }: { children: (user: { id: string; name: string
             onReset={() => {
               // A reset code ends every session anyway, so leave the app for the full reset screen.
               setExpired(false);
+              forgetHousehold();
               setReset(true);
               setPhase({ kind: "ready", status: { ...phase.status, user: null } });
             }}
