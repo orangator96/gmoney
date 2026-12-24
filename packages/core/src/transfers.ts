@@ -93,13 +93,13 @@ export function amountChanged(ledger: Ledger, id: string) {
 /**
  * Put back a pair an import took apart, once the import is undone (import-undo.ts): linked again, or, for a question
  * (`suggestionId`), asked again. Only when nothing has been done with either row since: `left` says what state the
- * import left each row in, and after which event.
+ * import left each row in, and after which event. What the user decided rules out linking again, not asking again.
  */
 export function restorePair(ledger: Ledger, aId: string, bId: string, left: Map<string, Left>, suggestionId?: string) {
   const db = ledger.db;
   const read = (id: string) => q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
   const [a, b] = [read(aId), read(bId)];
-  if (!a || !b || a.account_id === b.account_id || !opposite(a, b) || !mayAutoLink(db, a, b)) return;
+  if (!a || !b || a.account_id === b.account_id || !opposite(a, b) || (!suggestionId && !mayAutoLink(db, a, b))) return;
   for (const t of [a, b]) {
     if (t.transfer_peer_id) return;
     const was = left.get(t.id);

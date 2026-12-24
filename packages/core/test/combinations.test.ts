@@ -71,6 +71,9 @@ const BROKEN: Record<string, string> = {
     WHERE s.status = 'open' AND (a.deleted OR b.deleted OR CASE s.kind
       WHEN 'transfer' THEN a.account_id = b.account_id OR a.amount != -b.amount OR a.transfer_peer_id IS NOT NULL OR b.transfer_peer_id IS NOT NULL
       ELSE a.account_id != b.account_id END)`,
+  "a row shown as asked about as a transfer with no open question": `
+    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.transfer_state = 'suggested' AND NOT EXISTS (
+      SELECT 1 FROM match_suggestions s WHERE s.status = 'open' AND s.kind = 'transfer' AND t.id IN (s.transaction_id, s.other_transaction_id))`,
   "a split that doesn't add up and isn't flagged": `
     SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch' AND t.bank_conflict IS NULL
       AND t.amount != (SELECT SUM(amount) FROM splits s WHERE s.transaction_id = t.id)`,

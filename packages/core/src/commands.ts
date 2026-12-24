@@ -330,7 +330,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id);
       if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== (patch.amount ?? t.amount)) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
       ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
-      if ("amount" in patch) amountChanged(ledger, t.id);
+      if ("amount" in patch) {
+        amountChanged(ledger, t.id);
+        // An order suggested for the old amount no longer fits.
+        dropDoubles(ledger, q.all(db, "SELECT id FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id).map((c) => c.id as string));
+      }
       return ledger.getTransaction(t.id);
     }
 

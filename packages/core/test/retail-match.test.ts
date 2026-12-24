@@ -715,6 +715,20 @@ describe("one charge, one order", () => {
     expect(proposal(l, kept)).toBeDefined();
   });
 
+  it("takes a suggestion off a reconciled row when the bank's changed amount is taken", () => {
+    const { l, account, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const id = bank(-2000, { externalId: "x" });
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    l.execute({ type: "reconcile", accountId: account, throughDate: "2026-03-31", balance: -2000 });
+    bank(-2300, { externalId: "x" });
+    const { actionId } = l.execute({ type: "resolveConflict", id, version: tx(l, id).version, acceptBank: true });
+    expect([tx(l, id).amount, live(l, id), proposal(l, id), tx(l, id).category_id]).toEqual([-2300, [], undefined, null]);
+    const undone = l.execute({ type: "undoAction", actionId });
+    l.execute({ type: "undoAction", actionId: undone.actionId });
+    expect([tx(l, id).amount, live(l, id)]).toEqual([-2300, []]);
+  });
+
   it("keeps the split and its memos when an approved order is taken off", () => {
     const { l, bank, orders, category } = setup();
     const home = category("Home");

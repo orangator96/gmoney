@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, type ImportTx } from "../src/index.ts";
+import { Ledger, openDb, q, type ImportTx } from "../src/index.ts";
 
 const BANK = -50000;
 let L: Ledger;
@@ -375,5 +375,116 @@ describe("undoing a file that had a pending purchase posted", () => {
     feed("pend", POSTED, false, "test:bank2");
     expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
     expect(posted()).toBe(BANK - 4200);
+  });
+});
+
+describe("a transfer question about a pending row that a sync leaves out", () => {
+  const OUT = "ONLINE TRANSFER TO SAVINGS";
+  const IN = "ONLINE TRANSFER FROM CHECKING";
+  let savings: string;
+  let dining: string;
+  beforeEach(() => {
+    savings = (L.execute({ type: "createAccount", name: "Rainy Day", accountType: "savings" }).result as any).id;
+    dining = (L.execute({ type: "createCategory", name: "Dining", parentId: null }).result as any).id;
+  });
+  const t = (externalId: string, date: string, amount: number, description: string, pending = false): ImportTx => ({ externalId, date, amount, description, pending });
+  const feed = (accountId: string, ...transactions: ImportTx[]) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId, transactions, window: { start: "2026-02-01", end: "2026-03-31" } }] }).batchId;
+  const OTHER = t("c", "2026-03-04", -50000, OUT);
+  const PENDING = t("a", "2026-03-02", -50000, OUT, true);
+  const sync = () => feed(checking, OTHER, PENDING);
+  const open = () => q.all(L.db, "SELECT transaction_id, other_transaction_id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer'");
+  const idOf = (externalId: string) => q.get(L.db, "SELECT transaction_id AS id FROM imported_records WHERE external_id = ?", externalId)!.id as string;
+  const read = (externalId: string) => q.get(L.db, "SELECT deleted, pending, transfer_state, category_id, category_source, approved FROM transactions WHERE id = ?", idOf(externalId))!;
+  const stuck = () =>
+    q.all(L.db, "SELECT id FROM transactions t WHERE deleted = 0 AND transfer_state = 'suggested' AND NOT EXISTS (SELECT 1 FROM match_suggestions s WHERE s.status = 'open' AND s.kind = 'transfer' AND t.id IN (s.transaction_id, s.other_transaction_id))");
+
+  function asked() {
+    sync();
+    feed(savings, t("b", "2026-03-02", 50000, IN));
+    expect(open()).toHaveLength(1);
+    expect(read("a").transfer_state).toBe("suggested");
+  }
+
+  it("doesn't leave the row stuck as suggested when the feed reports it again", () => {
+    asked();
+    feed(checking, OTHER);
+    feed(checking, OTHER, { ...PENDING, date: "2026-03-03", pending: false });
+    expect(read("a")).toMatchObject({ deleted: 0 });
+    expect(stuck()).toEqual([]);
+  });
+
+  it("doesn't leave the row stuck as suggested when that sync is undone at once", () => {
+    asked();
+    undo(feed(checking, OTHER));
+    expect(read("a")).toMatchObject({ deleted: 0, pending: 1 });
+    expect(stuck()).toEqual([]);
+    feed(checking, OTHER, { ...PENDING, date: "2026-03-03", pending: false });
+    expect(stuck()).toEqual([]);
+  });
+
+  it.each(["a guessed", "a picked"])("puts everything back when the other side was approved with %s category", (how) => {
+    if (how === "a guessed") L.execute({ type: "createRule", pattern: "ACME", categoryId: dining });
+    feed(savings, t("b", "2026-03-02", 5000, "ACME PAYROLL"));
+    feed(checking, { ...PENDING, amount: -5000 });
+    expect(open()).toHaveLength(1);
+    const b = q.get(L.db, "SELECT id, version FROM transactions WHERE id = ?", idOf("b"))!;
+    if (how === "a guessed") L.execute({ type: "approve", id: b.id as string, version: b.version as number });
+    else {
+      L.execute({ type: "categorize", id: b.id as string, version: b.version as number, categoryId: dining });
+      L.execute({ type: "approve", id: b.id as string, version: b.version as number + 1 });
+    }
+    expect(read("b")).toMatchObject({ approved: 1, category_id: dining, transfer_state: "suggested" });
+    const before = [read("a"), read("b"), open()];
+    undo(feed(checking));
+    expect([read("a"), read("b"), open()]).toEqual(before);
+  });
+});
+
+describe("what a later import has said again", () => {
+  const GROCER_POSTED = { externalId: "post", amount: -4800, description: "GROCER", pending: false };
+  const feed = (externalId: string, date: string, amount: number, pending: boolean) =>
+    L.importBatch({
+      source: "test:bank",
+      accounts: [{ accountId: card, transactions: [{ externalId, date, amount, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance: BANK, balanceDate: "2026-12-15" }],
+    });
+  const loadOn = (source: string, date: string, amount: number) => L.importBatch({ source, accounts: [{ accountId: card, transactions: [{ externalId: source.includes("csv") ? null : "F", date, amount, description: "GROCER", pending: false }] }] }).batchId;
+  const row = () => q.get(L.db, "SELECT date, amount, pending, approved, changed_by_bank, needs_review FROM transactions WHERE deleted = 0 AND is_starting_balance = 0")!;
+
+  it.each(["whole", "split"])("keeps a tip and its mark when a file has said it too and the sync is undone, %s", (how) => {
+    feed("pend", "2026-12-10", -4000, true);
+    const t = grocers()[0];
+    if (how === "whole") L.execute({ type: "approve", id: t.id, version: t.version });
+    else {
+      const id = (name: string) => (L.execute({ type: "createCategory", name, parentId: null }).result as any).id;
+      L.execute({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: id("Food"), amount: -3000 }, { categoryId: id("Home"), amount: -1000 }] });
+    }
+    const s = L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [{ ...GROCER_POSTED, date: "2026-12-12" }], window: { start: "2026-11-27", end: "2026-12-15" } }] }).batchId;
+    loadOn("file:ofx:a", "2026-12-12", -4800);
+    const before = row();
+    expect(before).toMatchObject({ pending: 0, amount: -4800 });
+    if (how === "whole") expect(before.changed_by_bank).toBe(1);
+    else expect(before.needs_review).toBe("split_mismatch");
+    undo(s);
+    expect(row()).toEqual(before);
+  });
+
+  it("doesn't take a purchase day from a file that joined later", () => {
+    feed("pend", "2026-12-10", -4200, true);
+    const f = loadOn("file:ofx:a", "2026-12-13", -4200);
+    feed("post", "2026-12-14", -4200, false);
+    loadOn("file:csv:a", "2026-12-10", -4200);
+    expect(rest()).toHaveLength(1);
+    undo(f);
+    expect(row()).toMatchObject({ pending: 0, date: "2026-12-14" });
+  });
+
+  it("undoes a sync that changed a row whose account was deleted since", () => {
+    feed("pend", "2026-12-10", -4000, true);
+    const s = feed("post", "2026-12-12", -4000, false).batchId;
+    const account = (L.listAccounts() as any[]).find((a) => a.id === card);
+    L.execute({ type: "deleteAccount", id: card, version: account.version, confirm: account.name });
+    undo(s);
+    expect(rest()).toHaveLength(0);
   });
 });

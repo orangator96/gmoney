@@ -150,7 +150,9 @@ interface change.
 - Wherever a transaction's amount changes, call `amountChanged` (`transfers.ts`): it takes apart transfer links and
   questions that no longer add up. Import undo puts back through `restorePair`, both rows together, every link or
   question the import took apart or withdrew, whatever the reason. A link put back is marked `restored`:
-  it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`).
+  it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`). What the user decided
+  rules out linking again, not asking again. No live row stays `suggested` without an open transfer question: closing one
+  puts both sides back to `resting`.
 - A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
   Asking runs after the pending cleanup.
 - Merging a duplicate into a reconciled row (`acceptSuggestion`) keeps the row's facts, and raises a bank conflict when
@@ -206,10 +208,10 @@ interface change.
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
-- A row put back to pending takes the facts of the newest standing posted bank or file record on it that no standing
-  pending record was inserted after (`rowid`): a posted copy that changed nothing wrote no event, while a pending copy
-  from a lagging feed that came later rightly holds the row pending. A history undo matches and writes posted rows only.
-  For the same reason a bank row coming back from an undone import posts a pending row even when its record is unchanged.
+- A bank change to a posted row isn't taken back while another standing bank or file record has said the same since
+  (posted, same date and amount, an event on that record after the change): its own import wrote nothing on the row to
+  keep it by. A history undo matches and writes posted rows only.
+  A bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
   holds it, so the next one that claims the record couldn't take it away otherwise.
@@ -290,7 +292,8 @@ interface change.
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
   brings it back; releasing a suggestion or a candidate doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
-  is accepted twice and no undecided match stands on a row with another amount. An undo also passes it the undecided
+  is accepted twice and no undecided match stands on a row with another amount (`resolveConflict` that takes the bank's
+  amount calls it for the same reason). An undo also passes it the undecided
   charges on the rows it wrote, since it may have put back an older amount under one. An undo also withdraws an open order
   proposal left without a suggested charge (`dropStrandedOrderGuesses`). `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
   only if it is still as the release left it and everything it points at exists.
