@@ -30,7 +30,9 @@ people's scripts depend on it.
   session (a token gets an empty answer), and every role may make it.
 - API commands record `user:<id>` as the actor, or `user:<id>/token:<tid>` for a token.
 - One request is one undoable action, or several share the `x-gmoney-action` header.
-- Each household has its own ledger API. A signed-in browser picks it with the `gmoney_household` cookie (a header is ignored); an API token
+- Each household has its own ledger API. A signed-in browser picks it with the `gmoney_household` cookie. Its `x-gmoney-household` header never chooses: when
+  it names another household than the one picked (another tab switched), the ledger routes and `/migration` answer 409
+  `household_switched` before anything is read or written; `/households`, `/auth` and `/health` never do. An API token
   with the `x-gmoney-household` header, or its default household (a cookie is ignored). A household the user isn't in
   answers 404, so its existence isn't revealed.
 - **Roles** (`app.ts`): the household app passes `role` on the env, never a header. A write needs member; `OWNER_ONLY` paths

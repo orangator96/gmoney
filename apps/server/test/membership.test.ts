@@ -86,3 +86,47 @@ describe("household membership", () => {
     expect(h.users.roleIn(h.owner.id, id)).toBe("owner");
   });
 });
+
+describe("a tab left open on another household", () => {
+  const setup = async () => {
+    const h = signedInApp();
+    const copy = await (await h.req("/households/home/clone", { method: "POST", body: JSON.stringify({ name: "Copy" }) })).json();
+    const names = async (id: string) => (await (await h.req("/state", { household: id })).json()).accounts.map((a: any) => a.name);
+    // The browser has switched to the copy; `shown` is what the tab sending this still draws.
+    const from = (shown: string | undefined, path: string, init: RequestInit = {}) =>
+      h.req(path, { ...init, household: copy.id, headers: shown ? { "x-gmoney-household": shown, ...(init.headers as Record<string, string>) } : init.headers });
+    const add = (name: string) => ({ method: "POST", body: JSON.stringify({ type: "createAccount", name }) });
+    return { h, copy, names, from, add };
+  };
+
+  it("refuses its reads, commands, uploads and migration decision, and writes nothing to either household", async () => {
+    const { h, copy, names, from, add } = await setup();
+    const events = (id: string) => (h.households.ledger(id).db.prepare("SELECT count(*) AS n FROM events").get() as { n: number }).n;
+    const before = [events("home"), events(copy.id)];
+    const csv = "Date,Description,Amount\n01/14/2026,Corner Cafe,-5.50\n";
+    const tries: [string, RequestInit][] = [
+      ["/state", {}],
+      ["/commands", add("Stale")],
+      ["/import?name=a.csv", { method: "POST", body: csv, headers: { "content-type": "application/octet-stream" } }],
+      ["/migration", {}],
+      ["/migration", { method: "POST", body: JSON.stringify({ accept: ["newer"] }) }],
+    ];
+    for (const [path, init] of tries) {
+      const res = await from("home", path, init);
+      expect([path, res.status, (await res.json()).code]).toEqual([path, 409, "household_switched"]);
+    }
+    expect([events("home"), events(copy.id)]).toEqual(before);
+    expect(await names("home")).toEqual([]);
+    expect(await names(copy.id)).toEqual([]);
+  });
+
+  it("lets through the household it names, or no name at all, and still lists households", async () => {
+    const { copy, names, from, add } = await setup();
+    expect((await from(copy.id, "/commands", add("Named"))).status).toBe(200);
+    expect((await from(undefined, "/commands", add("Unnamed"))).status).toBe(200);
+    expect(await names(copy.id)).toEqual(["Named", "Unnamed"]);
+    expect((await from("home", "/households")).status).toBe(200);
+    expect((await from("home", "/health")).status).toBe(200);
+    expect((await from("home", "/households/switch", { method: "POST", body: JSON.stringify({ id: "home" }) })).status).toBe(200);
+  });
+});

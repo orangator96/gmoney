@@ -154,6 +154,16 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     if (!within.length) throw mine(a.userId).length ? notFound() : noHousehold();
     return current(undefined, a.userId, within);
   };
+  /**
+   * The household is a cookie, shared by every tab. A tab still showing another one names it in x-gmoney-household and
+   * is refused before anything is read or written: a clone has the same ids and versions, so its edit would land here.
+   * A token's use of the header is `pick`'s.
+   */
+  const switched = (c: Context, id: string) => {
+    const shown = c.req.header("x-gmoney-household");
+    return userOf(c).kind === "session" && !!shown && shown !== id;
+  };
+  const reloadFirst = (c: Context) => c.json({ error: "Another household was opened in this browser. Reload to continue.", code: "household_switched" }, 409);
   const sessionOnly: MiddlewareHandler = async (c, next) =>
     userOf(c).kind === "token" ? c.json({ error: "That needs you signed in to gmoney itself, not an API token.", code: "session_required" }, 403) : next();
 
@@ -241,11 +251,15 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
 
   // The migration guard: a household whose data needs a decision is blocked on its own (see packages/core/src/migrate.ts).
   app.get("/migration", (c) => {
-    const r = households.open(pick(c));
+    const id = pick(c);
+    if (switched(c, id)) return reloadFirst(c);
+    const r = households.open(id);
     return c.json(blockedBody("issues" in r ? r.issues : []));
   });
   app.post("/migration", sessionOnly, async (c) => {
-    const id = owned(userOf(c).userId, pick(c));
+    const picked = pick(c);
+    if (switched(c, picked)) return reloadFirst(c);
+    const id = owned(userOf(c).userId, picked);
     const b = await body(c);
     const kinds = (Array.isArray(b.accept) ? b.accept : []).filter((k: string) => KINDS.includes(k));
     const all = accepted.get(id) ?? new Set<string>();
@@ -443,6 +457,7 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     const url = new URL(c.req.url);
     url.pathname = url.pathname.replace(/^\/api/, "") || "/";
     const id = pick(c);
+    if (url.pathname !== "/health" && switched(c, id)) return reloadFirst(c);
     const r = households.open(id);
     if ("issues" in r) {
       if (c.req.method === "GET" && url.pathname === "/health") return c.json({ ok: true, blocked: true });

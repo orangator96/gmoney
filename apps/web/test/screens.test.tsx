@@ -1033,6 +1033,29 @@ describe("addresses", () => {
     expect(location.pathname + location.hash).toBe("/#join=AAAA");
   });
 
+  it("starts over on coming back to a window whose household another tab switched", async () => {
+    let current = "home";
+    const real = fetch;
+    let read = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/households") return real(url, init);
+      read++;
+      return new Response(JSON.stringify({ current, households: [{ id: current, name: "Home", autoSync: true, createdAt: "2026-01-01T00:00:00Z" }] }));
+    });
+    const reload = vi.spyOn(location, "reload").mockImplementation(() => {});
+    await open();
+    const comeBack = async () => {
+      const before = read;
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await vi.waitFor(() => expect(read).toBeGreaterThan(before));
+    };
+    await comeBack();
+    expect(reload).not.toHaveBeenCalled();
+    current = "cabin";
+    await comeBack();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
   it("drops the account filter on an account's page reached by Back", async () => {
     windowWidth(1440);
     await open();

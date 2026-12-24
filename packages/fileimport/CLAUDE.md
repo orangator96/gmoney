@@ -64,6 +64,13 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   whose account comes from a profile isn't `ready` when a file row of that format was moved out of it since
   `last_import_at` (`movedOutTo`), and applying a corrected mapping skips moved records (`recordWasMoved`).
 
+- A CSV line is left out of `rows` only when it is a footer: a summary cell ("Total debits", "Closing balance"; see
+  `TOTAL_CELL` and `BALANCE_CELL`) first, or anywhere in a short line (two or more cells missing); or no date, and short
+  or starting "Total". Anything else is read or counted in `skipped`, so shops named "Total Something" and "Balance 360"
+  are kept (a bare "Balance" counts only alone, or before a colon and figure, "as of" or "as at"). A row that can't be
+  read never makes an account of its own.
+  Columns are judged on whole rows only. A quote that is never closed is an ordinary character, and so is
+  one whose cell would cross a line end without closing right before a separator, line end or the end of the file.
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.
 - Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
   there has the steps.

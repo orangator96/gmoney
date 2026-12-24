@@ -69,7 +69,13 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
       // Taken as one slice: adding a character at a time costs some 40 bytes of memory for each one in a long cell.
       let end = text.indexOf('"', i);
       while (end >= 0 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
-      if (end < 0) end = n;
+      if (end < 0 || !closes(text, i, end, delimiter)) {
+        // A stray quote, or the rows after it would be its cell: an ordinary character. Reading stays linear, as the
+        // next quote that can open a cell and reach past its own run of quotes is at `end` or later.
+        cell = '"';
+        quoted = false;
+        continue;
+      }
       cell += text.slice(i, end).replaceAll('""', '"');
       blank = !cell.trim();
       quoted = false;
@@ -115,6 +121,14 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
   return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some((c) => c !== ""));
 }
 
+/** Whether the quote at `end` can close the cell from `start`: one that holds a line break must end the cell. */
+function closes(text: string, start: number, end: number, delimiter: string) {
+  if (!/[\r\n]/.test(text.slice(start, end))) return true;
+  let i = end + 1;
+  while (i < text.length && text[i] !== delimiter && text[i] !== "\r" && text[i] !== "\n" && !text[i].trim()) i++;
+  return i >= text.length || text[i] === delimiter || text[i] === "\r" || text[i] === "\n";
+}
+
 export function detectDelimiter(text: string): string {
   const lines = text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 40);
   let best = ",";
@@ -148,6 +162,35 @@ export function headerFingerprint(headers: string[], headerRow: number, colKinds
 }
 
 // ---------- detection ----------
+
+/** A shop's name may start with "Total" or "Balance", so what follows counts. */
+const TOTAL_CELL = /^(grand |sub[- ]?)?totals?\s*(:\s*)?($|(for|of|as of|debits?|credits?|withdrawals?|deposits?|payments?|purchases?|charges?|fees?|amount|balance|transactions?)\b)/i;
+// A named balance ("Ending balance") is all the cell says, or a colon, figure, date or "as of", "on", "for" follows: "Statement Balance Autopay" is a payment.
+// "Balance" by itself starts shop names ("Balance 360", "Balance On Demand"), so only the end, a colon and figure or "as of" follow it.
+const MONTH = String.raw`(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[.,]?|january|february|march|april|august|september|october|november|december) \d`;
+// Two \s* must never stand side by side: a long run of spaces would take quadratic time.
+const FIGURE = String.raw`(?:[-+($€£]+\s*)?\d`;
+const AS_OF = String.raw`\(?as (?:of|at)\b`;
+const CELL_END = String.raw`(?:[.*:]+\s*)?$`;
+const NAMED_BALANCE = "(?:(?:ending|beginning|opening|closing|available|current|statement|previous|running|account|ledger|starting) balance(?: forward)?|balance forward)";
+const AFTER_NAMED = String.raw`\s*(?:${CELL_END}|:|${FIGURE}|${AS_OF}|(?:on|for)\b|${MONTH})`;
+const AFTER_BARE = String.raw`\s*(?:${CELL_END}|:\s*${FIGURE}|(?::\s*)?${AS_OF})`;
+const BALANCE_CELL = new RegExp(`^(?:${NAMED_BALANCE}(?=${AFTER_NAMED})|balance(?=${AFTER_BARE}))`, "i");
+
+/** Whether a cell says its line is a total or a balance. */
+const isSummary = (c: string) => TOTAL_CELL.test(c) || BALANCE_CELL.test(c);
+
+/**
+ * Whether a line under the header is a footer rather than a transaction: it says so in its first cell, it has no date and
+ * is short of cells or starts with "Total", or it is short and says so anywhere. Some banks leave empty trailing cells
+ * out, so a short row alone isn't enough.
+ */
+function leftOut(r: string[], width: number) {
+  if (isSummary(r[0] ?? "")) return true;
+  const short = r.length < width - 1;
+  if (!r.some((c) => dateFormatsFor([c]).length > 0) && (short || /^totals?\b/i.test(r[0] ?? ""))) return true;
+  return short && r.some(isSummary);
+}
 
 interface Col {
   index: number;
@@ -189,11 +232,14 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
     }
   }
   const preamble = all.slice(0, headerRow >= 0 ? headerRow : dataStart).map((r) => r.join(" "));
-  const rows = all.slice(dataStart).filter((r) => r.length >= width - 1 && !/^(total|totals|ending balance|beginning balance)\b/i.test(r[0] ?? ""));
+  const rows = all.slice(dataStart).filter((r) => !leftOut(r, width));
+  // Columns are judged on whole rows, so a short or total line can't throw detection off.
+  const whole = rows.filter((r) => r.length >= width - 1 && !/^totals?\b/i.test(r[0] ?? ""));
+  const judged = whole.length ? whole : rows;
   const headers = headerRow >= 0 ? padTo(all[headerRow], width).map((h, i) => h || `Column ${i + 1}`) : Array.from({ length: width }, (_, i) => `Column ${i + 1}`);
 
   const cols: Col[] = headers.map((header, index) => {
-    const values = rows.map((r) => r[index] ?? "");
+    const values = judged.map((r) => r[index] ?? "");
     const filled = values.filter((v) => v !== "");
     const sample = filled.slice(0, 400);
     return {
@@ -213,7 +259,7 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
   const explain: string[] = [];
 
   // Date: prefer the posted date, since that's what bank feeds report.
-  const dateCols = cols.filter((c) => c.dateFormats.length && c.filled.length >= rows.length * 0.9);
+  const dateCols = cols.filter((c) => c.dateFormats.length && c.filled.length >= judged.length * 0.9);
   if (!dateCols.length) throw new Error("gmoney couldn't find a date column in this file.");
   const dateRank = (c: Col) => (/post/.test(c.h) ? 3 : /^date$|^trans(action)? date$|^date\b/.test(c.h) ? 2 : /date/.test(c.h) ? 1 : 0);
   const dateCol = [...dateCols].sort((a, b) => dateRank(b) - dateRank(a) || a.index - b.index)[0];
@@ -250,16 +296,16 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
   const creditCol = amountish.find((c) => /credit|deposit|money in|paid in|inflow|received/.test(c.h) && !/debit/.test(c.h));
   const quantityCol = amountish.find((c) => QUANTITY_HEADER.test(c.h));
   const signedCol =
-    amountish.find((c) => /^amount\b|\bamount$|^amt$|transaction amount|net amount|^value$/.test(c.h) && c.filled.length >= rows.length * 0.9) ??
-    amountish.find((c) => c.filled.length >= rows.length * 0.95 && c !== debitCol && c !== creditCol && !QUANTITY_HEADER.test(c.h) && !/price|commission|fees?$/.test(c.h));
+    amountish.find((c) => /^amount\b|\bamount$|^amt$|transaction amount|net amount|^value$/.test(c.h) && c.filled.length >= judged.length * 0.9) ??
+    amountish.find((c) => c.filled.length >= judged.length * 0.95 && c !== debitCol && c !== creditCol && !QUANTITY_HEADER.test(c.h) && !/price|commission|fees?$/.test(c.h));
   const description = pickDescription(cols, [dateCol, ...amountish, ...(balanceCol ? [balanceCol] : [])]);
   // A brokerage's Activity or Action column ("Dividend", "Bought") goes in front: the description alone is often just the fund's name.
-  const actionCol = cols.find((c) => /^(activity|action)$/.test(c.h) && c.filled.length >= rows.length * 0.9 && c.amountShare < 0.5 && c.distinct <= 30 && !c.filled.every((v) => DIRECTION_WORDS.test(v)) && !description.includes(c.index));
+  const actionCol = cols.find((c) => /^(activity|action)$/.test(c.h) && c.filled.length >= judged.length * 0.9 && c.amountShare < 0.5 && c.distinct <= 30 && !c.filled.every((v) => DIRECTION_WORDS.test(v)) && !description.includes(c.index));
   if (actionCol && description.length) description.unshift(actionCol.index);
   const memoCol = cols.find((c) => /^memo$|^notes?$|^details$|^reference$/.test(c.h) && !description.includes(c.index) && c.distinct > 1);
   // For telling money in from money out, every text cell counts: "Return" or "Payment" is often in a Type column.
   const amountIdx = new Set([dateCol.index, ...amountish.map((c) => c.index), ...(balanceCol ? [balanceCol.index] : [])]);
-  const descValues = rows.map((r) => r.filter((_, i) => !amountIdx.has(i)).join(" "));
+  const descValues = judged.map((r) => r.filter((_, i) => !amountIdx.has(i)).join(" "));
 
   if (debitCol && creditCol && (!signedCol || signedCol === debitCol || signedCol === creditCol)) {
     amount = { mode: "split", debit: debitCol.index, credit: creditCol.index };
@@ -269,7 +315,7 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
     decimal = decimalOf([signedCol]);
     const amounts = signedCol.values.map((v) => parseAmount(v, decimal) ?? 0);
     // A column of only debit/credit words (in any of a few languages) says which way each row went.
-    const typeCol = cols.find((c) => c !== signedCol && c.filled.length >= rows.length * 0.9 && c.distinct <= 3 && c.filled.every((v) => DIRECTION_WORDS.test(v)) && c.filled.some((v) => DEBIT_WORDS.test(v)));
+    const typeCol = cols.find((c) => c !== signedCol && c.filled.length >= judged.length * 0.9 && c.distinct <= 3 && c.filled.every((v) => DIRECTION_WORDS.test(v)) && c.filled.some((v) => DEBIT_WORDS.test(v)));
     if (typeCol && amounts.every((a) => a >= 0)) {
       const debitValues = [...new Set(typeCol.filled.filter((v) => DEBIT_WORDS.test(v)))];
       amount = { mode: "typed", column: signedCol.index, typeColumn: typeCol.index, debitValues };
@@ -301,7 +347,7 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
   else explain.push(`Description: ${description.map((i) => headers[i]).join(" + ")}`);
 
   const accountCol = cols.find((c) => /^account( name| number)?$|^acct|account$/.test(c.h) && !/type/.test(c.h) && c.distinct >= 1 && c.distinct <= 30);
-  const idCol = cols.find((c) => /transaction id|^id$|fitid|reference (no|number|#)|^ref(erence)?( no| number| #)?$/.test(c.h) && c.filled.length === rows.length && c.distinct === rows.length);
+  const idCol = cols.find((c) => /transaction id|^id$|fitid|reference (no|number|#)|^ref(erence)?( no| number| #)?$/.test(c.h) && c.filled.length === judged.length && c.distinct === judged.length);
   const statusCol = cols.find((c) => /status|pending/.test(c.h) && c.filled.some((v) => NOT_POSTED.test(v)));
   if (accountCol) explain.push(`Account: ${accountCol.header} (${accountCol.distinct} account${accountCol.distinct === 1 ? "" : "s"})`);
   if (statusCol) explain.push(`Pending and scheduled rows are skipped (${statusCol.header}); they come in once they post`);
@@ -420,15 +466,22 @@ export function applyCsvMapping(rows: string[][], m: CsvMapping, last4?: string,
   const groups = new Map<string, { txs: ImportTx[]; skipped: Map<string, number>; balances: { i: number; date: string; amount: number; balance: number }[] }>();
   const notes: string[] = [];
   const skip = (g: { skipped: Map<string, number> }, why: string) => g.skipped.set(why, (g.skipped.get(why) ?? 0) + 1);
+  const groupOf = (acct: string) => {
+    let g = groups.get(acct);
+    if (!g) groups.set(acct, (g = { txs: [], skipped: new Map(), balances: [] }));
+    return g;
+  };
+  // Counted once every account is known: a line that can't be read (a footer, say) doesn't make an account.
+  const unread: { acct: string; why: string }[] = [];
   rows.forEach((cells) => {
     const r = mendOverflow(cells, m);
     const acct = m.account != null ? r[m.account] || "(no account)" : "";
-    let g = groups.get(acct);
-    if (!g) groups.set(acct, (g = { txs: [], skipped: new Map(), balances: [] }));
-    if (m.status != null && NOT_POSTED.test(r[m.status] ?? "")) return skip(g, "pending and scheduled rows (they come in once they post)");
     const date = parseDateAs(r[m.date.column] ?? "", m.date.format);
     const amount = amountOf(r, m);
-    if (!date || amount == null) return skip(g, "rows without a readable date or amount");
+    const pending = m.status != null && NOT_POSTED.test(r[m.status] ?? "") ? "pending and scheduled rows (they come in once they post)" : null;
+    if (!date || amount == null) return void unread.push({ acct, why: pending ?? "rows without a readable date or amount" });
+    const g = groupOf(acct);
+    if (pending) return skip(g, pending);
     if (amount === 0) return skip(g, "zero amounts");
     if (isTrade(r, m)) return skip(g, "trades inside the account (cash for shares; holdings aren't imported yet)");
     const category = categoryOf(r, m, layout);
@@ -438,6 +491,9 @@ export function applyCsvMapping(rows: string[][], m: CsvMapping, last4?: string,
       if (b != null) g.balances.push({ i: g.txs.length - 1, date, amount, balance: b });
     }
   });
+
+  const first = groups.values().next().value;
+  for (const { acct, why } of unread) skip(groups.get(acct) ?? first ?? groupOf(acct), why);
 
   const statements: FileStatement[] = [];
   for (const [acct, g] of groups) {
