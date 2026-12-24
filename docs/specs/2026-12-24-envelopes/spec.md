@@ -57,7 +57,7 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
   It ends when the sides are linked, the person says what the row is (To review already asks), or the 14 days are over; then the row counts for what it is.
   A row marked `expected` is never held: the person has said its other account isn't in gmoney, so the money is gone.
-  `deleteAccount` leaves the other side of the account's linked transfers as `expected` instead of `awaiting` for the same reason, so deleting an account never puts money back on the way.
+  `deleteAccount` leaves the other side of the account's linked transfers as `expected` instead of `awaiting` for the same reason (with its `transfer.expected` event, which `resting` reads), so deleting an account never puts money back on the way.
 - A linked transfer from cash to a tracking-only account comes out of To distribute. *Proposal, later:* an envelope can hold tracking-only
   accounts as it holds categories, so that money set aside for investing is used by the transfer.
 
