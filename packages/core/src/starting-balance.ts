@@ -137,6 +137,8 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string, { am
  * A row was *counted* if it existed then, was in this account, was posted, wasn't hidden and was dated no later than
  * `through`. So the amount is `base`,
  * - less every row not counted that is from a bank and posted (`POSTED`) before the coverage `from`,
+ * - plus every counted row that a bank or file has since said posted after `through` and that the source which gave the
+ *   balance hadn't listed: a CSV can date a purchase when it was made, and that balance didn't hold it yet,
  * - plus every counted row hidden since (merged away, or its import undone), at the amount it was counted at, unless
  *   another row took its place: a live row that wasn't counted, dated on or after `from`, that it was merged into or
  *   that holds a record which was on it.
@@ -153,7 +155,11 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
             -- Undoing a history import hides its rows without an event of their own.
             EXISTS (SELECT 1 FROM import_batches b JOIN events e ON e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > :seq
                      WHERE b.id = o.created_batch_id AND b.source LIKE 'history:%') AS history_undone,
-            EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id) AS reported
+            EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id) AS reported,
+            -- Whether the source of the import that gave the balance had listed the row by then.
+            EXISTS (SELECT 1 FROM imported_records r JOIN events e ON e.entity_id = r.id AND e.seq < :seq
+                     WHERE r.transaction_id = o.id
+                       AND r.source IS (SELECT b.source FROM events s JOIN import_batches b ON b.id = s.batch_id WHERE s.seq = :seq)) AS listed_with_balance
        FROM transactions o WHERE o.account_id = :account AND o.is_starting_balance = 0`,
     { account: accountId, seq },
   );
@@ -164,6 +170,7 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
 
   let amount = base;
   for (const r of rows) {
+    if (!r.deleted && !r.pending && !r.manual && r.date > through && !r.listed_with_balance && counted(r)) amount += r.was_amount as number;
     if (r.deleted || r.pending || r.date >= from || counted(r)) continue;
     // A row entered by hand was never in the bank's balance (a later bank match moves nothing), except the other side
     // of a transfer the user marked, which gmoney added: it moved money the balance already held (commands.ts).

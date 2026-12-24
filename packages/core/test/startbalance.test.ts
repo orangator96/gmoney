@@ -368,6 +368,49 @@ describe("starting balance", () => {
     });
   });
 
+  describe("a purchase a statement's balance didn't hold yet", () => {
+    const OPEN = -10000;
+    const cafe = tx({ externalId: "a", date: "2026-12-05", amount: -1000, description: "GROVE MARKET" });
+    const dinner = { amount: -4200, description: "TAVERN 9" };
+    // Dated when the purchase was made.
+    const csv = () => L.importBatch({ source: "file:csv:a", accounts: [{ accountId: card, transactions: [tx({ ...cafe, externalId: null }), tx({ externalId: null, date: "2026-12-10", ...dinner })] }] });
+    const statement = (rows: ImportTx[], balance: number) => L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: card, transactions: rows, balance, balanceDate: "2026-12-11" }] });
+    const feed = () =>
+      L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [cafe, tx({ externalId: "b", date: "2026-12-12", ...dinner })], window: { start: "2026-11-27", end: "2026-12-13" }, balance: OPEN - 5200, balanceDate: "2026-12-13" }] });
+
+    it("goes back into the starting balance when the bank says it posted later", () => {
+      csv();
+      const ofx = statement([cafe], OPEN - 1000);
+      const before = sb().amount;
+      const synced = feed();
+      expect(rest()).toHaveLength(2);
+      expect(sb().amount).toBe(OPEN);
+      expect(posted()).toBe(OPEN - 5200);
+
+      L.execute({ type: "undoBatch", batchId: synced.batchId });
+      expect(sb().amount).toBe(before);
+      expect(posted()).toBe(OPEN - 1000);
+
+      feed();
+      // The statement made the starting balance, so it goes with it, and the next sync makes one from the bank's alone.
+      L.execute({ type: "undoBatch", batchId: ofx.batchId });
+      expect(sb()).toBeUndefined();
+      feed();
+      expect(sb().amount).toBe(OPEN);
+      expect(posted()).toBe(OPEN - 5200);
+    });
+
+    it("stays counted when the statement listed it, whatever date the bank gives it", () => {
+      csv();
+      statement([cafe, tx({ externalId: "o", date: "2026-12-10", ...dinner })], OPEN - 5200);
+      const before = sb().amount;
+      feed();
+      expect(rest()).toHaveLength(2);
+      expect(sb().amount).toBe(before);
+      expect(posted()).toBe(OPEN - 5200);
+    });
+  });
+
   it("is left alone when the amount it was created with wasn't recorded", () => {
     const [first, copy] = twiceThenSync();
     const before = sb();

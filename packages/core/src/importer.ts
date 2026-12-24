@@ -1027,12 +1027,13 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   ctx.memo.history.clear();
   if ("amount" in patch) amountChanged(ctx.ledger, tx.id);
   // A change to a row dated before the coverage, or moved there, works the starting balance out again: a difference in
-  // amounts can't say what that does to it. A row typed by hand was never in a starting balance (a starting balance is as
+  // amounts can't say what that does to it. So does a date moved later, which can show that a row it counted posted after
+  // the bank's balance. A row typed by hand was never in a starting balance (a starting balance is as
   // of when it was entered; rows typed afterwards count on their own), so its bank matches and later bank changes leave
   // it alone, as recomputeStartingBalance does.
   if (!tx.manual) {
     const from = q.get(ctx.ledger.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", tx.account_id)?.f as string | null | undefined;
-    if (from && (tx.date < from || row.date < from)) ctx.staleBalance.add(tx.account_id);
+    if (from && (tx.date < from || row.date < from || row.date > tx.date)) ctx.staleBalance.add(tx.account_id);
   }
   // A corrected amount is asked about like a row that just posted: it may now be what another source's row has.
   if ((tx.pending || "amount" in patch) && !row.pending) ctx.posted.add(tx.id);

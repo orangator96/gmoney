@@ -207,6 +207,8 @@ interface change.
   of the newest transaction this import's posted rows are on (which a purchase-day match can leave later than the row
   itself; where coverage starts is still read from the rows), and keeps `through` in its event. `openingAmount`, `inStartingBalance` and
   `countedInStartingBalance` all read it; an event without it has no limit.
+- A counted row that a bank or file has since said posted after `through` goes back into the starting balance, unless
+  the source that gave the balance had listed it by then: a CSV can date a purchase when it was made, before that balance held it.
 - When undoing a history takes its opening balance, one is made from the bank's: `through` then comes from the posted rows
   of the source that last reported that balance (`lastReporterPosted`).
 - Coverage is judged by when a row posted (`POSTED`: the latest posted date a bank or a file gave it, or its own if
