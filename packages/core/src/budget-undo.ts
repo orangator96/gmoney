@@ -89,8 +89,11 @@ export function stillFundedCheck(ledger: Ledger, actionId: string, events: Undon
     !!q.get(db, "SELECT 1 FROM envelope_moves WHERE id = ?", move) &&
     !!q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND json_extract(data, '$.undo.op') = 'insert' AND seq > ? AND action_id IS NOT ? AND action_id IS NOT ?", move, seq, actionId, ledger.actionId);
   const had = resplit && q.get(db, "SELECT 1 FROM budget") ? toDistribute(f) : null;
+  // Only money a person moved since can have gone elsewhere: overspending alone comes and goes with the split itself.
+  const first = Math.min(...events.map((e) => e.seq));
+  const movedSince = had !== null && f.moves.some((m) => m.kind !== "adjust" && madeSince(m.id, first));
   return () => {
-    if (had !== null) {
+    if (had !== null && movedSince) {
       const has = toDistribute(loadBudget(db, ledger.now().slice(0, 10)));
       if (has < 0 && has < had) throw cantUndo("The money this moved isn't there any more.");
     }

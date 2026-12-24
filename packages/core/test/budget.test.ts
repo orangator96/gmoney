@@ -994,6 +994,39 @@ describe("redoing an undone split", () => {
   });
 });
 
+describe("undoing a level change with an overspent part", () => {
+  function parts() {
+    const chk = account("Everyday Checking", "checking", 9000);
+    const home = cat("Test Home");
+    const a = cat("Test A", home);
+    const b = cat("Test B", home);
+    return { chk, home, a, b };
+  }
+
+  it("is allowed straight after making them one envelope", () => {
+    const s = parts();
+    start();
+    level(s.home, true);
+    move(null, env(s.a), 5000);
+    move(null, env(s.b), 4000);
+    add(s.chk, -10000, s.a);
+    const before = td();
+    undo(level(s.home, false).actionId);
+    expect(td()).toBe(before);
+  });
+
+  it("is redone straight after undoing the split", () => {
+    const s = parts();
+    start();
+    move(null, env(s.home), 9000);
+    const split = level(s.home, true).actionId;
+    add(s.chk, -10000, s.a);
+    const before = td();
+    undo(undo(split));
+    expect(td()).toBe(before);
+  });
+});
+
 describe("more of what the spec lists", () => {
   function tree() {
     const chk = account("Everyday Checking", "checking", 100000);
