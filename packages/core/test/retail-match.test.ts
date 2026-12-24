@@ -694,6 +694,27 @@ describe("one charge, one order", () => {
     expect([live(l, id), proposal(l, id), tx(l, id).category_id]).toEqual([[], undefined, null]);
   });
 
+  it("takes a suggestion off a row whose amount an undone merge puts back, until that is redone", () => {
+    const { l, account, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    l.importBatch({ source: "file:csv:card", accounts: [{ accountId: account, transactions: [{ externalId: null, date: "2026-03-04", amount: -2000, description: "AMAZON MKTPL*AB12CD34", pending: false }] }] });
+    const kept = l.listTransactions({ accountId: account })[0]!.id;
+    const other = bank(-2300, { date: "2026-03-12" });
+    // Asked about as one purchase.
+    q.run(l.db, "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('d', 'duplicate', ?, ?, 1, '[]', 'open', '2026-03-12')", other, kept);
+    const { actionId } = l.execute({ type: "acceptSuggestion", suggestionId: "d" });
+    orders([order("112-1", 2300, [item("Lamp", 2300)], { date: "2026-03-10" })]);
+    expect(live(l, kept)).toEqual(["suggested"]);
+
+    const undone = l.execute({ type: "undoAction", actionId });
+    expect(tx(l, kept).amount).toBe(-2000);
+    expect([live(l, kept), proposal(l, kept), tx(l, kept).category_id]).toEqual([[], undefined, null]);
+
+    l.execute({ type: "undoAction", actionId: undone.actionId });
+    expect(live(l, kept)).toEqual(["suggested"]);
+    expect(proposal(l, kept)).toBeDefined();
+  });
+
   it("keeps the split and its memos when an approved order is taken off", () => {
     const { l, bank, orders, category } = setup();
     const home = category("Home");

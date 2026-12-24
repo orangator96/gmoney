@@ -210,9 +210,9 @@ export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The
 }
 
 /**
- * After an undo or redo restored these charges: an accepted one is released again if something else has been accepted
- * for the same items since (the later choice stands), and an undecided one if its row has another amount by now. A
- * charge can't come back stripped of its items: whatever takes them changes the charge too, which refuses the undo, and
+ * After an undo or redo restored these charges, or wrote the rows they stand on: an accepted one is released again if
+ * something else has been accepted for the same items since (the later choice stands), and an undecided one if its row
+ * has another amount by now. A charge can't come back stripped of its items: whatever takes them changes the charge too, which refuses the undo, and
  * `restoreReleased` checks that each is still there.
  */
 export function dropDoubles(ledger: Ledger, chargeIds: string[]) {

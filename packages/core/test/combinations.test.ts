@@ -124,6 +124,8 @@ function play(seed: number, counting: boolean) {
   let day = addDays(START, 20);
   let lastBatch = "";
   let connection = 1;
+  /** The accounts each connection has reported: the first sync of one reads 90 days back. */
+  const reported = new Set<string>();
   /** What the sync just run said: for which accounts, and whether it was behind. */
   let synced: { accounts: number[]; lagging: boolean } | null = null;
   const live = (a: number) => !!q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accounts[a]!);
@@ -149,16 +151,19 @@ function play(seed: number, counting: boolean) {
     const start = addDays(asOf, -Math.max(int(20, 45), since ? (Date.parse(asOf) - Date.parse(since)) / 86_400_000 + 14 : 0));
     const chosen = [0, 1, 2].filter((a) => chance(0.9) && live(a));
     if (!chosen.length) return null;
+    const first = chosen.filter((a) => !reported.has(`${connection} ${a}`));
     imported(L.importBatch({ source: `simplefin:${connection}`, accounts: chosen.map((a) => {
       lastSync[a] = asOf;
+      const from = first.includes(a) ? addDays(START, -10) : start;
+      reported.add(`${connection} ${a}`);
       const transactions = purchases.filter((p) => p.acct === a && p.bought <= asOf).flatMap((p) => {
         if (p.posted > asOf) return [fileRow(p, p.id, p.bought, true)];
-        return p.posted >= start ? [fileRow(p, p.sameId ? p.id : `${p.id}-post`, p.posted)] : [];
+        return p.posted >= from ? [fileRow(p, p.sameId ? p.id : `${p.id}-post`, p.posted)] : [];
       });
-      return { accountId: accounts[a]!, transactions, window: { start, end: asOf }, balance: balanceAt(a, asOf), balanceDate: asOf };
+      return { accountId: accounts[a]!, transactions, window: { start: from, end: asOf }, balance: balanceAt(a, asOf), balanceDate: asOf };
     }) }));
     synced = { accounts: chosen, lagging: asOf < day };
-    return `sync on ${asOf}${asOf < day ? ` (today is ${day})` : ""} from ${start}, accounts ${chosen}`;
+    return `sync on ${asOf}${asOf < day ? ` (today is ${day})` : ""} from ${start}, accounts ${chosen}${first.length ? ` (${first} read for the first time)` : ""}`;
   }
 
   /** The same purchases arrive under a new source from here on. */

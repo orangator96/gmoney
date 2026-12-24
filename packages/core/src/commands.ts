@@ -657,7 +657,14 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
       const restored = q.all(db, "SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_charges'", ledger.actionId).map((e) => e.id as string);
-      dropDoubles(ledger, restored);
+      // A charge matched since stands on a row whose amount this may have changed back.
+      const standing = q.all(
+        db,
+        `SELECT DISTINCT c.id FROM events e JOIN retail_charges c ON c.transaction_id = e.entity_id
+          WHERE e.action_id = ? AND e.entity = 'transactions' AND c.state IN ('suggested', 'candidate')`,
+        ledger.actionId,
+      ).map((c) => c.id as string);
+      dropDoubles(ledger, [...restored, ...standing]);
       dropStrandedOrderGuesses(ledger, ledger.actionId!);
       if (crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;

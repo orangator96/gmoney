@@ -286,7 +286,8 @@ interface change.
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
   brings it back; releasing a suggestion or a candidate doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
-  is accepted twice and no undecided match stands on a row with another amount. An undo also withdraws an open order
+  is accepted twice and no undecided match stands on a row with another amount. An undo also passes it the undecided
+  charges on the rows it wrote, since it may have put back an older amount under one. An undo also withdraws an open order
   proposal left without a suggested charge (`dropStrandedOrderGuesses`). `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
   only if it is still as the release left it and everything it points at exists.
 - A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher

@@ -702,7 +702,8 @@ describe("the order of undoing a history and what a bank or a file matched to it
       expect([order.join(), rows(chk).length, rows(sav).length]).toEqual([order.join(), 0, 0]);
     }
   });
-});
+  // Many orders of imports: a few seconds, more on a busy machine.
+}, 30_000);
 
 it("closes a question asked since about a row a redo takes away again", () => {
   const typed = manual(chk, "2026-03-02", -12_34);
