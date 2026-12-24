@@ -114,7 +114,7 @@ this source is known from this file. A pair always has the same signed amount, t
    amount, so the new row is a leftover like any other, and counted only as one. Each earlier record is used once.
    A row deleted in YNAB, with nothing in its place, stays as it is.
 4. Anything else is **older** or a **leftover**. Older means dated before the account's boundary and on a day no bank or file import covered
-   (an import covers its first record's day to its last; two less than a week apart count as one stretch, since downloads overlap; an undone import covers
+   (an import covers its first record's day to its last; two a week or less apart count as one stretch, since downloads overlap; an undone import covers
    none, also where the undo kept rows: the boundary doesn't reach back to an earlier file, whose days gmoney knows). The boundary:
    - the account has a starting balance that no history import made (the batch in its `created_batch_id`, if any, isn't a `history:` one): `starting_balance_from`, and nothing else. It can be earlier than the first bank row, and only rows before it are taken out of the balance;
    - otherwise: its first row with a bank record (one whose source isn't `history:`);

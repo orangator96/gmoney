@@ -221,7 +221,7 @@ interface change.
 - Writes under the actor `sync`, so no transfer pattern is learned. It never sets `user_touched` (the import couldn't be
   undone) and writes payee aliases directly, never `setPayeeOn` (that marks each row and guesses again each time).
 - A row that pairs with nothing is older (added, approved) only when it is before the account's boundary (`boundaryOf`) and on
-  no day a bank or file import covered (`coveredDays`: first record to last, imports less than a week apart as one stretch,
+  no day a bank or file import covered (`coveredDays`: first record to last, imports a week or less apart as one stretch,
   undone ones not at all); else it is a leftover.
 - An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
 - Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.

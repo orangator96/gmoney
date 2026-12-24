@@ -345,7 +345,7 @@ function correspond(db: Db, row: HistoryRow, earlier: string[]): string[] | null
 /**
  * The stretches of days bank or file imports of an account covered, first record to last. A starting balance's coverage
  * doesn't reach back to an earlier file, whose days gmoney knows all the same. An undone import covered none, also where
- * the undo kept rows of it. Less than a week between two is one stretch: an overlapping download's own records only start
+ * the undo kept rows of it. A week or less between two is one stretch: an overlapping download's own records only start
  * after the last row of the one before.
  */
 function coveredDays(db: Db, accountId: string): { first: string; last: string }[] {

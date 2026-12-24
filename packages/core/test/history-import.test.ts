@@ -802,7 +802,8 @@ describe("history into days an earlier file covered", () => {
     const file = (...transactions: ImportTx[]) => L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions }] });
     const early = [bankRow("2026-08-01", -1000, "GROCER", { externalId: null }), bankRow("2026-08-28", -1100, "BAKERY", { externalId: null })];
     file(...early);
-    file(...early, bankRow("2026-08-31", -4520, "PINE MARKET", { externalId: null }), bankRow("2026-10-10", -700, "CAFE", { externalId: null }));
+    // A week to the day after the first one's last row.
+    file(...early, bankRow("2026-09-04", -4520, "PINE MARKET", { externalId: null }), bankRow("2026-10-10", -700, "CAFE", { externalId: null }));
     first();
     const r = bring([one(chk, [row("2026-08-30", -4500, "Pine Market")])]);
     expect(r.accounts[0]).toMatchObject({ older: 0, leftovers: [{ date: "2026-08-30" }] });
@@ -822,6 +823,14 @@ describe("undoing a history whose opening balance stood in for the bank's", () =
   it("counts a row the bank dated after its balance", () => {
     const batch = bring([one(chk, [row("2026-11-20", -500, "Old Shop")], { date: "2026-11-01", amount: 101500 })]).batchId;
     sync(chk, [bankRow("2026-12-09", -4520, "PINE MARKET")], { balance: 95480, balanceDate: "2026-12-08", start: "2026-11-15" });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(total(chk)).toBe(95480);
+  });
+
+  it("leaves out a row only a file dated after that balance", () => {
+    const batch = bring([one(chk, [row("2026-11-20", -500, "Old Shop")], { date: "2026-11-01", amount: 101500 })]).batchId;
+    sync(chk, [bankRow("2026-12-02", -900, "GROCER")], { balance: 100000, balanceDate: "2026-12-08", start: "2026-11-15" });
+    L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: chk, transactions: [bankRow("2026-12-10", -4520, "PINE MARKET")] }] });
     L.execute({ type: "undoBatch", batchId: batch });
     expect(total(chk)).toBe(95480);
   });
