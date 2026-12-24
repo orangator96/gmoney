@@ -3,7 +3,7 @@
 Model adapters, the feature list, the runner, hardware and Ollama helpers, and Ask Glen's loop (`ask.ts`). Depends on core and mcp.
 Adapters, hardware and Ollama are ready for Sonnet. **`runner.ts`, `features.ts`, `data-classes.ts`, `scrub.ts`, `location.ts` and `pinned-fetch.ts` (keeps a home-network
 address from switching to a public one) need Opus:** they hold consent,
-limits and what leaves the machine. Design: `docs/DESIGN.md` ("AI features"). Tests: `pnpm test packages/ai`.
+limits and what leaves the machine. Design: [DESIGN.md](DESIGN.md) and its `design/` folder. Tests: `pnpm test packages/ai`.
 
 ## Interface (`src/index.ts`)
 

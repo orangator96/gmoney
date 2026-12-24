@@ -1,6 +1,6 @@
 # Adaptive, Low-Friction Budgeting Engine
 
-> **Replaced for building.** What gets built is in `docs/specs/2026-12-24-envelopes/` and `docs/DESIGN.md` ("Budgeting"). This is kept for its reasoning.
+> **Replaced for building.** What gets built is in `docs/specs/2026-12-24-envelopes/` and `packages/core/design/budgeting.md`. This is kept for its reasoning.
 ## Original Architecture and Consolidated Architecture Review
 
 **Document status:** Working architecture baseline  

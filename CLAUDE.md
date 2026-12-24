@@ -6,7 +6,8 @@ into net worth, investments and planning. TypeScript monorepo (pnpm 12 workspace
 
 This file holds only what every task needs. Each module has its own `CLAUDE.md` with its interface and traps: read it
 before changing anything in that folder, and the notes it lists for your job. Everything else is under "Where to look".
-`README.md` and `docs/DESIGN.md` are long: search for the heading you need and read that section.
+Each module also has a `DESIGN.md`: what it is, why, and feature designs in its `design/` folder.
+`README.md` is long: search for the heading you need and read that section.
 
 ## Never break these
 
@@ -69,8 +70,9 @@ fails a change that skips this.
 
 | What changed | Where it goes |
 | --- | --- |
-| How a module behaves, its interface or a trap | the module's `CLAUDE.md` |
-| A design decision, and why; an idea turned down, and why | `docs/DESIGN.md` ("Why it's built this way", "Decided against") |
+| A module's interface, or a trap any change there can hit | the module's `CLAUDE.md`; a trap in one area, its feature design |
+| How a feature works now | the feature's design in its module's `design/` folder |
+| A design decision, and why; an idea turned down, and why | that feature design ("Why it's built this way", "Decided against"), else the module's `DESIGN.md`; `docs/DESIGN.md` only if modules share it |
 | How we work | `docs/agents/`, or this file if every task needs it |
 | What people see or run | `README.md`; where a feature is or how to use it, also `packages/mcp/src/help.ts` |
 
@@ -84,7 +86,8 @@ fails a change that skips this.
 | Sizing, handing over or batching work, specs, mockups | `docs/agents/workflow.md` |
 | Opening, reviewing or merging a pull request | `docs/agents/pull-requests.md` |
 | Which modules may use which, and which are ready for Sonnet | `docs/agents/modules.md` |
-| Why something is the way it is, or an idea that may have been turned down | `docs/DESIGN.md` |
+| How a feature works, why, or an idea that may have been turned down | the module's `DESIGN.md` and the feature design it lists |
+| What modules share: the product, architecture, data model, security | `docs/DESIGN.md` |
 | A screen | its board in `docs/mockups/` (start with the README there), then `docs/agents/ui.md` for sizes, colors and components |
 | Logo, colors, Glen the mascot, app wording | `docs/brand/README.md` |
 | Images, deploying, debugging a running server | `docs/agents/images-and-deploy.md` |

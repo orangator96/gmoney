@@ -1,0 +1,42 @@
+# core: reports
+
+How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
+
+## Rules and traps
+
+**Money in and out** (`report.ts`, `report-dates.ts`, `docs/specs/2026-12-23-reports`)
+
+- Which rows count is SQL beside `TRACKING` in `txquery.ts`, so the list behind a number (`counted`, `exactCategory`) holds
+  the rows that make it. The side is decided twice, `sideOf` (report.ts) and `moneyIn` (txquery.ts): change both, with the
+  test that compares each number with its list. The same goes for a row's parts (`somePart`): a split that no longer adds up
+  to its row has an uncategorized rest, so in minus out still equals the rows.
+- A row that only looks like a transfer is left out until the person chose its category or split, or approved it with one. A
+  guess isn't enough, or a card payment would count on top of the card's purchases.
+- `activity_kind` is a SQLite function that `openDb`, `openDbRaw` and `openDbReadOnly` add. No index, trigger or stored column
+  may use it, or the file couldn't be opened elsewhere.
+- `report-dates.ts` is the only place that turns presets, intervals and limits into days. An interval is one entry in
+  `INTERVALS`.
+- `moneyReport`'s `detail` adds `payees` on each side (categorized money of accounts on budget, so payees + uncategorized
+  + tracking = the side's total), `payees` on each category line for its own rows only (add those under it to get its
+  total), `periods` (an amount per interval drawn) on every line, and `whole` beside a chosen category. The rows without a
+  payee are `payeeIds: ["none"]` in a query.
+
+## Why it's built this way
+
+| Choice | Why |
+|---|---|
+| Every report has a full page and a small summary tile, and each person pins the tiles they want to Today | Which numbers matter at a glance differs by person. A tile carries its own dates and accounts, so one report can be pinned twice, and opening it shows the same numbers (`docs/specs/2026-12-23-reports/`). |
+| Money in and out is one calculation, read by the report, its tiles, Ask Glen and later the budget | Two would disagree. Possible transfers wait outside it, because a card payment would count on top of the card's purchases; refunds lower their category instead of looking like income. |
+| Glen answers with the report's own tile, drawn from the days asked about | The number in the words and the number in the tile come from one calculation, and the model never writes a link or a chart. An old answer keeps its meaning after the month turns; pinning keeps the preset, so the pinned tile moves on. |
+| Every report opens on the top-level categories, and deeper levels come one category at a time | Everything at once was too much to take in. A button that stays on screen leads back out, the same on every report; a small ✕ above the charts scrolled out of sight on a phone. |
+| A report's settings are in its address | It can be reloaded, linked and opened from a tile or an answer of Glen's the same way. |
+| Why spending changed is worked out from the transactions (how often, how much each time, new payees), not written by an AI model | The reasons add up to the change to the cent, can be opened and checked, and work without AI. Glen repeats them. |
+| A month in progress is compared with the same days of another month | Against a whole month, spending would always look lower until the last day. |
+
+## Decided against
+
+| Idea | Why not |
+|---|---|
+| A report's settings kept in the browser, or a tile that follows the report's last settings | A computer and a phone would show different tiles, and trying other dates on the report would change Today. Tiles are stored per person and household on the server. |
+| Several categories open at once in a report | The figures, ring and bars all describe what is open, so with two there is no clear total or way back. The stacked bars already show categories side by side. |
+| Accounts as streams in Money flow | Most people pay for the same categories from two or three accounts, so every category would split into thin streams with repeated names, in place of its subcategories. The Accounts setting shows one account's flow. |

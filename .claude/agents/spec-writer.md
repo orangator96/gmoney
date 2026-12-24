@@ -11,7 +11,7 @@ You write the spec for one gmoney feature. You never modify source code; the onl
 
 1. `CLAUDE.md` (the rules), `docs/agents/modules.md` (which module may use which), `docs/agents/not-built-yet.md`, and the `CLAUDE.md` of
    each module the feature touches.
-2. `docs/DESIGN.md`: its **Decided against** table, then only the sections that touch this feature (it is long). Never propose something listed there unless the request gives a new
+2. `docs/DESIGN.md`, then the `DESIGN.md` of each module this feature touches and the feature designs it lists for it. Check every **Decided against** table in those. Never propose something listed there unless the request gives a new
    reason, and then say so in the spec.
 3. Only the code the feature touches in `apps/` and `packages/` (use Grep and Glob to find it; don't read whole
    packages). Read `docs/specs/` only if the feature continues an earlier spec.

@@ -1,0 +1,25 @@
+# core: reconciling
+
+How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
+
+## How it works
+
+### Reconciling
+
+One click when gmoney's balance agrees with the bank's. When it doesn't, a helper finds the cause: rows that changed or
+disappeared, missing days, duplicates. That needs a per-account history of the bank's reported balances (`bank_balances`; what was
+kept starts when it was added, so an older break can't be dated).
+
+## Rules and traps
+
+**Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
+- `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
+  read that rather than comparing `bank_balance` with a sum of their own.
+- A row holds one `needs_review` reason, so a bank change to a reconciled row replaces `split_mismatch`. `resolveConflict`
+  checks the splits again, whichever the answer.
+- The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
+- `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
+  It refuses a row the bank's starting balance counted (`inStartingBalance`: typed before it was worked out, by event
+  order, and dated no later than it reached); `reconcileReport` still shows the pair, with `canMerge: false`. Deleting such a row
+  doesn't move the starting balance, so a screen offering it says the total changes by the row's amount.
+- A reconciled row counts as one a person kept when a bank or file import is undone.

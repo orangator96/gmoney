@@ -3,7 +3,7 @@
 Things already discussed that wait until the user asks. An item in `BACKLOG.md` counts as asking. Order of work:
 [ROADMAP.md](../../ROADMAP.md): accounts and transactions (which includes aligning the app's screens with `docs/mockups`), reports,
 the budget engine, investments, long-term planning. Design detail that exists is in [DESIGN.md](../DESIGN.md) ("Later ideas",
-"Open questions", "Signing in").
+"Open questions") and [the sign-in design](../../apps/server/design/sign-in.md).
 
 - **MCP write tools** that categorize and approve without the user reviewing. Suggest tools exist.
 - **The rest of sign-in:** pairing codes, a devices list, asking again before
@@ -38,7 +38,7 @@ the budget engine, investments, long-term planning. Design detail that exists is
 ## Budgeting
 
 Designed, not started: [the envelopes spec](../specs/2026-12-24-envelopes/spec.md), with its steps in `tasks.md`. The boards are approved. It waits for
-the stabilization round to end. The model is in DESIGN.md "Budgeting". Only the list under "The owner decided" at the top of the spec is
+the stabilization round to end. The model is in [the budgeting design](../../packages/core/design/budgeting.md). Only the list under "The owner decided" at the top of the spec is
 decided. Everything else in it is a proposal, so ask before relying on one that is hard to change later.
 
 After envelopes comes Plan, with its own spec, then Vibe. [budget-engine-review.md](../budget-engine-review.md) is an older review kept for its reasoning: its

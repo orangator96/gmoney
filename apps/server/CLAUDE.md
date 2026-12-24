@@ -3,13 +3,15 @@
 Hono routes over the core, sign-in (`src/auth/`), households, `/mcp`, the daily sync. Uses any package except corpus. Clients get data from GET
 routes and change it only through commands. Tests: `pnpm test apps/server`.
 
+What this module is and why: [DESIGN.md](DESIGN.md).
+
 Ordinary routes: Sonnet, in small jobs, because `app.ts` doesn't check request bodies yet. **Anything in `src/auth/`, `mcp.ts`'s token check,
 household access or API tokens needs Opus.** Changing a route's path, input or output is an interface change: the web app, the CLI and
 people's scripts depend on it.
 
 ## Rules and traps
 
-**Sign-in** (design: `docs/DESIGN.md`, "Signing in")
+**Sign-in** (design: `apps/server/design/sign-in.md`)
 - Every `/api` route needs a session, apart from the sign-in routes under `/api/auth` and a bare `/api/health`. A new route is behind it
   automatically; keep it that way.
 - A Bearer header means the token alone decides: cookies are never read, CSRF is skipped, and it never reaches `/api/auth/*`. So a new

@@ -7,7 +7,7 @@ tools: Read, Edit, Write, Bash, Glob, Grep
 
 You implement one spec. The caller gives you its folder: `docs/specs/<YYYY-MM-DD>-<short-slug>/`.
 
-1. Read `CLAUDE.md`, that folder's `spec.md` and `tasks.md`, and the `CLAUDE.md` of each module the spec changes. Don't read other
+1. Read `CLAUDE.md`, that folder's `spec.md` and `tasks.md`, and the `CLAUDE.md` of each module the spec changes, with the feature designs it lists for that work. Don't read other
    specs. For a bug, also read `docs/agents/debugging.md`.
 2. Work through `tasks.md` in order. Read the code you're changing before changing it, and follow the patterns already
    there: TypeScript, `node:sqlite` through the ledger core, commands with version checks, Hono routes in
