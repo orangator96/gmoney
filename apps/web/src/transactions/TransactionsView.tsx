@@ -295,7 +295,10 @@ export function TransactionsView(p: {
     }
     keep([t.id]);
     advanceFrom(t.id);
-    return p.run({ type: "approve", id: t.id, version: t.version });
+    // The cursor moves on at once. A refused approval brings it back, so "try again" means this row.
+    return p.run({ type: "approve", id: t.id, version: t.version }).then((r) => {
+      if (r === undefined && reviewList) setCursor(t.id);
+    });
   };
 
   /** Set the category and approve in one motion; `next` moves the cursor to the following row first. */

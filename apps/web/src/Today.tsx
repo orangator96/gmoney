@@ -80,6 +80,7 @@ const LINE = "tw:flex tw:items-baseline tw:justify-between tw:gap-3 tw:border-0 
 const LINK = "tw:text-sm tw:underline-offset-2 tw:hover:underline";
 
 function ReviewCard({ counts, onReview }: { counts: Record<string, number>; onReview: () => void }) {
+  const phone = useMedia(PHONE);
   const n = counts.toReview ?? 0;
   const parts = [
     counts.transfersToConfirm ? `${counts.transfersToConfirm} transfer${counts.transfersToConfirm === 1 ? "" : "s"} to confirm` : null,
@@ -96,7 +97,7 @@ function ReviewCard({ counts, onReview }: { counts: Record<string, number>; onRe
           </div>
           <p className={cn(TEXT, "tw:text-hero-text")}>
             {parts.length ? `${parts.join(" · ")}. ` : ""}
-            Categories are already guessed; most need one keystroke.
+            Categories are already guessed; most need one {phone ? "tap" : "keystroke"}.
           </p>
           <Button variant="gold" className="tw:mt-1 tw:self-start" onClick={onReview}>
             Review now

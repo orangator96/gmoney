@@ -32,7 +32,8 @@ export function BackupsSettings({ notify }: { notify: Notify }) {
   const [menu, setMenu] = useState<string>();
   const server = data?.server;
 
-  const load = useCallback(() => api.backups().then(setData, (e) => notify(e.message, "error")), [notify]);
+  // A 403 is no news: the page mounts this until it knows the role, then takes it away.
+  const load = useCallback(() => api.backups().then(setData, (e) => (e.status === 403 ? undefined : notify(e.message, "error"))), [notify]);
   useEffect(() => {
     load();
     api.households().then((h) => setHousehold(h.households.find((x) => x.id === h.current)), () => {});
