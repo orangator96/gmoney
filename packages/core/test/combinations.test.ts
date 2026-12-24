@@ -125,6 +125,8 @@ function play(seed: number, counting: boolean) {
   const create = (command: object) => (L.execute(command as Command).result as { id: string }).id;
   const accounts = [["Checking", "checking"], ["Savings", "savings"], ["Card", "credit"]].map(([name, accountType]) => create({ type: "createAccount", name, accountType }));
   const categories = ["Aa", "Bb", "Cc"].map((name) => create({ type: "createCategory", name, parentId: null }));
+  // A budget from the first day, so the rules hold with envelopes in use too.
+  L.execute({ type: "startBudget", date: START });
   const purchases = makePurchases(rng, counting);
   const opening = [int(1000, 9000) * 100, int(1000, 9000) * 100, -int(10, 900) * 100];
   const filesGivePurchaseDates = chance(0.4);
@@ -281,6 +283,12 @@ function play(seed: number, counting: boolean) {
         const account = pick(L.listAccounts()) as unknown as { id: string; version: number; name: string };
         return chance(0.3) ? { type: "deleteAccount", id: account.id, version: account.version, confirm: account.name } : null;
       },
+      // The card leaves the budget, or comes back to it.
+      () => {
+        if (!live(2)) return null;
+        const card = q.get(db, "SELECT version, on_budget FROM accounts WHERE id = ?", accounts[2]!)!;
+        return { type: "updateAccount", id: accounts[2], version: card.version, onBudget: !card.on_budget };
+      },
       () => one(charges.filter((c) => c.state === "candidate"), (c) => ({ type: "attachOrder", chargeId: c.id, version: c.version })),
       () => one(charges.filter((c) => c.transaction_id && c.state !== "dismissed"), (c) => ({ type: "dismissOrderMatch", chargeId: c.id, version: c.version })),
       () => one(proposals, (p) => ({ type: "acceptProposal", id: p.id, version: p.version })),
@@ -289,6 +297,16 @@ function play(seed: number, counting: boolean) {
     const command = pick(counting ? safe : [...safe, ...reshaping])();
     return command && "type" in command ? command : null;
   }
+
+  /** What the budget says, the card with this id aside. */
+  const budgetWithout = (accountId: string) => {
+    const view = L.budgetView({ today: day });
+    return JSON.stringify({
+      toDistribute: view.toDistribute.amount,
+      envelopes: view.lines.map((l) => [l.categoryId, l.available, l.over]),
+      cards: view.cards.filter((c) => c.accountId !== accountId).map((c) => [c.accountId, c.available, c.over]),
+    });
+  };
 
   function tables() {
     const all = new Map<string, string>();
@@ -360,6 +378,7 @@ function play(seed: number, counting: boolean) {
     const cmd = someCommand();
     if (!cmd) return null;
     const before = tables();
+    const joining = cmd.type === "updateAccount" && cmd.onBudget ? budgetWithout(cmd.id as string) : null;
     let done;
     try {
       done = L.execute(cmd as unknown as Command);
@@ -368,6 +387,7 @@ function play(seed: number, counting: boolean) {
       throw e;
     }
     const name = JSON.stringify(cmd);
+    if (joining && joining !== budgetWithout(cmd.id as string)) fail("a card that joins the budget changes something else", { command: cmd, before: joining, after: budgetWithout(cmd.id as string) });
     if (!done.undoable) return name;
     const after = tables();
     let undone;

@@ -750,6 +750,9 @@ CREATE TABLE category_budgets (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+-- When a card joined a running budget, and its day; empty is since the budget's start.
+ALTER TABLE accounts ADD COLUMN budget_joined_at TEXT;
+ALTER TABLE accounts ADD COLUMN budget_joined_date TEXT;
 CREATE TABLE envelope_moves (
   id TEXT PRIMARY KEY,
   date TEXT NOT NULL,

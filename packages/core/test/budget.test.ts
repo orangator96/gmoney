@@ -994,6 +994,121 @@ describe("redoing an undone split", () => {
   });
 });
 
+describe("a card that joins the budget", () => {
+  const onBudget = (id: string, on: boolean) => run({ type: "updateAccount", id, version: L.getAccount(id)!.version as number, onBudget: on } as Command);
+  const adjusts = () => q.get(L.db, "SELECT COUNT(*) AS n FROM envelope_moves WHERE kind = 'adjust'")!.n as number;
+  const later = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+  const version = (id: string) => L.getTransaction(id)!.version;
+
+  function setUp() {
+    const chk = account("Everyday Checking", "checking", 50000);
+    const visa = account("Test Card", "credit");
+    const x = result({ type: "createAccount", name: "Harbor Card", accountType: "credit", onBudget: false } as Command).id as string;
+    const food = cat("Test Food");
+    const fun = cat("Test Fun");
+    start();
+    move(null, env(food), 10000);
+    add(visa, -3000, food);
+    const bought = add(x, -4000);
+    transfer(visa, x, 500);
+    return { chk, visa, x, food, fun, bought };
+  }
+  /** Everything the budget says about what was there before, the joining card aside. */
+  const kept = (s: { x: string }) => {
+    const f = figures();
+    const cards = { ...f.cards };
+    delete cards[s.x];
+    return { ...f, cards };
+  };
+  const nothingOnIt = (x: string) => expect(cardLine(x)).toMatchObject({ available: 0, over: 0 });
+
+  it("changes no envelope, no other card and not To distribute, and writes no adjust move", () => {
+    const s = setUp();
+    const before = kept(s);
+    onBudget(s.x, true);
+    expect(kept(s)).toEqual(before);
+    expect(adjusts()).toBe(0);
+    nothingOnIt(s.x);
+    expectEquation([s.chk]);
+  });
+
+  describe.each(["pays it", "is paid by it"])("a card that %s", (direction) => {
+    const link = (s: { visa: string; x: string }, date: string) =>
+      direction === "pays it" ? transfer(s.visa, s.x, 2000, date) : transfer(s.x, s.visa, 2000, date);
+
+    it.each(["the same day", "before a row dated ahead", "dated before the switch"])("hands over nothing it doesn't have, %s", (when) => {
+      const s = setUp();
+      if (when === "before a row dated ahead") add(s.x, -100, null, later(day, 4));
+      const joinDay = day;
+      if (when === "dated before the switch") goTo(later(day, 2));
+      onBudget(s.x, true);
+      const before = figures();
+      link(s, when === "dated before the switch" ? joinDay : when === "before a row dated ahead" ? later(day, 2) : day);
+      expect(td()).toBe(before.toDistribute);
+      expect(figures().envelopes).toEqual(before.envelopes);
+      expect(view().toDistribute.over).toEqual([]);
+      expectEquation([s.chk]);
+    });
+  });
+
+  it("ignores what was on the card when an old purchase is changed or deleted", () => {
+    const s = setUp();
+    onBudget(s.x, true);
+    const before = kept(s);
+    const changes: (() => unknown)[] = [
+      () => run({ type: "editManualTransaction", id: s.bought, version: version(s.bought), amount: -9000 }),
+      () => run({ type: "categorize", id: s.bought, version: version(s.bought), categoryId: s.fun }),
+      () => run({ type: "categorize", id: s.bought, version: version(s.bought), categoryId: s.food }),
+      () => run({ type: "deleteManualTransaction", id: s.bought, version: version(s.bought) }),
+    ];
+    for (const change of changes) {
+      change();
+      expect(kept(s)).toEqual(before);
+      nothingOnIt(s.x);
+    }
+    expectEquation([s.chk]);
+  });
+
+  it("ignores a purchase and a payment that arrive late, dated before it joined", () => {
+    const s = setUp();
+    const early = day;
+    goTo(later(day, 3));
+    onBudget(s.x, true);
+    const before = kept(s);
+    add(s.x, -700, s.food, early);
+    add(s.x, 900, null, early);
+    expect(kept(s)).toEqual(before);
+    nothingOnIt(s.x);
+    expectEquation([s.chk]);
+  });
+
+  it("starts empty each time it comes back, whatever was left in its envelope", () => {
+    const s = setUp();
+    onBudget(s.x, true);
+    for (let i = 0; i < 2; i++) {
+      move(null, card(s.x), 1000);
+      add(s.x, -200, s.food);
+      onBudget(s.x, false);
+      const before = kept(s);
+      onBudget(s.x, true);
+      expect(kept(s)).toEqual(before);
+      nothingOnIt(s.x);
+      expectEquation([s.chk]);
+    }
+  });
+
+  it("is undone and redone", () => {
+    const s = setUp();
+    const off = figures();
+    const { actionId } = onBudget(s.x, true);
+    const on = figures();
+    const redo = undo(actionId);
+    expect(figures()).toEqual(off);
+    undo(redo);
+    expect(figures()).toEqual(on);
+  });
+});
+
 describe("undoing a level change with an overspent part", () => {
   function parts() {
     const chk = account("Everyday Checking", "checking", 9000);

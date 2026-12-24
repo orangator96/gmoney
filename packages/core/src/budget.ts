@@ -76,6 +76,8 @@ interface Account {
   card: boolean;
   cash: boolean;
   closed: boolean;
+  /** When a card joined the budget after its start; null is since the start. */
+  joined: { at: string; day: string } | null;
 }
 
 interface CardDay {
@@ -161,9 +163,11 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const settings = categoryBudgets(db);
 
   const accounts = new Map<string, Account>(
-    q.all(db, "SELECT id, name, type, on_budget, closed FROM accounts ORDER BY sort_order IS NULL, sort_order, name COLLATE NOCASE, id").map((a) => {
+    q.all(db, "SELECT id, name, type, on_budget, closed, budget_joined_at, budget_joined_date FROM accounts ORDER BY sort_order IS NULL, sort_order, name COLLATE NOCASE, id").map((a) => {
       const card = !!a.on_budget && (a.type === "credit" || a.type === "loan");
-      return [a.id as string, { id: a.id as string, name: a.name as string, card, cash: !!a.on_budget && !card, closed: !!a.closed }];
+      // Only a card has a join to go by, and one from before this budget started says nothing.
+      const joined = card && running && a.budget_joined_at && (a.budget_joined_at as string) > startedAt! ? { at: a.budget_joined_at as string, day: a.budget_joined_date as string } : null;
+      return [a.id as string, { id: a.id as string, name: a.name as string, card, cash: !!a.on_budget && !card, closed: !!a.closed, joined }];
     }),
   );
 
@@ -175,11 +179,18 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   );
   const rowById = new Map(meta.map((r) => [r.id as string, r]));
   const added = (r: Row) => running && !r.is_starting_balance && r.date >= startDate! && r.created_at > startedAt!;
+  const peerOf = (r: Row) => (r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined);
+  // A card that joined later starts empty: what was on it then, or is dated before, is as if it had stayed outside.
+  const sinceJoin = (r: Row) => {
+    const joined = accounts.get(r.account_id as string)!.joined;
+    return !joined || ((r.created_at as string) > joined.at && (r.date as string) >= joined.day);
+  };
   // When one side of a linked transfer is older than the budget, neither counts.
-  const counts = (r: Row) => {
-    const peer = r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined;
+  const started = (r: Row) => {
+    const peer = peerOf(r);
     return added(r) && (!peer || added(peer));
   };
+  const counts = (r: Row) => started(r) && sinceJoin(r);
 
   const heldFrom = addDays(today, -HELD_DAYS);
   const held: Held[] = [];
@@ -199,12 +210,20 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
     }
     if (a.cash) cash += amount;
     else owed.set(a.id, (owed.get(a.id) ?? 0) - amount);
-    if (!a.card || !counts(r)) continue;
-    const peer = r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined;
-    if (peer && accounts.get(peer.account_id as string)?.card) {
-      // Once, from the side that is paid.
-      if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, from: peer.account_id as string, to: a.id, amount });
-    } else cardRows.push({ id: r.id as string, accountId: a.id, date: r.date as string, amount });
+    if (!a.card || !started(r)) continue;
+    const peer = peerOf(r);
+    const other = peer ? accounts.get(peer.account_id as string) : undefined;
+    if (peer && other?.card) {
+      // Between two cards it is one transfer once either row is newer than the later join: a card that just joined has
+      // nothing to hand over. With both rows older, each side stands alone, as it did before the join.
+      const joined = [a.joined?.at, other.joined?.at].filter(Boolean).sort().at(-1);
+      if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined) {
+        // Once, from the side that is paid.
+        if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, from: other.id, to: a.id, amount });
+        continue;
+      }
+    }
+    if (sinceJoin(r)) cardRows.push({ id: r.id as string, accountId: a.id, date: r.date as string, amount });
   }
   if (held.length) {
     for (const h of held) {
@@ -248,7 +267,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const ends = { byId, settings, accounts };
   for (const move of moves) {
     for (const [end, sign] of [[move.to, 1], [move.from, -1]] as const) {
-      const key = endKey(ends, end);
+      const key = endKey(ends, end, move.createdAt);
       if (!key) continue;
       const [map, id] = "envelope" in key ? [envelopeMoves, key.envelope] : [cardMoves, key.card];
       const list = map.get(id) ?? map.set(id, []).get(id)!;
@@ -261,10 +280,16 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   return { today, running, startDate, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, cardRows, cardTransfers, held, cash, owed };
 }
 
-/** The envelope or card an end of a move counts in now; null is To distribute. */
-export function endKey(f: Pick<BudgetFacts, "byId" | "settings" | "accounts">, e: MoveEnd): { envelope: string } | { card: string } | null {
+/**
+ * The envelope or card an end of a move counts in now; null is To distribute. A card's end counts only for a move made
+ * since it joined: an older one stays with To distribute, as while the card was outside.
+ */
+export function endKey(f: Pick<BudgetFacts, "byId" | "settings" | "accounts">, e: MoveEnd, createdAt?: string): { envelope: string } | { card: string } | null {
   if (!e) return null;
-  if ("accountId" in e) return f.accounts.get(e.accountId)?.card ? { card: e.accountId } : null;
+  if ("accountId" in e) {
+    const a = f.accounts.get(e.accountId);
+    return a?.card && !(a.joined && createdAt !== undefined && createdAt <= a.joined.at) ? { card: e.accountId } : null;
+  }
   const envelope = envelopeOf(f, e.categoryId);
   return envelope ? { envelope } : null;
 }
@@ -311,8 +336,8 @@ export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string,
     }
   }
   for (const m of [...f.moves, ...extra]) {
-    const to = endKey(f, m.to);
-    const from = endKey(f, m.from);
+    const to = endKey(f, m.to, m.createdAt);
+    const from = endKey(f, m.from, m.createdAt);
     const at = (card: string) => (m.kind === "adjust" ? day(m.date, card).after : day(m.date, card));
     if (to && "card" in to) at(to.card).put += m.amount;
     if (from && "card" in from) at(from.card).take += m.amount;

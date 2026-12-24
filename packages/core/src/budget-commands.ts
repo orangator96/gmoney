@@ -8,7 +8,7 @@ import {
   type BudgetFacts, type BudgetMove, type MoveEnd, type MoveKind,
 } from "./budget.ts";
 import { listCategories, READY_TO_ASSIGN, readyToAssignId, subtreeIds } from "./categories.ts";
-import { q } from "./db.ts";
+import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { reportDay } from "./report.ts";
 import { addDays, monthStart } from "./report-dates.ts";
@@ -313,18 +313,19 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
         const last = cards.get(a.id)?.at(-1)?.date;
         const today = serverDay(ledger);
         const restore = (delta: number) => adjust(ledger, { accountId: a.id }, delta, undefined, last && last > today ? last : today);
-        if (!before.accounts.get(a.id)?.card) {
-          // It had no payment envelope, so it starts with an empty one: all it owes is not covered yet.
-          if (now.left > 0) restore(-now.left);
-          else if (now.over > 0) restore(now.over);
-          continue;
-        }
         const was = cardAt(cardsBefore.get(a.id));
         if (now.left !== was.left) restore(was.left - now.left + (was.left > now.left ? now.over : 0));
       }
     }
   }
   return result;
+}
+
+/** What to store when an account becomes a card on budget while the budget runs: it joins now, with an empty envelope. */
+export function cardJoin(ledger: Ledger, before: Row | null, after: { type: string; onBudget: boolean }): Row {
+  const isCard = (type: unknown, onBudget: unknown) => !!onBudget && (type === "credit" || type === "loan");
+  if (!running(ledger) || !isCard(after.type, after.onBudget) || (before && isCard(before.type, before.on_budget))) return {};
+  return { budget_joined_at: ledger.now(), budget_joined_date: serverDay(ledger) };
 }
 
 /** An account being deleted leaves the moves that named it pointing at To distribute. */

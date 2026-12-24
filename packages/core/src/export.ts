@@ -119,7 +119,7 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
     accounts: accounts.map((a) => ({
       id: a.id, name: a.name, type: a.type, subtype: a.subtype, onBudget: !!a.on_budget, closed: !!a.closed, last4: a.last4, currency: a.currency,
       institution: a.institution, notes: a.notes, openedOn: a.opened_on, closedOn: a.closed_on, creditLimit: a.credit_limit,
-      interestRate: a.interest_rate, paymentDueDay: a.payment_due_day, bankBalance: a.bank_balance, bankBalanceDate: a.bank_balance_date, balance: a.balance,
+      interestRate: a.interest_rate, paymentDueDay: a.payment_due_day, budgetJoinedAt: a.budget_joined_at, budgetJoinedDate: a.budget_joined_date, bankBalance: a.bank_balance, bankBalanceDate: a.bank_balance_date, balance: a.balance,
     })),
     // Every balance the bank reported, one for each day.
     bankBalances: accounts.flatMap((a) => bankBalances(db, a.id as string).map((b) => ({ accountId: a.id, date: b.date, balance: b.balance }))),

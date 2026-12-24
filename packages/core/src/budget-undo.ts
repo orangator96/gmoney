@@ -26,8 +26,8 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
   const cards = walkCards(f);
   const end = (category: unknown, account: unknown): MoveEnd => (category ? { categoryId: category as string } : account ? { accountId: account as string } : null);
   const net = new Map<string, { end: MoveEnd; amount: number }>();
-  const add = (e: MoveEnd, amount: number) => {
-    const key = JSON.stringify(endKey(f, e));
+  const add = (e: MoveEnd, amount: number, createdAt?: string) => {
+    const key = JSON.stringify(endKey(f, e, createdAt));
     net.set(key, { end: e, amount: (net.get(key)?.amount ?? 0) + amount });
   };
   const covered = new Map<string, { end: MoveEnd; amount: number }>();
@@ -35,12 +35,12 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
     const from = end(m.from_category_id, m.from_account_id);
     const to = end(m.to_category_id, m.to_account_id);
     if (m.kind === "cover") {
-      const key = JSON.stringify(endKey(f, to));
+      const key = JSON.stringify(endKey(f, to, m.created_at as string));
       covered.set(key, { end: to, amount: (covered.get(key)?.amount ?? 0) + (m.amount as number) });
       continue;
     }
-    add(from, -(m.amount as number));
-    add(to, m.amount as number);
+    add(from, -(m.amount as number), m.created_at as string);
+    add(to, m.amount as number, m.created_at as string);
   }
   // A cover takes nothing only as far as something is still over; the rest comes out of To distribute.
   for (const c of covered.values()) {

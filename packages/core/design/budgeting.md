@@ -43,6 +43,10 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - Money put into an envelope that is over is limited by what To distribute has, though covering the shortfall takes
   none of it (the spec's limit).
 - Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
+- A card that joins a running budget stores `accounts.budget_joined_at` / `_date` (`cardJoin`), and everything older
+  is ignored rather than cancelled: rows in `loadBudget`'s test (so `spends` and `cardRows` agree), moves in `endKey`
+  (pass it the move's `created_at`). A card pair newer than the later join is a card transfer. Don't write an `adjust`
+  to empty a card: a transfer added afterwards takes the money first, at any date, and leaves a false "over".
 - A card's `adjust` moves restore what a change shouldn't have moved, so `walkCards` applies them after everything
   else that day, card-to-card transfers included, and they are dated no earlier than the card's last counted day (rows
   can be dated ahead of the server). Applied any earlier, a take-out finds nothing and counts as overspending.

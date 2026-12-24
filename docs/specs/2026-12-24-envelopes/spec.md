@@ -65,6 +65,13 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   distribute when it arrives late. On a card it shows as not covered.
 - **A transfer that straddles the start.** When one side of a linked transfer doesn't count, neither does the other. So a card payment that left the bank before the start lowers what's owed when
   it reaches the card, and takes nothing from the payment envelope.
+- **A card that joins later** (switched on budget, back from tracking only, added, or changed to a card type while the budget runs) joins at
+  that moment, stored with its day, and starts empty. A row on it counts only if it was added after that moment and is dated on or after that
+  day, for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
+  card transfer once either row was added after the later join (the new card has nothing to hand over); with both rows older, each side stands
+  alone, as it did before. A move naming the card's envelope counts for it only if made after the join; an older one stays with To distribute.
+  So joining changes no envelope, no other card and not To distribute, and writes no move. It is worked out from the rows, not cancelled by a
+  move, because a card transfer can be added before or after the switch and dated either side of it, and no date on a move is right for all.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
   counting row is *held* while it waits for its other side: `transfer_state` is `awaiting` or `suggested`, `POSSIBLE_TRANSFER` holds and `SETTLED_TRANSFER` doesn't, and it is
   dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
@@ -111,7 +118,7 @@ Working by whole days makes the order within a day irrelevant, and a purchase th
   never does it alone, and doing nothing is fine.
 - **Interest** is a purchase in an Interest category, paid by that category's envelope or by To distribute.
 - **A refund** goes back to its category's envelope and out of the payment envelope.
-- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start.
+- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start (see "A card that joins later").
   Nothing is asked.
 - *Proposal:* when the envelope holds more than is owed (paid too much, then bought something), offer to move the difference to To distribute.
 
@@ -191,6 +198,7 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 | Table | Columns |
 |---|---|
 | `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
+| `accounts` (added) | `budget_joined_at`, `budget_joined_date`: when a card joined the running budget; empty is since its start |
 | `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
 | `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
 
@@ -224,7 +232,7 @@ in its own action, every envelope's `raw` before, makes the change, works it out
 | A part of an envelope moves or is merged elsewhere | both the same as before, so a part brings no money |
 | Deleted | its money is in To distribute. `deleteCategory` already refuses one that is still used by rows unless they get a target, which makes it a merge |
 | Hidden | nothing: what was available is in To distribute |
-| Accounts | the same as before. A payment envelope that goes away gives what it held to To distribute, and one that appears (a card switched on budget, or back) starts empty, as a card added with a balance does |
+| Accounts | the same as before. A payment envelope that goes away gives what it held to To distribute, and one that appears (a card switched on budget, or back) starts empty, as a card added with a balance does (see "A card that joins later") |
 
 - When two come together and one was in use, the result is, from the earlier `used_from`. The moves of a merged or deleted category point to the target or to To distribute (`CATEGORY_REFS`).
 - An envelope that comes to hold others clears their `split`, goals and `auto`, at any depth, so nothing hidden comes back with a later split; the screen says so before. On a split the goal stays on "other". Before the budget is started, levels are only stored.
