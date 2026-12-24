@@ -45,6 +45,19 @@ describe("reconcile", () => {
   });
 });
 
+describe("statement check", () => {
+  const ask = (query: string, account = acct) => api.request(`/accounts/${account}/statement-check?${query}`);
+
+  it("answers for a typed date and balance, and refuses what isn't one", async () => {
+    const r = await ask("date=2026-12-31&balance=1");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ date: "2026-12-31", balance: 1, status: "off" });
+    for (const q of ["date=2026-12-31", "date=2026-12-31&balance=", "date=2026-12-31&balance=12.50", "date=2026-12-31&balance=1e3", "date=2026-02-30&balance=1", "balance=1"])
+      expect((await ask(q)).status, q).toBe(400);
+    expect((await ask("date=2026-12-31&balance=1", "nope")).status).toBe(404);
+  });
+});
+
 describe("comparing guesses", () => {
   it("returns every way's answer for a row, and 404 for an unknown id", async () => {
     const r = await api.request("/transactions/t01/guesses");

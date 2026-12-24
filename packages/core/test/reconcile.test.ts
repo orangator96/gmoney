@@ -341,3 +341,73 @@ describe("a bank change to a reconciled split that already didn't add up", () =>
     expect(L.getTransaction(grocer)).toMatchObject({ amount: -3200, needs_review: "reconciled_changed" });
   });
 });
+
+describe("checking against a statement", () => {
+  const make = (name: string, extra: Record<string, unknown> = {}) => (run({ type: "createAccount", name, ...extra } as Command).result as { id: string }).id;
+  const add = (accountId: string, date: string, amount: number) =>
+    (run({ type: "addTransaction", accountId, date, amount, payee: "Kiosk" }).result as { id: string }).id;
+
+  it("adds up a hand-kept account's uncleared rows, leaving out later and pending ones", () => {
+    const cash = make("Cash");
+    add(cash, "2026-11-10", 10000);
+    add(cash, "2026-11-30", -2500);
+    add(cash, "2026-12-01", -100);
+    expect(L.statementCheck(cash, "2026-11-30", 7500)).toMatchObject({ status: "adds_up", total: 7500, difference: 0, notCounted: [], startsOn: "2026-11-10" });
+  });
+
+  it("leaves out pending rows", () => {
+    sync([row("2026-12-03", -999, "PENDING", true)], 50000, "2026-12-03");
+    expect(L.statementCheck(id, "2026-12-31", 50000)).toMatchObject({ status: "adds_up", total: 50000, notCounted: [] });
+  });
+
+  it("leaves out removed rows", () => {
+    const hand = type("2026-12-03", -450, "Kiosk");
+    run({ type: "deleteManualTransaction", id: hand, version: L.getTransaction(hand)!.version });
+    expect(L.statementCheck(id, "2026-12-31", 50000)).toMatchObject({ status: "adds_up", total: 50000, notCounted: [] });
+  });
+
+  it("adds up without an uncleared row the bank hasn't seen, and lists it", () => {
+    type("2026-12-02", -450, "Kiosk");
+    const r = L.statementCheck(id, "2026-12-02", 50000);
+    expect(r).toMatchObject({ status: "adds_up", total: 50000 });
+    expect(r.notCounted.map((t) => t.amount)).toEqual([-450]);
+  });
+
+  it("says by how much a card is off", () => {
+    const card = make("Card", { accountType: "credit" });
+    add(card, "2026-11-20", -125000);
+    expect(L.statementCheck(card, "2026-11-30", -124100)).toMatchObject({ status: "off", total: -125000, difference: -900 });
+  });
+
+  it("answers for an older day whatever the bank says now", () => {
+    sync([row("2026-12-20", -700, "CAFE")], 49300, "2026-12-20");
+    expect(L.statementCheck(id, "2026-12-02", 50000).status).toBe("adds_up");
+  });
+
+  it("says where the history starts for a day before it", () => {
+    // The sync worked out a starting balance of 550.00, dated the day before its first row.
+    expect(L.statementCheck(id, "2026-11-30", 55000).status).toBe("adds_up");
+    expect(L.statementCheck(id, "2026-11-29", 55000)).toMatchObject({ status: "too_early", total: 0, difference: 0, startsOn: "2026-11-30" });
+    type("2026-11-15", -100, "Kiosk");
+    expect(L.statementCheck(id, "2026-11-20", -100)).toMatchObject({ status: "too_early", startsOn: "2026-11-30" });
+    const cash = make("Cash");
+    expect(L.statementCheck(cash, "2026-11-30", 0)).toMatchObject({ status: "too_early", startsOn: null });
+    add(cash, "2026-12-05", 500);
+    expect(L.statementCheck(cash, "2026-12-04", 0).status).toBe("too_early");
+    expect(L.statementCheck(cash, "2026-12-05", 500).status).toBe("adds_up");
+  });
+
+  it("refuses an investment, a bad date, a fraction of a cent and an unknown account", () => {
+    const stocks = make("Stocks", { accountType: "investment" });
+    expect(() => L.statementCheck(stocks, "2026-12-02", 0)).toThrow(/market/);
+    expect(() => L.statementCheck(id, "2026-02-30", 0)).toThrow(/date/);
+    expect(() => L.statementCheck(id, "2026-12-02", 0.5)).toThrow(/whole/);
+    expect(() => L.statementCheck("nope", "2026-12-02", 0)).toThrow(/account/);
+  });
+
+  it("writes nothing", () => {
+    const before = { seq: L.latestSeq(), rows: rows().map((t) => [t.id, t.version]) };
+    L.statementCheck(id, "2026-12-31", 1);
+    expect({ seq: L.latestSeq(), rows: rows().map((t) => [t.id, t.version]) }).toEqual(before);
+  });
+});
