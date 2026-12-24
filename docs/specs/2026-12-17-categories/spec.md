@@ -33,7 +33,7 @@ Each is written as decided.
    transactions as an extra line beside its children ("Dining out (other)"). No column is added now: nothing reads it
    until the engine exists, and the engine may express it as the category-to-bucket mapping table from
    docs/budget-engine-review.md §2, so a column today would guess that shape.
-   *Replaced 12/24/2026: an envelope is any collection of categories (`docs/specs/2026-12-24-envelopes/`).*
+   *Kept on 12/24/2026, with one change: spending filed above the level gets an "other" envelope, so nothing has to be moved down (`docs/specs/2026-12-24-envelopes/`).*
 4. **Delete merges, hide keeps.** A category nobody uses is deleted right away. A category in use asks for a merge
    target: any category outside the deleted subtree. Transactions, splits and rules move there, then the category is
    removed, all as one undoable action. Deleting a parent removes its whole subtree, with one merge target for
