@@ -21,7 +21,7 @@ matches pending to posted rows, removes duplicates,
 pairs transfers between your accounts, cleans up payee names, guesses categories, and keeps every
 account's balance equal to the bank's. A mock-data corpus and a scorecard measure how well it does that.
 
-Budgeting screens (envelopes, Ready to Assign) are not built yet. See [Roadmap](#roadmap).
+Budgeting screens are not built yet. See [Roadmap](#roadmap).
 
 ## Run it from source (development)
 

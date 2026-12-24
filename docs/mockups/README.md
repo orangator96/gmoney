@@ -56,7 +56,9 @@ canvas without changing the files here.
 | `Categories.dc.html` | Settings, Categories: the category tree, any depth, rename, hide, move and delete with a merge |
 | `AISettings.dc.html` | Settings, AI: connect a model (on your network or cloud), this computer and a local model download, a switch per feature with what it shares, the cloud consent dialog, the call log. Since changed: the built-in guessers are always on and have no switches |
 | `AskGlen.dc.html` | Ask Glen: the right-hand panel opened from the top bar (welcome, an answer with a table, cited transactions and what Glen looked at, thinking, no model connected, a Not recommended model) |
-| `Budget.dc.html` | The envelope budget, with the budget style shown and changed in Settings |
+| `BudgetStart.dc.html`, `BudgetEnvelopes.dc.html`, `BudgetOver.dc.html`, `BudgetMoneyIn.dc.html` | **Waiting for approval** (`docs/specs/2026-12-24-envelopes/`). Envelope budgeting: the first time, the list with an envelope's details, one that went over, and distributing money |
+| `BudgetCards.dc.html`, `BudgetEdit.dc.html`, `BudgetToday.dc.html` | **Waiting for approval** (same spec). Card payments in five situations; a new envelope, a new goal, a skipped goal and the settings; the Left to spend card on Today |
+| `Budget.dc.html` | *Replaced by the boards above.* The older envelope budget by month |
 | `Phone.dc.html` | The phone layout. *Its transaction list is replaced by `TransactionsNewPhone`.* |
 | `NetWorth.dc.html` | Net worth and investments |
 | `Rebalance.dc.html` | The rebalancing module |

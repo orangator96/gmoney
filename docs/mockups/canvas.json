@@ -575,6 +575,55 @@
       "w": 1440,
       "x": 105258,
       "y": 0
+    },
+    "BudgetStart.dc.html": {
+      "h": 1000,
+      "title": "Budget: the first time",
+      "w": 1440,
+      "x": 0,
+      "y": 6500
+    },
+    "BudgetEnvelopes.dc.html": {
+      "h": 1096,
+      "title": "Budget: envelopes",
+      "w": 1440,
+      "x": 1520,
+      "y": 6500
+    },
+    "BudgetOver.dc.html": {
+      "h": 1096,
+      "title": "Budget: one went over",
+      "w": 1440,
+      "x": 3040,
+      "y": 6500
+    },
+    "BudgetMoneyIn.dc.html": {
+      "h": 1096,
+      "title": "Budget: distributing money",
+      "w": 1440,
+      "x": 4560,
+      "y": 6500
+    },
+    "BudgetCards.dc.html": {
+      "h": 632,
+      "title": "Budget: card payments",
+      "w": 1440,
+      "x": 6080,
+      "y": 6500
+    },
+    "BudgetEdit.dc.html": {
+      "h": 936,
+      "title": "Budget: new, goals and settings",
+      "w": 1328,
+      "x": 7600,
+      "y": 6500
+    },
+    "BudgetToday.dc.html": {
+      "h": 900,
+      "title": "Today: Left to spend",
+      "w": 1440,
+      "x": 9008,
+      "y": 6500
     }
   },
   "createdOnFiles": {
@@ -709,7 +758,14 @@
     "ReportsStacked.dc.html",
     "ReportsStackedPhone.dc.html",
     "ReportsFlowPayees.dc.html",
-    "ReportsFlowFood.dc.html"
+    "ReportsFlowFood.dc.html",
+    "BudgetStart.dc.html",
+    "BudgetEnvelopes.dc.html",
+    "BudgetOver.dc.html",
+    "BudgetMoneyIn.dc.html",
+    "BudgetCards.dc.html",
+    "BudgetEdit.dc.html",
+    "BudgetToday.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

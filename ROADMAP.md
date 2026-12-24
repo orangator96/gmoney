@@ -24,8 +24,8 @@ Where the money went, over any period, by category, payee, account or person, an
 
 ## 3. Budgeting
 
-Budget the way you like: envelope budgeting (give every dollar a job) or tracking spending against targets, on one
-engine, with a sensible model for credit cards. Bring your history from other budgeting apps.
+Budget the way you like: envelopes first (all your money or just a few of them, monthly or not), then a plan that compares
+expected income and spending with what happened, with a sensible model for credit cards. Bring your history from other budgeting apps.
 
 ## 4. Investments and net worth
 
