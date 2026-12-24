@@ -141,7 +141,8 @@ export class Ledger {
     return this.currentAction;
   }
 
-  appendEvent(type: string, entity: string | null, entityId: string | null, data: unknown = null): number {
+  /** `batchId` writes it for another import than the one running: what that import's undo will read. */
+  appendEvent(type: string, entity: string | null, entityId: string | null, data: unknown = null, opts: { batchId?: string } = {}): number {
     const r = q.run(
       this.db,
       "INSERT INTO events (ts, type, entity, entity_id, batch_id, actor, data, action_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -149,7 +150,7 @@ export class Ledger {
       type,
       entity,
       entityId,
-      this.currentBatch,
+      opts.batchId ?? this.currentBatch,
       this.currentActor,
       data == null ? null : JSON.stringify(data),
       this.currentAction,

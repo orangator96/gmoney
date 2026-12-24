@@ -209,8 +209,10 @@ interface change.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
 - A bank change to a posted row isn't taken back while another standing bank or file record has said the same since
-  (posted, same date and amount, an event on that record after the change): its own import wrote nothing on the row to
-  keep it by. A history undo matches and writes posted rows only.
+  (posted, same date and amount, an event on that record after the change, written by a standing bank or file import):
+  its own import wrote nothing on the row to keep it by. The change passes to the import that said it
+  (`transaction.bank_update_kept`, in that import's batch, naming the event), so undoing that one takes it back, or
+  passes it on again. A history undo matches and writes posted rows only.
   A bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import

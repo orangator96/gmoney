@@ -10,12 +10,18 @@ import { amountChanged, restorePair, resting, retireLinks, type Left } from "./t
 /** Changes that tie two rows together. They are taken back only when one of the two goes. */
 const TIES = new Set(["transaction.transfer_set", "transfer.suggested", "suggestion.auto_accepted"]);
 
+/**
+ * Written for the import that said again what an undone one told a row (its data names that change's event), so undoing it
+ * takes the change back. Not a change of its own.
+ */
+const KEPT = "transaction.bank_update_kept";
+
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 
 /**
  * Undo a bank or file import. A row exists while an import that hasn't been undone reports it, or a person edited it.
  * Undoing hides a row and keeps its identity (its records, marked gone), so importing it again brings back the same
- * row (importer.ts). `events` are the batch's, newest first.
+ * row (importer.ts). `events` are the batch's, newest first; changes handed on to it are taken back with its own.
  */
 export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { reverted: number; kept: number } {
   const db = ledger.db;
@@ -47,7 +53,11 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     reverted++;
   };
 
-  for (const e of events) {
+  const changes = events
+    .map((e) => (e.type === KEPT ? q.get(db, "SELECT * FROM events WHERE seq = ?", JSON.parse(e.data as string).seq)! : e))
+    .sort((a, b) => Number(b.seq) - Number(a.seq));
+
+  for (const e of changes) {
     const data = e.data ? JSON.parse(e.data) : null;
     const u = data?.undo;
     if (!u) continue;
@@ -88,13 +98,15 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       }
     } else if (u.op === "update") {
       const t = u.table === "transactions" ? row(u.id) : undefined;
+      let heir: string | undefined;
       if (byPerson(t) && t!.cleared === "reconciled") {
         // The row stays as it was reconciled, but a question this import raised on it goes with the import.
         kept.add(u.id);
         const { bank_conflict, needs_review } = (data.after ?? {}) as Row;
         revert(u, { ...(bank_conflict !== undefined && { bank_conflict }), ...(needs_review !== undefined && { needs_review }) });
       } else if (t?.user_touched) kept.add(u.id);
-      else if (e.type === "transaction.bank_updated" && t && !t.deleted && !t.pending && saidAgain(db, t, batchId, Number(e.seq))) continue;
+      else if (e.type === "transaction.bank_updated" && t && !t.deleted && !t.pending && (heir = saidAgain(db, t, batchId, Number(e.seq))))
+        ledger.appendEvent(KEPT, "transactions", u.id, { seq: e.seq }, { batchId: heir });
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
       else revert(u, data.after ?? {});
     } else if (u.op === "delete") {
@@ -189,16 +201,20 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
 }
 
 /**
- * Whether what this import (its event `seq`) told a row was said again since by a bank or file record that stands: posted,
- * with the row's date and amount. A copy that says what a row already says changes nothing on it, so its own import has no
- * event to keep the row by, and putting back what was there before would leave a row no later sync posts.
+ * The import that has said again since what this one (its event `seq`) told a row: a standing bank or file import whose
+ * record is posted, with the row's date and amount. A copy that says what a row already says changes nothing on it, so
+ * its own import has no event to keep the row by, and putting back what was there before would leave a row no later sync
+ * posts. A person's event on the record doesn't count.
  */
-function saidAgain(db: Db, t: Row, batchId: string, seq: number): boolean {
-  return !!q.get(
+function saidAgain(db: Db, t: Row, batchId: string, seq: number): string | undefined {
+  return q.get(
     db,
-    `SELECT 1 FROM imported_records r WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0 AND r.date = ? AND r.amount = ?
-       AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
-       AND EXISTS (SELECT 1 FROM events e WHERE e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ? AND e.batch_id IS NOT ?)`,
-    t.id, t.date, t.amount, batchId, seq, batchId,
-  );
+    `SELECT b.id FROM imported_records r
+       JOIN events e ON e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ?
+       JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
+      WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0 AND r.date = ? AND r.amount = ?
+        AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
+      ORDER BY e.seq DESC LIMIT 1`,
+    seq, batchId, t.id, t.date, t.amount, batchId,
+  )?.id as string | undefined;
 }

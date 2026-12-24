@@ -8,13 +8,13 @@ export const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.p
 
 /**
  * What people did to the row after this event. What undoing a bank import wrote on a row a history added (it stays then),
- * putting a transfer link back included, isn't a person changing it.
+ * putting a transfer link back or handing a change to another import included, isn't a person changing it.
  */
 export function byPeople(db: Db, id: string, seq: number): Row[] {
   return q
     .all(
       db,
-      `SELECT seq, type, actor, json_extract(data, '$.undoes') AS undoes, json_type(data, '$.undo') IS NOT NULL AS reversible FROM events WHERE entity_id = ? AND seq > ? AND type != 'transaction.import_undone'
+      `SELECT seq, type, actor, json_extract(data, '$.undoes') AS undoes, json_type(data, '$.undo') IS NOT NULL AS reversible FROM events WHERE entity_id = ? AND seq > ? AND type NOT IN ('transaction.import_undone', 'transaction.bank_update_kept')
          AND NOT (type = 'transfer.linked' AND json_extract(data, '$.restored') IS 1)
          AND NOT (action_id IS NULL AND type IN ('transfer.unlinked', 'transfer.state_reset', 'transfer.suggested', 'transaction.transfer_set'))`,
       id,
