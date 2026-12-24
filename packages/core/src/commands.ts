@@ -1,5 +1,5 @@
 import { undoImport } from "./import-undo.ts";
-import { pendingAgain } from "./importer.ts";
+import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
@@ -314,7 +314,6 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         "transaction.unmatched",
       );
       ledger.updateRow("imported_records", rec.id, { transaction_id: id, match_kind: "unmatched" }, "record.relinked");
-      pendingAgain(ledger, rec.transaction_id, "transaction.bank_updated");
       recomputeStartingBalance(ledger, rec.account_id);
       return ledger.getTransaction(id);
     }
@@ -948,7 +947,8 @@ function undoBatch(ledger: Ledger, batchId: string) {
   // isn't taken for the history's.
   for (const sb of openedHere) {
     const account = ledger.getAccount(sb.account_id as string);
-    if (account?.bank_balance != null) ensureStartingBalance(ledger, null, account.id, account.bank_balance, undefined, account.bank_balance_date ?? undefined);
+    // The reporting source's posted rows say how far that balance reaches: a bank can date one after its balance.
+    if (account?.bank_balance != null) ensureStartingBalance(ledger, null, account.id, account.bank_balance, undefined, account.bank_balance_date ?? undefined, [], lastReporterPosted(db, account.id));
   }
   if (!fromStore) restoreReleased(ledger, [...events].reverse());
   return { reverted, kept };

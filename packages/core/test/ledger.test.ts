@@ -456,11 +456,11 @@ describe("a file and the bank's changing copy of one purchase", () => {
     expect(L.reviewQueue().suggestions).toMatchObject([{ kind: "duplicate" }]);
   });
 
-  it("leaves a posted row posted when the bank's copy is still pending", () => {
-    L.importBatch({ source: SRC, accounts: [{ accountId: chk, transactions: [], balance: 100000, balanceDate: "2026-10-01" }] });
+  it("is posted when the bank posts a pending row under another id that only the file's record recognizes", () => {
     file();
     bank({ pending: true });
-    expect(live(chk).filter((t) => !t.is_starting_balance)).toMatchObject([{ pending: false, cleared: "cleared" }]);
+    sync(chk, [tx({ externalId: "c", date: "2026-10-05", amount: -4520, description: "PINE MARKET" })]);
+    expect(live(chk)).toMatchObject([{ pending: false, cleared: "cleared" }]);
   });
 });
 

@@ -790,6 +790,24 @@ describe("history into days an earlier file covered", () => {
     expect(total(chk)).toBe(before);
   });
 
+  it("counts no day of an undone file, also for the rows the undo kept", () => {
+    first();
+    const batch = load().batchId;
+    for (const t of rows(chk).filter((t) => [-1000, -700].includes(t.amount))) L.execute({ type: "categorize", id: t.id, version: t.version, categoryId: cat("Groceries") });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(history("leave", row("2026-09-02", -333, "Kiosk")).accounts[0]).toMatchObject({ older: 2, leftovers: [] });
+  });
+
+  it("counts two overlapping downloads as one stretch of days", () => {
+    const file = (...transactions: ImportTx[]) => L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions }] });
+    const early = [bankRow("2026-08-01", -1000, "GROCER", { externalId: null }), bankRow("2026-08-28", -1100, "BAKERY", { externalId: null })];
+    file(...early);
+    file(...early, bankRow("2026-08-31", -4520, "PINE MARKET", { externalId: null }), bankRow("2026-10-10", -700, "CAFE", { externalId: null }));
+    first();
+    const r = bring([one(chk, [row("2026-08-30", -4500, "Pine Market")])]);
+    expect(r.accounts[0]).toMatchObject({ older: 0, leftovers: [{ date: "2026-08-30" }] });
+  });
+
   it("keeps the total when a leftover from before the coverage is added to review", () => {
     load();
     first();
@@ -797,5 +815,14 @@ describe("history into days an earlier file covered", () => {
     history("review");
     expect(byPayee(chk, "Pine Market")).toMatchObject({ amount: -4500, approved: false });
     expect(total(chk)).toBe(before);
+  });
+});
+
+describe("undoing a history whose opening balance stood in for the bank's", () => {
+  it("counts a row the bank dated after its balance", () => {
+    const batch = bring([one(chk, [row("2026-11-20", -500, "Old Shop")], { date: "2026-11-01", amount: 101500 })]).batchId;
+    sync(chk, [bankRow("2026-12-09", -4520, "PINE MARKET")], { balance: 95480, balanceDate: "2026-12-08", start: "2026-11-15" });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(total(chk)).toBe(95480);
   });
 });

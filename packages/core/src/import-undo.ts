@@ -1,7 +1,6 @@
 import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { pendingAgain } from "./importer.ts";
 import { heldByHistory } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
@@ -175,7 +174,6 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     retireLinks(ledger, id);
     releaseTransaction(ledger, id);
   }
-  for (const id of touched) pendingAgain(ledger, id, "transaction.import_undone");
   for (const a of accounts) recomputeStartingBalance(ledger, a);
   restoreReleased(ledger, [...events].reverse());
   // Amounts are what they were: a pair made since this import may not add up now, and the ones it took apart may again.

@@ -38,6 +38,22 @@ export function lastReportedBalance(db: Db, source: string, accountId: string): 
 }
 
 /**
+ * The posted records standing from the source that last reported the account's balance: what that balance may already hold.
+ */
+export function lastReporterPosted(db: Db, accountId: string): string[] {
+  return q
+    .all(
+      db,
+      `SELECT r.id FROM imported_records r WHERE r.account_id = :account AND r.pending = 0 AND r.gone = 0
+         AND NOT EXISTS (SELECT 1 FROM import_batches i WHERE i.id = r.batch_id AND i.undone = 1)
+         AND r.source = (SELECT s.source FROM bank_balances b LEFT JOIN import_batches s ON s.id = b.batch_id
+           WHERE b.account_id = :account AND ${STANDING} ORDER BY b.reported_at DESC, b.rowid DESC LIMIT 1)`,
+      { account: accountId },
+    )
+    .map((r) => r.id as string);
+}
+
+/**
  * One balance for each day the bank has given one, oldest day first: the one reported last (a day can go A, B, then A
  * again). Reports by an undone import don't count, nor do
  * ones with no date.

@@ -230,9 +230,12 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     if (!fpRec.transaction_id || !ctx.matchedTx.has(fpRec.transaction_id)) {
       ctx.seenRecords.add(fpRec.id);
       if (!fpRec.transaction_id) return;
+      const held = q.get(db, "SELECT * FROM transactions WHERE id = ?", fpRec.transaction_id)!;
       const recId = insertRecord(ctx, accountId, row, fingerprint, fpRec.transaction_id, "fingerprint", 1);
       ctx.seenRecords.add(recId);
       ctx.matchedTx.add(fpRec.transaction_id);
+      // Left pending by a feed that lags the source which first had it posted: nothing else would post it.
+      if (held.pending && !row.pending) applyBankUpdate(ctx, held, row);
       ctx.summary.autoMatched++;
       if (row.category) reguessIfWaiting(ctx, fpRec.transaction_id);
       return;
@@ -257,10 +260,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     const recId = insertRecord(ctx, accountId, row, fingerprint, best.tx.id, `auto:${best.kind}`, best.score);
     ctx.seenRecords.add(recId);
     ctx.matchedTx.add(best.tx.id);
-    // Before there is a starting balance the bank's word wins: a row left posted here would be taken out of a balance that
-    // doesn't hold it yet.
-    const keepPosted = row.pending && !!q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId) && postedElsewhere(db, best.tx.id, recId);
-    if (!keepPosted) applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
+    applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
     ctx.summary.autoMatched++;
     if (row.category) reguessIfWaiting(ctx, best.tx.id);
     return;
@@ -808,30 +808,6 @@ function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: s
   return id;
 }
 
-/**
- * Whether another bank or file record says the transaction posted, so a pending copy of it must change nothing. An imported
- * history doesn't say so: its row left that way couldn't be found again when the bank posts it under another id.
- */
-function postedElsewhere(db: Db, txId: string, recId: string): boolean {
-  return !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0 AND source NOT LIKE 'history:%'", txId, recId);
-}
-
-/**
- * A posted row that only a pending copy still stands behind, once the record that said it posted was undone or separated,
- * is pending again: else it is neither cleaned up nor matched when the real one posts. Reconciled and hand-typed rows stay.
- * The next sync brings the rest of the pending copy's facts.
- */
-export function pendingAgain(ledger: Ledger, txId: string, event: "transaction.import_undone" | "transaction.bank_updated") {
-  const only = q.get(
-    ledger.db,
-    `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.pending = 0 AND t.cleared != 'reconciled' AND t.manual = 0
-       AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.pending = 0)
-       AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.pending = 1 AND r.source NOT LIKE 'history:%')`,
-    txId,
-  );
-  if (only) ledger.updateRow("transactions", txId, { pending: 1, cleared: "uncleared" }, event);
-}
-
 function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   const changed = rec.date !== row.date || rec.amount !== row.amount || rec.description !== row.description || !!rec.pending !== row.pending || rec.gone;
   // The source's own category: a row that doesn't carry one leaves the record's alone.
@@ -857,8 +833,11 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   ctx.matchedTx.add(rec.transaction_id);
   const tx = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id);
   if (!tx) return;
-  // A pending row the bank still returns after its posted version arrived: keep it, don't apply it.
-  if (row.pending && postedElsewhere(ctx.ledger.db, tx.id, rec.id)) return;
+  if (row.pending) {
+    // A pending row the bank still returns after its posted version arrived: keep it, don't apply it.
+    const posted = q.get(ctx.ledger.db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0", tx.id, rec.id);
+    if (posted) return;
+  }
   if (tx.deleted && !tx.user_touched) {
     // The row came back after we removed it (for example a pending row that reappeared).
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
