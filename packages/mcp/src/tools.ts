@@ -172,7 +172,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "list_accounts",
     title: "List accounts",
     description:
-      "Open accounts with their balance (every row), cleared and posted balances, how many rows await approval, how each connects, the bank's last reported balance and whether gmoney agrees with it (rows typed in that the bank doesn't have yet don't count against it). Money is integer cents.",
+      "Open accounts with their balance (every row), cleared and posted balances, how many rows await approval, how each connects, the bank's last reported balance and whether gmoney agrees with it (rows typed in that the bank doesn't have yet don't count against it). syncFailed means the connection needs attention: its last sync failed, or brought data while a bank had trouble. Money is integer cents.",
     shares: `account names, types and balances, how each connects and when it last synced, the bank's last reported balance; ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates"],
     inputSchema: {},

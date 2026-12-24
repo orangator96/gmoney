@@ -101,6 +101,7 @@ function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; noti
     setBusy(true);
     let created = 0;
     const trouble: string[] = [];
+    let didntSync = false;
     for (const s of p.sources) {
       try {
         const r = await api.sync(s.id);
@@ -108,12 +109,13 @@ function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; noti
         // SimpleFIN reports a bank it couldn't reach as an error in the answer, not as a failed request.
         if (r?.errors?.length) trouble.push(`${s.name}: ${r.errors.join("; ")}`);
       } catch (e) {
+        didntSync = true;
         trouble.push(`${s.name}: ${(e as Error).message}`);
       }
     }
     await p.reload().catch(() => {});
     setBusy(false);
-    if (trouble.length) p.notify(`Didn't sync. ${trouble.join("; ")}`, "trouble");
+    if (trouble.length) p.notify(`${didntSync ? "Didn't sync" : "Needs attention"}. ${trouble.join("; ")}`, "trouble");
     else p.notify(created ? `Synced: ${created} new ${created === 1 ? "transaction" : "transactions"}` : "Synced: nothing new", "done");
   };
 

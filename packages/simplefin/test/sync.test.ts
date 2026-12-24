@@ -13,6 +13,15 @@ interface FakeAccount {
   rows: SfTransaction[];
   /** A bank that is cut off: nothing after this day, and the balance stays dated on it. */
   frozen?: string;
+  /** No rows after this day, though the balance is current. */
+  rowsThrough?: string;
+  /** The balance comes without a date. */
+  undated?: boolean;
+}
+
+interface Answer {
+  errors?: string[];
+  accounts: { id: string; transactions: SfTransaction[] }[];
 }
 
 /** A SimpleFIN that filters by the asked range, the end excluded. */
@@ -22,6 +31,8 @@ async function setup() {
     accounts: [{ id: "chk", rows: [] }] as FakeAccount[],
     errors: {} as { errors?: unknown; errlist?: unknown },
     ignoreEnd: false,
+    /** Changes an answer before it is sent, given the day its range starts. */
+    alter: undefined as ((from: string, body: Answer) => void) | undefined,
     /** A request whose range starts before this day fails. */
     failBefore: "",
     asked: [] as { from: string; to: string }[],
@@ -32,20 +43,25 @@ async function setup() {
     const [from, to] = [Number(q.get("start-date")), Number(q.get("end-date"))];
     bank.asked.push({ from: dayOf(from), to: dayOf(to) });
     if (dayOf(from) < bank.failBefore) return new Response("", { status: 503 });
-    return Response.json({
+    const body = {
       errors: [],
       ...bank.errors,
       accounts: bank.accounts.map((a) => ({
         id: a.id,
         name: `Account ${a.id}`,
         currency: "USD",
-        balance: "500.00",
-        "balance-date": at(a.frozen ?? bank.today),
+        balance: balanceOf(a),
+        "balance-date": a.undated ? 0 : at(a.frozen ?? bank.today),
         org: { name: "Northwind Bank" },
-        transactions: a.rows.filter((t) => t.posted >= from && (bank.ignoreEnd || t.posted < to) && dayOf(t.posted) <= (a.frozen ?? bank.today)),
+        transactions: a.rows.filter((t) => t.posted >= from && (bank.ignoreEnd || t.posted < to) && dayOf(t.posted) <= (a.rowsThrough ?? a.frozen ?? bank.today)),
       })),
-    });
+    };
+    bank.alter?.(dayOf(from), body as Answer);
+    return Response.json(body);
   };
+  /** 5000.00 less everything spent by the balance's day. */
+  const balanceOf = (a: FakeAccount) =>
+    ((500000 + a.rows.filter((t) => dayOf(t.posted) <= (a.frozen ?? bank.today)).reduce((sum, t) => sum + Math.round(Number(t.amount) * 100), 0)) / 100).toFixed(2);
   const ledger = new Ledger(openDb(":memory:"));
   const secrets = Secrets.ephemeral();
   const id = await connectSimplefin(ledger, secrets, Buffer.from("https://bank.example/claim/x").toString("base64"), { fetch: f });
@@ -56,7 +72,9 @@ async function setup() {
   };
   const amounts = () => ledger.listTransactions({}).filter((t) => !t.is_starting_balance).map((t) => -t.amount).sort((a, b) => a - b);
   const source = () => ledger.getDataSource(id)!;
-  return { bank, ledger, sync, amounts, source, fetch: f };
+  /** How far the ledger's balances are from the bank's, in cents. */
+  const off = () => ledger.listAccounts().reduce((sum, a) => sum + Math.abs((a.balance as number) - (a.bank_balance as number)), 0);
+  return { bank, ledger, sync, amounts, source, off, id, fetch: f };
 }
 
 /** One account with a row every third day, synced daily while its bank is cut off for `days`, then back. */
@@ -122,7 +140,7 @@ describe("how far back a sync reads", () => {
   it("asks for at most 45 days at a time, in pieces that meet", async () => {
     const t = await setup();
     await t.sync("2026-09-01");
-    const pieces = [...t.bank.asked].reverse();
+    const pieces = t.bank.asked;
     expect(pieces.length).toBeGreaterThan(1);
     expect(pieces[0]!.from).toBe(plus("2026-09-01", -90));
     expect(pieces.at(-1)!.to).toBe(plus("2026-09-01", 2));
@@ -181,7 +199,152 @@ describe("a range read in pieces", () => {
   });
 });
 
+/** An account synced on Sep 1, cut off for 30 days with a row every third day, and back on Oct 1. */
+async function comingBack() {
+  const t = await setup();
+  const rows = [row("before", "2026-08-30", 100)];
+  for (let d = 2, n = 1; d < 30; d += 3, n++) rows.push(row(`gap${n}`, plus("2026-09-01", d), 100 + n));
+  t.bank.accounts = [{ id: "chk", rows }, { id: "other", rows: [] }];
+  await t.sync("2026-09-01");
+  t.bank.accounts[0]!.frozen = "2026-09-01";
+  t.bank.errors = { errors: ["Sign in again at Northwind Bank"] };
+  for (let d = 1; d < 30; d++) await t.sync(plus("2026-09-01", d));
+  t.bank.accounts[0]!.frozen = undefined;
+  t.bank.errors = {};
+  return { ...t, rows };
+}
+
+const without = (id: string) => (body: Answer) => void (body.accounts = body.accounts.filter((a) => a.id !== id));
+
+describe("an answer that leaves something out", () => {
+  it("asks again for an account an older piece lacked, and says so until then", async () => {
+    const t = await comingBack();
+    let lacking = true;
+    t.bank.alter = (from, body) => {
+      if (lacking && from < "2026-09-01") without("chk")(body);
+    };
+    const r = await t.sync("2026-10-01");
+    expect(r.errors).toEqual([expect.stringMatching(/left out part of an account's history/)]);
+    expect(t.source().last_error).toMatch(/left out/);
+    lacking = false;
+    await t.sync("2026-10-02");
+    expect(t.bank.asked[0]!.from).toBe(plus("2026-10-02", -90));
+    expect(t.amounts()).toHaveLength(t.rows.length);
+    expect(t.off()).toBe(0);
+    expect(t.source().last_error).toBeNull();
+    await t.sync("2026-10-03");
+    expect(t.bank.asked).toHaveLength(1);
+  });
+
+  it.each([
+    ["older", (from: string) => from < "2026-07-20"],
+    ["newest", (from: string) => from >= "2026-07-20"],
+  ])("keeps the bank's total when the %s piece of a first sync lacks an account", async (_, lacks) => {
+    const t = await setup();
+    t.bank.accounts = [{ id: "chk", rows: [row("old", "2026-07-01", 700), row("new", "2026-08-30", 800)] }, { id: "other", rows: [] }];
+    t.bank.alter = (from, body) => {
+      if (lacks(from)) without("chk")(body);
+    };
+    const r = await t.sync("2026-09-01");
+    expect(r.errors).toHaveLength(1);
+    expect(t.off()).toBe(0);
+    t.bank.alter = undefined;
+    await t.sync("2026-09-02");
+    expect(t.amounts()).toEqual([700, 800]);
+    expect(t.off()).toBe(0);
+  });
+
+  it("asks again when an older piece says something new and has no rows", async () => {
+    const t = await comingBack();
+    t.bank.alter = (from, body) => {
+      if (from >= "2026-09-01") return;
+      body.errors = ["Northwind Bank is slow today"];
+      for (const a of body.accounts) a.transactions = [];
+    };
+    await t.sync("2026-10-01");
+    t.bank.alter = undefined;
+    await t.sync("2026-10-02");
+    expect(t.amounts()).toHaveLength(t.rows.length);
+    expect(t.off()).toBe(0);
+  });
+
+  it("still brings new rows when an older piece always has a message", async () => {
+    const t = await setup();
+    t.bank.alter = (from, body) => {
+      if (from < "2026-07-01") body.errors = ["Old history is limited"];
+    };
+    await t.sync("2026-09-01");
+    t.bank.accounts[0]!.rows.push(row("a", "2026-09-02", 700));
+    await t.sync("2026-09-02");
+    t.bank.accounts[0]!.rows.push(row("b", "2026-09-03", 800));
+    await t.sync("2026-09-03");
+    expect(t.amounts()).toEqual([700, 800]);
+  });
+
+  it("asks again when a bank's balance day moved before its rows did", async () => {
+    const t = await comingBack();
+    t.bank.accounts[0]!.rowsThrough = "2026-09-01";
+    const r = await t.sync("2026-10-01");
+    expect(r.errors).toEqual([]);
+    t.bank.accounts[0]!.rowsThrough = undefined;
+    await t.sync("2026-10-02");
+    expect(t.amounts()).toHaveLength(t.rows.length);
+    expect(t.off()).toBe(0);
+  });
+});
+
+describe("two banks that come back at once", () => {
+  it("asks again for the one with no rows yet, though the other was cut off longer", async () => {
+    const t = await setup();
+    const card: FakeAccount = { id: "card", rows: [row("lag", "2026-09-13", 900)], frozen: "2026-09-10" };
+    t.bank.accounts = [{ id: "chk", rows: [row("gap", "2026-09-05", 700)] }, card];
+    await t.sync("2026-09-01");
+    t.bank.accounts[0]!.frozen = "2026-09-01";
+    await t.sync("2026-09-10");
+    for (let d = 11; d <= 30; d++) await t.sync(`2026-09-${d}`);
+    t.bank.accounts[0]!.frozen = card.frozen = undefined;
+    card.rowsThrough = "2026-09-10";
+    await t.sync("2026-10-01");
+    card.rowsThrough = undefined;
+    await t.sync("2026-10-02");
+    expect(t.amounts()).toEqual([700, 900]);
+  });
+});
+
+describe("a sync after one that failed", () => {
+  it("misses nothing when the failed day was stored as the last sync's", async () => {
+    const t = await setup();
+    const rows = [row("before", "2026-08-30", 100)];
+    for (let d = 2, n = 1; d < 20; d += 3, n++) rows.push(row(`gap${n}`, plus("2026-09-01", d), 100 + n));
+    t.bank.accounts = [{ id: "chk", rows, undated: true }];
+    await t.sync("2026-09-01");
+    // As databases from before hold 20 failed days: the day moved on each time, with the error beside it.
+    t.ledger.db.prepare("UPDATE data_sources SET last_sync_at = ?, last_error = 'timed out' WHERE id = ?").run("2026-09-21", t.id);
+    t.ledger.appendEvent("source.sync_failed", "data_sources", t.id, { error: "timed out" });
+    await t.sync("2026-09-22");
+    expect(t.amounts()).toHaveLength(rows.length);
+  });
+
+  it("costs one request a retry while an older range keeps failing", async () => {
+    const t = await setup();
+    await t.sync("2026-09-01");
+    t.bank.failBefore = "2026-08-01";
+    t.bank.accounts.push({ id: "card", rows: [] });
+    await expect(t.sync("2026-09-02")).rejects.toThrow(/HTTP 503/);
+    await expect(t.sync("2026-09-02")).rejects.toThrow(/HTTP 503/);
+    expect(t.bank.asked).toHaveLength(1);
+  });
+});
+
 describe("trouble SimpleFIN reports with its answer", () => {
+  it("cuts this connection's login out of a message, however it is written", async () => {
+    const t = await setup();
+    const header = Buffer.from("a user:pa ss/word").toString("base64");
+    t.bank.errors = { errors: [`user a%20user (a user) password pa ss/word or pa%20ss%2Fword, Authorization: Basic ${header} then ${header}.`] };
+    const r = await fetchAccounts("https://a%20user:pa%20ss%2Fword@bank.example/sf", { fetch: t.fetch });
+    expect(r.errors).toEqual(["user  () password  or , Authorization:  then ."]);
+  });
+
   it("reads errlist too, each message once and with no login in it", async () => {
     const t = await setup();
     t.bank.errors = {

@@ -57,6 +57,9 @@ private folder beside the household's database, opened, unlinked and streamed. A
 which holds off a restore. `POST /households/bundle` takes a gmoney file or a debug bundle, told apart by the first bytes,
 streamed to disk (500 MB, a bundle 200 MB).
 
+**Daily sync** (`syncDue`): a source is skipped once it has brought data today, even with trouble at a bank, since
+SimpleFIN allows 24 requests a day. A request that failed leaves `last_sync_at`, so it is tried again every hour.
+
 **Reports:** `GET /api/reports/in-and-out` takes a report's settings as the page's address holds them (`dates`, `accounts`,
 `by`, `category`, `payees`, `chart`), plus the person's local `today` (else the server's day), `before=1` for the running total
 and `detail=1` for payees, amounts per interval and, inside a category, the whole report's totals. The list

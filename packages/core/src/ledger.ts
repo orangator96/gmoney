@@ -750,12 +750,13 @@ export class Ledger {
 
   /**
    * A sync that brought data: `last_sync_at` moves on. `error` is what the source said was wrong all the same (one bank's
-   * login, say). syncDate lets replays record the simulated day; otherwise the current time is stored.
+   * login, say). `incomplete`: the range it asked for wasn't read in full. syncDate lets replays record the simulated day;
+   * otherwise the current time is stored.
    */
-  recordSyncResult(id: string, error: string | null, syncDate?: string) {
+  recordSyncResult(id: string, error: string | null, syncDate?: string, incomplete = false) {
     this.transaction(() => {
       q.run(this.db, "UPDATE data_sources SET last_sync_at = ?, last_error = ? WHERE id = ?", syncDate ?? this.now(), error, id);
-      this.appendEvent("source.synced", "data_sources", id, error ? { error } : null);
+      this.appendEvent("source.synced", "data_sources", id, error || incomplete ? { ...(error ? { error } : {}), ...(incomplete ? { incomplete } : {}) } : null);
     }, { actor: "sync" });
   }
 
@@ -765,6 +766,12 @@ export class Ledger {
       q.run(this.db, "UPDATE data_sources SET last_error = ? WHERE id = ?", error, id);
       this.appendEvent("source.sync_failed", "data_sources", id, { error });
     }, { actor: "sync" });
+  }
+
+  /** Whether the source's last sync brought everything it asked for, so the next one can read on from it. */
+  lastSyncComplete(id: string): boolean {
+    const e = q.get(this.db, "SELECT type, data FROM events WHERE entity_id = ? AND type IN ('source.synced', 'source.sync_failed') ORDER BY seq DESC LIMIT 1", id);
+    return e?.type === "source.synced" && !(e.data && JSON.parse(e.data as string).incomplete);
   }
 
   /** See `lastReportedBalance` in bank-balances.ts. */

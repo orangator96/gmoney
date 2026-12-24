@@ -119,8 +119,8 @@ describe("an evening sync west of UTC", () => {
       // 9 PM on Oct 12 in New York is already Oct 13 in UTC.
       vi.setSystemTime(new Date("2026-10-13T01:00:00Z"));
       await syncSimplefin(ledger, secrets, id, { fetch: spy });
-      // The newest piece is asked for first.
-      const end = Number(new URL(urls[0]!).searchParams.get("end-date"));
+      // The newest piece, which reaches to now, is asked for last.
+      const end = Number(new URL(urls.at(-1)!).searchParams.get("end-date"));
       expect(end * 1000).toBeGreaterThan(Date.now());
       expect(String(ledger.getDataSource(id)!.last_sync_at)).toBe("2026-10-12");
     } finally {

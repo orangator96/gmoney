@@ -1663,6 +1663,18 @@ it("offers the simulated day only where the address asks for testing", async () 
   expect(await screen.findByPlaceholderText("Simulated day (testing)")).toBeTruthy();
 });
 
+it.each([
+  [() => Response.json({ errors: ["Sign in again at Northwind Bank"], summary: null }), /^Needs attention\. SimpleFIN Bridge: Sign in again/],
+  [() => Response.json({ error: "Couldn't reach SimpleFIN" }, { status: 500 }), /^Didn't sync\. SimpleFIN Bridge: Couldn't reach/],
+])("says whether a sync from the top bar brought nothing or only met trouble at a bank", async (reply, said) => {
+  state = { ...full, sources: [{ id: "s1", kind: "simplefin", name: "SimpleFIN Bridge", last_sync_at: null, last_error: null, account_count: 1 }] as State["sources"] };
+  const plain = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url === "/api/sources/s1/sync" ? reply() : plain(url, init)));
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: /Sync now$/ }));
+  expect(await screen.findByText(said)).toBeTruthy();
+});
+
 it("writes a whole long account name on its page on a phone, where the bar cuts it off", async () => {
   windowWidth(390);
   const name = "Riverbend Community Credit Union Joint Household Checking";

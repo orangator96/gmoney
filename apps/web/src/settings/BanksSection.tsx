@@ -35,7 +35,9 @@ export function BanksSection({ state, notify, reload, pickFile, onAccountDetails
     setBusy(id);
     try {
       const r = await api.sync(id, simDay ? { today: simDay } : {});
-      notify(`Synced: ${describe(r.summary)}`, "done");
+      // SimpleFIN reports a bank it couldn't reach as an error in the answer, not as a failed request.
+      if (r.errors?.length) notify(`Needs attention. ${r.errors.join("; ")}`, "trouble");
+      else notify(`Synced: ${describe(r.summary)}`, "done");
     } catch (e) {
       notify((e as Error).message, "trouble");
     } finally {
