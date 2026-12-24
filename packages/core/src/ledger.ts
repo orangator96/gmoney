@@ -926,7 +926,8 @@ function seedCategories(ledger: Ledger) {
 function learnTransferPatterns(events: LedgerEvent[], ledger: Ledger) {
   let learned = false;
   for (const e of events) {
-    if (e.type !== "transfer.linked" || !isPersonActor(e.actor)) continue;
+    // A link an import's undo puts back is not the person confirming it.
+    if (e.type !== "transfer.linked" || !isPersonActor(e.actor) || e.data?.restored) continue;
     learned = true;
     const { a, b } = e.data ?? {};
     for (const [x, y] of [[a, b], [b, a]]) {
@@ -951,9 +952,9 @@ function learnTransferPatterns(events: LedgerEvent[], ledger: Ledger) {
   };
   for (const s of q.all(ledger.db, "SELECT * FROM match_suggestions WHERE kind = 'transfer' AND status = 'open'")) {
     if (!known(s.transaction_id, s.other_transaction_id) && !known(s.other_transaction_id, s.transaction_id)) continue;
-    const a = q.get(ledger.db, "SELECT id, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.transaction_id);
-    const b = q.get(ledger.db, "SELECT id, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.other_transaction_id);
-    if (!a || !b || a.deleted || b.deleted || a.transfer_peer_id || b.transfer_peer_id || !mayAutoLink(ledger.db, a, b)) continue;
+    const a = q.get(ledger.db, "SELECT id, amount, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.transaction_id);
+    const b = q.get(ledger.db, "SELECT id, amount, transfer_peer_id, deleted, approved, category_id, category_source FROM transactions WHERE id = ?", s.other_transaction_id);
+    if (!a || !b || a.deleted || b.deleted || a.transfer_peer_id || b.transfer_peer_id || a.amount !== -b.amount || !mayAutoLink(ledger.db, a, b)) continue;
     ledger.updateRow("match_suggestions", s.id, { status: "accepted" }, "suggestion.auto_accepted", { extra: { reason: "learned pattern" } });
     linkTransfer(ledger, s.transaction_id, s.other_transaction_id);
   }

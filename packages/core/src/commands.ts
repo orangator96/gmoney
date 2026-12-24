@@ -7,7 +7,7 @@ import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, releaseTra
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory, inStartingBalance } from "./starting-balance.ts";
-import { linkTransfer, resting, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
+import { amountChanged, linkTransfer, resting, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
 import { readsLikeTransfer } from "./payee.ts";
 import { isWaiting, WAITING_SQL } from "./transfer-wait.ts";
@@ -68,7 +68,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       categoryExists(cmd.categoryId);
       // Clearing one stored from before stays allowed.
       if (cmd.categoryId) refuseTracking(t.account_id);
-      if (t.transfer_peer_id) throw new CommandError("Transfers between your accounts don't take a category. Unlink it first.");
+      if (t.transfer_peer_id) throw new CommandError(LINKED_NO_CATEGORY);
       for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
       // Choosing a category for a row waiting for its other side answers that it isn't a transfer.
       const answers = cmd.categoryId && isWaiting(t.transfer_state) ? { transfer_state: "declined" } : {};
@@ -103,6 +103,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const t = tx(cmd.id);
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
       refuseTracking(t.account_id);
+      if (t.transfer_peer_id) throw new CommandError(LINKED_NO_CATEGORY);
       if (cmd.splits.length < 2) throw new CommandError("A split needs at least two parts");
       const sum = cmd.splits.reduce((s, x) => s + x.amount, 0);
       if (sum !== t.amount) throw new CommandError(`Split parts add up to ${sum}, not ${t.amount}`);
@@ -156,6 +157,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         const b = tx(s.other_transaction_id);
         if (a.account_id === b.account_id) throw new CommandError("A transfer needs two different accounts");
         if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked to another transfer");
+        if (a.amount !== -b.amount) throw new CommandError(UNEQUAL_SIDES);
+        clearForTransfer(ledger, [a, b]);
         linkTransfer(ledger, a.id, b.id);
         return { linked: [a.id, b.id] };
       }
@@ -168,20 +171,33 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // bank says; when the other way round or neither is from a bank, the newer row's facts are copied as today.
       const dropHistory = hasHistoryRecord(db, drop.id) && bankRecordCount(db, drop.id) === 0;
       const keepBank = bankRecordCount(db, keep.id) > 0;
-      const historyInvolved = dropHistory || (hasHistoryRecord(db, keep.id) && !keepBank);
       for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", drop.id)) {
         ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "accepted" }, "record.relinked");
       }
       if (!(dropHistory && keepBank)) {
-        const patch: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
-        if (!drop.pending && keep.cleared === "uncleared") patch.cleared = "cleared";
-        // Splits that no longer add up are flagged, as for a bank's change.
-        const splits = historyInvolved ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id) : [];
-        if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {
-          patch.needs_review = "split_mismatch";
-          patch.approved = 0;
+        const facts: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
+        if (keep.cleared === "reconciled") {
+          // Reconciled facts stay. A different amount is asked about, as when the bank changes such a row.
+          const proposed = Object.fromEntries(Object.entries(facts).filter(([c, v]) => keep[c] !== v));
+          if ("amount" in proposed) {
+            ledger.updateRow("transactions", keep.id, { bank_conflict: JSON.stringify(proposed), needs_review: "reconciled_changed" }, "transaction.bank_conflict", { extra: { proposed } });
+          }
+        } else {
+          if (!drop.pending && keep.cleared === "uncleared") facts.cleared = "cleared";
+          // Splits that no longer add up are flagged, as for a bank's change.
+          const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id);
+          if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {
+            facts.needs_review = "split_mismatch";
+            facts.approved = 0;
+          } else if (keep.needs_review === "split_mismatch") facts.needs_review = null;
+          ledger.updateRow("transactions", keep.id, facts, "transaction.bank_updated");
+          if (keep.amount !== drop.amount) amountChanged(ledger, keep.id);
         }
-        ledger.updateRow("transactions", keep.id, patch, "transaction.bank_updated");
+      }
+      // The person checked this amount off against a statement: the copy that stays carries that on.
+      const kept = tx(keep.id);
+      if (drop.cleared === "reconciled" && kept.cleared !== "reconciled" && kept.amount === drop.amount && !kept.pending) {
+        ledger.updateRow("transactions", keep.id, { cleared: "reconciled" }, "transaction.bank_updated");
       }
       // The row going away may be one side of a transfer: the kept row takes the link over, or frees the other side.
       const peerId = drop.transfer_peer_id;
@@ -191,7 +207,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       for (const a of new Set([keep.account_id, drop.account_id])) recomputeStartingBalance(ledger, a);
       retireLinks(ledger, drop.id);
       const peer = peerId ? q.get(db, "SELECT * FROM transactions WHERE id = ?", peerId) : null;
-      if (peer && !keepsCategory && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -drop.amount) {
+      if (peer && !keepsCategory && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -tx(keep.id).amount) {
         for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", keep.id, peer.id, keep.id, peer.id)) {
           ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
         }
@@ -222,16 +238,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
       }
       if (a.account_id === b.account_id) throw new CommandError("A transfer needs two different accounts");
-      if (a.amount !== -b.amount) throw new CommandError("The two sides of a transfer must have equal and opposite amounts");
+      if (a.amount !== -b.amount) throw new CommandError(UNEQUAL_SIDES);
       if (a.transfer_peer_id || b.transfer_peer_id) throw new CommandError("One side is already linked");
       closeTransferQuestions(ledger, [a.id, b.id]);
-      for (const t of [a, b]) {
-        for (const s of q.all(db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
-        if (t.needs_review === "split_mismatch") ledger.updateRow("transactions", t.id, { needs_review: null }, "transaction.marked_transfer");
-      }
       // The row the user chose a side for is theirs now, as with markTransfer.
       ledger.updateRow("transactions", a.id, { user_touched: 1 }, "transaction.marked_transfer");
-      for (const t of [a, b]) settleProposals(ledger, t.id, { how: "categorize", categoryId: null });
+      clearForTransfer(ledger, [a, b]);
       linkTransfer(ledger, a.id, b.id);
       return { linked: [a.id, b.id] };
     }
@@ -311,7 +323,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const proposed = JSON.parse(t.bank_conflict);
       const patch: Row = { bank_conflict: null, needs_review: null };
       if (cmd.acceptBank) Object.assign(patch, proposed, { cleared: "cleared" });
+      // Splits that no longer add up are flagged, as for a bank's change to an open row.
+      const splits = "amount" in patch ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id) : [];
+      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== patch.amount) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
       ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
+      if ("amount" in patch) amountChanged(ledger, t.id);
       return ledger.getTransaction(t.id);
     }
 
@@ -413,6 +429,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       }
       if (!Object.keys(patch).length) return ledger.getTransaction(t.id);
       ledger.updateRow("transactions", t.id, patch, "transaction.manual_edited", { expectedVersion: cmd.version });
+      if (patch.amount !== undefined) amountChanged(ledger, t.id);
       if ((patch.date || patch.amount !== undefined) && isTransferSide(db, t.id)) recomputeStartingBalance(ledger, t.account_id);
       return ledger.getTransaction(t.id);
     }
@@ -621,8 +638,18 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "undoAction": {
       const { movedAccounts, ...r } = undoAction(ledger, cmd.actionId);
-      for (const id of movedAccounts) recomputeStartingBalance(ledger, id, { amountOnly: true });
+      // As after moves, and wherever a row came, went or changed its amount: an import since may have worked the balance
+      // out from the rows as they were.
+      const moneyMoved = q.all(
+        db,
+        `SELECT DISTINCT COALESCE(t.account_id, json_extract(e.data, '$.undo.row.account_id')) AS id FROM events e LEFT JOIN transactions t ON t.id = e.entity_id
+          WHERE e.action_id = ? AND e.entity = 'transactions' AND e.type = 'undo.applied' AND (json_extract(e.data, '$.undo.op') != 'update'
+            OR json_type(e.data, '$.undo.before.deleted') IS NOT NULL OR json_type(e.data, '$.undo.before.amount') IS NOT NULL)`,
+        ledger.actionId,
+      );
+      for (const id of new Set([...movedAccounts, ...moneyMoved.map((r) => r.id as string)])) if (id) recomputeStartingBalance(ledger, id, { amountOnly: true });
       closeOneAccountQuestions(ledger);
+      closeStaleQuestions(ledger);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
@@ -638,6 +665,18 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       throw new CommandError(`Unknown command: ${(unknown as Command).type}`);
     }
   }
+}
+
+const LINKED_NO_CATEGORY = "Transfers between your accounts don't take a category. Unlink it first.";
+const UNEQUAL_SIDES = "The two sides of a transfer must have equal and opposite amounts";
+
+/** Two rows about to be linked as a transfer lose what a transfer can't hold: a split and suggestions of a category. */
+function clearForTransfer(ledger: Ledger, rows: Row[]) {
+  for (const t of rows) {
+    for (const s of q.all(ledger.db, "SELECT id FROM splits WHERE transaction_id = ?", t.id)) ledger.deleteRow("splits", s.id, "split.removed");
+    if (t.needs_review === "split_mismatch") ledger.updateRow("transactions", t.id, { needs_review: null }, "transaction.marked_transfer");
+  }
+  for (const t of rows) settleProposals(ledger, t.id, { how: "categorize", categoryId: null });
 }
 
 export const ACCOUNT_TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"] as const;
@@ -1029,6 +1068,26 @@ function closeOneAccountQuestions(ledger: Ledger) {
       const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id)!;
       if (t.transfer_state === "suggested") ledger.updateRow("transactions", t.id, resting(db, t), "transfer.state_reset");
     }
+  }
+}
+
+/**
+ * An undo can also reopen, or leave open, a question about amounts that are no longer opposite, or, when it hides a row
+ * again, one asked about that row since. A store order matched since to a row that is hidden or linked again is let go. Looks at the rows and questions this action wrote.
+ */
+function closeStaleQuestions(ledger: Ledger) {
+  const rows = q.all(
+    ledger.db,
+    `SELECT entity_id AS id FROM events WHERE action_id = ? AND entity = 'transactions'
+     UNION SELECT s.transaction_id FROM events e JOIN match_suggestions s ON s.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'match_suggestions'`,
+    ledger.actionId,
+    ledger.actionId,
+  );
+  for (const { id } of rows) {
+    const t = q.get(ledger.db, "SELECT deleted, transfer_peer_id FROM transactions WHERE id = ?", id);
+    if (t?.deleted) retireLinks(ledger, id as string);
+    else amountChanged(ledger, id as string);
+    if (t?.deleted || t?.transfer_peer_id) releaseTransaction(ledger, id as string, { keepDismissed: !t.deleted });
   }
 }
 

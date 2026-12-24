@@ -2,6 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
+import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
@@ -16,9 +17,6 @@ import { CommandError, UndoConflictError } from "./types.ts";
  */
 
 const MAX_EVENTS = 100_000;
-
-/** Events of a merge that also move already-deleted rows, so undoing them may touch a deleted row. */
-const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.payee_merged"]);
 
 /** Whether the action holds at least one change `undoAction` can reverse (payees are never removed, so they don't count). */
 export function hasReversible(db: Db, actionId: string): boolean {
@@ -109,7 +107,9 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   // Rows the action itself deleted or merged away: their other events in it aren't "a row deleted since".
   const deletedHere = new Set<string>();
   for (const e of events) {
-    if (e.data?.undo?.table === "transactions" && e.data.undo.op === "update" && e.data.after?.deleted === 1) deletedHere.add(e.data.undo.id);
+    // A redo reverses an undo, which brought the row back: there the deleted side is what it was before.
+    const u = e.data?.undo;
+    if (u?.table === "transactions" && u.op === "update" && (e.data.after?.deleted === 1 || u.before?.deleted === 1)) deletedHere.add(u.id);
   }
 
   checkRedo(db, events);
@@ -177,6 +177,8 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   if (changed.size) throw new UndoConflictError([...changed]);
   if (reversible === 0) throw new CommandError("Nothing to undo");
   checkTransfers(db, events);
+  checkSplits(db, events);
+  checkReconciled(ledger);
   checkRecords(db, events);
   ledger.appendEvent("action.undone", "action", actionId, { events: undone });
   // The caller works their starting balances out again, in this same action.
@@ -290,37 +292,112 @@ function checkRecords(db: Db, events: { data: any }[]) {
   }
 }
 
-/** A reversal must not leave two rows of one account linked as a transfer (one of them may have moved since). */
-function checkTransfers(db: Db, events: { data: any }[]) {
+/**
+ * The transactions whose `columns`, or splits, this reversal wrote. A rule is checked on those alone: a row that broke it
+ * before (in an older version, or by a bank's change) doesn't stop an undo of something else on it.
+ */
+function rewritten(events: { data: any }[], columns: string[]): Set<string> {
+  const ids = new Set<string>();
   for (const { data } of events) {
-    if (data?.undo?.table !== "transactions") continue;
-    const both = q.get(db, "SELECT 1 FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.id = ? AND p.account_id = t.account_id", data.undo.id);
-    if (both) throw cantUndo("This would link two transactions of one account as a transfer.");
+    const u = data?.undo;
+    if (u?.table === "splits") ids.add((u.row ?? data.after)?.transaction_id);
+    else if (u?.table === "transactions" && (u.op !== "update" || columns.some((c) => c in (u.before ?? {})))) ids.add(u.id);
+  }
+  return ids;
+}
+
+/**
+ * A reversal must not leave a transfer link between two rows of one account (one of them may have moved since), between
+ * amounts that aren't equal and opposite (one may have changed since), or on a row that has a category or a split.
+ */
+function checkTransfers(db: Db, events: { data: any }[]) {
+  for (const id of rewritten(events, ["transfer_peer_id", "amount", "account_id", "category_id", "deleted"])) {
+    const link = q.get(
+      db,
+      `SELECT p.account_id = t.account_id AS one_account, p.amount != -t.amount AS unequal,
+              t.category_id IS NOT NULL OR p.category_id IS NOT NULL
+                OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id IN (t.id, p.id)) AS categorized
+         FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.id = ?`,
+      id,
+    );
+    if (link?.one_account) throw cantUndo("This would link two transactions of one account as a transfer.");
+    if (link?.unequal) throw cantUndo("This would link two amounts that aren't equal and opposite as a transfer.");
+    if (link?.categorized) throw cantUndo("This would link a transaction that has a category or a split as a transfer.");
+  }
+}
+
+/** A reversal must not leave a split that doesn't add up to its row, unless the row is flagged for it. */
+function checkSplits(db: Db, events: { data: any }[]) {
+  for (const id of rewritten(events, ["amount", "deleted"])) {
+    const off = q.get(
+      db,
+      `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch'
+         AND t.amount != (SELECT SUM(amount) FROM splits s WHERE s.transaction_id = t.id)`,
+      id,
+    );
+    if (off) throw cantUndo("This would leave a split that doesn't add up to its transaction.");
   }
 }
 
 /**
- * Rows the reversal left at odds with an import undone since: a standing record on a hidden row (the charge would be
+ * A reversal must not change the date or amount of a row reconciled since. One that takes the reconciling itself back,
+ * or puts it back (a bank's change accepted on a reconciled row), may.
+ */
+function checkReconciled(ledger: Ledger) {
+  const db = ledger.db;
+  const locked = new Set(q.all(db, "SELECT DISTINCT t.id FROM events e JOIN transactions t ON t.id = e.entity_id WHERE e.action_id = ? AND t.cleared = 'reconciled' AND t.is_starting_balance = 0 AND t.deleted = 0", ledger.actionId).map((t) => t.id as string));
+  for (const id of locked) {
+    const patches = q.all(db, "SELECT data FROM events WHERE action_id = ? AND entity_id = ? AND type = 'undo.applied' ORDER BY seq", ledger.actionId, id).map((e) => JSON.parse(e.data as string));
+    // What the row said before this action: the oldest value of each column it changed.
+    const was: Row = {};
+    for (const p of patches) for (const [c, v] of Object.entries(p.undo?.before ?? {})) if (!(c in was)) was[c] = v;
+    const now = q.get(db, "SELECT date, amount, cleared FROM transactions WHERE id = ?", id)!;
+    const changed = (c: string) => c in was && !same(was[c], now[c]);
+    if (!changed("cleared") && (changed("date") || changed("amount"))) throw cantUndo("This would change a transaction that has been reconciled since.");
+  }
+}
+
+/**
+ * Rows the reversal left at odds with an import made or undone since: a standing record on a hidden row (the charge would be
  * gone), or a row in the list whose only bank records are undone ones (a charge with no source, or a second copy).
+ * An edit or a reconcile keeps a row when its import is undone, so taking that back is refused then.
  * Looks at every row the action touched or moved a record from or to.
  */
-function strandedRows(db: Db, events: { data: any }[]): string[] {
+function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
   const ids = new Set<string>();
+  const hid = new Set<string>();
+  const since = Math.min(...events.map((e) => e.seq));
   for (const { data } of events) {
     const u = data?.undo;
-    if (u?.table === "transactions") ids.add(u.id);
+    if (u?.table === "transactions") {
+      ids.add(u.id);
+      if (u.before?.deleted === 1) hid.add(u.id);
+    }
     if (u?.table === "imported_records") {
       for (const id of [u.before?.transaction_id, u.row?.transaction_id, data.after?.transaction_id]) if (id) ids.add(id);
     }
   }
   return [...ids].filter((id) => {
-    const t = q.get(db, "SELECT manual, deleted FROM transactions WHERE id = ?", id);
-    if (!t) return false;
+    const t = q.get(db, "SELECT manual, deleted, user_touched, cleared, is_starting_balance FROM transactions WHERE id = ?", id);
+    if (!t || t.is_starting_balance) return false;
     const records = (where: string) => !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND ${where}`, id);
     const undone = `NOT (${notUndone("imported_records")})`;
-    // Only an undone import makes this the undo's business: others leave rows in these states on purpose.
-    if (t.deleted) return records("gone = 0") && records(undone);
-    return !t.manual && records(undone) && !records(notUndone("imported_records"));
+    // Only hiding the row again (a bank may have reported it since), or an undone import, makes this the undo's
+    // business: others leave rows in these states on purpose, as does undoing a bank import of a row a history holds.
+    if (t.deleted) return records("gone = 0") && (hid.has(id) || records(undone));
+    if (t.manual) return false;
+    if (records(undone) && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id)) return true;
+    // The change this takes back may be what kept the row when its import was undone after it.
+    if (t.user_touched || t.cleared === "reconciled" || heldByHistory(db, id)) return false;
+    return (
+      !records("EXISTS (SELECT 1 FROM import_batches b WHERE b.id = imported_records.batch_id AND b.undone = 0)") &&
+      !!q.get(
+        db,
+        "SELECT 1 FROM imported_records r JOIN events e ON e.entity_id = r.batch_id AND e.type = 'batch.undone' WHERE r.transaction_id = ? AND e.seq > ? LIMIT 1",
+        id,
+        since,
+      )
+    );
   });
 }
 

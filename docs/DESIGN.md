@@ -116,7 +116,7 @@ ledger core touches the database.
 - **The bank's original is kept.** `imported_records` stores every row a source ever reported, exactly as received, and
   is never edited.
 - **Undoing a bank or file import hides rows rather than deleting them.** A row exists while an import that hasn't been
-  undone reports it, or a person edited it, and importing it again brings back the same row. So a charge two sources
+  undone reports it, a person edited it or an imported history added it, and importing it again brings back the same row. So a charge two sources
   reported survives undoing one, and the order of undos doesn't matter.
 - **Modules** extend the shared core with labels, per-module JSON metadata and typed links. They may add tables with
   foreign keys into the core but never copies of core facts, and everything they add is covered by export, backup and
