@@ -206,8 +206,10 @@ interface change.
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
-- A row put back to pending takes the facts of the newest standing posted bank or file record on it: a posted copy that
-  changed nothing wrote no event, and no later sync would post it. A history undo matches and writes posted rows only.
+- A row put back to pending takes the facts of the newest standing posted bank or file record on it that no standing
+  pending record was inserted after (`rowid`): a posted copy that changed nothing wrote no event, while a pending copy
+  from a lagging feed that came later rightly holds the row pending. A history undo matches and writes posted rows only.
+  For the same reason a bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
   holds it, so the next one that claims the record couldn't take it away otherwise.

@@ -271,11 +271,12 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   // Still there, kept by another source, and nothing else matched: it is that row, not a second one.
   if (ownRow && !ownRow.deleted && !ctx.matchedTx.has(ownRow.id)) {
     // Read before the record takes the new facts. Unchanged since it was last read, it has nothing to tell the row,
-    // which may have been corrected by another source since. And a pending copy never takes back a posted row.
+    // which may have been corrected by another source since. A pending copy never takes back a posted row, and a posted
+    // one posts a row that is pending, unchanged or not: an undo may have put it back.
     const changed = own!.date !== row.date || own!.amount !== row.amount || own!.description !== row.description || !!own!.pending !== row.pending;
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
     ctx.matchedTx.add(ownRow.id);
-    if (changed && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
+    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
     ctx.summary.autoMatched++;
     return;
   }

@@ -326,9 +326,9 @@ describe("undoing a file that had a pending purchase posted", () => {
   const BOUGHT = "2026-12-12";
   const POSTED = "2026-12-14";
   // The bank's balance counts the purchase once it has posted.
-  const feed = (id: string, date: string, pending: boolean) =>
+  const feed = (id: string, date: string, pending: boolean, source = "test:bank") =>
     L.importBatch({
-      source: "test:bank",
+      source,
       accounts: [{ accountId: card, transactions: [{ externalId: id, date, amount: -4200, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance: pending ? BANK : BANK - 4200, balanceDate: "2026-12-15" }],
     });
   const load = () => imp("file:ofx:a", [["g", POSTED, -4200, "GROCER"]]);
@@ -350,5 +350,30 @@ describe("undoing a file that had a pending purchase posted", () => {
     undo(load());
     expect(grocers()).toMatchObject([{ pending: true, cleared: "uncleared", date: BOUGHT }]);
     expect(posted()).toBe(BANK);
+  });
+
+  it("leaves the row as it was when a sync that posted it again is undone at once", () => {
+    load();
+    feed("pend", "2026-12-13", true);
+    const before = grocers();
+    expect(before).toMatchObject([{ pending: true, date: "2026-12-13" }]);
+    undo(feed("post", POSTED, false).batchId);
+    expect(grocers()).toMatchObject([{ pending: true, date: "2026-12-13", cleared: before[0].cleared }]);
+  });
+
+  const EARLY = "2026-12-09";
+
+  it("posts the row when a second connection of the bank brings its posted copy again, after both its imports were undone", () => {
+    // Far enough before the posting that only the record itself, not the dates, ties the two together.
+    feed("pend", EARLY, true);
+    const first = feed("pend", POSTED, false);
+    // The bank connected again: the same purchase, already posted, under another source.
+    const second = feed("pend", POSTED, false, "test:bank2");
+    undo(second.batchId);
+    undo(first.batchId);
+    expect(grocers()).toMatchObject([{ pending: true, date: EARLY }]);
+    feed("pend", POSTED, false, "test:bank2");
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
   });
 });

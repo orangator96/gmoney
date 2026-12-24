@@ -184,7 +184,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
 
 /**
  * A bank or file record that is still standing may say a row posted although what was put back says pending: a feed's
- * posted copy that changed nothing when it joined wrote no event, and no later sync would post the row.
+ * posted copy that changed nothing when it joined wrote no event, and no later sync would post the row. A pending copy
+ * that arrived after it does stand: a lagging feed turned the row pending, and it stays so.
  */
 function keepPosted(ledger: Ledger, id: string) {
   const db = ledger.db;
@@ -193,7 +194,10 @@ function keepPosted(ledger: Ledger, id: string) {
   const r = q.get(
     db,
     `SELECT date, amount, description FROM imported_records r WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0
-       AND r.source NOT LIKE 'history:%' AND ${notUndone("r")} ORDER BY r.last_seen_at DESC, r.date DESC LIMIT 1`,
+       AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
+       AND NOT EXISTS (SELECT 1 FROM imported_records p WHERE p.transaction_id = r.transaction_id AND p.pending = 1 AND p.gone = 0
+         AND p.source NOT LIKE 'history:%' AND ${notUndone("p")} AND p.rowid > r.rowid)
+     ORDER BY r.last_seen_at DESC, r.date DESC LIMIT 1`,
     id,
   );
   if (!r) return;

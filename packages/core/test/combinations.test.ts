@@ -74,6 +74,10 @@ const BROKEN: Record<string, string> = {
   "a split that doesn't add up and isn't flagged": `
     SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch' AND t.bank_conflict IS NULL
       AND t.amount != (SELECT SUM(amount) FROM splits s WHERE s.transaction_id = t.id)`,
+  // A file's row may turn pending, since a feed can lag a file; what the feed itself posted may not.
+  "a pending row that a feed has posted": `
+    SELECT t.id, r.source FROM transactions t JOIN imported_records r ON r.transaction_id = t.id JOIN import_batches b ON b.id = r.batch_id
+    WHERE t.deleted = 0 AND t.pending = 1 AND r.pending = 0 AND r.gone = 0 AND b.undone = 0 AND r.source LIKE 'simplefin:%'`,
   // Not checked: an accepted charge keeps the older amount after the bank corrects the row.
   "an order charge on a row that is hidden or a transfer": `
     SELECT c.id FROM retail_charges c JOIN transactions t ON t.id = c.transaction_id
@@ -517,7 +521,6 @@ function play(seed: number, counting: boolean) {
   for (let i = 0; i < STEPS && day < addDays(START, DAYS); i++) {
     const action = pick(weighted);
     const before = imports.has(action) ? approved() : null;
-    const posted = action === sync ? q.all(db, "SELECT id FROM transactions WHERE deleted = 0 AND manual = 0 AND pending = 0") : [];
     synced = null;
     let done: string | null;
     try {
@@ -529,9 +532,6 @@ function play(seed: number, counting: boolean) {
     if (done === null) continue;
     log.push(done);
     if (before) checkApproved(before, done, action === loadHistory);
-    for (const { id } of posted) {
-      if (q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 0 AND pending = 1", id)) fail("a sync turned a posted row back to pending", { id });
-    }
     checkRules(done);
   }
 }
