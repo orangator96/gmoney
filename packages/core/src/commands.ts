@@ -194,6 +194,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
           if (keep.amount !== drop.amount) amountChanged(ledger, keep.id);
         }
       }
+      // The person checked this amount off against a statement: the copy that stays carries that on.
+      const kept = tx(keep.id);
+      if (drop.cleared === "reconciled" && kept.cleared !== "reconciled" && kept.amount === drop.amount && !kept.pending) {
+        ledger.updateRow("transactions", keep.id, { cleared: "reconciled" }, "transaction.bank_updated");
+      }
       // The row going away may be one side of a transfer: the kept row takes the link over, or frees the other side.
       const peerId = drop.transfer_peer_id;
       ledger.updateRow("transactions", drop.id, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });

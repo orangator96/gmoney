@@ -204,6 +204,24 @@ describe("merging into a reconciled row", () => {
     expect(JSON.parse(raw(id).bank_conflict as string)).toMatchObject({ date: "2026-03-20", amount: -15_00 });
   });
 
+  it("stays reconciled when the reconciled copy is the one that goes away", () => {
+    sync(chk, [tx("s1", "2026-03-02", -12_34)]);
+    const id = rows()[0].id;
+    load(chk, [tx(null, "2026-03-20", -12_34)]);
+    const other = rows().find((t) => t.id !== id)!.id;
+    q.run(L.db, "UPDATE transactions SET cleared = 'reconciled' WHERE id = ?", other);
+    q.run(
+      L.db,
+      "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('d', 'duplicate', ?, ?, 1, '[]', 'open', '2026-03-20')",
+      other,
+      id,
+    );
+    const done = accept("d");
+    expect(raw(id)).toMatchObject({ date: "2026-03-20", amount: -12_34, cleared: "reconciled", deleted: 0 });
+    undo(done.actionId!);
+    expect([raw(id).cleared, raw(other).cleared]).toEqual(["cleared", "reconciled"]);
+  });
+
   it("flags a split that no longer adds up, whoever the copies came from", () => {
     sync(chk, [tx("s1", "2026-03-02", -50_00)]);
     const id = rows()[0].id;

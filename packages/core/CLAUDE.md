@@ -134,8 +134,20 @@ interface change.
 **Importing** (`importer.ts`)
 - `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and
   `starting-balance.ts` creates, adjusts and recomputes starting balances.
-- Keep per-row work free of table scans: a large file imports in about 25 seconds because payees are read once per batch, there is
-  an index on `transactions(payee_id)`, and a subscriber can name the event types it wants.
+- Keep per-row work free of table scans (30,000 rows import in about 7 seconds): an import holds payee names and history
+  defaults for its batch (`categorizeMemo`; empty `history` wherever a batch changes an existing row), a query on
+  `imported_records` with `external_id IS NULL` names its index (`INDEXED BY`), or SQLite reads every record of the source
+  (`test/import-speed.test.ts`), and a subscriber can name the event types it wants.
+- Wherever a transaction's amount changes, call `amountChanged` (`transfers.ts`): it takes apart transfer links and
+  questions that no longer add up, and import undo puts them back through `restorePair`.
+- A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
+  Asking runs after the pending cleanup.
+- Merging a duplicate into a reconciled row (`acceptSuggestion`) keeps the row's facts, and raises a bank conflict when
+  the amount differs. When only the row that goes away was reconciled, the kept one becomes reconciled if it ends up
+  with that amount.
+- Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
+  the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
+  that far apart would question ordinary repeat purchases, so it's left to Reconcile.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
@@ -154,7 +166,8 @@ interface change.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
-- A row from a bank or a file exists while an import that hasn't been undone reports it, or a person edited it. Undoing
+- A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
+  standing history import added it (then only the bank's records go; rows the bank brought still go). Undoing
   hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
@@ -411,3 +424,8 @@ a first run over waiting rows is large. Anything that lists open suggestions has
 
 `pnpm test packages/core`. For matching, sync or ledger changes the scorecard must stay clean: `pnpm eval --every 1`, `2`, `3`
 and `5`. All four run before the merge.
+
+`test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order and checks
+the ledger's rules after every step. After changing import, transfer, order or undo logic, run more seeds than its
+default, for example `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`
+(`COMBINATIONS_FROM` picks the first seed, `COMBINATIONS_STEPS` the actions per seed). A failure names the seed to repeat.
