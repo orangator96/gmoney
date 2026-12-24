@@ -57,6 +57,7 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
   It ends when the sides are linked, the person says what the row is (To review already asks), or the 14 days are over; then the row counts for what it is.
   A row marked `expected` is never held: the person has said its other account isn't in gmoney, so the money is gone.
+  `deleteAccount` leaves the other side of the account's linked transfers as `expected` instead of `awaiting` for the same reason, so deleting an account never puts money back on the way.
 - A linked transfer from cash to a tracking-only account comes out of To distribute. *Proposal, later:* an envelope can hold tracking-only
   accounts as it holds categories, so that money set aside for investing is used by the transfer.
 
@@ -87,7 +88,7 @@ Working by whole days makes the order within a day irrelevant, and a purchase th
 
 - **Owed** is the card account's own balance, held rows left out. The payment envelope never stands for it.
 - **Not covered yet** = owed − left in the payment envelope, when above 0. It is the debt: calculated, never stored. Buying doesn't change it, with one
-  exception: a purchase dated on or before a payment that took more than the envelope held fills that shortfall instead, and To distribute gets the money back.
+  exception: a purchase dated on or before a payment or refund that took more than the envelope held fills that shortfall instead, and To distribute gets the money back.
 - **Paying down:** put money in the payment envelope. Money a payment doesn't use stays there.
 - **Leaving some on the card:** money moved from the payment envelope to To distribute. *Proposal:* when To distribute is below zero, that card's envelope still
   holds money and a payment to it is dated in the last 30 days, offer "Leave $102 on the card" with the smaller of the two amounts. gmoney
@@ -209,7 +210,7 @@ the last 6 months, and heading more than 5% over its target or usual month (spen
 ## Tests
 
 1. The example above, row by row, and both of its "instead" endings.
-2. Random runs of purchases, refunds, payments, moves and income on two cards: the equation always holds; a card purchase changes To distribute only by what newly went over and doesn't change what isn't covered, unless a payment that day or later had a shortfall;
+2. Random runs of purchases, refunds, payments, moves and income on two cards: the equation always holds; a card purchase changes To distribute only by what newly went over and doesn't change what isn't covered, unless a payment or refund that day or later had a shortfall;
    the same rows in any arrival order give the same answer.
 3. A payment whose two sides arrive days apart, in both orders: To distribute never moves when the payment envelope covers the payment. After 14 days, and for
    an `expected` row, it does.
@@ -217,6 +218,7 @@ the last 6 months, and heading more than 5% over its target or usual month (spen
 5. Changing an envelope's categories, deleting, merging and moving a category leave every balance as it was; one Undo restores everything.
 6. Splits, a split that no longer adds up, uncategorized rows, subcategories in another envelope, pending rows that post with another amount.
 7. A card switched to tracking only and back, closed, or deleted, with purchases paid off and with money in its envelope: the other envelopes keep what they had left. The same for a bank account.
+   Deleting the card, and separately the bank account, the day after a linked payment: right that day and after 14 days.
    A card added after the start with a balance: To distribute doesn't change. A payment on its way when the budget starts, in both orders.
 8. Two people distributing at once; more than there is; stopping and starting again on the same day.
 9. Suggestions: no history, no known payday, too little money, a year between paychecks.
