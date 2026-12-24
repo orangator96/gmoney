@@ -37,8 +37,8 @@ the budget engine, investments, long-term planning. Design detail that exists is
 
 ## Budgeting
 
-Designed, not started: [the envelopes spec](../specs/2026-12-24-envelopes/spec.md), with its steps in `tasks.md`. The boards are approved. It waits for
-the stabilization round to end. The model is in [the budgeting design](../../packages/core/design/budgeting.md). Only the list under "The owner decided" at the top of the spec is
+Designed, with the ledger side built on the first version: [the envelopes spec](../specs/2026-12-24-envelopes/spec.md), revised since, with its steps in `tasks.md`. Step 1b brings the ledger up to date and comes before anything else.
+The model as built is in [the budgeting design](../../packages/core/design/budgeting.md). Only the list under "The owner decided" at the top of the spec is
 decided. Everything else in it is a proposal, so ask before relying on one that is hard to change later.
 
 After envelopes comes Plan, with its own spec, then Vibe. [budget-engine-review.md](../budget-engine-review.md) is an older review kept for its reasoning: its
