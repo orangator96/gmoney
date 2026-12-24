@@ -80,13 +80,20 @@ export function stillFundedCheck(ledger: Ledger, actionId: string, events: Undon
   const envelopes = events.filter((e) => e.data?.undo?.table === "category_budgets");
   // The start itself, or the redo of one: not the redo of a stop.
   const started = events.find((e) => e.data?.undo?.table === "budget" && (e.type === "budget.started" || (e.type === "undo.applied" && e.data.of === "budget.started" && e.data.redo)));
+    // Turning a split on or off changes which envelopes count, so money left behind by an undo can come back with it.
+  const resplit = envelopes.some((e) => !!(e.data.undo.op === "insert" ? e.data.undo.row?.split : e.data.undo.before?.split) !== !!(e.data.undo.op === "delete" ? e.data.undo.row?.split : e.data.after?.split));
   if (!envelopes.length && !started) return () => {};
   const f = loadBudget(db, ledger.now().slice(0, 10));
   /** Whether a move still stands that another action made (or brought back) after the event. */
   const madeSince = (move: string, seq: number) =>
     !!q.get(db, "SELECT 1 FROM envelope_moves WHERE id = ?", move) &&
     !!q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND json_extract(data, '$.undo.op') = 'insert' AND seq > ? AND action_id IS NOT ? AND action_id IS NOT ?", move, seq, actionId, ledger.actionId);
+  const had = resplit && q.get(db, "SELECT 1 FROM budget") ? toDistribute(f) : null;
   return () => {
+    if (had !== null) {
+      const has = toDistribute(loadBudget(db, ledger.now().slice(0, 10)));
+      if (has < 0 && has < had) throw cantUndo("The money this moved isn't there any more.");
+    }
     if (started && f.moves.some((m) => madeSince(m.id, started.seq))) throw cantUndo("Money has been moved since. Undo that first.");
     for (const e of envelopes) {
       const u = e.data.undo;

@@ -66,9 +66,9 @@ function writeMove(ledger: Ledger, from: MoveEnd, to: MoveEnd, amount: number, d
 }
 
 /** Write the move that changes what an envelope or card has by `delta`, against To distribute. */
-function adjust(ledger: Ledger, end: MoveEnd, delta: number, createdAt?: string) {
-  if (delta > 0) writeMove(ledger, null, end, delta, serverDay(ledger), "adjust", createdAt);
-  else if (delta < 0) writeMove(ledger, end, null, -delta, serverDay(ledger), "adjust", createdAt);
+function adjust(ledger: Ledger, end: MoveEnd, delta: number, createdAt?: string, date = serverDay(ledger)) {
+  if (delta > 0) writeMove(ledger, null, end, delta, date, "adjust", createdAt);
+  else if (delta < 0) writeMove(ledger, end, null, -delta, date, "adjust", createdAt);
 }
 
 // ---------- starting and stopping ----------
@@ -308,14 +308,19 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
       for (const a of after.accounts.values()) {
         if (!a.card) continue;
         const now = cardAt(cards.get(a.id));
+        // Dated no earlier than the card's last counted day (a row can be dated ahead of the server): money taken out
+        // before it arrives would count as overspending, and arrive anyway.
+        const last = cards.get(a.id)?.at(-1)?.date;
+        const today = serverDay(ledger);
+        const restore = (delta: number) => adjust(ledger, { accountId: a.id }, delta, undefined, last && last > today ? last : today);
         if (!before.accounts.get(a.id)?.card) {
           // It had no payment envelope, so it starts with an empty one: all it owes is not covered yet.
-          if (now.left > 0) adjust(ledger, { accountId: a.id }, -now.left);
-          else if (now.over > 0) adjust(ledger, { accountId: a.id }, now.over);
+          if (now.left > 0) restore(-now.left);
+          else if (now.over > 0) restore(now.over);
           continue;
         }
         const was = cardAt(cardsBefore.get(a.id));
-        if (now.left !== was.left) adjust(ledger, { accountId: a.id }, was.left - now.left + (was.left > now.left ? now.over : 0));
+        if (now.left !== was.left) restore(was.left - now.left + (was.left > now.left ? now.over : 0));
       }
     }
   }

@@ -763,6 +763,33 @@ describe("accounts", () => {
     expectEquation([chk]);
   });
 
+  it("starts a card with an empty envelope when a row on it is dated ahead of the server", () => {
+    const chk = account("Everyday Checking", "checking", 50000);
+    const other = result({ type: "createAccount", name: "Harbor Card", accountType: "credit", onBudget: false } as Command).id as string;
+    start();
+    const ahead = new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+    add(other, -3000, null, ahead);
+    update(other, { onBudget: true });
+    expect(td()).toBe(50000);
+    expect(cardLine(other)).toMatchObject({ available: 0, over: 0, notCovered: 3000 });
+    expectEquation([chk]);
+  });
+
+  it("starts a card with an empty envelope on the day it pays another card", () => {
+    const chk = account("Everyday Checking", "checking", 50000);
+    const onCard = account("Test Card", "credit");
+    const other = result({ type: "createAccount", name: "Harbor Card", accountType: "credit", onBudget: false } as Command).id as string;
+    start();
+    add(onCard, -3000);
+    move(null, card(onCard), 1000);
+    transfer(other, onCard, 2000);
+    const before = td();
+    update(other, { onBudget: true });
+    expect(td()).toBe(before);
+    expect(cardLine(other)).toMatchObject({ available: 0, over: 0 });
+    expectEquation([chk]);
+  });
+
   it.each(["visa", "second"] as const)("leaves the other envelopes what they had when %s is deleted, and Undo restores it", (which) => {
     const s = setUp();
     const before = figures();
@@ -936,6 +963,34 @@ describe("an undone split", () => {
     else catCommand("moveCategory", kitchen, { parentId: null, index: 0 });
     expect(td()).toBe(0);
     expect(line(kitchen).available).toBeNull();
+  });
+});
+
+describe("redoing an undone split", () => {
+  function undone() {
+    account("Everyday Checking", "checking", 10000);
+    const home = cat("Test Home");
+    const kitchen = cat("Test Kitchen", home);
+    const z = cat("Test Z");
+    start();
+    const split = level(home, true).actionId;
+    move(null, env(kitchen), 2000);
+    return { kitchen, z, undone: undo(split) };
+  }
+
+  it("brings the parts' money back while it is still there", () => {
+    const s = undone();
+    expect(td()).toBe(10000);
+    undo(s.undone);
+    expect(left(s.kitchen)).toBe(2000);
+    expect(td()).toBe(8000);
+  });
+
+  it("is refused once that money was put elsewhere", () => {
+    const s = undone();
+    move(null, env(s.z), 10000);
+    expect(() => undo(s.undone)).toThrow(/isn't there/);
+    expect(td()).toBe(0);
   });
 });
 

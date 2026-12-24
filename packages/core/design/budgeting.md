@@ -43,6 +43,11 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - Money put into an envelope that is over is limited by what To distribute has, though covering the shortfall takes
   none of it (the spec's limit).
 - Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
+- A card's `adjust` moves restore what a change shouldn't have moved, so `walkCards` applies them after everything
+  else that day, card-to-card transfers included, and they are dated no earlier than the card's last counted day (rows
+  can be dated ahead of the server). Applied any earlier, a take-out finds nothing and counts as overspending.
+- Undoing a split of an envelope that isn't in use leaves the parts' rows and moves behind, not counted. Redoing it is
+  refused if their money has since left To distribute (any undo or redo that turns a split on or off checks this).
 
 ## Why it's built this way
 

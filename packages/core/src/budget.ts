@@ -294,11 +294,13 @@ export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string,
     put: number;
     take: number;
     paid: number;
+    /** Restoring moves (`adjust`): what a change shouldn't have moved, so they apply once the whole day has happened. */
+    after: { put: number; take: number };
   }
   const days = new Map<string, Map<string, Day>>();
   const day = (date: string, card: string) => {
     const cards = days.get(date) ?? days.set(date, new Map()).get(date)!;
-    return cards.get(card) ?? cards.set(card, { buy: 0, put: 0, take: 0, paid: 0 }).get(card)!;
+    return cards.get(card) ?? cards.set(card, { buy: 0, put: 0, take: 0, paid: 0, after: { put: 0, take: 0 } }).get(card)!;
   };
   for (const r of f.cardRows) {
     if (r.amount < 0) day(r.date, r.accountId).buy -= r.amount;
@@ -311,8 +313,9 @@ export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string,
   for (const m of [...f.moves, ...extra]) {
     const to = endKey(f, m.to);
     const from = endKey(f, m.from);
-    if (to && "card" in to) day(m.date, to.card).put += m.amount;
-    if (from && "card" in from) day(m.date, from.card).take += m.amount;
+    const at = (card: string) => (m.kind === "adjust" ? day(m.date, card).after : day(m.date, card));
+    if (to && "card" in to) at(to.card).put += m.amount;
+    if (from && "card" in from) at(from.card).take += m.amount;
   }
   const transfers = new Map<string, BudgetFacts["cardTransfers"]>();
   for (const t of f.cardTransfers) {
@@ -323,17 +326,21 @@ export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string,
 
   const state = new Map<string, { left: number; over: number }>();
   const out = new Map<string, CardDay[]>();
+  /** Money put in repays what the card is over first; money taken out past what's left puts it over. */
+  const apply = (s: { left: number; over: number }, put: number, take: number) => {
+    const repaid = Math.min(put, s.over);
+    s.over -= repaid;
+    s.left += put - repaid;
+    const taken = Math.min(take, s.left);
+    s.left -= taken;
+    s.over += take - taken;
+  };
   for (const date of [...days.keys()].sort()) {
     const cards = days.get(date)!;
     for (const [card, d] of cards) {
       const s = state.get(card) ?? state.set(card, { left: 0, over: 0 }).get(card)!;
       s.left += d.buy;
-      const repaid = Math.min(d.put, s.over);
-      s.over -= repaid;
-      s.left += d.put - repaid;
-      const taken = Math.min(d.take, s.left);
-      s.left -= taken;
-      s.over += d.take - taken;
+      apply(s, d.put, d.take);
     }
     const today = (transfers.get(date) ?? []).sort((a, b) => a.to.localeCompare(b.to) || a.id.localeCompare(b.id));
     for (const t of today) {
@@ -344,6 +351,7 @@ export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string,
     }
     for (const [card, d] of cards) {
       const s = state.get(card)!;
+      apply(s, d.after.put, d.after.take);
       (out.get(card) ?? out.set(card, []).get(card)!).push({ date, left: s.left, over: s.over, filled: d.buy, paid: d.paid });
     }
   }
