@@ -175,7 +175,7 @@ interface change.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
 - A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
-  history import added it (`heldByHistory`, also once the history is undone if a person's change to the row still
+  history import added it (`heldByHistory` in `row-holds.ts`, also once the history is undone if a person's change to the row still
   stands: only the bank's records go then; rows the bank brought still go). Undoing hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the

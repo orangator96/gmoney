@@ -381,7 +381,7 @@ function play(seed: number, counting: boolean) {
       if (found.length) fail(rule, found.slice(0, 3));
     }
     for (const { id } of q.all(db, LET_GO)) {
-      const events = q.all(db, "SELECT seq, type, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND action_id IS NOT NULL", id);
+      const events = q.all(db, "SELECT seq, type, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND action_id IS NOT NULL AND json_type(data, '$.undo') IS NOT NULL", id);
       const stands = (seq: number): boolean => !events.some((e) => e.undoes === seq && stands(e.seq));
       if (!events.some((e) => !e.undoes && e.type !== "transaction.payee_merged" && stands(e.seq))) fail("a row that every import let go of and no person's change holds", { id });
     }

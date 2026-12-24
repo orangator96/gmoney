@@ -1,7 +1,7 @@
 import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { heldByHistory } from "./history-import.ts";
+import { heldByHistory } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";

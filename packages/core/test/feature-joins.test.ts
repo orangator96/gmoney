@@ -599,6 +599,11 @@ describe("the order of undoing a history and what a bank or a file matched to it
   for (const [name, change] of [
     ["an edit was made and undone", () => undo(run({ type: "setMemo", ...versioned(rows()[0].id), memo: "x" }).actionId)],
     ["a category was picked and undone", () => undo(run({ type: "categorize", ...versioned(rows()[0].id), categoryId: cat() }).actionId)],
+    ["it was linked as a transfer and that was undone", () => {
+      const other = manual(sav, "2026-03-02", 12_34);
+      undo(run({ type: "linkTransfer", id: rows()[0].id, otherId: other }).actionId);
+    }],
+    ["it was marked as a transfer and that was undone", () => undo(run({ type: "markTransfer", ...versioned(rows()[0].id), accountId: sav } as Command).actionId)],
     ["its payee was merged into another", () => {
       manual(sav, "2026-03-01", -1_00);
       const payee = (id: string) => q.get(L.db, "SELECT p.id, p.version FROM payees p JOIN transactions t ON t.payee_id = p.id WHERE t.id = ?", id)!;
@@ -616,6 +621,17 @@ describe("the order of undoing a history and what a bank or a file matched to it
       });
     }
   }
+
+  it("keeps both sides of a pair the person linked", () => {
+    const h = history(chk, "2026-03-02", -12_34);
+    const f = load(chk, [tx(null, "2026-03-02", -12_34, "Corner Cafe")]);
+    const other = history(sav, "2026-03-02", 12_34);
+    const id = rows()[0].id;
+    expect(raw(id).transfer_peer_id).toBeNull();
+    run({ type: "linkTransfer", id, otherId: rows(sav)[0].id });
+    for (const b of [other, h, f]) undoImport(b.batchId);
+    expect([rows().length, rows(sav).length]).toEqual([1, 1]);
+  });
 
   it("keeps a row whose undone change was made again", () => {
     const h = history(chk, "2026-03-02", -12_34);

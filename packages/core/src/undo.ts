@@ -1,8 +1,8 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
-import { heldByHistory } from "./history-import.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
+import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
@@ -17,9 +17,6 @@ import { CommandError, UndoConflictError } from "./types.ts";
  */
 
 const MAX_EVENTS = 100_000;
-
-/** Events of a merge that also move already-deleted rows, so undoing them may touch a deleted row. */
-export const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.payee_merged"]);
 
 /** Whether the action holds at least one change `undoAction` can reverse (payees are never removed, so they don't count). */
 export function hasReversible(db: Db, actionId: string): boolean {
