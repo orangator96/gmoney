@@ -638,10 +638,16 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "undoAction": {
       const { movedAccounts, ...r } = undoAction(ledger, cmd.actionId);
-      // As after moves, and after the other side of a marked transfer goes or comes back: an opening balance from
-      // another app's history takes such a row into account.
-      const sides = q.all(db, "SELECT DISTINCT json_extract(data, '$.undo.row.account_id') AS id FROM events WHERE action_id = ? AND json_extract(data, '$.of') = ?", ledger.actionId, TRANSFER_SIDE_ADDED);
-      for (const id of new Set([...movedAccounts, ...sides.map((r) => r.id as string)])) recomputeStartingBalance(ledger, id, { amountOnly: true });
+      // As after moves, and wherever a row came, went or changed its amount: an import since may have worked the balance
+      // out from the rows as they were.
+      const moneyMoved = q.all(
+        db,
+        `SELECT DISTINCT COALESCE(t.account_id, json_extract(e.data, '$.undo.row.account_id')) AS id FROM events e LEFT JOIN transactions t ON t.id = e.entity_id
+          WHERE e.action_id = ? AND e.entity = 'transactions' AND e.type = 'undo.applied' AND (json_extract(e.data, '$.undo.op') != 'update'
+            OR json_type(e.data, '$.undo.before.deleted') IS NOT NULL OR json_type(e.data, '$.undo.before.amount') IS NOT NULL)`,
+        ledger.actionId,
+      );
+      for (const id of new Set([...movedAccounts, ...moneyMoved.map((r) => r.id as string)])) if (id) recomputeStartingBalance(ledger, id, { amountOnly: true });
       closeOneAccountQuestions(ledger);
       closeStaleQuestions(ledger);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
@@ -1067,7 +1073,7 @@ function closeOneAccountQuestions(ledger: Ledger) {
 
 /**
  * An undo can also reopen, or leave open, a question about amounts that are no longer opposite, or, when it hides a row
- * again, one asked about that row since. Looks at the rows and questions this action wrote.
+ * again, one asked about that row since. A store order matched since to a row that is hidden or linked again is let go. Looks at the rows and questions this action wrote.
  */
 function closeStaleQuestions(ledger: Ledger) {
   const rows = q.all(
@@ -1078,8 +1084,10 @@ function closeStaleQuestions(ledger: Ledger) {
     ledger.actionId,
   );
   for (const { id } of rows) {
-    if (q.get(ledger.db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 1", id)) retireLinks(ledger, id as string);
+    const t = q.get(ledger.db, "SELECT deleted, transfer_peer_id FROM transactions WHERE id = ?", id);
+    if (t?.deleted) retireLinks(ledger, id as string);
     else amountChanged(ledger, id as string);
+    if (t?.deleted || t?.transfer_peer_id) releaseTransaction(ledger, id as string, { keepDismissed: !t.deleted });
   }
 }
 

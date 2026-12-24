@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, q, type Command, type HistoryRow, type ImportTx } from "../src/index.ts";
+import { importRetailOrders, Ledger, openDb, q, type Command, type HistoryRow, type ImportTx } from "../src/index.ts";
 
 // Where two features meet: imports, history, transfers, duplicate questions, reconciling and undo.
 let L: Ledger;
@@ -503,6 +503,18 @@ describe("undo and redo after the row moved on", () => {
     expect(total(sav)).toBe(1000_00 - 12_34);
   });
 
+  it("works it out again when that side's deletion is undone", () => {
+    sync(chk, [tx("a", "2026-01-10", -50_00)]);
+    run({ type: "markTransfer", ...versioned(rows(chk)[0].id), accountId: sav } as Command);
+    const side = rows(sav)[0].id;
+    const removed = run({ type: "deleteManualTransaction", ...versioned(side) });
+    history(sav, "2026-03-02", -12_34);
+    expect(total(sav)).toBe(1000_00 - 12_34);
+    undo(removed.actionId);
+    expect(raw(side).deleted).toBe(0);
+    expect(total(sav)).toBe(1000_00 - 12_34);
+  });
+
   it("refuses to link a row that has a category since", () => {
     const { a, u } = unlinked();
     run({ type: "categorize", ...versioned(a), categoryId: cat() });
@@ -558,9 +570,12 @@ describe("undo and redo after the row moved on", () => {
   it("keeps a row that undoing a history import left as the person's", () => {
     const h = history(chk, "2026-03-02", -12_34);
     const id = rows()[0].id;
-    undo(run({ type: "setMemo", ...versioned(id), memo: "lunch" }).actionId);
+    const change = run({ type: "setCleared", ...versioned(id), cleared: "uncleared" });
     undoImport(h.batchId);
     expect(rows()).toHaveLength(1);
+    // Another change can be taken back, but not the one that keeps the row.
+    undo(run({ type: "setMemo", ...versioned(id), memo: "lunch" }).actionId);
+    expect(() => undo(change.actionId)).toThrow();
     // A bank that matches it and is undone at once leaves it there.
     undoImport(sync(chk, [tx("s1", "2026-03-02", -12_34, "Corner Cafe")]).batchId);
     expect(raw(id).deleted).toBe(0);
@@ -580,6 +595,35 @@ describe("the order of undoing a history and what a bank or a file matched to it
       expect(rows()).toHaveLength(0);
     });
   }
+
+  for (const [name, change] of [
+    ["an edit was made and undone", () => undo(run({ type: "setMemo", ...versioned(rows()[0].id), memo: "x" }).actionId)],
+    ["a category was picked and undone", () => undo(run({ type: "categorize", ...versioned(rows()[0].id), categoryId: cat() }).actionId)],
+    ["its payee was merged into another", () => {
+      manual(sav, "2026-03-01", -1_00);
+      const payee = (id: string) => q.get(L.db, "SELECT p.id, p.version FROM payees p JOIN transactions t ON t.payee_id = p.id WHERE t.id = ?", id)!;
+      const { id, version } = payee(rows()[0].id);
+      run({ type: "mergePayees", id, version, intoId: payee(rows(sav)[0].id).id } as Command);
+    }],
+  ] as [string, () => void][]) {
+    for (const first of ["history", "file"]) {
+      it(`leaves nothing behind when ${name} (${first} undone first)`, () => {
+        const h = history(chk, "2026-03-02", -12_34);
+        const f = load(chk, [tx(null, "2026-03-02", -12_34, "Corner Cafe")]);
+        change();
+        for (const b of first === "history" ? [h, f] : [f, h]) undoImport(b.batchId);
+        expect(rows()).toHaveLength(0);
+      });
+    }
+  }
+
+  it("keeps a row whose undone change was made again", () => {
+    const h = history(chk, "2026-03-02", -12_34);
+    const f = load(chk, [tx(null, "2026-03-02", -12_34, "Corner Cafe")]);
+    undo(undo(run({ type: "setMemo", ...versioned(rows()[0].id), memo: "x" }).actionId).actionId);
+    for (const b of [h, f]) undoImport(b.batchId);
+    expect(rows()).toHaveLength(1);
+  });
 
   it("leaves nothing of a linked pair in any order", () => {
     for (const order of orders([0, 1, 2, 3, 4])) {
@@ -619,6 +663,23 @@ it("closes a question asked since about a row a redo takes away again", () => {
   undo(removed.actionId);
   expect(raw(typed).deleted).toBe(1);
   expect(open()).toHaveLength(0);
+});
+
+it("lets go of a store order matched since to a row that an undo links again", () => {
+  sync(chk, [tx("a", "2026-03-02", -12_34, "AMAZON MKTPL*AB12CD34")]);
+  sync(sav, [tx("b", "2026-03-02", 12_34, "REFUND")]);
+  const [a, b] = [rows(chk)[0].id, rows(sav)[0].id];
+  run({ type: "linkTransfer", id: a, otherId: b });
+  const unlinked = run({ type: "unlinkTransfer", id: a });
+  importRetailOrders(L, {
+    retailer: "amazon", refunds: [],
+    orders: [{ orderRef: "112-1", date: "2026-03-02", total: 12_34, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false, raw: [], items: [{ name: "Lamp", quantity: 1, amount: 12_34, total: null }] }],
+  });
+  const charges = () => q.all(L.db, "SELECT 1 FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted', 'candidate')", a);
+  expect(charges()).toHaveLength(1);
+  undo(unlinked.actionId);
+  expect(raw(a).transfer_peer_id).toBe(b);
+  expect(charges()).toHaveLength(0);
 });
 
 it("refuses to redo a deletion of a typed row the bank has reported since", () => {

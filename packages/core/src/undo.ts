@@ -1,6 +1,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
+import { heldByHistory } from "./history-import.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
 import { accountAt } from "./as-of.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
@@ -18,7 +19,7 @@ import { CommandError, UndoConflictError } from "./types.ts";
 const MAX_EVENTS = 100_000;
 
 /** Events of a merge that also move already-deleted rows, so undoing them may touch a deleted row. */
-const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.payee_merged"]);
+export const MERGE_MOVES = new Set(["transaction.category_moved", "transaction.payee_merged"]);
 
 /** Whether the action holds at least one change `undoAction` can reverse (payees are never removed, so they don't count). */
 export function hasReversible(db: Db, actionId: string): boolean {
@@ -365,17 +366,15 @@ function checkReconciled(ledger: Ledger) {
  * An edit or a reconcile keeps a row when its import is undone, so taking that back is refused then.
  * Looks at every row the action touched or moved a record from or to.
  */
-function strandedRows(db: Db, events: { data: any }[]): string[] {
+function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
   const ids = new Set<string>();
-  // Rows this reversal may have let go of: it wrote what marks them as a person's.
-  const released = new Set<string>();
   const hid = new Set<string>();
+  const since = Math.min(...events.map((e) => e.seq));
   for (const { data } of events) {
     const u = data?.undo;
     if (u?.table === "transactions") {
       ids.add(u.id);
       if (u.before?.deleted === 1) hid.add(u.id);
-      if (u.before && ("user_touched" in u.before || "cleared" in u.before)) released.add(u.id);
     }
     if (u?.table === "imported_records") {
       for (const id of [u.before?.transaction_id, u.row?.transaction_id, data.after?.transaction_id]) if (id) ids.add(id);
@@ -389,11 +388,19 @@ function strandedRows(db: Db, events: { data: any }[]): string[] {
     // Only hiding the row again (a bank may have reported it since), or an undone import, makes this the undo's
     // business: others leave rows in these states on purpose, as does undoing a bank import of a row a history holds.
     if (t.deleted) return records("gone = 0") && (hid.has(id) || records(undone));
-    if (t.manual || hasHistoryRecord(db, id)) return false;
-    // A row a person kept has its records standing, though their import is undone.
-    const letGo = released.has(id) && !t.user_touched && t.cleared !== "reconciled";
-    const live = "EXISTS (SELECT 1 FROM import_batches b WHERE b.id = imported_records.batch_id AND b.undone = 0)";
-    return (records(undone) && !records(notUndone("imported_records"))) || (letGo && records("1") && !records(live));
+    if (t.manual) return false;
+    if (records(undone) && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id)) return true;
+    // The change this takes back may be what kept the row when its import was undone after it.
+    if (t.user_touched || t.cleared === "reconciled" || heldByHistory(db, id)) return false;
+    return (
+      !records("EXISTS (SELECT 1 FROM import_batches b WHERE b.id = imported_records.batch_id AND b.undone = 0)") &&
+      !!q.get(
+        db,
+        "SELECT 1 FROM imported_records r JOIN events e ON e.entity_id = r.batch_id AND e.type = 'batch.undone' WHERE r.transaction_id = ? AND e.seq > ? LIMIT 1",
+        id,
+        since,
+      )
+    );
   });
 }
 

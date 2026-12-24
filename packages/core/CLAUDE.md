@@ -46,7 +46,7 @@ interface change.
   or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
   reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
   The command then closes transfer questions whose amounts stopped being opposite and questions about rows it hid, and
-  recomputes the starting balance where the added side of a marked transfer went or came back.
+  recomputes the starting balance wherever a row came, went or changed its amount.
   Another person's action is refused (`not_yours`).
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
@@ -175,8 +175,8 @@ interface change.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
 - A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
-  history import added it (`heldByHistory`: only the bank's records go then; rows the bank brought still go). Undoing
-  hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
+  history import added it (`heldByHistory`, also once the history is undone if a person's change to the row still
+  stands: only the bank's records go then; rows the bank brought still go). Undoing hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
   same source that only saw it again doesn't keep the row. The exception: a record left standing by an

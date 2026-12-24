@@ -83,15 +83,16 @@ const BROKEN: Record<string, string> = {
   "a standing record on a hidden row, or in another account than its row": `
     SELECT r.id, r.source FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
     WHERE r.gone = 0 AND (r.account_id != t.account_id OR (t.deleted AND r.source NOT LIKE 'history:%'))`,
-  "a row that every import let go of and no person ever changed": `
-    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.manual = 0 AND t.is_starting_balance = 0
-      AND NOT EXISTS (SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id WHERE r.transaction_id = t.id AND b.undone = 0)
-      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.action_id IS NOT NULL)`,
   // A payee_merge proposal is about two payees, so it may stay open on a row that became a transfer.
   "an open proposal on a row that is gone or a transfer": `
     SELECT p.id, p.kind FROM proposals p JOIN transactions t ON t.id = p.transaction_id
     WHERE p.status = 'open' AND (t.deleted OR (t.transfer_peer_id IS NOT NULL AND p.kind != 'payee_merge'))`,
 };
+
+/** Rows with no import left that hasn't been undone: only a person's change may hold one. */
+const LET_GO = `
+  SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.manual = 0 AND t.is_starting_balance = 0
+    AND NOT EXISTS (SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id WHERE r.transaction_id = t.id AND b.undone = 0)`;
 
 /** One seeded run. `counting` sticks to what can't add or remove rows on purpose, and counts rows against purchases. */
 function play(seed: number, counting: boolean) {
@@ -378,6 +379,11 @@ function play(seed: number, counting: boolean) {
     for (const [rule, sql] of Object.entries(BROKEN)) {
       const found = q.all(db, sql);
       if (found.length) fail(rule, found.slice(0, 3));
+    }
+    for (const { id } of q.all(db, LET_GO)) {
+      const events = q.all(db, "SELECT seq, type, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND action_id IS NOT NULL", id);
+      const stands = (seq: number): boolean => !events.some((e) => e.undoes === seq && stands(e.seq));
+      if (!events.some((e) => !e.undoes && e.type !== "transaction.payee_merged" && stands(e.seq))) fail("a row that every import let go of and no person's change holds", { id });
     }
     for (const t of q.all(db, "SELECT id, date, amount, cleared FROM transactions WHERE is_starting_balance = 0")) {
       const facts = `${t.date} ${t.amount}`;
