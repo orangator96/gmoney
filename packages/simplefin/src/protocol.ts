@@ -30,6 +30,7 @@ export interface SfAccount {
 }
 
 export interface SfAccountSet {
+  /** What SimpleFIN says is wrong, from `errors` and protocol 2's `errlist`. */
   errors: string[];
   accounts: SfAccount[];
 }
@@ -102,6 +103,11 @@ export async function fetchAccounts(
   opts: { startDate?: string; endDate?: string; pending?: boolean; balancesOnly?: boolean; accountIds?: string[]; fetch?: FetchLike } = {},
 ): Promise<SfAccountSet> {
   const { base, authorization } = splitAccessUrl(accessUrl);
+  const login = new URL(accessUrl);
+  const secrets = [login.username, login.password]
+    .flatMap((v) => [v, decodeURIComponent(v)])
+    .concat(authorization, authorization.replace("Basic ", ""))
+    .flatMap((v) => [v, encodeURIComponent(v)]);
   const params = new URLSearchParams();
   if (opts.startDate) params.set("start-date", String(toEpoch(opts.startDate)));
   if (opts.endDate) params.set("end-date", String(toEpoch(opts.endDate)));
@@ -112,8 +118,18 @@ export async function fetchAccounts(
   if (res.status === 403) throw new SimplefinError("SimpleFIN refused the access URL. It may have been revoked; connect again with a new setup token.", 403);
   if (res.status === 402) throw new SimplefinError("SimpleFIN says your subscription needs attention (payment required). Check your account at SimpleFIN Bridge.", 402);
   if (!res.ok) throw httpError(res.status);
-  const body = (await res.json()) as SfAccountSet;
-  return { errors: body.errors ?? [], accounts: body.accounts ?? [] };
+  const body = (await res.json()) as SfAccountSet & { errlist?: unknown };
+  return { errors: messages(body.errors, body.errlist, secrets), accounts: body.accounts ?? [] };
+}
+
+/** Each message once. They are stored and shown, so this login, and any inside an address, is cut out. */
+function messages(errors: unknown, errlist: unknown, secrets: string[]): string[] {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const all = [...list(errors), ...list(errlist).map((e) => (e as { msg?: unknown } | null)?.msg)];
+  // Longest first, so a value inside a longer one doesn't break it up. Very short ones would cut ordinary words.
+  const cut = [...new Set(secrets)].filter((v) => v.length >= 4).sort((a, b) => b.length - a.length);
+  const clean = (m: string) => cut.reduce((t, v) => t.replaceAll(v, ""), m.replace(/\/\/[^/\s]*@/g, "//")).trim();
+  return [...new Set(all.filter((m): m is string => typeof m === "string").map(clean).filter(Boolean))];
 }
 
 /** Midnight UTC of the date: the earliest instant of that day, for start-date filtering. */

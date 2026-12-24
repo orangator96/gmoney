@@ -17,6 +17,7 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
+import { lastReportedBalance } from "./bank-balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
 import { moneyReport, type ReportSettings } from "./report.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
@@ -747,12 +748,35 @@ export class Ledger {
     return q.get(this.db, "SELECT * FROM data_sources WHERE id = ?", id);
   }
 
-  /** syncDate lets replays record the simulated day; otherwise the current time is stored. */
-  recordSyncResult(id: string, error: string | null, syncDate?: string) {
+  /**
+   * A sync that brought data: `last_sync_at` moves on. `error` is what the source said was wrong all the same (one bank's
+   * login, say). `incomplete`: the range it asked for wasn't read in full. syncDate lets replays record the simulated day;
+   * otherwise the current time is stored.
+   */
+  recordSyncResult(id: string, error: string | null, syncDate?: string, incomplete = false) {
     this.transaction(() => {
       q.run(this.db, "UPDATE data_sources SET last_sync_at = ?, last_error = ? WHERE id = ?", syncDate ?? this.now(), error, id);
-      this.appendEvent(error ? "source.sync_failed" : "source.synced", "data_sources", id, error ? { error } : null);
+      this.appendEvent("source.synced", "data_sources", id, error || incomplete ? { ...(error ? { error } : {}), ...(incomplete ? { incomplete } : {}) } : null);
     }, { actor: "sync" });
+  }
+
+  /** A sync that brought nothing. `last_sync_at` stays, so the next one reads from the last day that did. */
+  recordSyncFailure(id: string, error: string) {
+    this.transaction(() => {
+      q.run(this.db, "UPDATE data_sources SET last_error = ? WHERE id = ?", error, id);
+      this.appendEvent("source.sync_failed", "data_sources", id, { error });
+    }, { actor: "sync" });
+  }
+
+  /** Whether the source's last sync brought everything it asked for, so the next one can read on from it. */
+  lastSyncComplete(id: string): boolean {
+    const e = q.get(this.db, "SELECT type, data FROM events WHERE entity_id = ? AND type IN ('source.synced', 'source.sync_failed') ORDER BY seq DESC LIMIT 1", id);
+    return e?.type === "source.synced" && !(e.data && JSON.parse(e.data as string).incomplete);
+  }
+
+  /** See `lastReportedBalance` in bank-balances.ts. */
+  lastReportedBalance(source: string, accountId: string) {
+    return lastReportedBalance(this.db, source, accountId);
   }
 
   /** Map a source's account to a ledger account, creating the ledger account the first time it is seen. */

@@ -553,13 +553,16 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       guesses.dispose();
       await Promise.all([...streams].map((close) => close(restored)));
     },
-    /** Run any source whose last successful sync was before today. Used by the scheduler. */
+    /**
+     * Run any source that brought no data today. Used by the scheduler. A failed sync is tried again each hour; one that
+     * answered with trouble at a bank isn't, since SimpleFIN allows 24 requests a day.
+     */
     async syncDue(today = localDay()) {
       const results = [];
       pruneAiCalls(ledger);
       for (const s of ledger.listDataSources()) {
         if (s.kind !== "simplefin" || syncing.has(s.id)) continue;
-        if (s.last_sync_at && String(s.last_sync_at).slice(0, 10) >= today && !s.last_error) continue;
+        if (s.last_sync_at && String(s.last_sync_at).slice(0, 10) >= today) continue;
         syncing.add(s.id);
         try {
           results.push({ id: s.id, ...(await syncSimplefin(ledger, secrets, s.id, { fetch: opts.fetch, today, onRaw: opts.onRaw })) });

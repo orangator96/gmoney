@@ -21,7 +21,7 @@ export interface Account {
   synced: number;
   /** When its bank connection last synced (a date or a moment), for a synced account */
   last_sync_at?: string | null;
-  /** 1 when its bank connection's last sync failed */
+  /** 1 when its bank connection needs attention: its last sync failed, or brought data while a bank had trouble */
   sync_failed?: number;
   /** 1 when files have been imported into it (an import profile exists) */
   has_files: number;

@@ -22,6 +22,22 @@ export function recordBankBalance(ledger: Ledger, batchId: string, accountId: st
 }
 
 /**
+ * The newest day `source` (an import batch's source) has reported a balance of the account for: undefined when none of
+ * its reports stands, a null date when they were all undated. One kept from before the table existed has no batch and
+ * counts for any source.
+ */
+export function lastReportedBalance(db: Db, source: string, accountId: string): { date: string | null } | undefined {
+  const row = q.get(
+    db,
+    `SELECT COUNT(*) AS n, MAX(b.date) AS date FROM bank_balances b WHERE b.account_id = ? AND ${STANDING}
+      AND (b.batch_id IS NULL OR EXISTS (SELECT 1 FROM import_batches s WHERE s.id = b.batch_id AND s.source = ?))`,
+    accountId,
+    source,
+  )!;
+  return row.n ? { date: (row.date as string | null) ?? null } : undefined;
+}
+
+/**
  * One balance for each day the bank has given one, oldest day first: the one reported last (a day can go A, B, then A
  * again). Reports by an undone import don't count, nor do
  * ones with no date.

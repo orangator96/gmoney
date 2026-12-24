@@ -68,8 +68,8 @@ describe("when a synced account last synced", () => {
     expect(get(id)).toMatchObject({ synced: 1, last_sync_at: null, sync_failed: 0 });
     L.recordSyncResult(src, null, "2026-12-16T11:02:00.000Z");
     expect(get(id)).toMatchObject({ last_sync_at: "2026-12-16T11:02:00.000Z", sync_failed: 0 });
-    L.recordSyncResult(src, "bank timed out", "2026-12-17T11:02:00.000Z");
-    expect(get(id)).toMatchObject({ sync_failed: 1 });
+    L.recordSyncFailure(src, "bank timed out");
+    expect(get(id)).toMatchObject({ last_sync_at: "2026-12-16T11:02:00.000Z", sync_failed: 1 });
     L.recordSyncResult(src, null, "2026-12-18T11:02:00.000Z");
     expect(get(id)).toMatchObject({ last_sync_at: "2026-12-18T11:02:00.000Z", sync_failed: 0 });
   });

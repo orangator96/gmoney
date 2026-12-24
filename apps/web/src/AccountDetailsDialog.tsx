@@ -332,7 +332,7 @@ export function AccountDetailsDialog(p: {
               {c.external_name && c.external_name !== a.name ? <span className="sub"> · the bank calls it {c.external_name}</span> : null}
               <br />
               <span className={c.last_error ? "error-text" : "sub"}>
-                {c.last_error ? `Last sync failed: ${c.last_error}` : c.last_sync_at ? `Last synced ${relativeDay(c.last_sync_at)}` : "Not synced yet"}
+                {c.last_error ? `Needs attention: ${c.last_error}` : c.last_sync_at ? `Last synced ${relativeDay(c.last_sync_at)}` : "Not synced yet"}
               </span>
             </p>
           ))}

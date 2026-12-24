@@ -85,7 +85,7 @@ export function MenuTools(p: Props) {
 
 /**
  * When the bank connections last synced; click to sync them all now. Amber, naming the connection, when one's
- * last sync failed (the click retries). Nothing when there are no connections (files only).
+ * last sync failed or reported trouble (the click retries). Nothing when there are no connections (files only).
  */
 function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; notify: Notify; /** Says when, without syncing. */ readOnly: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -101,6 +101,7 @@ function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; noti
     setBusy(true);
     let created = 0;
     const trouble: string[] = [];
+    let didntSync = false;
     for (const s of p.sources) {
       try {
         const r = await api.sync(s.id);
@@ -108,17 +109,18 @@ function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; noti
         // SimpleFIN reports a bank it couldn't reach as an error in the answer, not as a failed request.
         if (r?.errors?.length) trouble.push(`${s.name}: ${r.errors.join("; ")}`);
       } catch (e) {
+        didntSync = true;
         trouble.push(`${s.name}: ${(e as Error).message}`);
       }
     }
     await p.reload().catch(() => {});
     setBusy(false);
-    if (trouble.length) p.notify(`Didn't sync. ${trouble.join("; ")}`, "trouble");
+    if (trouble.length) p.notify(`${didntSync ? "Didn't sync" : "Needs attention"}. ${trouble.join("; ")}`, "trouble");
     else p.notify(created ? `Synced: ${created} new ${created === 1 ? "transaction" : "transactions"}` : "Synced: nothing new", "done");
   };
 
   if (p.readOnly)
-    return <span className="topbar-pill">{failed.length ? "Last sync failed" : latest ? `Synced ${relativeDay(latest)}` : "Not synced yet"}</span>;
+    return <span className="topbar-pill">{failed.length ? "Needs attention" : latest ? `Synced ${relativeDay(latest)}` : "Not synced yet"}</span>;
 
   // While syncing it stays the same button, disabled, so keyboard focus isn't lost.
   if (busy)
@@ -132,9 +134,9 @@ function SyncStatus(p: { sources: Source[]; reload: () => Promise<unknown>; noti
     );
   if (failed.length)
     return (
-      <button className="topbar-pill bad" onClick={syncAll} aria-label={`${failed.length === 1 ? `${failed[0].name} didn't sync` : `${failed.length} connections didn't sync`}. Sync again`} title={failed.map((s) => `${s.name}: ${s.last_error}`).join("\n")}>
+      <button className="topbar-pill bad" onClick={syncAll} aria-label={`${failed.length === 1 ? `${failed[0].name} needs attention` : `${failed.length} connections need attention`}. Sync again`} title={failed.map((s) => `${s.name}: ${s.last_error}`).join("\n")}>
         <Icon name="warn" size={16} />
-        <span className="label">{failed.length === 1 ? `${failed[0].name} didn't sync` : `${failed.length} connections didn't sync`} · Retry</span>
+        <span className="label">{failed.length === 1 ? `${failed[0].name} needs attention` : `${failed.length} connections need attention`} · Retry</span>
       </button>
     );
   return (
