@@ -103,7 +103,8 @@ What an envelope has is worked out from its rows and moves, day by day, and neve
 
 1. Money put in is added and money moved out is taken out.
 2. Purchases from bank accounts are taken out, and refunds to them added. `left` may go below zero.
-3. Refunds on a card first lower what this envelope has put on that card as debt (*Proposal*). The rest goes back to `left`, as far as the card has it set aside; what the card no longer has was already paid to the bank, so it lowers the card's debt or leaves the card in credit, and the category doesn't get it.
+3. Refunds on a card are first set against this envelope's own purchases on that card that day; only what is left over of either goes on to this step or the next. A refund left over first lowers what this envelope has put on that card as debt, but never by more than the debt the card had when the day began (*Proposal*).
+   The rest goes back to `left`, as far as the card has it set aside: what it had when the day began, less that day's payments and money moved out. What the card no longer has was already paid to the bank, so it lowers the card's debt or leaves the card in credit, and the category doesn't get it.
 4. Purchases on cards take what `left` has above zero, and that much is set aside on the card. The rest is debt on that card. `left` doesn't change by it. Cards go by account id, then rows by id.
 
 Envelopes and cards are walked together, a day at a time.
@@ -134,15 +135,15 @@ with `left` (what is set aside) and `over` starting at 0. Each day:
 
 1. Add to `left` what the day's purchases brought (above): all of it from a category not in use and from uncategorized rows, and only the covered part from an envelope.
 2. Money put in by hand lowers `over` first, then raises `left`.
-3. Take out refunds, as far as `left` has them, leaving out the part that was debt. They never make `over`.
-4. Take out the day's payments and money moved out. What `left` can't pay goes to `over`; on days before `budgeting_on` it is dropped, since To distribute has paid and there is nothing to cover.
+3. Take out the day's payments and money moved out. What `left` can't pay goes to `over`; on days up to and including `budgeting_on` it is dropped, since To distribute has paid and there is nothing to cover.
+4. Take out refunds: what the envelopes got back, and for spending that To distribute paid as far as `left` has it. They never make `over`.
 5. **A transfer from one card to another** (a balance transfer) pays nothing from cash. The card that is paid hands over what it has left, up to the amount, to the other card. The rest changes no envelope: it was debt on one card and is
    now debt on the other. All cards are walked together, and transfers on one day go by account id, then row id.
 6. **Never more than is owed.** What `left` has above what the card owes at the end of that day (nothing, for a card in credit) lowers `over`, and the rest goes back to To distribute. So a payment larger than what was available is negative until covered or until purchases use up the credit, and after a late refund purchases use up the credit first.
 
 Working by whole days makes the order within a day irrelevant, and a purchase that arrives after the payment but is dated before it corrects the shortfall.
 
-- **Available** is `left` − `over`. Below zero it is red and flagged like a negative category, and the flag gives `over`, which is what it takes to cover it. The details show both when there are both.
+- **Available** is −`over` while there is any, otherwise `left`. It is red and flagged like a negative category for as long as `over` is above 0, so new purchases don't hide it; what they have set aside since is a line of its own in the details.
 - **Balance** is the card account's own balance, held rows left out, shown as what is owed.
 - **Debt** = balance − `left`, when above 0: calculated, never stored. It includes what the card owed before the start. It never lowers To distribute. The total of all cards stands beside To distribute.
 - **Paying down:** allocate money to the card, then pay it. Money a payment doesn't use stays there. No more can be allocated than `over` and the debt come to.
@@ -224,9 +225,9 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 **Show by** (*picked in the list*): last 30 days, week, two weeks, twice a month, month, quarter or year. It opens on month. It is only a window for looking, kept for each person, and never changes a balance, a goal or a fill.
 Weeks start as in the reports, and two weeks start on the last payday, or on a Monday when none is known.
 
-- **Allocated** = what it had when the window began + what was put in, less what was moved out. It is the number the person types. **Spent** counts the window. So had + put in = allocated, and allocated − spent + what became card debt = available. The details show each on a line.
+- **Allocated** = what it had when the window began + what was put in, less what was moved out. It is the number the person types. **Spent** counts the window. So had + put in = allocated, and allocated − spent + what became card debt − refunded to the card = available. What became card debt goes down when a refund lowers it, also below zero. "Refunded to the card" is what the category didn't get because the card had already been paid; it is listed only when there is some. The details show each on a line.
   `adjust` moves in the window get their own line, "Categories changed", and belong in the sum.
-- **A category not in use** follows the same sum: had is what it already lacked when the window began. In a window longer than this month, Spent also has the earlier spending that To distribute paid, and the sum starts at the first of the month.
+- **A category not in use** follows the same sum: had is what it already lacked when the window began. In a window longer than this month, Spent also has the earlier spending that To distribute paid, and the sum starts at the first of the month. For a line made during the window (`level_since`), Spent and the sum start there.
 - **A card** shows Allocated, Balance and Available. Allocated is what is available + what was paid in the window, so it includes what purchases brought; the details list what came in and out.
 - **Available** is the balance at the end of the window, or today.
 - **Typing an amount** moves the difference from To distribute, or back to it when it is lower. A higher amount is never refused, also when it leaves the category negative. A lower one takes out at most what is available. Less than the category started with is fine.
@@ -291,7 +292,7 @@ comes from these. A household with 20,000 rows since the start answers in about 
 
 `apps/web/src/budget/`, with Budget in the sidebar between Transactions and Reports.
 
-- **Not budgeting** (`BudgetOne`), while nothing is in use: Available, Card debt, a link to In and out, and **Start budgeting**. No list, since In and out has it. Start budgeting opens the page below; nothing is saved until money is allocated.
+- **Not budgeting** (`BudgetOne`), until money is allocated (`budgeting_on` is empty): Available, Card debt, a link to In and out, and **Start budgeting**. No list, since In and out has it. Start budgeting opens the page below; nothing is saved until money is allocated.
 - **First time** (`BudgetStart`): the list, with every top-level category, its usual month under its name and empty amounts. The board shows Food after "By subcategory" was chosen, on the first day, so nothing counts yet; the usual months come from the history.
 - **The top:** To distribute and Card debt, with Move money and Distribute. Distribute is the main action while money came in since the last one. Below zero, To distribute is red with "You're over-allocated" under it (`BudgetOverAllocated`), there as amounts are typed, with no other warning.
 - **The list** (`BudgetEnvelopes`, `BudgetDeep`): the category tree in its own order, then the cards. Three kinds of row:
@@ -332,10 +333,10 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 ## Tests
 
 1. Both examples above, row by row, and the three other ways on.
-2. Random runs of purchases, refunds, payments, moves and income in envelopes in use and not, on two cards and a bank account, with transfers between the cards: To distribute is what the rule says, worked out apart from the code; a transfer between cards never changes it; a card purchase dated after the envelope's `used_on` never lowers it;
-   every card purchase is either set aside or debt, to the cent; covering a negative one from To distribute leaves it alone; the same rows in any arrival order give the same answer. Bank and card purchases in one envelope on one day, money put in the same day, and refunds of a purchase that was all, partly or not at all debt, before and after the debt was covered.
+2. Random runs of purchases, refunds, payments, moves and income in envelopes in use and not, on two cards and a bank account, with transfers between the cards: To distribute is what the rule says, worked out apart from the code; a transfer between cards never changes it, except for what step 6 gives back because a card was in credit; a card purchase dated after the envelope's `used_on` never lowers it;
+   every card purchase is either set aside or debt, to the cent, with the same exception; covering a negative one from To distribute leaves it alone; the same rows in any arrival order give the same answer. Bank and card purchases in one envelope on one day, money put in the same day, and refunds of a purchase that was all, partly or not at all debt, before and after the debt was covered.
    A first amount above and below what was already spent that month, on a card and from a bank account, on the day of the purchase and the day after: the same result.
-   Cards: a refund after the purchase was paid, then another purchase; a refund on a card with old debt and nothing set aside; paying ahead, then buying; paying off the balance from before the start while nobody budgets, then a purchase and a first amount. None leaves money set aside for a card that owes less, or a false red.
+   Cards: a refund after the purchase was paid, then another purchase; a refund on a card with old debt and nothing set aside; paying ahead, then buying; paying off the balance from before the start while nobody budgets, then a purchase and a first amount, and a first amount on the day of that payment; a purchase and its refund on one day; a refund of a paid purchase in a category whose old debt was paid long ago; a refund and a payment on one day; a card paid too much, then purchases: it stays red until it is covered or the purchases use up its credit. None leaves money set aside for a card that owes less, or a false red.
 3. A payment whose two sides arrive days apart, in both orders: To distribute never moves when the card's envelope covers the payment. After 14 days, and for
    an `expected` row, it does.
 4. A purchase dated before a payment and imported after it corrects the shortfall.
@@ -350,5 +351,5 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 9. Suggestions: no history, no known payday, too little money, a year between paychecks.
    Filling automatically: twice on one day, after days off, two runs at once, half the money, nothing to distribute, an undone fill, a paycheck that posts a day later or is imported again, a goal reached, stopping and switching it on again, a redo without the money.
    A bill paid a month late, a goal emptied by moving money out, a spent goal handled once: two daily runs after it moved on, the second year's bill, and a small early purchase that empties it. A new employer.
-10. Show by: every choice adds up to had + put in + changed − spent + on card debt = available, on the days around a month's end, the start and a change of level; typing an amount up and down in each, for categories in use and not.
+10. Show by: every choice adds up to had + put in + changed − spent + on card debt − refunded to the card = available, on the days around a month's end, the start and a change of level; typing an amount up and down in each, for categories in use and not.
 11. Export, backup, restore and the debug bundle hold the new tables, and the bundle no names or amounts in the clear.
