@@ -796,8 +796,11 @@ export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) =>
     if (first && first !== r.transaction_id) tie(first, r.transaction_id as string);
     else pieces.set(key, r.transaction_id as string);
   }
+  // What undoing a bank import wrote on a row this one added (it stays then) isn't a person changing it.
+  const changed = `SELECT actor FROM events WHERE entity_id = ? AND seq > ? AND type != 'transaction.import_undone'
+    AND NOT (action_id IS NULL AND type IN ('transfer.unlinked', 'transfer.state_reset', 'transfer.suggested', 'transaction.transfer_set'))`;
   const own = (id: string) =>
-    q.all(db, "SELECT actor FROM events WHERE entity_id = ? AND seq > ?", id, last).some((e) => isPersonActor(e.actor as string)) ||
+    q.all(db, changed, id, last).some((e) => isPersonActor(e.actor as string)) ||
     (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? AND " + notUndone("imported_records") + " LIMIT 1", id, batch.id));
   const kept = new Set<string>();
   const spread = [...new Set([...touched, ...tied.keys()])].filter(own);

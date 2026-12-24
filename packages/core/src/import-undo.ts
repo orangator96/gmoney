@@ -1,10 +1,10 @@
 import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { notUndone } from "./history-records.ts";
+import { addedByHistory, notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
-import { retireLinks } from "./transfers.ts";
+import { AMOUNT_CHANGED, amountChanged, restorePair, retireLinks } from "./transfers.ts";
 
 /** Changes that tie two rows together. They are taken back only when one of the two goes. */
 const TIES = new Set(["transaction.transfer_set", "transfer.suggested", "suggestion.auto_accepted"]);
@@ -27,6 +27,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   const openings: string[] = [];
   const ties: { u: Row; after: Row }[] = [];
   const partners = new Map<string, string[]>();
+  // Transfer links and questions this import took apart because an amount changed.
+  const apart: { a: string; b: string; suggestionId?: string }[] = [];
   let reverted = 0;
 
   /** Put back what this import wrote, column by column, where it is still there. */
@@ -58,6 +60,15 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       const { transaction_id: a, other_transaction_id: b } = u.row;
       partners.set(a, [...(partners.get(a) ?? []), b]);
       partners.set(b, [...(partners.get(b) ?? []), a]);
+    }
+    // Put back at the end, as pairs: one side may be kept as the person's while the other is reverted.
+    if (data.reason === AMOUNT_CHANGED) {
+      if (e.type === "transfer.unlinked" && u.before?.transfer_peer_id) apart.push({ a: u.id, b: u.before.transfer_peer_id });
+      if (e.type === "suggestion.superseded") {
+        const s = q.get(db, "SELECT transaction_id AS a, other_transaction_id AS b FROM match_suggestions WHERE id = ?", u.id);
+        if (s) apart.push({ a: s.a as string, b: s.b as string, suggestionId: u.id });
+      }
+      continue;
     }
     // Bringing a row back is settled below, like a row the import created.
     if (e.type === "transaction.reimported" || e.type === "record.reimported") continue;
@@ -118,7 +129,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     if (reported) {
       if (t.deleted) ledger.updateRow("transactions", id, { deleted: 0 }, "transaction.import_undone");
       goneRecords(id);
-    } else if (t.manual) goneRecords(id);
+    // A row an imported history added stays while that import stands: only the bank's records go.
+    } else if (t.manual || addedByHistory(db, id)) goneRecords(id);
     else if (!byPerson(t)) {
       // Only a row a bank or a file reported can go: one with no such record isn't this undo's to judge.
       if (!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%'", id)) continue;
@@ -151,5 +163,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   }
   for (const a of accounts) recomputeStartingBalance(ledger, a);
   restoreReleased(ledger, [...events].reverse());
+  // Amounts are what they were: a pair made since this import may not add up now, and the ones it took apart may again.
+  for (const id of touched) amountChanged(ledger, id);
+  for (const p of apart) restorePair(ledger, p.a, p.b, p.suggestionId);
   return { reverted, kept: kept.size };
 }

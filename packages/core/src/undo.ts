@@ -109,7 +109,9 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   // Rows the action itself deleted or merged away: their other events in it aren't "a row deleted since".
   const deletedHere = new Set<string>();
   for (const e of events) {
-    if (e.data?.undo?.table === "transactions" && e.data.undo.op === "update" && e.data.after?.deleted === 1) deletedHere.add(e.data.undo.id);
+    // A redo reverses an undo, which brought the row back: there the deleted side is what it was before.
+    const u = e.data?.undo;
+    if (u?.table === "transactions" && u.op === "update" && (e.data.after?.deleted === 1 || u.before?.deleted === 1)) deletedHere.add(u.id);
   }
 
   checkRedo(db, events);
@@ -318,9 +320,10 @@ function strandedRows(db: Db, events: { data: any }[]): string[] {
     if (!t) return false;
     const records = (where: string) => !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND ${where}`, id);
     const undone = `NOT (${notUndone("imported_records")})`;
-    // Only an undone import makes this the undo's business: others leave rows in these states on purpose.
+    // Only an undone import makes this the undo's business: others leave rows in these states on purpose, as does
+    // undoing a bank import of a row an imported history holds.
     if (t.deleted) return records("gone = 0") && records(undone);
-    return !t.manual && records(undone) && !records(notUndone("imported_records"));
+    return !t.manual && records(undone) && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id);
   });
 }
 
