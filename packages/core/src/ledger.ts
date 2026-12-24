@@ -15,7 +15,7 @@ import { previewMove } from "./move.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
-import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
+import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
@@ -377,6 +377,11 @@ export class Ledger {
   /** Whether an account agrees with its bank, and if not, why it may not (see reconcile.ts). Read only. */
   reconcileReport(accountId: string) {
     return reconcileReport(this.db, accountId);
+  }
+
+  /** Whether an account's transactions add up to a statement's ending balance (see reconcile.ts). Read only. */
+  statementCheck(accountId: string, date: string, balance: number) {
+    return statementCheck(this.db, accountId, date, balance);
   }
 
   /** Closed accounts, for Settings, where they can be reopened. */

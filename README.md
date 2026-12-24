@@ -304,6 +304,10 @@ locks the cleared rows (Undo takes it back). When they don't, it shows the day t
 that's there twice, an amount typed differently from the bank's, pending charges, a changed or removed row, a flipped
 sign or a missing transaction. An account gmoney can't agree with shows ≠ bank in the sidebar.
 
+To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
+what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
+gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
+
 ## Move transactions to another account
 
 For rows typed into, or imported from a file into, the wrong account. Check them and press **Move…** in the bar (not on a

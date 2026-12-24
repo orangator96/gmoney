@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { accountLabel } from "./accountLabel.ts";
 import { api, money, num, type Account, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
+import { Heading, Line } from "./reconcileParts.tsx";
+import { StatementCheck } from "./StatementCheck.tsx";
 import type { Batch, Run } from "./transactions/index.ts";
 import { Button } from "./ui/button.tsx";
 import { Modal } from "./ui/modal.tsx";
@@ -11,13 +13,17 @@ const plural = (n: number) => `${num(n)} ${n === 1 ? "transaction" : "transactio
 /**
  * Reconcile one account (docs/mockups/Reconcile.dc.html): one click when gmoney agrees with the bank, and when it
  * doesn't, when it went off and the most likely causes. The server says which; this only shows it and acts on it.
+ * A statement can be checked here too, and that is all the panel does for an account with no bank balance to compare.
  */
 export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void }) {
   const [report, setReport] = useState<ReconcileReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const bank = !!p.account.bank_check;
+  const [checking, setChecking] = useState(false);
   // Every reload of the accounts hands over a new object, so a sync or an undo refreshes the panel too.
   useEffect(() => {
+    if (!bank) return;
     let stale = false;
     api.reconcileReport(p.account.id).then(
       (r) => !stale && (setReport(r), setError(null)),
@@ -26,7 +32,7 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
     return () => {
       stale = true;
     };
-  }, [p.account]);
+  }, [p.account, bank]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -35,17 +41,26 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
   };
 
   return (
-    <Modal label={`Reconcile ${p.account.name}`} className="side-panel" onClose={p.onClose}>
+    <Modal label={`${bank ? "Reconcile" : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
         <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
-          <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">Reconcile · {accountLabel(p.account).name}</div>
+          <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">
+            {bank ? "Reconcile" : "Check a statement"} · {accountLabel(p.account).name}
+          </div>
           <Button variant="ghost" size="inline" onClick={p.onClose}>
             Close
           </Button>
         </div>
-        {error && <p className="error-text tw:m-0">{error}</p>}
-        {!report && !error && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>}
-        {report && (report.check.agrees ? <Agrees r={report} {...p} busy={busy} act={act} /> : <Off r={report} {...p} busy={busy} act={act} />)}
+        {bank && error && <p className="error-text tw:m-0">{error}</p>}
+        {bank && !report && !error && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>}
+        {bank && report && (report.check.agrees ? <Agrees r={report} {...p} busy={busy} act={act} /> : <Off r={report} {...p} busy={busy} act={act} />)}
+        {!bank || checking ? (
+          <StatementCheck account={p.account} open={p.open} heading={bank} />
+        ) : (
+          <Button variant="outline" size="control" onClick={() => setChecking(true)}>
+            Check a statement
+          </Button>
+        )}
       </div>
     </Modal>
   );
@@ -62,30 +77,6 @@ function Title(p: { title: string; glen: string; children: ReactNode }) {
       </div>
       <img src={p.glen} alt="" className="tw:w-14 tw:flex-none" />
     </header>
-  );
-}
-
-const Heading = (p: { children: ReactNode }) => <h2 className="tw:m-0 tw:text-xs tw:font-bold tw:uppercase tw:tracking-wide tw:text-muted-foreground">{p.children}</h2>;
-
-/** A row, opening its transaction. */
-function Line({ t, open, note }: { t: ReconcileRow; open?: (id: string) => void; note?: string }) {
-  const body = (
-    <>
-      <span className="tw:flex tw:w-full tw:justify-between tw:gap-3 tw:text-sm">
-        <b className="tw:min-w-0 tw:truncate">
-          {t.payee ?? "No payee"} · {showDate(t.date)}
-        </b>
-        <span className="tw:flex-none tw:tabular-nums">{money(t.amount)}</span>
-      </span>
-      {note && <span className="tw:text-xs tw:break-words tw:text-muted-foreground">{note}</span>}
-    </>
-  );
-  return open ? (
-    <Button variant="ghost" className="tw:w-full tw:flex-col tw:items-start tw:gap-0.5 tw:px-1 tw:pointer-coarse:min-h-11" title="Open the transaction" onClick={() => open(t.id)}>
-      {body}
-    </Button>
-  ) : (
-    <span className="tw:flex tw:flex-col tw:gap-0.5 tw:px-1">{body}</span>
   );
 }
 

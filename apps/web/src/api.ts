@@ -1139,6 +1139,17 @@ export type ReconcileCause =
   | { kind: "pending"; rows: ReconcileRow[] }
   | { kind: "changed" | "removed" | "sign" | "size"; rows: [ReconcileRow] }
   | { kind: "missing"; amount: number };
+export interface StatementCheck {
+  accountId: string;
+  date: string;
+  balance: number;
+  status: "adds_up" | "off" | "too_early";
+  total: number;
+  difference: number;
+  notCounted: ReconcileRow[];
+  startsOn: string | null;
+}
+
 export interface ReconcileReport {
   balance: number;
   balanceDate: string | null;
@@ -1167,6 +1178,7 @@ export interface TransferCandidate {
 
 export const api = {
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
+  statementCheck: (accountId: string, date: string, balance: number) => call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}`),
   backups: () => call<Backups>("/backups"),
   backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
   setBackupSettings: (patch: { every?: string; keep?: number }) => call<unknown>("/backups/settings", { method: "PATCH", body: JSON.stringify(patch) }),

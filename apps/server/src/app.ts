@@ -155,6 +155,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));
   api.get("/accounts/:id/reconcile", (c) => c.json(ledger.reconcileReport(c.req.param("id"))));
+  api.get("/accounts/:id/statement-check", (c) => {
+    // `Number("")` is 0, which would answer a question nobody asked.
+    const balance = c.req.query("balance") ?? "";
+    if (!/^-?\d+$/.test(balance)) return c.json({ error: "balance must be a whole number of cents" }, 400);
+    return c.json(ledger.statementCheck(c.req.param("id"), c.req.query("date") ?? "", Number(balance)));
+  });
   api.get("/accounts/:id/detail", (c) => {
     const d = ledger.accountDetail(c.req.param("id"));
     return d ? c.json(d) : c.json({ error: "not found" }, 404);

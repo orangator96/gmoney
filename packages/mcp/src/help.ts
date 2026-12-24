@@ -54,7 +54,8 @@ export const HELP_TOPICS = {
       "Open the account in the sidebar and press **Reconcile**. It shows for an account whose bank or file reports a balance, except investments.",
       "When gmoney agrees with the bank, press **Reconcile** to lock the cleared transactions: their amount and date can't change and they can't be deleted. Undo takes it back.",
       "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the same.",
-      "An account kept by hand has no bank balance, so it can't be reconciled yet.",
+      "To check a paper or PDF statement, press **Check a statement** (at the bottom of the Reconcile panel, or on the account's page when there is no bank balance), type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
+      "An account kept by hand has no bank balance, so it can be checked against a statement but not reconciled (locked) yet.",
     ],
   },
   "find-transactions": {
@@ -178,7 +179,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports other than In and out and Money flow, reconciling an account by typing the bank's balance, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budgets, reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },
