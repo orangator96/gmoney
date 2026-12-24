@@ -379,6 +379,26 @@ describe("a row that drops out or is hidden with a question waiting", () => {
     expect(proposals().map((p) => p.id)).not.toContain(asked!.id);
   });
 
+  const payee = (name: string) => q.get(L.db, "SELECT id, version FROM payees WHERE name = ?", name) as { id: string; version: number };
+
+  it.each([
+    ["the two payees were kept apart meanwhile", () => run({ type: "keepPayeesApart", id: payee("Grove Markets").id, otherId: payee("Grove Market").id }, "user")],
+    ["the other payee was merged into a third meanwhile", () => run({ type: "mergePayees", id: payee("Grove Market").id, version: payee("Grove Market").version, intoId: payee("Tavern 9").id }, "user")],
+  ])("leaves a same payee question closed when %s", (_, decide) => {
+    const other: Sent = ["q", "2026-11-04", -700, "GROVE MARKETS"];
+    const tavern: Sent = ["t", "2026-11-02", -100, "TAVERN 9"];
+    const pending: Sent = ["p", "2026-11-05", -900, "GROVE MARKETS", true];
+    feed(GROVE, tavern);
+    feed(GROVE, tavern, pending);
+    expect(proposals()).toMatchObject([{ kind: "payee_merge", transactionId: at(-900).id }]);
+    feed(GROVE, tavern, pending, other);
+    feed(GROVE, tavern, other);
+    decide();
+    feed(GROVE, tavern, other, ["p", "2026-11-06", -900, "GROVE MARKETS"]);
+    expect(at(-900).payee).toBe("Grove Markets");
+    expect(proposals()).toHaveLength(0);
+  });
+
   it("closes the question of a row folded into the pending row it replaces", () => {
     const pending: Sent = ["p", "2026-11-05", -5000, "TAVERN 9", true];
     const posted: Sent = ["x", "2026-11-06", -5000, "GROVE MARKET 118"];

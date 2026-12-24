@@ -171,7 +171,7 @@ interface change.
   id makes no double (a row the person worked on stays, flagged `pending_disappeared`), while taking it over lost the
   second of two identical charges for good. Files never do this: one that lacks an id says nothing about it.
   A dropped row's open questions close as the sync's (`by: "sync"`, so History says nothing), and are asked again if the
-  row comes back under its id (`reopenDropped`).
+  row comes back under its id (`reopenDropped`), except a same payee question answered or gone stale meanwhile.
   The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
   seen. Undoing an import leaves the new id.
 - A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing

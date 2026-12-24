@@ -467,7 +467,9 @@ export function reopenDropped(ledger: Ledger, txId: string) {
       ORDER BY p.created_at, p.rowid`,
     txId,
   );
-  for (const p of closed) if (p.kind !== "payee_merge" || p.payee_id === payee) reopenProposal(ledger, p);
+  // A same payee question may have been answered elsewhere, or a payee of it merged or removed, while the row was away.
+  const moot = (p: Row) => p.payee_id !== payee || !!q.get(db, "SELECT 1 FROM proposals WHERE status = 'dismissed' AND dedupe_key = ?", p.dedupe_key) || !!staleReason(ledger, p);
+  for (const p of closed) if (p.kind !== "payee_merge" || !moot(p)) reopenProposal(ledger, p);
 }
 
 export interface ProposalView {
