@@ -765,4 +765,19 @@ CREATE TABLE envelope_moves (
   created_at TEXT NOT NULL
 );`,
   },
+  {
+    version: 29,
+    // The revised envelope rules. `used_on` is the day a category was given money, `budgeting_on` the day money was
+    // first allocated. `cover` moves are no longer written: what went over is card debt, or stays negative. A budget
+    // that was stopped is now one with nothing in use.
+    sql: `ALTER TABLE budget ADD COLUMN budgeting_on TEXT;
+ALTER TABLE category_budgets ADD COLUMN used_on TEXT;
+DELETE FROM envelope_moves WHERE kind = 'cover';
+UPDATE category_budgets SET used_from = NULL WHERE EXISTS (SELECT 1 FROM budget WHERE style = 'none');
+UPDATE category_budgets SET used_on = COALESCE((SELECT MIN(date) FROM envelope_moves m WHERE m.to_category_id = category_budgets.category_id AND m.kind <> 'adjust'), used_from)
+  WHERE used_from IS NOT NULL;
+UPDATE budget SET budgeting_on = (SELECT MIN(date) FROM envelope_moves m WHERE m.kind <> 'adjust' AND (m.to_category_id IS NOT NULL OR m.to_account_id IS NOT NULL) AND m.created_at >= budget.started_at)
+  WHERE style = 'envelopes';
+UPDATE budget SET style = 'envelopes';`,
+  },
 ];

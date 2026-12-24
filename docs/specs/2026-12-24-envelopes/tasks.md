@@ -3,7 +3,7 @@
 Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b and 2 are core changes with an Opus review; the screens are Sonnet's.
 
 - [x] **1. The ledger side** (Opus review), on the spec's first version: migration, levels in the category tree, moves, `budgetView`, cards and money on the way, windows, balances that stay put, bundle rules, JSON download, server routes
-- [ ] **1b. The ledger side, brought up to the revised spec** (Opus review; bigger than it sounds: money logic, a migration, and `budgetView`'s interface). No screen uses it yet, so nothing has to stay compatible. Tests 1 to 8, 10 and 11
+- [x] **1b. The ledger side, brought up to the revised spec** (Opus review; bigger than it sounds: money logic, a migration, and `budgetView`'s interface). No screen uses it yet, so nothing has to stay compatible. Tests 1 to 8, 10 and 11
   - `budget.ts`: envelopes are walked day by day, together with the cards. Refunds never make a card negative, and a card never has more than it owes. A card purchase beyond what there is becomes debt; an envelope can be negative; a category not in use pays from To distribute and shows it; To distribute counts negatives as 0; the total card debt; allocated in every line; the rows above the envelopes
   - `budget-commands.ts`: `setAllocated` replaces `setPutIn`, To distribute may go below zero, `distribute` writes no `cover` moves, `settleRows` is new, `stopBudget` as described, `startBudget` goes and the start is written by gmoney
   - `keepingEnvelopes`: the shorter table, cards' debt kept too, a new group's money stays on "other" (no sharing by usual month), Stop budgeting is one of the changes, and a day with an `adjust` is walked in two parts

@@ -1,4 +1,4 @@
-import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setEnvelopeLevel, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
+import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setAllocated, setEnvelopeLevel, settleRows, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
@@ -581,11 +581,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       };
       // A new type or a switch on or off budget changes which money the envelopes count.
       const counted = (patch.type ?? before.type) !== before.type || (patch.on_budget ?? before.on_budget) !== before.on_budget;
-      return counted ? keepingEnvelopes(ledger, write, { cards: true }) : write();
+      return counted ? keepingEnvelopes(ledger, write) : write();
     }
 
     case "deleteAccount":
-      return keepingEnvelopes(ledger, () => deleteAccount(ledger, cmd), { cards: true });
+      return keepingEnvelopes(ledger, () => deleteAccount(ledger, cmd));
 
     case "reorderAccounts": {
       if (!Array.isArray(cmd.ids) || new Set(cmd.ids).size !== cmd.ids.length) throw new CommandError("List each account once");
@@ -613,16 +613,24 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "applyCategoryScheme":
       return keepingEnvelopes(ledger, () => applyCategoryScheme(ledger, cmd));
 
-    case "startBudget":
-      return startBudget(ledger, cmd);
     case "stopBudget":
       return stopBudget(ledger);
     case "setEnvelopeLevel":
       return setEnvelopeLevel(ledger, cmd);
     case "moveMoney":
       return moveMoney(ledger, cmd);
-    case "setPutIn":
-      return setPutIn(ledger, cmd);
+    case "setAllocated":
+      return setAllocated(ledger, cmd);
+    case "settleRows":
+      return settleRows(ledger, cmd, (row, from, to) => {
+        const t = tx(row.id);
+        const parts = q.all(db, "SELECT category_id, amount, memo FROM splits WHERE transaction_id = ? ORDER BY rowid", t.id);
+        if (parts.some((p) => p.category_id === from)) {
+          const splits = parts.map((p) => ({ categoryId: (p.category_id === from ? to : p.category_id) as string | null, amount: p.amount as number, ...(p.memo ? { memo: p.memo as string } : {}) }));
+          applyCommand(ledger, { type: "split", id: t.id, version: row.version, splits });
+        } else if (t.category_id === from) applyCommand(ledger, { type: "categorize", id: t.id, version: row.version, categoryId: to });
+        else throw new ConflictError(ledger.getTransaction(t.id));
+      });
     case "distribute":
       return distribute(ledger, cmd);
 

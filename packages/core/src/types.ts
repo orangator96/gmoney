@@ -175,15 +175,25 @@ export type Command =
    * that can't move refuses the command, so it takes the rows `previewMove` said would.
    */
   | { type: "moveTransactions"; rows: { id: string; version: number }[]; accountId: string }
-  /** Start budgeting with envelopes (budget-commands.ts). Sent in one action with the first money put in. */
-  | { type: "startBudget"; date: string }
+  /** Envelope budgeting (budget-commands.ts). gmoney writes the start itself; stopping empties the envelopes. */
   | { type: "stopBudget" }
   /** `split`: each category directly under this one is an envelope of its own. `version` is 0 for one never set. */
   | { type: "setEnvelopeLevel"; categoryId: string; split: boolean; version: number }
   /** Money from one envelope, card or To distribute (null) to another. `lastMoveId` is the newest the caller saw. */
   | { type: "moveMoney"; from: MoveEnd; to: MoveEnd; amount: number; date: string; lastMoveId: string | null }
-  /** Make what was put in since `windowFrom` equal `putIn`: what typing in the list does. */
-  | { type: "setPutIn"; to: MoveEnd; windowFrom: string; putIn: number; date: string; lastMoveId: string | null }
+  /** Make what was allocated since `windowFrom` equal `allocated`: what typing in the list does. */
+  | { type: "setAllocated"; to: MoveEnd; windowFrom: string; allocated: number; date: string; lastMoveId: string | null }
+  /** Rows filed on a group get another category, new or existing, and `amount` is allocated to it. */
+  | {
+      type: "settleRows";
+      fromCategoryId: string;
+      rows: { id: string; version: number }[];
+      categoryId?: string;
+      newCategory?: { parentId: string | null; name: string };
+      amount?: number;
+      date: string;
+      lastMoveId: string | null;
+    }
   | { type: "distribute"; amounts: { to: MoveEnd; amount: number }[]; date: string; lastMoveId: string | null }
   | { type: "undoBatch"; batchId: string }
   /** Reverse one user action (see undo.ts). Redo is undoing the undo: send the id the first undo returned. */

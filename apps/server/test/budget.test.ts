@@ -9,7 +9,6 @@ describe("GET /budget", () => {
     ledger.execute({ type: "createAccount", name: "Checking", startingBalance: 10000, startingDate: day }, "user");
     const card = (ledger.execute({ type: "createAccount", name: "Card", accountType: "credit" }, "user").result as { id: string }).id;
     const food = (ledger.execute({ type: "createCategory", parentId: null, name: "Test Food" }, "user").result as { id: string }).id;
-    ledger.execute({ type: "startBudget", date: day }, "user");
     ledger.execute({ type: "moveMoney", from: null, to: { categoryId: food }, amount: 2500, date: day, lastMoveId: null }, "user");
 
     const view = await (await h.req(`/budget?today=${day}`)).json();

@@ -623,7 +623,7 @@ leading `'`, so a spreadsheet doesn't run it as a formula. The amounts add up to
 
 **JSON** (`GET /api/export/json`) is one object: `format` (`"gmoney"`), `version` (1), `exportedAt`, `household`, and the
 lists `accounts`, `categories`, `payees`, `rules`, `transactions`, `categoryBudgets` and `envelopeMoves`, with `budget`
-(null before budgeting starts). Amounts are whole cents, ids are gmoney's own, a
+(`style`, `startDate`, `startedAt` and `budgetingOn`, the day money was first allocated or null). Amounts are whole cents, ids are gmoney's own, a
 category's `parentId` gives the tree, and a transaction holds its `splits`. Deleted rows are left out, and so are Amazon
 orders (the gmoney file has them). A new field keeps the version; a changed or removed one raises it.
 

@@ -1,0 +1,364 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { migrate } from "../src/migrate.ts";
+import { MIGRATIONS } from "../src/migrations.ts";
+import { ConflictError, Ledger, openDb, q, type Command, type MoveEnd } from "../src/index.ts";
+import { openDbRaw } from "../src/db.ts";
+
+let L: Ledger;
+let clock: number;
+let day: string;
+
+const goTo = (date: string) => {
+  day = date;
+  vi.setSystemTime((clock = Date.parse(`${date}T12:00:00.000Z`)));
+};
+const later = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const nextDay = () => goTo(later(day, 1));
+const run = (cmd: Command) => {
+  vi.setSystemTime((clock += 1000));
+  return L.execute(cmd, "user");
+};
+const account = (name: string, accountType = "checking", startingBalance = 0) =>
+  (run({ type: "createAccount", name, accountType, ...(startingBalance ? { startingBalance, startingDate: day } : {}) } as Command).result as any).id as string;
+const cat = (name: string, parentId: string | null = null) => (run({ type: "createCategory", parentId, name }).result as any).id as string;
+const rta = () => q.get(L.db, "SELECT id FROM categories WHERE role = 'ready_to_assign'")!.id as string;
+const add = (accountId: string, amount: number, categoryId: string | null = null, date = day) =>
+  (run({ type: "addTransaction", accountId, date, amount, payee: "Corner Shop", categoryId }).result as any).id as string;
+const env = (categoryId: string): MoveEnd => ({ categoryId });
+const card = (accountId: string): MoveEnd => ({ accountId });
+const view = () => L.budgetView({ today: day });
+const last = () => view().lastMoveId;
+const move = (from: MoveEnd, to: MoveEnd, amount: number) => run({ type: "moveMoney", from, to, amount, date: day, lastMoveId: last() });
+const allocate = (to: MoveEnd, allocated: number) => run({ type: "setAllocated", to, windowFrom: `${day.slice(0, 7)}-01`, allocated, date: day, lastMoveId: last() });
+const undo = (actionId: string) => run({ type: "undoAction", actionId }).actionId;
+const td = () => view().toDistribute.amount;
+const line = (categoryId: string) => view().lines.find((l) => l.categoryId === categoryId && l.kind === "envelope")!;
+const cardLine = (accountId: string) => view().cards.find((c) => c.accountId === accountId)!;
+const transfer = (from: string, to: string, amount: number, date = day) => {
+  const out = add(from, -amount, null, date);
+  const into = add(to, amount, null, date);
+  run({ type: "linkTransfer", id: into, otherId: out });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  goTo("2026-12-01");
+  L = new Ledger(openDb(":memory:"));
+});
+afterEach(() => vi.useRealTimers());
+
+describe("a first amount after spending that month", () => {
+  it.each(["card", "bank"])("gives the same result on the day of the %s purchase and the day after", (by) => {
+    for (const [amount, available, out] of [[50000, 9000, 9000], [30000, -11000, 0]] as const) {
+      for (const wait of [false, true]) {
+        goTo("2026-12-01");
+        L = new Ledger(openDb(":memory:"));
+        const chk = account("Everyday Checking", "checking", 100000);
+        const visa = account("Summit Card", "credit");
+        const food = cat("Test Food");
+        nextDay();
+        add(by === "card" ? visa : chk, -41000, food);
+        expect(line(food)).toMatchObject({ inUse: false, available: -41000 });
+        const before = td();
+        if (wait) nextDay();
+        move(null, env(food), amount);
+        expect([line(food).available, before - td()]).toEqual([available, out]);
+        expect(view().cardDebt).toBe(0);
+        expect(cardLine(visa).setAside).toBe(by === "card" ? 41000 : 0);
+      }
+    }
+  });
+
+  it("starts over with each month while nothing is put in", () => {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const food = cat("Test Food");
+    add(chk, -4000, food);
+    goTo("2027-01-05");
+    expect(line(food)).toMatchObject({ available: 0, spent: 0 });
+    add(chk, -500, food);
+    expect(line(food)).toMatchObject({ available: -500, spent: 500 });
+    expect(view().negative).toEqual([]);
+  });
+});
+
+describe("cards", () => {
+  /** A card and an envelope with money in it, on a day when purchases past it become debt. */
+  function setUp(put = 10000, owed = 0) {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const visa = account("Summit Card", "credit", -owed);
+    const food = cat("Test Food");
+    const fun = cat("Test Fun");
+    move(null, env(food), put);
+    nextDay();
+    return { chk, visa, food, fun };
+  }
+  const state = (s: { visa: string; food: string }) => [line(s.food).available, cardLine(s.visa).available, cardLine(s.visa).setAside, cardLine(s.visa).balance, view().cardDebt];
+
+  it("a refund after the purchase was paid lowers what the card has, and then the next purchase", () => {
+    const s = setUp();
+    add(s.visa, -6000, s.food);
+    transfer(s.chk, s.visa, 6000);
+    nextDay();
+    add(s.visa, 6000, s.food);
+    // Already paid to the bank: the card is in credit and the category doesn't get it.
+    expect(state(s)).toEqual([4000, 0, 0, -6000, 0]);
+    expect(line(s.food)).toMatchObject({ toCard: 6000 });
+    nextDay();
+    add(s.visa, -1000, s.food);
+    expect(state(s)).toEqual([3000, 0, 0, -5000, 0]);
+    expect(td()).toBe(94000 - 3000);
+  });
+
+  it("a refund on a card with old debt and nothing set aside lowers the debt", () => {
+    const s = setUp(10000, 8000);
+    add(s.visa, 3000, s.food);
+    expect(state(s)).toEqual([10000, 0, 0, 5000, 5000]);
+  });
+
+  it("takes a purchase after paying ahead out of the credit", () => {
+    const s = setUp();
+    move(null, env(s.fun), 1000);
+    transfer(s.chk, s.visa, 2000);
+    expect(state(s)).toEqual([10000, -2000, 0, -2000, 0]);
+    nextDay();
+    add(s.visa, -500, s.food);
+    expect(state(s)).toEqual([9500, -1500, 0, -1500, 0]);
+    nextDay();
+    add(s.visa, -2500, s.food);
+    expect(state(s)).toEqual([7000, 1000, 1000, 1000, 0]);
+  });
+
+  it("nets a purchase and its refund on one day", () => {
+    const s = setUp(100);
+    add(s.visa, -5000, s.food);
+    add(s.visa, 5000, s.food);
+    expect(state(s)).toEqual([100, 0, 0, 0, 0]);
+    expect(line(s.food)).toMatchObject({ onDebt: 0, debtCards: [] });
+  });
+
+  it("lowers debt first with a refund, and gives the rest back to the category", () => {
+    const s = setUp(4000);
+    add(s.visa, -6000, s.food);
+    expect(state(s)).toEqual([0, 4000, 4000, 6000, 2000]);
+    nextDay();
+    add(s.visa, 3000, s.food);
+    expect(state(s)).toEqual([1000, 3000, 3000, 3000, 0]);
+    expect(line(s.food)).toMatchObject({ onDebt: 0 });
+  });
+
+  it("forgets debt that was paid off, so a later refund comes back to the category", () => {
+    const s = setUp(4000);
+    add(s.visa, -6000, s.food);
+    move(null, card(s.visa), 2000);
+    nextDay();
+    // Put in on the day after: the note stays, and the debt is covered.
+    expect(line(s.food)).toMatchObject({ available: 0, onDebt: 2000 });
+    transfer(s.chk, s.visa, 6000);
+    nextDay();
+    add(s.visa, -1000, s.fun);
+    add(s.visa, 3000, s.food);
+    expect(line(s.food).toCard).toBe(3000);
+    expect(cardLine(s.visa).setAside).toBe(0);
+  });
+
+  it("never leaves money set aside for a card that owes less, with a refund and a payment on one day", () => {
+    const s = setUp();
+    add(s.visa, -6000, s.food);
+    nextDay();
+    add(s.visa, 6000, s.food);
+    transfer(s.chk, s.visa, 6000);
+    // The payment came out of what was set aside, so the refund is the card's.
+    expect(state(s)).toEqual([4000, 0, 0, -6000, 0]);
+  });
+
+  it("gives money back that is put in the same day as the purchase, taking the debt and the note with it", () => {
+    const s = setUp(1000);
+    add(s.visa, -3000, s.food);
+    expect(view().cardDebt).toBe(2000);
+    move(null, env(s.food), 2000);
+    expect(state(s)).toEqual([0, 3000, 3000, 3000, 0]);
+    expect(line(s.food).onDebt).toBe(0);
+  });
+
+  it("takes money back off a card as debt, and a card can't get more than it can use", () => {
+    const s = setUp(10000);
+    add(s.visa, -6000, s.food);
+    move(card(s.visa), null, 1000);
+    expect(state(s)).toEqual([4000, 5000, 5000, 6000, 1000]);
+    expect(() => move(null, card(s.visa), 1001)).toThrow(/more than the card owes/);
+    allocate(card(s.visa), 6000);
+    expect(view().cardDebt).toBe(0);
+  });
+});
+
+describe("typing what was allocated", () => {
+  it("moves the difference, also below zero in To distribute, and takes no more back than there is", () => {
+    const chk = account("Everyday Checking", "checking", 1000);
+    const food = cat("Test Food");
+    allocate(env(food), 1500);
+    expect([line(food).allocated, line(food).available, td()]).toEqual([1500, 1500, -500]);
+    add(chk, -900, food);
+    expect(() => allocate(env(food), 800)).toThrow(/doesn't have/);
+    allocate(env(food), 900);
+    expect([line(food).allocated, line(food).available, td()]).toEqual([900, 0, 100]);
+    expect(() => run({ type: "setAllocated", to: env(food), windowFrom: "2026-12-01", allocated: 1, date: day, lastMoveId: null })).toThrow(ConflictError);
+  });
+
+  it("covers a negative category from To distribute without moving it", () => {
+    const chk = account("Everyday Checking", "checking", 10000);
+    const food = cat("Test Food");
+    move(null, env(food), 1000);
+    add(chk, -3000, food);
+    const before = td();
+    move(null, env(food), 2000);
+    expect([line(food).available, td()]).toEqual([0, before]);
+  });
+});
+
+describe("rows above the envelopes", () => {
+  function setUp() {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const home = cat("Test Home");
+    const kitchen = cat("Test Kitchen", home);
+    const other = cat("Test Other");
+    run({ type: "setEnvelopeLevel", categoryId: home, split: true, version: 0 });
+    const a = add(chk, -1000, home);
+    const b = add(chk, -2000, home);
+    const c = add(chk, -700, kitchen);
+    run({ type: "split", id: c, version: L.getTransaction(c)!.version, splits: [{ categoryId: home, amount: -300 }, { categoryId: kitchen, amount: -400 }] });
+    return { chk, home, kitchen, other, a, b, c };
+  }
+  const rows = (...ids: string[]) => ids.map((id) => ({ id, version: L.getTransaction(id)!.version }));
+  const settle = (s: { home: string }, extra: Record<string, unknown>) => run({ type: "settleRows", fromCategoryId: s.home, date: day, lastMoveId: last(), ...extra } as Command);
+
+  it("lists them on the other line until it is given money", () => {
+    const s = setUp();
+    expect([...line(s.home).aboveEnvelopes].sort()).toEqual([s.a, s.b, s.c].sort());
+    expect(line(s.home)).toMatchObject({ other: true, inUse: false, available: -3300 });
+    move(null, env(s.home), 3300);
+    expect(line(s.home)).toMatchObject({ inUse: true, available: 0, aboveEnvelopes: [] });
+  });
+
+  it("reassigns only the checked rows, a split part among them", () => {
+    const s = setUp();
+    settle(s, { rows: rows(s.b, s.c), categoryId: s.kitchen });
+    expect(line(s.home).aboveEnvelopes).toEqual([s.a]);
+    expect(line(s.kitchen).spent).toBe(2700);
+  });
+
+  it("makes a category, moves the rows and allocates, as one action", () => {
+    const s = setUp();
+    const before = td();
+    const { actionId, result } = settle(s, { rows: rows(s.a, s.b), newCategory: { parentId: s.home, name: "Test Repairs" }, amount: 3000 });
+    const made = (result as { categoryId: string }).categoryId;
+    expect(line(made)).toMatchObject({ inUse: true, available: 0, spent: 3000 });
+    expect(td()).toBe(before);
+    undo(actionId);
+    expect(L.listCategories().some((c) => c.id === made)).toBe(false);
+    expect(line(s.home).available).toBe(-3300);
+    expect(td()).toBe(before);
+    expect(view().budgeting).toBe(false);
+  });
+
+  it("changes nothing for a row that has changed since, or that isn't on the group", () => {
+    const s = setUp();
+    const stale = rows(s.a);
+    run({ type: "setMemo", id: s.a, version: stale[0]!.version, memo: "seen" });
+    expect(() => settle(s, { rows: stale, categoryId: s.other })).toThrow(ConflictError);
+    settle(s, { rows: rows(s.a), categoryId: s.other });
+    expect(() => settle(s, { rows: rows(s.a), categoryId: s.kitchen })).toThrow(ConflictError);
+  });
+});
+
+describe("random days of spending, refunds, payments and moves", () => {
+  const random = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+
+  it.each([3, 11, 57, 123, 2024, 9001])("keeps the rules that don't depend on how it is worked out (seed %i)", (seed) => {
+    const r = random(seed);
+    const pick = <T>(list: T[]) => list[Math.floor(r() * list.length)]!;
+    const chk = account("Everyday Checking", "checking", 500000);
+    const cards = [account("Summit Card", "credit", -5000), account("Harbor Card", "credit")];
+    const [used, unused, bills] = ["Food", "Fun", "Bills"].map((n) => cat(`Test ${n}`)) as [string, string, string];
+    move(null, env(used), 20000);
+    move(null, env(bills), 5000);
+    const log: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      if (r() < 0.5) nextDay();
+      const amount = 100 * (1 + Math.floor(r() * 80));
+      const on = pick(cards);
+      const c = pick([used, unused, bills]);
+      const kind = pick(["buy", "buy", "buy", "bank", "refund", "pay", "balance", "income", "put", "out", "cover"]);
+      const before = td();
+      log.push(`${day} ${kind} ${amount}`);
+      try {
+        if (kind === "buy") add(on, -amount, c);
+        else if (kind === "bank") add(chk, -amount, c);
+        else if (kind === "refund") add(on, amount, c);
+        else if (kind === "pay") transfer(chk, on, amount);
+        else if (kind === "balance") transfer(cards.find((x) => x !== on)!, on, amount);
+        else if (kind === "income") add(chk, amount, rta());
+        else if (kind === "put") move(null, pick([env(c), card(on)]), amount);
+        else if (kind === "out") move(pick([env(c), card(on)]), null, amount);
+        else {
+          const red = view().negative.find((n) => n.categoryId);
+          if (!red) continue;
+          move(null, env(red.categoryId!), red.amount);
+          expect(td(), log.join("\n")).toBe(before);
+        }
+      } catch (e) {
+        if (!/doesn't have|more than the card owes/.test((e as Error).message)) throw e;
+        continue;
+      }
+      const v = view();
+      // Never set aside more than a card owes.
+      for (const x of v.cards) expect(x.setAside, log.join("\n")).toBeLessThanOrEqual(Math.max(x.balance, 0));
+      // To distribute is cash less what is there, counting a negative one as nothing, worked out from the lines.
+      const cash = L.listAccounts().find((a) => a.id === chk)!.balance;
+      const inEnvelopes = v.lines.filter((l) => l.kind === "envelope" && l.inUse).reduce((n, l) => n + Math.max(l.available!, 0), 0);
+      expect(v.toDistribute.amount, log.join("\n")).toBe(cash - inEnvelopes - v.cards.reduce((n, x) => n + x.setAside, 0));
+      // A card purchase after the day a category was given money never takes from To distribute.
+      if (kind === "buy" && c !== unused && line(c).usedFrom !== null && q.get(L.db, "SELECT used_on FROM category_budgets WHERE category_id = ?", c)!.used_on! < day) {
+        expect(v.toDistribute.amount, log.join("\n")).toBeGreaterThanOrEqual(before);
+      }
+      // Each line adds up.
+      for (const l of v.lines) {
+        if (l.kind !== "envelope" || l.had === null) continue;
+        expect(l.had + l.putIn! + l.changed - (l.spent - l.earlier) + l.onDebt - l.toCard, `${l.name}\n${log.join("\n")}`).toBe(l.available);
+      }
+    }
+  });
+});
+
+describe("migration 29", () => {
+  it("brings a budget of the first version up: cover moves go, and what was allocated is kept", () => {
+    const db = openDbRaw(":memory:");
+    migrate(db, MIGRATIONS.filter((m) => m.version <= 28), { env: {}, channel: "release" });
+    db.exec(`
+INSERT INTO categories (id, name, created_at, updated_at) VALUES ('a', 'Test A', '', '');
+INSERT INTO budget (id, style, start_date, started_at, created_at, updated_at) VALUES ('budget', 'envelopes', '2026-12-01', '2026-12-01T00:00:00.000Z', '', '');
+INSERT INTO category_budgets (category_id, used_from, created_at, updated_at) VALUES ('a', '2026-12-01', '', '');
+INSERT INTO envelope_moves (id, date, amount, to_category_id, kind, created_at) VALUES ('m', '2026-12-03', 100, 'a', 'move', '2026-12-03T00:00:00.000Z'), ('n', '2026-12-04', 50, 'a', 'cover', '2026-12-04T00:00:00.000Z');`);
+    migrate(db, MIGRATIONS, { env: {}, channel: "release" });
+    expect(db.prepare("SELECT id FROM envelope_moves").all()).toEqual([{ id: "m" }]);
+    expect(db.prepare("SELECT style, budgeting_on FROM budget").all()).toEqual([{ style: "envelopes", budgeting_on: "2026-12-03" }]);
+    expect(db.prepare("SELECT used_from, used_on FROM category_budgets").all()).toEqual([{ used_from: "2026-12-01", used_on: "2026-12-03" }]);
+    db.close();
+  });
+});
+
+describe("a card that paid another leaves the budget", () => {
+  // The correcting move takes effect at the moment it is recorded, so a later transfer that day sees it.
+  it("is corrected before a third card pays the one that paid, the same day", () => {
+    account("Everyday Checking", "checking", 100000);
+    const a = account("Test Card", "credit");
+    const x = account("Summit Card", "credit", -5000);
+    const h = account("Harbor Card", "credit", -5000);
+    nextDay();
+    transfer(a, x, 1000);
+    run({ type: "updateAccount", id: x, version: L.getAccount(x)!.version as number, onBudget: false });
+    const before = td();
+    expect(cardLine(a).available).toBe(0);
+    transfer(h, a, 1000);
+    expect([cardLine(h).available, cardLine(a).available, td()]).toEqual([0, 0, before]);
+  });
+});

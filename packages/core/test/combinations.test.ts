@@ -125,8 +125,8 @@ function play(seed: number, counting: boolean) {
   const create = (command: object) => (L.execute(command as Command).result as { id: string }).id;
   const accounts = [["Checking", "checking"], ["Savings", "savings"], ["Card", "credit"]].map(([name, accountType]) => create({ type: "createAccount", name, accountType }));
   const categories = ["Aa", "Bb", "Cc"].map((name) => create({ type: "createCategory", name, parentId: null }));
-  // A budget from the first day, so the rules hold with envelopes in use too.
-  L.execute({ type: "startBudget", date: START });
+  // Money in an envelope from the first day, so the rules hold with envelopes in use too.
+  L.execute({ type: "moveMoney", from: null, to: { categoryId: categories[0]! }, amount: 50_000, date: START, lastMoveId: null });
   const purchases = makePurchases(rng, counting);
   const opening = [int(1000, 9000) * 100, int(1000, 9000) * 100, -int(10, 900) * 100];
   const filesGivePurchaseDates = chance(0.4);
@@ -303,8 +303,8 @@ function play(seed: number, counting: boolean) {
     const view = L.budgetView({ today: day });
     return JSON.stringify({
       toDistribute: view.toDistribute.amount,
-      envelopes: view.lines.map((l) => [l.categoryId, l.available, l.over]),
-      cards: view.cards.filter((c) => c.accountId !== accountId).map((c) => [c.accountId, c.available, c.over]),
+      envelopes: view.lines.map((l) => [l.categoryId, l.available, l.onDebt]),
+      cards: view.cards.filter((c) => c.accountId !== accountId).map((c) => [c.accountId, c.available, c.setAside]),
     });
   };
 
