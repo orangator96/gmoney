@@ -1,7 +1,13 @@
 # Envelope budgeting
 
 Designed-by: Claude Opus 5.6. The owner agreed with the direction on 12/23/2026. **The boards aren't approved yet, and nothing is built
-before the stabilization round ends.** Details the owner hasn't decided are marked *Proposal*.
+before the stabilization round ends.**
+
+**The owner decided:** no months in the ledger, and a period is optional; accounts and envelopes are two views of one ledger; an envelope is a collection
+of categories; money moves between envelopes; overspending lowers To distribute, below zero if need be, and the envelope shows how much it is over; a card's payment
+is an envelope that card spending fills, overpaying overspends it, and what a payment doesn't use stays in it; leaving some on the card brings To distribute back up; interest
+is an ordinary purchase; goals are an amount by a date, and each one finishes or saves again; envelopes come before Plan, and using only a few of them is fine; "ahead" never assumes an even pace.
+**Everything else here is a proposal,** including every formula, limit and number of days. *Proposal* in the text marks the ones that people would notice most.
 
 Boards: `docs/mockups/BudgetStart`, `BudgetEnvelopes`, `BudgetOver`, `BudgetMoneyIn`, `BudgetCards`, `BudgetEdit` and `BudgetToday`
 (`.dc.html`). Sizes, color and components: `docs/agents/ui.md`. Order of work: [tasks.md](tasks.md).
@@ -41,13 +47,16 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
 - Money is `walkRows`' (`report.ts`), the calculation the reports use: a guessed category counts, splits count part by part, a refund
   goes back to its category. Pending rows count, as they do in an account's balance.
 - `walkRows` leaves out transfers, which cards need, so a card's payment envelope reads all the card's rows itself.
-- **Starting.** `started_at` and `start_date` are stored. A row counts in an envelope when it is dated on or after `start_date` and was
-  added after `started_at`. Everything else is already in the cash on the first day, or changes To distribute when it arrives late.
-  A purchase dated before the start that arrives after it does the same, and on a card shows as not covered.
+- **Starting.** `started_at` and `start_date` are stored. A row *counts* in an envelope when it is dated on or after `start_date`, was
+  added after `started_at` and isn't a starting balance. Every other row only changes an account's balance: it is already in the cash on the first day, or changes To
+  distribute when it arrives late. On a card it shows as not covered.
+- **A transfer that straddles the start.** When one side of a linked transfer doesn't count, neither does the other. So a card payment that left the bank before the start lowers what's owed when
+  it reaches the card, and takes nothing from the payment envelope.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
-  row that looks like one side of a transfer and isn't settled (`POSSIBLE_TRANSFER`: awaiting, expected or suggested) is held: it
-  changes neither To distribute nor a payment envelope, whichever side came first. To distribute names it: "On the way to Store card $512".
-  It ends when the other side is linked or the person says what the row is, which To review already asks.
+  counting row is *held* while it waits for its other side: `transfer_state` is `awaiting` or `suggested`, `POSSIBLE_TRANSFER` holds and `SETTLED_TRANSFER` doesn't, and it is
+  dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
+  It ends when the sides are linked, the person says what the row is (To review already asks), or the 14 days are over; then the row counts for what it is.
+  A row marked `expected` is never held: the person has said its other account isn't in gmoney, so the money is gone.
 - A linked transfer from cash to a tracking-only account comes out of To distribute. *Proposal, later:* an envelope can hold tracking-only
   accounts as it holds categories, so that money set aside for investing is used by the transfer.
 
@@ -67,23 +76,26 @@ no repair.
 ### Cards
 
 A payment envelope is filled by spending on its card and emptied by payments. It needs its own arithmetic for one reason: after a payment larger than
-the envelope held, the next purchase must fill it for the next bill, not repay the shortfall. So walk its days in order, with `left` and `over` starting at 0. Each day:
+the envelope held, the next purchase must fill it for the next bill, not repay the shortfall. So walk the days of its counting rows and moves in order,
+with `left` and `over` starting at 0. Each day:
 
 1. Add the day's purchases (all rows that raise what is owed) to `left`.
 2. Money put in by hand lowers `over` first, then raises `left`.
 3. Take out the day's payments, refunds and money moved out. What `left` can't pay goes to `over`.
 
-Working by whole days makes the order within a day irrelevant, and a purchase that arrives after the payment but is dated before it corrects itself.
+Working by whole days makes the order within a day irrelevant, and a purchase that arrives after the payment but is dated before it corrects the shortfall.
 
 - **Owed** is the card account's own balance, held rows left out. The payment envelope never stands for it.
-- **Not covered yet** = owed − left in the payment envelope, when above 0. It is the debt: calculated, never stored. Buying never changes it.
+- **Not covered yet** = owed − left in the payment envelope, when above 0. It is the debt: calculated, never stored. Buying doesn't change it, with one
+  exception: a purchase dated on or before a payment that took more than the envelope held fills that shortfall instead, and To distribute gets the money back.
 - **Paying down:** put money in the payment envelope. Money a payment doesn't use stays there.
 - **Leaving some on the card:** money moved from the payment envelope to To distribute. *Proposal:* when To distribute is below zero, that card's envelope still
   holds money and a payment to it is dated in the last 30 days, offer "Leave $102 on the card" with the smaller of the two amounts. gmoney
   never does it alone, and doing nothing is fine.
 - **Interest** is a purchase in an Interest category, paid by that category's envelope or by To distribute.
 - **A refund** goes back to its category's envelope and out of the payment envelope.
-- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet. Nothing is asked.
+- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start.
+  Nothing is asked.
 - *Proposal:* when the envelope holds more than is owed (paid too much, then bought something), offer to move the difference to To distribute.
 
 There is no "pays in full" setting, no carried state and no question after a payment.
@@ -146,13 +158,17 @@ An end that is a card no longer on budget reads as To distribute. `deleteAccount
   unless the person renamed it, so one thing has one name (it is still found by `role`).
 - `stopBudget`: style `none`, everything kept. Starting again sets a new `start_date` and `started_at`; older moves (by `created_at`) stop counting, and envelopes, categories and targets stay.
 - `updateBudget` (period, next money), `createEnvelope`, `updateEnvelope`, `reorderEnvelopes`, `closeEnvelope` (what's left goes to To distribute, its categories to no envelope).
-- `setEnvelopeCategories { id, version, categoryIds }`: takes a category out of the envelope it was in.
-- `moveMoney { from, to, amount, date }`: refuses more than the source has left, To distribute included, since envelopes only hold money that has arrived.
-- `distribute { amounts, date, lastMoveId }`: writes the `cover` moves, then one move per amount. 409 when `lastMoveId` isn't the newest move, so two people can't distribute the same paycheck.
-  Refuses more in total than To distribute has.
+- `setEnvelopeCategories { envelopes: [{ id, version, categoryIds }] }`: names every envelope that gains or loses a category, so each one's version is checked.
+- `moveMoney { from, to, amount, date, lastMoveId }`: refuses more than the source has left, To distribute included, since envelopes only hold money that has arrived.
+  A move is dated the day it is made, never in the past, and is refused if it would raise `over` on any day.
+- `distribute { amounts, date, lastMoveId }`: writes the `cover` moves, then one move per amount. Refuses more in total than To distribute has.
 
-**Balances stay put when categories move.** Changing which envelope past spending belongs to must not change any balance on that day. `setEnvelopeCategories`, `closeEnvelope`, and
-deleting, merging or moving a category work out each envelope's spending before and after, and write one `adjust` move against To distribute for the difference.
+Both ways of moving money answer 409 when `lastMoveId` isn't the newest move, so a double click or two people can't move the same money twice.
+
+**Envelopes stay put when categories or accounts change.** Changing which past spending an envelope counts must not change what is left in it that day. `setEnvelopeCategories`, `closeEnvelope`,
+deleting, merging or moving a category, and deleting an account, switching it on or off budget or changing its type between cash and card, all work out each envelope's
+spending before and after, and write one `adjust` move against To distribute for the difference, in the same action. A payment envelope that goes away gives what it held to To distribute.
+So deleting a card doesn't hand its groceries back to Groceries, and deleting a bank account lowers To distribute by its balance.
 No transaction is recategorized. Recategorizing a transaction does change the envelopes, and that is the point of it.
 
 **Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute with its reasons (over, on the way), and each envelope, goal and card
@@ -174,7 +190,8 @@ comes from these. A household with 20,000 rows since the start answers in under 
 - **Distribute** (`BudgetMoneyIn`): what came in since the last time, what was already there, and the split. "Show the other 4" lists the ones with no suggestion. The main button says the total.
 - **Cards** (`BudgetCards`), **new, edit and settings** (`BudgetEdit`). Settings shows Style only once there is a second one.
 - **Today** (`BudgetToday`): a "Left to spend" card with the total left in everyday envelopes and a row for each. Each person places it like a report tile (`report_settings`). Over the total sits
-  one line for the envelope that is furthest over, with Move money and "Fine for now", which quiets it for that person until its window ends.
+  one line for the envelope that is furthest over, with Move money and "Fine for now", which quiets it for that person
+  until the period ends, or for 30 days without one. That is a new column on `report_settings`, envelope ids with a date.
 - **Phone:** the same parts in one column: To distribute, the list with name, bar and left, details as a full screen, Distribute with its button in a bar at the bottom. A board comes with the screen's step.
 - Loading and errors as in Reports. View-only people see everything without the buttons. Undo after every change.
 
@@ -192,13 +209,15 @@ the last 6 months, and heading more than 5% over its target or usual month (spen
 ## Tests
 
 1. The example above, row by row, and both of its "instead" endings.
-2. Random runs of purchases, refunds, payments, moves and income on two cards: the equation always holds; a card purchase changes To distribute only by what newly went over and never changes what isn't covered;
+2. Random runs of purchases, refunds, payments, moves and income on two cards: the equation always holds; a card purchase changes To distribute only by what newly went over and doesn't change what isn't covered, unless a payment that day or later had a shortfall;
    the same rows in any arrival order give the same answer.
-3. A payment whose two sides arrive days apart, in both orders: To distribute never moves.
+3. A payment whose two sides arrive days apart, in both orders: To distribute never moves when the payment envelope covers the payment. After 14 days, and for
+   an `expected` row, it does.
 4. A purchase dated before a payment and imported after it corrects the shortfall.
 5. Changing an envelope's categories, deleting, merging and moving a category leave every balance as it was; one Undo restores everything.
 6. Splits, a split that no longer adds up, uncategorized rows, subcategories in another envelope, pending rows that post with another amount.
-7. An account switched to tracking only, closed, or deleted while its card envelope holds money.
+7. A card switched to tracking only and back, closed, or deleted, with purchases paid off and with money in its envelope: the other envelopes keep what they had left. The same for a bank account.
+   A card added after the start with a balance: To distribute doesn't change. A payment on its way when the budget starts, in both orders.
 8. Two people distributing at once; more than there is; stopping and starting again on the same day.
 9. Suggestions: no history, no known payday, too little money, a year between paychecks.
 10. Export, backup, restore and the debug bundle hold the new tables, and the bundle no envelope names or amounts in the clear.

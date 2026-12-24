@@ -13,4 +13,5 @@ Steps 1 and 2 are core changes with an Opus review; the screens are Sonnet's.
 - [ ] **8. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
 
 With each step: the module's `CLAUDE.md`, `README.md` where people see a change, and `docs/mockups/README.md` when a board is built.
+If Ready to Assign is renamed, also `docs/brand/README.md`, which lists it as a kept name.
 Then a new spec for Plan.
