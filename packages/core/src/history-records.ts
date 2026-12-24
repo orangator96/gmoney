@@ -13,6 +13,21 @@ export function hasHistoryRecord(db: Db, transactionId: string): boolean {
   return !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND gone = 0 AND source LIKE 'history:%' LIMIT 1", transactionId);
 }
 
+/**
+ * The history import that added this row, rather than only matching one a bank brought (its record says "new" when it
+ * was created, also after a merge moved it here). One that still stands comes first.
+ */
+export function addedByHistory(db: Db, transactionId: string): { batchId: string; undone: boolean } | null {
+  const r = q.get(
+    db,
+    `SELECT b.id, b.undone FROM imported_records r JOIN import_batches b ON b.id = r.batch_id
+       JOIN events e ON e.entity_id = r.id AND e.type = 'record.created' AND json_extract(e.data, '$.matchKind') = 'new'
+      WHERE r.transaction_id = ? AND r.gone = 0 AND r.source LIKE 'history:%' ORDER BY b.undone LIMIT 1`,
+    transactionId,
+  );
+  return r ? { batchId: r.id as string, undone: !!r.undone } : null;
+}
+
 /** How many records a bank (or a bank file) has on the row; history records don't count. */
 export function bankRecordCount(db: Db, transactionId: string, exceptRecordId?: string): number {
   return Number(

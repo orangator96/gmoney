@@ -21,7 +21,7 @@ import { linkTransfer } from "./transfers.ts";
 import { isTracking } from "./txquery.ts";
 import { payeeSetByUser } from "./undo.ts";
 import { HISTORY_PREFIX, notUndone } from "./history-records.ts";
-import { isPersonActor } from "./users.ts";
+import { byPeople, changeStands } from "./row-holds.ts";
 import { CommandError, type HistoryAccount, type HistoryInput, type HistoryPlan, type HistoryPlanAccount, type HistoryResult, type HistoryRow, type ImportSummary } from "./types.ts";
 
 /** How far apart the two lists' dates may be for one transaction. */
@@ -797,7 +797,8 @@ export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) =>
     else pieces.set(key, r.transaction_id as string);
   }
   const own = (id: string) =>
-    q.all(db, "SELECT actor FROM events WHERE entity_id = ? AND seq > ?", id, last).some((e) => isPersonActor(e.actor as string)) ||
+    // A row it only matched is reverted column by column, so any later change keeps it; one it added goes or stays whole.
+    (added.has(id) ? changeStands(db, id, last) : byPeople(db, id, last).length > 0) ||
     (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? AND " + notUndone("imported_records") + " LIMIT 1", id, batch.id));
   const kept = new Set<string>();
   const spread = [...new Set([...touched, ...tied.keys()])].filter(own);

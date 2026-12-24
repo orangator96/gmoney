@@ -9,6 +9,7 @@ import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } fr
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
 import { PayeeLookup } from "./payee-split.ts";
+import { PayeeNames } from "./payee-names.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
 
 export interface CategoryGuess {
@@ -34,6 +35,7 @@ export function categorize(
   ledger: Ledger,
   input: { description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean; /** `payeeId` is the bank's own payee for the row: its history comes first */ stated?: boolean },
   similar?: SimilarModel,
+  memo?: CategorizeMemo,
 ): CategoryGuess {
   const db = ledger.db;
   const tracking = !!input.accountId && isTracking(db, input.accountId);
@@ -48,8 +50,8 @@ export function categorize(
   const rta = inflowCategory(db, input.amount, input.accountId);
   if (rta) return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
 
-  const ids = merchantIds(db, input);
-  const d = merchantHistory(db, input, ids);
+  const ids = merchantIds(db, input, memo?.names);
+  const d = merchantHistory(db, input, ids, undefined, memo?.history);
   if (d) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
   // Then what the row's source called it, when the user mapped that name to a category.
@@ -91,11 +93,28 @@ export function inflowCategory(db: Db, amount: number, accountId: string | null 
  * description, today's readable name and the older style (the cleaned description itself), so a renamed name keeps
  * its past.
  */
-export function merchantIds(db: Db, input: { description: string; key: string; payeeId: string | null; onePayee?: boolean }): string[] {
+export function merchantIds(db: Db, input: { description: string; key: string; payeeId: string | null; onePayee?: boolean }, names?: PayeeNames): string[] {
   const ids = new Set<string>(input.payeeId ? [input.payeeId] : []);
-  if (!input.onePayee) for (const p of q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", payeeNameFromDescription(input.description), input.key)) ids.add(p.id);
+  if (!input.onePayee) {
+    const readable = payeeNameFromDescription(input.description);
+    const named = names ? names.ids(readable, input.key) : q.all(db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE OR UPPER(name) = ?", readable, input.key).map((p) => p.id as string);
+    for (const id of named) ids.add(id);
+  }
   return [...ids];
 }
+
+type HistoryMemo = Map<string, { categoryId: string; confidence: number } | null>;
+
+/**
+ * What an import keeps for its batch, so a large file doesn't read the same tables for every row: the payee names, and
+ * `historyCategory` by payees. Whoever keeps one empties `history` when a row that may count toward a default changes.
+ */
+export interface CategorizeMemo {
+  names: PayeeNames;
+  history: HistoryMemo;
+}
+
+export const categorizeMemo = (db: Db): CategorizeMemo => ({ names: new PayeeNames(db), history: new Map() });
 
 /** The payees' default category, when it's one that can still be picked. */
 export function historyCategory(db: Db, payeeIds: string[], exceptId?: string): { categoryId: string; confidence: number } | null {
@@ -104,9 +123,16 @@ export function historyCategory(db: Db, payeeIds: string[], exceptId?: string): 
 }
 
 /** History for a row: the bank's own payee's when it has one (`stated`), else that of every payee in `ids`. */
-export function merchantHistory(db: Db, input: { payeeId: string | null; stated?: boolean }, ids: string[], exceptId?: string): { categoryId: string; confidence: number } | null {
-  const own = input.stated && input.payeeId ? historyCategory(db, [input.payeeId], exceptId) : null;
-  return own ?? historyCategory(db, ids, exceptId);
+export function merchantHistory(db: Db, input: { payeeId: string | null; stated?: boolean }, ids: string[], exceptId?: string, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+  const of = (payeeIds: string[]) => {
+    if (!memo || exceptId) return historyCategory(db, payeeIds, exceptId);
+    const key = payeeIds.join(",");
+    let d = memo.get(key);
+    if (d === undefined) memo.set(key, (d = historyCategory(db, payeeIds)));
+    return d;
+  };
+  const own = input.stated && input.payeeId ? of([input.payeeId]) : null;
+  return own ?? of(ids);
 }
 
 /** What the similar-rows guesser reads about a row; `ids` are its `merchantIds`. */

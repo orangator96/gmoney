@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
-import { bankPayee, categorize, nameAtmWithdrawals } from "./categorize.ts";
+import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
 import { reguessTransaction } from "./import-categories.ts";
 import { importedHint } from "./import-hints.ts";
@@ -12,10 +12,16 @@ import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift, statedPurchaseDay } from "./match.ts";
 import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
-import { pairTransfers, resting } from "./transfers.ts";
+import { amountChanged, pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
+
+/**
+ * `imported_records` looked up by fingerprint. Left to itself SQLite takes the index on (source, external_id) for
+ * `external_id IS NULL` and reads every row a source without ids ever brought, for each row of a file.
+ */
+const BY_FINGERPRINT = "imported_records INDEXED BY idx_records_fp";
 
 /** A row of the account being imported; `done` once it has been read. */
 interface Incoming {
@@ -49,16 +55,12 @@ interface Ctx {
   behavior: Map<string, { same: number; changed: number }>;
   /** the similar-rows guesser, built the first time a row needs it and kept for the batch */
   similar?: SimilarModel;
+  /** accounts found to have no starting balance; taken back out when one is made (adjustStart) */
+  noStart: Set<string>;
+  /** payee names, and payee defaults worked out so far; `history` is emptied by every change to a row that may count */
+  memo: CategorizeMemo;
   /** bank description to payee; reads the rows of split descriptions once per batch */
   lookup?: PayeeLookup;
-  /** every payee's name in capitals, read once per batch and added to as the batch creates payees (resolvePayee) */
-  payees?: { id: string; name: string; words: number }[];
-}
-
-function batchPayees(ctx: Ctx) {
-  return (ctx.payees ??= q
-    .all(ctx.ledger.db, "SELECT id, name FROM payees WHERE name != 'Starting Balance'")
-    .map((p) => { const name = String(p.name).toUpperCase(); return { id: p.id as string, name, words: name.split(" ").length }; }));
 }
 
 function batchPayeeLookup(ctx: Ctx): PayeeLookup {
@@ -92,7 +94,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     () => {
       q.run(ledger.db, "INSERT INTO import_batches (id, source, started_at) VALUES (?, ?, ?)", batchId, opts.source, ledger.now());
       ledger.appendEvent("batch.started", "import_batches", batchId, { source: opts.source, ...(opts.label ? { file_name: opts.label } : {}), ...(opts.startedBy ? { started_by: opts.startedBy } : {}) });
-      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map() };
+      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
 
       for (const acct of opts.accounts) {
         if (!ledger.getAccount(acct.accountId)) throw new Error(`unknown account ${acct.accountId}`);
@@ -122,8 +124,9 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           importRow(ctx, acct.accountId, item.row, item.key, item.fingerprint);
         }
         restatedRows(ctx, acct.accountId, rows, ctx.newTx.slice(newBefore));
-        askAcrossSources(ctx, acct.accountId, ctx.newTx.slice(newBefore));
-        if (acct.window) cleanupPending(ctx, acct.accountId, acct.window);
+        // After the cleanup, so a row is asked about as what it ends up: folded into, or freed of a question.
+        const freed = acct.window ? cleanupPending(ctx, acct.accountId, acct.window) : [];
+        askAcrossSources(ctx, acct.accountId, ctx.newTx.slice(newBefore), freed);
         if (acct.balance != null) {
           q.run(ledger.db, "UPDATE accounts SET bank_balance = ?, bank_balance_date = ? WHERE id = ?", acct.balance, acct.balanceDate ?? null, acct.accountId);
           recordBankBalance(ledger, batchId, acct.accountId, acct.balanceDate ?? null, acct.balance);
@@ -131,7 +134,10 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           // to a different moment than those transactions, so it isn't used to set the starting point.
           const hasHistory = !!q.get(ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? LIMIT 1", acct.accountId);
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
-          if (rows.length || (!hasHistory && balanceInWindow)) ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
+          if (rows.length || (!hasHistory && balanceInWindow)) {
+            ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
+            ctx.noStart.delete(acct.accountId);
+          }
         }
       }
       // After every account: a row refreshed here may since have been moved to another one.
@@ -169,7 +175,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map() };
+      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
@@ -337,9 +343,10 @@ function hasOpenDuplicate(ctx: Ctx, txId: string): boolean {
 /**
  * Posted transactions of the same amount and a like description, up to `span` days from `date`, that a bank reported:
  * the same purchase as another source dates it. Without `taken`, ones this source hasn't reported and this batch hasn't
- * used; with it, ones this source already has a record on, beside another's.
+ * used; with it, ones this source already has a record on, beside another's. `history` also counts a row only an imported
+ * history knows, a few days away at most.
  */
-function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: string, key: string, span: number, taken = false) {
+function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: string, key: string, span: number, { taken = false, history = false } = {}) {
   const db = ctx.ledger.db;
   const out: { tx: Row; sim: number; records: Row[] }[] = [];
   const rows = q.all(
@@ -356,7 +363,9 @@ function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: stri
     if (sim < 0.5) continue;
     const records = q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records"), tx.id);
     const standing = records.filter((r) => !r.gone);
-    if (!standing.some((r) => r.source !== ctx.source && !isHistorySource(r.source)) || standing.some((r) => r.source === ctx.source) !== taken) continue;
+    const historyOnly = history && standing.length > 0 && standing.every((r) => isHistorySource(r.source)) && Math.abs(dayDiff(tx.date, date)) <= MATCH.windowCrossSource;
+    if (!historyOnly && !standing.some((r) => r.source !== ctx.source && !isHistorySource(r.source))) continue;
+    if (standing.some((r) => r.source === ctx.source) !== taken) continue;
     out.push({ tx, sim, records });
   }
   return out;
@@ -432,7 +441,7 @@ function claimedByAnother(ctx: Ctx, accountId: string, tx: Row): boolean {
       if (i.done || descriptionMatch(ctx, tx, i.key) < 0.5) return false;
       const rec = i.row.externalId
         ? q.get(db, "SELECT * FROM imported_records WHERE source = ? AND external_id = ?", ctx.source, i.row.externalId)
-        : q.get(db, "SELECT * FROM imported_records WHERE source = ? AND account_id = ? AND fingerprint = ? AND external_id IS NULL AND gone = 0", ctx.source, accountId, i.fingerprint);
+        : q.get(db, `SELECT * FROM ${BY_FINGERPRINT} WHERE source = ? AND account_id = ? AND fingerprint = ? AND external_id IS NULL AND gone = 0`, ctx.source, accountId, i.fingerprint);
       return !rec || isUndone(db, rec);
     }),
   );
@@ -468,7 +477,7 @@ function purchaseDayMatch(ctx: Ctx, accountId: string, row: ImportTx, key: strin
 function takenFit(ctx: Ctx, accountId: string, row: ImportTx, key: string): PurchaseFit | undefined {
   const db = ctx.ledger.db;
   const found: { tx: Row; sim: number; gap: number }[] = [];
-  for (const c of otherSourceRows(ctx, accountId, row.amount, row.date, key, MATCH.windowPending, true)) {
+  for (const c of otherSourceRows(ctx, accountId, row.amount, row.date, key, MATCH.windowPending, { taken: true })) {
     const posted = postedDay(c.tx, c.records);
     const mine = c.records.filter((r) => r.source === ctx.source);
     const theirs = c.records.filter((r) => r.source !== ctx.source);
@@ -485,22 +494,26 @@ function takenFit(ctx: Ctx, accountId: string, row: ImportTx, key: string): Purc
 
 /**
  * With no purchase day, the same amount a few days apart may be one purchase dated two ways, or two purchases. Each
- * posted row this batch made, or took from pending to posted, is asked about, never merged. Run after the whole
- * account, so rows the batch matched are out.
+ * posted row this batch made, or took from pending to posted, is asked about, never merged. So is one left (`freed`) by
+ * a question that closed because its other row went. Run after the whole account, so rows the batch matched are out.
  */
-function askAcrossSources(ctx: Ctx, accountId: string, created: string[]) {
+function askAcrossSources(ctx: Ctx, accountId: string, created: string[], freed: string[]) {
   const db = ctx.ledger.db;
   const createdNow = new Set(ctx.newTx);
   const pairs: (Pair & { days: number })[] = [];
-  for (const id of [...created, ...ctx.posted]) {
+  for (const id of new Set([...created, ...ctx.posted, ...freed])) {
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND account_id = ? AND deleted = 0 AND pending = 0", id, accountId);
     if (!t || hasOpenDuplicate(ctx, id)) continue;
     const isNew = createdNow.has(id);
+    const isFreed = freed.includes(id);
+    // A freed row may come from another source than this one: a row sharing one of its sources is another purchase.
+    const sources = isFreed ? sourcesOf(db, id) : [];
     const key = descriptionKey(t.bank_description ?? "");
-    for (const { tx, sim } of otherSourceRows(ctx, accountId, t.amount, t.date, key, MATCH.windowAsk)) {
+    for (const { tx, sim, records } of otherSourceRows(ctx, accountId, t.amount, t.date, key, MATCH.windowAsk, { history: true })) {
+      if (records.some((r) => !r.gone && sources.includes(r.source))) continue;
       const days = Math.abs(dayDiff(tx.date, t.date));
       // A new row of the same day had its chance to match directly.
-      if ((isNew && !days) || createdNow.has(tx.id) || askedBefore(ctx, id, tx.id)) continue;
+      if ((isNew && !days && !isFreed) || createdNow.has(tx.id) || askedBefore(ctx, id, tx.id)) continue;
       // Merge keeps `otherId` and gives it the facts of `txId`. A new row is folded into the one already here. A row
       // that just posted gives its posted date to the other source's row, unless the person worked on it.
       const keepT = !isNew && (!!t.user_touched || !!t.approved);
@@ -512,9 +525,13 @@ function askAcrossSources(ctx: Ctx, accountId: string, created: string[]) {
   suggestPairs(ctx, pairs.sort((a, b) => a.days - b.days || b.score - a.score));
 }
 
-/** Whether these two were ever asked about as duplicates, whatever the answer. */
+function sourcesOf(db: Db, txId: string): string[] {
+  return q.all(db, "SELECT source FROM imported_records WHERE transaction_id = ? AND gone = 0", txId).map((r) => r.source as string);
+}
+
+/** Whether these two are asked about, or the person answered. A question that closed because a row went away doesn't count. */
 function askedBefore(ctx: Ctx, a: string, b: string): boolean {
-  return !!q.get(ctx.ledger.db, "SELECT 1 FROM match_suggestions WHERE kind = 'duplicate' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", a, b, b, a);
+  return !!q.get(ctx.ledger.db, "SELECT 1 FROM match_suggestions WHERE kind = 'duplicate' AND status != 'superseded' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", a, b, b, a);
 }
 
 interface Candidate {
@@ -530,11 +547,13 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
   const rows = q.all(
     db,
     `SELECT * FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0 AND date BETWEEN ? AND ?
-       AND ((amount < 0) = (? < 0))`,
+       AND ((amount < 0) = (? < 0)) AND created_batch_id IS NOT ?`,
     accountId,
     shift(row.date, -span),
     shift(row.date, span),
     row.amount,
+    // What this batch made is in matchedTx already; a large file would otherwise read its own rows over and over.
+    ctx.batchId,
   );
   const out: Candidate[] = [];
   for (const tx of rows) {
@@ -617,7 +636,7 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
   const created_ = new Set(created);
   const fresh = created
     .map((id) => {
-      const rec = q.get(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND source = ? AND batch_id = ? AND external_id IS NULL AND match_kind = 'new'", id, ctx.source, ctx.batchId);
+      const rec = q.get(db, "SELECT * FROM imported_records INDEXED BY idx_records_tx WHERE transaction_id = ? AND source = ? AND batch_id = ? AND external_id IS NULL AND match_kind = 'new'", id, ctx.source, ctx.batchId);
       const tx = rec ? q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0 AND is_starting_balance = 0", id) : null;
       return tx ? tx : null;
     })
@@ -638,13 +657,23 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
     .filter((m) => m.tx && !created_.has(m.tx.id) && !ctx.matchedTx.has(m.tx.id)) as { rec: Row; tx: Row }[];
   if (!missing.length) return;
 
+  // By date, so a file that restates many rows doesn't compare every new row with every missing one.
+  const onDay = new Map<string, number[]>();
+  missing.forEach(({ tx }, i) => {
+    const list = onDay.get(tx.date);
+    if (list) list.push(i);
+    else onDay.set(tx.date, [i]);
+  });
   const pairs: Pair[] = [];
   for (const t of fresh) {
     const key = descriptionKey(t.bank_description ?? "");
-    for (const { tx } of missing) {
+    const near: number[] = [];
+    for (let n = -MATCH.windowPending; n <= MATCH.windowPending; n++) near.push(...(onDay.get(shift(t.date, n)) ?? []));
+    // In the order of `missing`: it decides between pairs that score alike.
+    for (const i of near.sort((a, b) => a - b)) {
+      const { tx } = missing[i];
       if ((tx.amount < 0) !== (t.amount < 0)) continue;
       const days = Math.abs(dayDiff(tx.date, t.date));
-      if (days > MATCH.windowPending) continue;
       const sim = Math.max(similarity(descriptionKey(tx.bank_description ?? ""), key), payeeSimilarity(ctx, tx, key));
       const same = tx.amount === t.amount;
       // A changed amount only counts when the description also matches.
@@ -719,7 +748,7 @@ function ownUndone(ctx: Ctx, accountId: string, externalId: string | null, finge
   const db = ctx.ledger.db;
   const recs = externalId
     ? q.all(db, "SELECT * FROM imported_records WHERE source = ? AND external_id = ?", ctx.source, externalId)
-    : q.all(db, "SELECT * FROM imported_records WHERE source = ? AND account_id = ? AND fingerprint = ? AND external_id IS NULL", ctx.source, accountId, fingerprint);
+    : q.all(db, `SELECT * FROM ${BY_FINGERPRINT} WHERE source = ? AND account_id = ? AND fingerprint = ? AND external_id IS NULL`, ctx.source, accountId, fingerprint);
   return recs.find((r) => isUndone(db, r) && !ctx.seenRecords.has(r.id) && (externalId || !txId || r.transaction_id === txId));
 }
 
@@ -808,6 +837,7 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   if (tx.deleted && !tx.user_touched) {
     // The row came back after we removed it (for example a pending row that reappeared).
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
+    ctx.memo.history.clear();
   }
   applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row);
   if (categoryChanged) reguessIfWaiting(ctx, rec.transaction_id);
@@ -882,6 +912,8 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
     }
   }
   ctx.ledger.updateRow("transactions", tx.id, patch, "transaction.bank_updated", { extra });
+  ctx.memo.history.clear();
+  if ("amount" in patch) amountChanged(ctx.ledger, tx.id);
   // Keep the starting balance right when an old row posts or changes amount. A row typed by hand was never in a
   // starting balance (a starting balance is as of when it was entered; rows typed afterwards count on their own),
   // so its bank matches and later bank changes leave the starting balance alone, as recomputeStartingBalance does.
@@ -893,12 +925,22 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       const wasPosted = !tx.pending;
       const isPosted = !row.pending;
       const delta = (isPosted ? row.amount : 0) - (wasPosted ? tx.amount : 0);
-      adjustStartingBalance(ctx.ledger, tx.account_id, row.date, delta);
+      adjustStart(ctx, tx.account_id, row.date, delta);
     }
   }
   if (tx.pending && !row.pending) ctx.posted.add(tx.id);
   ctx.changed.add(tx.id);
   ctx.summary.updatedByBank++;
+}
+
+/**
+ * `adjustStartingBalance` for one row of a batch. An account without a starting balance (every account during its first
+ * import) is remembered: finding that out reads all its rows.
+ */
+function adjustStart(ctx: Ctx, accountId: string, date: string, delta: number) {
+  if (ctx.noStart.has(accountId)) return;
+  if (!q.get(ctx.ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId)) ctx.noStart.add(accountId);
+  else adjustStartingBalance(ctx.ledger, accountId, date, delta);
 }
 
 function accountType(ctx: Ctx, accountId: string): string | null {
@@ -912,7 +954,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const alias = batchPayeeLookup(ctx).find({ description: row.description, date: row.date, amount: row.amount });
   const stated = alias ? null : bankPayeeName(row);
   const bank = stated ? bankPayee(ledger.db, stated) : null;
-  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
+  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx), ctx.memo);
   const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? null);
   const payeeId = alias?.id ?? resolved!.id;
   if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(payeeId, id);
@@ -956,6 +998,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
       "transaction.reimported",
       { extra: said },
     );
+    ctx.memo.history.clear();
     ctx.staleBalance.add(accountId);
   } else {
   ledger.insertRow(
@@ -968,7 +1011,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   ctx.newTx.push(id);
   ctx.summary.created++;
   // A row brought back is counted when the account is worked out afresh.
-  if (!row.pending && !back) adjustStartingBalance(ctx.ledger, accountId, row.date, row.amount);
+  if (!row.pending && !back) adjustStart(ctx, accountId, row.date, row.amount);
   return id;
 }
 
@@ -979,42 +1022,27 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
  */
 function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: string | null): { id: string; created: boolean } {
   if (givenPayee) return ensured(ctx, givenPayee);
-  const words = key.split(" ").filter(Boolean);
-  if (words.length >= 2) {
-    let best: { id: string; name: string; len: number } | null = null;
-    // Read once per batch: scanning the table for every row made a large file take minutes.
-    for (const p of batchPayees(ctx)) {
-      const name = p.name;
-      // Only `bankPayeeName` puts a row there: a fee or a deposit can start with the same words.
-      if (name === ATM_PAYEE.toUpperCase()) continue;
-      const nameWords = p.words;
-      // key is a truncated prefix of an existing name, or an existing multi-word name prefixes the key
-      const truncatedOf = name.startsWith(key) && name.length > key.length;
-      const extends_ = nameWords >= 2 && (key === name || key.startsWith(name + " "));
-      if ((truncatedOf || extends_) && (!best || name.length > best.len)) best = { id: p.id, name, len: name.length };
-    }
+  if (key.split(" ").filter(Boolean).length >= 2) {
+    const best = ctx.memo.names.alike(key);
     // A payee named the older way, straight from this cleaned description, gives way to one already carrying
     // today's readable name ("Luna Taqueria 88" -> "Luna Taqueria"); a longer name found by prefix still wins.
-    if (best && best.name === key) {
-      const clean = q.get(ctx.ledger.db, "SELECT id FROM payees WHERE name = ? COLLATE NOCASE", payeeNameFromDescription(description));
-      if (clean) return { id: clean.id, created: false };
+    if (best && best.upper === key) {
+      const clean = ctx.memo.names.id(payeeNameFromDescription(description));
+      if (clean) return { id: clean, created: false };
     }
     if (best) return { id: best.id, created: false };
   }
   return ensured(ctx, payeeNameFromDescription(description));
 }
 
+/** `ledger.ensurePayee`, looking the name up in the batch's names instead of the table. */
 function ensured(ctx: Ctx, name: string): { id: string; created: boolean } {
-  const existed = !!q.get(ctx.ledger.db, "SELECT 1 FROM payees WHERE name = ? COLLATE NOCASE", name.trim());
-  const id = ctx.ledger.ensurePayee(name);
-  if (!existed && ctx.payees) {
-    const p = q.get(ctx.ledger.db, "SELECT name FROM payees WHERE id = ?", id);
-    if (p && p.name !== "Starting Balance") {
-      const upper = String(p.name).toUpperCase();
-      ctx.payees.push({ id, name: upper, words: upper.split(" ").length });
-    }
-  }
-  return { id, created: !existed };
+  const clean = name.trim();
+  const existing = ctx.memo.names.id(clean);
+  if (existing) return { id: existing, created: false };
+  const id = ctx.ledger.id();
+  ctx.ledger.insertRow("payees", { id, name: clean, created_at: ctx.ledger.now() }, "payee.created");
+  return { id, created: true };
 }
 
 /**
@@ -1048,6 +1076,8 @@ function cleanupPending(ctx: Ctx, accountId: string, window: { start: string; en
     window.start,
     window.end,
   ).filter((r) => !ctx.seenRecords.has(r.id));
+  const freed: string[] = [];
+  if (stale.length) ctx.memo.history.clear();
   for (const rec of stale) {
     ctx.ledger.updateRow("imported_records", rec.id, { gone: 1 }, "record.gone");
     if (!rec.transaction_id || ctx.matchedTx.has(rec.transaction_id)) continue;
@@ -1061,24 +1091,25 @@ function cleanupPending(ctx: Ctx, accountId: string, window: { start: string; en
       .all(db, "SELECT * FROM match_suggestions WHERE kind = 'duplicate' AND status = 'open' AND other_transaction_id = ? ORDER BY score DESC", tx.id)
       .find((s) => ctx.newTx.includes(s.transaction_id) && s.score >= 0.7);
     if (replacement) {
-      mergeInto(ctx, tx, replacement.transaction_id, replacement.id);
+      freed.push(...mergeInto(ctx, tx, replacement.transaction_id, replacement.id));
       continue;
     }
     if (!tx.user_touched) {
       releaseTransaction(ctx.ledger, tx.id);
       ctx.ledger.updateRow("transactions", tx.id, { deleted: 1 }, "transaction.removed", { extra: { reason: "pending_disappeared" } });
       if (tx.transfer_peer_id) unlink(ctx, tx);
-      closeSuggestions(ctx, tx.id);
+      freed.push(...closeSuggestions(ctx, tx.id));
       ctx.summary.pendingRemoved++;
     } else {
       ctx.ledger.updateRow("transactions", tx.id, { needs_review: "pending_disappeared" }, "transaction.flagged");
       ctx.summary.pendingFlagged++;
     }
   }
+  return freed;
 }
 
 /** Keep `keep` (its id and any user edits), take the bank facts and records of `dropId`, retire `dropId`. */
-function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string) {
+function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string): string[] {
   const db = ctx.ledger.db;
   const drop = q.get(db, "SELECT * FROM transactions WHERE id = ?", dropId)!;
   for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", dropId)) {
@@ -1087,7 +1118,7 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string) {
   ctx.ledger.updateRow("match_suggestions", suggestionId, { status: "accepted" }, "suggestion.auto_accepted");
   releaseTransaction(ctx.ledger, dropId);
   ctx.ledger.updateRow("transactions", dropId, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
-  closeSuggestions(ctx, dropId);
+  const freed = closeSuggestions(ctx, dropId);
   ctx.newTx.splice(ctx.newTx.indexOf(dropId), 1);
   ctx.matchedTx.add(keep.id);
   ctx.summary.created--;
@@ -1095,19 +1126,23 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string) {
   applyBankUpdate(ctx, keep, { externalId: null, date: drop.date, amount: drop.amount, description: drop.bank_description, pending: !!drop.pending });
   // The dropped row may have been taken out of the starting balance too.
   recomputeStartingBalance(ctx.ledger, keep.account_id as string);
+  return freed;
 }
 
-/** Open suggestions that involve a transaction that no longer exists are closed. */
-function closeSuggestions(ctx: Ctx, txId: string) {
+/** Open suggestions that involve a transaction that no longer exists are closed. Returns the other row of each duplicate question. */
+function closeSuggestions(ctx: Ctx, txId: string): string[] {
   const db = ctx.ledger.db;
+  const freed: string[] = [];
   for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND (transaction_id = ? OR other_transaction_id = ?)", txId, txId)) {
     ctx.ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
     const other = s.transaction_id === txId ? s.other_transaction_id : s.transaction_id;
+    if (s.kind === "duplicate") freed.push(other);
     const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", other);
     if (s.kind === "transfer" && o && o.transfer_state === "suggested") {
       ctx.ledger.updateRow("transactions", o.id, resting(ctx.ledger.db, o), "transfer.state_reset");
     }
   }
+  return freed;
 }
 
 function unlink(ctx: Ctx, tx: Row) {

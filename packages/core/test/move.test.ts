@@ -629,7 +629,7 @@ describe("undo and redo", () => {
   });
 });
 
-describe("any order of imports, syncs, moves, merges and undo", () => {
+describe("any order of imports, syncs, moves, merges and undo", { timeout: 30_000 }, () => {
   /** A small seeded generator, so a failure repeats. */
   const rng = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
 

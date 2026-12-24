@@ -36,15 +36,92 @@ export function resting(db: Db, t: Row): Record<string, unknown> {
   return { transfer_state: t.transfer_like ? "awaiting" : "none" };
 }
 
-/** Link two transactions as the two sides of one transfer. Transfers carry no category. */
-export function linkTransfer(ledger: Ledger, aId: string, bId: string) {
+/**
+ * Link two transactions as the two sides of one transfer. Transfers carry no category. `restored` marks a link that only
+ * puts back an earlier one, so nothing takes it for a person confirming a transfer.
+ */
+export function linkTransfer(ledger: Ledger, aId: string, bId: string, { restored = false } = {}) {
   // Neither side is a store purchase.
   releaseTransaction(ledger, aId, { keepDismissed: true });
   releaseTransaction(ledger, bId, { keepDismissed: true });
   for (const [x, y] of [[aId, bId], [bId, aId]]) {
     ledger.updateRow("transactions", x, { transfer_peer_id: y, transfer_state: "linked", category_id: null, category_source: null, category_confidence: null }, "transaction.transfer_set");
   }
-  ledger.appendEvent("transfer.linked", "transactions", aId, { a: aId, b: bId });
+  ledger.appendEvent("transfer.linked", "transactions", aId, { a: aId, b: bId, ...(restored && { restored }) });
+}
+
+/** What a person can say about a row's transfer: it waits, it is none, or its category (standing events only). */
+const ANSWERS = ["transfer.expected", "transfer.before_history", "transfer.declined", "transfer.unlinked", "transaction.categorized", "transaction.split"];
+const isAnswer = (e: Row) => {
+  const data = JSON.parse(String(e.data ?? "{}"));
+  if (e.type === "transfer.unlinked") return !!data.by_user;
+  if (e.type === "transfer.declined") return !data.by_payee;
+  return e.type.startsWith("transaction.") ? !!data.answered : true;
+};
+const answeredSince = (db: Db, id: string, seq: number) => standingEvents(db, id, ANSWERS).some((e) => e.seq > seq && isAnswer(e));
+
+/** The state `amountChanged` left a row in, and the event that did. */
+export interface Left { state: string; seq: number }
+
+/** Marks the events of a link or question taken apart because an amount changed (import-undo.ts puts those back). */
+export const AMOUNT_CHANGED = "amount_changed";
+
+const opposite = (a: Row | undefined, b: Row | undefined) => !!a && !!b && a.amount === -b.amount;
+
+/**
+ * A live row's amount changed. A link whose two sides are no longer equal and opposite is taken apart, or money would
+ * drop out of the reports, and an open question about such a pair closes. Call it wherever an amount changes.
+ */
+export function amountChanged(ledger: Ledger, id: string) {
+  const db = ledger.db;
+  const tx = (x: unknown) => q.get(db, "SELECT * FROM transactions WHERE id = ?", x);
+  const t = tx(id);
+  if (!t || t.deleted) return;
+  const extra = { reason: AMOUNT_CHANGED };
+  if (t.transfer_peer_id && !opposite(t, tx(t.transfer_peer_id))) {
+    for (const side of [t, tx(t.transfer_peer_id)]) {
+      if (side) ledger.updateRow("transactions", side.id, { transfer_peer_id: null, ...resting(db, side) }, "transfer.unlinked", { extra });
+    }
+  }
+  for (const s of q.all(db, "SELECT * FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id = ? OR other_transaction_id = ?)", id, id)) {
+    const [a, b] = [tx(s.transaction_id), tx(s.other_transaction_id)];
+    if (opposite(a, b)) continue;
+    ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded", { extra });
+    for (const side of [a, b]) {
+      if (side?.transfer_state === "suggested") ledger.updateRow("transactions", side.id, resting(db, side), "transfer.state_reset", { extra });
+    }
+  }
+}
+
+/**
+ * Put back a pair `amountChanged` took apart, once the amounts are undone (import-undo.ts): linked again, or, for a
+ * question (`suggestionId`), asked again. Only when nothing has been done with either row since: `left` says what state
+ * `amountChanged` left each row in, and after which event.
+ */
+export function restorePair(ledger: Ledger, aId: string, bId: string, left: Map<string, Left>, suggestionId?: string) {
+  const db = ledger.db;
+  const read = (id: string) => q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
+  const [a, b] = [read(aId), read(bId)];
+  if (!a || !b || a.account_id === b.account_id || !opposite(a, b) || !mayAutoLink(db, a, b)) return;
+  for (const t of [a, b]) {
+    if (t.transfer_peer_id) return;
+    const was = left.get(t.id);
+    // A row that was waiting on the person's word rests in that state, unless they have set it or answered again since.
+    const untouched = !!was && t.transfer_state === was.state && !answeredSince(db, t.id, was.seq);
+    if (!["none", "awaiting", "suggested"].includes(t.transfer_state as string) && !untouched) return;
+    if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ?", t.id)) return;
+  }
+  const questions = q.all(db, "SELECT * FROM match_suggestions WHERE kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", aId, bId, aId, bId);
+  const theirs = (s: Row) => [s.transaction_id, s.other_transaction_id].every((id) => id === aId || id === bId);
+  if (questions.some((s) => (theirs(s) ? s.status === "rejected" : s.status === "open"))) return;
+  const open = questions.find((s) => s.status === "open");
+  if (!suggestionId) {
+    if (open) ledger.updateRow("match_suggestions", open.id, { status: "superseded" }, "suggestion.superseded");
+    linkTransfer(ledger, aId, bId, { restored: true });
+  } else if (!open) {
+    ledger.updateRow("match_suggestions", suggestionId, { status: "open" }, "suggestion.created");
+    for (const t of [a, b]) if (t.transfer_state !== "suggested") ledger.updateRow("transactions", t.id, { transfer_state: "suggested" }, "transfer.suggested");
+  }
 }
 
 /** Pair new transactions (and earlier ones still waiting) with their other side in another account. */
