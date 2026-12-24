@@ -314,7 +314,9 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
 
   // 4. The rest is older than what gmoney knows of the account, or a leftover.
   const boundary = boundaryOf(db, accountId);
-  for (const r of rows) if (!r.is) r.is = boundary === null || r.row.date < boundary ? { kind: "older" } : { kind: "leftover" };
+  const covered = coveredDays(db, accountId);
+  const isOlder = (date: string) => (boundary === null || date < boundary) && !covered.some((c) => date >= c.first && date <= c.last);
+  for (const r of rows) if (!r.is) r.is = isOlder(r.row.date) ? { kind: "older" } : { kind: "leftover" };
   return { account, source, rows: rows as Sorted["rows"], unpaired: existing.filter((t) => !taken(t) && t.ids.length === 1) };
 }
 
@@ -336,6 +338,30 @@ function correspond(db: Db, row: HistoryRow, earlier: string[]): string[] | null
     if (!fits.length) return null;
     left.splice(left.indexOf(fits[0]), 1);
     out.push(fits[0].id as string);
+  }
+  return out;
+}
+
+/**
+ * The stretches of days bank or file imports of an account covered, first record to last. A starting balance's coverage
+ * doesn't reach back to an earlier file, whose days gmoney knows all the same. An undone import covered none, also where
+ * the undo kept rows of it. A week or less between two is one stretch: an overlapping download's own records only start
+ * after the last row of the one before.
+ */
+function coveredDays(db: Db, accountId: string): { first: string; last: string }[] {
+  const imports = q.all(
+    db,
+    `SELECT MIN(date) AS first, MAX(date) AS last FROM imported_records
+      WHERE account_id = ? AND source NOT LIKE 'history:%'
+        AND NOT EXISTS (SELECT 1 FROM import_batches b WHERE b.id = imported_records.batch_id AND b.undone = 1)
+      GROUP BY batch_id ORDER BY first`,
+    accountId,
+  ) as { first: string; last: string }[];
+  const out: typeof imports = [];
+  for (const next of imports) {
+    const cur = out.at(-1);
+    if (!cur || dayDiff(cur.last, next.first) > 7) out.push(next);
+    else if (next.last > cur.last) cur.last = next.last;
   }
   return out;
 }

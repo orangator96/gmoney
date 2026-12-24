@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { recomputeStartingBalance } from "../src/starting-balance.ts";
+import { countedInStartingBalance, recomputeStartingBalance } from "../src/starting-balance.ts";
 import { ConflictError, fileSource, Ledger, openDb, q, type Command, type ImportTx, type MoveRefusal } from "../src/index.ts";
 
 let L: Ledger;
@@ -179,6 +179,21 @@ describe("rows that stay", () => {
     const total0 = total();
     moved([after]);
     expect(total()).toBe(total0);
+  });
+
+  it("not counted when dated after the day the bank's balance reached, though it was already there", () => {
+    file(from, [["2026-12-01", -1000, "CAFE", "f1"], ["2026-12-10", -4520, "PINE MARKET", "f2"]]);
+    sync(from, [["2026-12-01", -1000, "CAFE", "s1"]], 100000, "2026-12-05");
+    const early = rows(from).find((t) => t.amount === -1000)!.id;
+    const late = rows(from).find((t) => t.amount === -4520)!.id;
+    // The synced row was counted too, but being synced is the reason given first.
+    expect([why(early), why(late)]).toEqual(["synced", null]);
+    expect(countedInStartingBalance(L.db, get(early))).toBe(true);
+    expect(balance(from)).toBe(95480);
+    const action = move([late]).actionId;
+    expect([balance(from), balance(to)]).toEqual([100000, -4520]);
+    undo(action);
+    expect([balance(from), balance(to)]).toEqual([95480, 0]);
   });
 
   it("merged: one another row went into, and one that was part of another row", () => {

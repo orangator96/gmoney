@@ -177,7 +177,8 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
    two sources are matched by date. A posted row is matched by its day of purchase when a pending copy or the source says
    it, and the transaction ends dated when it posted. With no purchase day known, the same amount a few days apart may be
    one purchase or two, so it is asked about and never merged. When a file could be
-   dated either way, it asks.
+   dated either way, it asks. A row only an imported history knows is asked about whatever it is called, since its name
+   is the person's own.
 3. Transfers are paired across accounts by amount and timing, helped by learned patterns; uncertain pairs and possible
    duplicates go to review rather than being merged.
    **Finding the other side** (`FindMatch.dc.html`, Dec 2026): a row still waiting has "Find it", which lists likely

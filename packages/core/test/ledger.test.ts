@@ -444,6 +444,26 @@ describe("transfers", () => {
   });
 });
 
+describe("a file and the bank's changing copy of one purchase", () => {
+  const file = () => L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions: [{ externalId: null, date: "2026-10-05", amount: -4520, description: "PINE MARKET", pending: false }] }] });
+  const bank = (extra: { amount?: number; pending?: boolean }) => sync(chk, [tx({ externalId: "b", date: "2026-10-05", amount: -4520, description: "PINE MARKET", ...extra })]);
+
+  it("asks about a duplicate when the bank corrects its amount to the file's", () => {
+    file();
+    bank({ amount: -4510 });
+    expect(L.reviewQueue().suggestions).toHaveLength(0);
+    bank({});
+    expect(L.reviewQueue().suggestions).toMatchObject([{ kind: "duplicate" }]);
+  });
+
+  it("is posted when the bank posts a pending row under another id that only the file's record recognizes", () => {
+    file();
+    bank({ pending: true });
+    sync(chk, [tx({ externalId: "c", date: "2026-10-05", amount: -4520, description: "PINE MARKET" })]);
+    expect(live(chk)).toMatchObject([{ pending: false, cleared: "cleared" }]);
+  });
+});
+
 describe("card payments", () => {
   it("a payment arriving on a card pairs with the account that paid it, named or not", () => {
     const card = (L.execute({ type: "createAccount", name: "Harbor Rewards Card", accountType: "credit" }).result as any).id;

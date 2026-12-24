@@ -728,3 +728,110 @@ describe("an order's suggestion on a matched row", () => {
     expect(charges()).not.toContain("accepted");
   });
 });
+
+describe("a row only the history knows, then the bank", () => {
+  const pending = (description: string) => bankRow("2026-09-11", -3200, description, { externalId: "p", pending: true });
+
+  it("asks about it once the bank's row posts, whatever the two are called", () => {
+    sync(chk, [pending("SQ BISTRO 12")]);
+    bring([one(chk, [row("2026-09-10", -3200, "Dinner with friends")])], "review");
+    sync(chk, [bankRow("2026-09-11", -3200, "SQ BISTRO 12", { externalId: "p" })]);
+    const [s, ...more] = suggestions();
+    expect(more).toEqual([]);
+    expect(JSON.parse(s!.reasons)).toEqual(["same amount", "1 day apart"]);
+  });
+
+  it("stays one row when a pending copy joins it and posts under another id", () => {
+    bring([one(chk, [row("2026-09-10", -3200, "Corner Bistro")])]);
+    sync(chk, [pending("CORNER BISTRO")]);
+    sync(chk, [bankRow("2026-09-11", -3200, "CORNER BISTRO", { externalId: "q" })]);
+    expect(rows(chk)).toHaveLength(1);
+  });
+
+  it("isn't moved by a file that dates a later bank row before the history's first day", () => {
+    bring([one(chk, [row("2026-11-20", -500, "Opener")], { date: "2026-11-20", amount: 1000_00 })]);
+    sync(chk, [bankRow("2026-11-22", -700, "GADGET HUT")]);
+    const base = total(chk);
+    L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions: [{ externalId: null, date: "2026-11-19", amount: -700, description: "GADGET HUT", pending: false }] }] });
+    expect(rows(chk).map((t) => t.date)).toContain("2026-11-19");
+    recompute(chk);
+    expect(total(chk)).toBe(base);
+  });
+});
+
+describe("history into days an earlier file covered", () => {
+  const load = () =>
+    L.importBatch({
+      source: "file:ofx:a",
+      accounts: [{ accountId: chk, transactions: [bankRow("2026-08-01", -1000, "GROCER"), bankRow("2026-09-10", -4520, "PINE MARKET"), bankRow("2026-10-10", -700, "CAFE")] }],
+    });
+  const first = () => sync(chk, [bankRow("2026-12-01", -900, "GROCER")], { balance: 100000, balanceDate: "2026-12-08", start: "2026-11-15" });
+  const history = (leftovers?: HistoryInput["leftovers"], ...extra: HistoryRow[]) =>
+    bring([one(chk, [row("2026-08-01", -1000, "Grocer"), row("2026-09-10", -4500, "Pine Market"), row("2026-10-10", -700, "Cafe"), ...extra], { date: "2026-08-01", amount: 5000 })], leftovers);
+
+  it.each([
+    ["before the first sync", [load, first]],
+    ["after the first sync", [first, load]],
+  ])("leaves out a row from the file's days that pairs with nothing, with the file loaded %s", (_, steps) => {
+    for (const step of steps) step();
+    const before = total(chk);
+    const r = history();
+    expect(r.accounts[0]).toMatchObject({ older: 0, matched: 2, leftovers: [{ date: "2026-09-10", amount: -4500 }] });
+    expect(total(chk)).toBe(before);
+  });
+
+  it("fills a gap between the file's last day and the sync's window", () => {
+    load();
+    first();
+    const before = total(chk);
+    const r = history("leave", row("2026-11-01", -333, "Kiosk"));
+    expect(r.accounts[0]).toMatchObject({ older: 1 });
+    expect(byPayee(chk, "Kiosk")).toMatchObject({ approved: true });
+    expect(total(chk)).toBe(before);
+  });
+
+  it("counts no day of an undone file, also for the rows the undo kept", () => {
+    first();
+    const batch = load().batchId;
+    for (const t of rows(chk).filter((t) => [-1000, -700].includes(t.amount))) L.execute({ type: "categorize", id: t.id, version: t.version, categoryId: cat("Groceries") });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(history("leave", row("2026-09-02", -333, "Kiosk")).accounts[0]).toMatchObject({ older: 2, leftovers: [] });
+  });
+
+  it("counts two overlapping downloads as one stretch of days", () => {
+    const file = (...transactions: ImportTx[]) => L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions }] });
+    const early = [bankRow("2026-08-01", -1000, "GROCER", { externalId: null }), bankRow("2026-08-28", -1100, "BAKERY", { externalId: null })];
+    file(...early);
+    // A week to the day after the first one's last row.
+    file(...early, bankRow("2026-09-04", -4520, "PINE MARKET", { externalId: null }), bankRow("2026-10-10", -700, "CAFE", { externalId: null }));
+    first();
+    const r = bring([one(chk, [row("2026-08-30", -4500, "Pine Market")])]);
+    expect(r.accounts[0]).toMatchObject({ older: 0, leftovers: [{ date: "2026-08-30" }] });
+  });
+
+  it("keeps the total when a leftover from before the coverage is added to review", () => {
+    load();
+    first();
+    const before = total(chk);
+    history("review");
+    expect(byPayee(chk, "Pine Market")).toMatchObject({ amount: -4500, approved: false });
+    expect(total(chk)).toBe(before);
+  });
+});
+
+describe("undoing a history whose opening balance stood in for the bank's", () => {
+  it("counts a row the bank dated after its balance", () => {
+    const batch = bring([one(chk, [row("2026-11-20", -500, "Old Shop")], { date: "2026-11-01", amount: 101500 })]).batchId;
+    sync(chk, [bankRow("2026-12-09", -4520, "PINE MARKET")], { balance: 95480, balanceDate: "2026-12-08", start: "2026-11-15" });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(total(chk)).toBe(95480);
+  });
+
+  it("leaves out a row only a file dated after that balance", () => {
+    const batch = bring([one(chk, [row("2026-11-20", -500, "Old Shop")], { date: "2026-11-01", amount: 101500 })]).batchId;
+    sync(chk, [bankRow("2026-12-02", -900, "GROCER")], { balance: 100000, balanceDate: "2026-12-08", start: "2026-11-15" });
+    L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: chk, transactions: [bankRow("2026-12-10", -4520, "PINE MARKET")] }] });
+    L.execute({ type: "undoBatch", batchId: batch });
+    expect(total(chk)).toBe(95480);
+  });
+});
