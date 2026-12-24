@@ -65,7 +65,7 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   `last_import_at` (`movedOutTo`), and applying a corrected mapping skips moved records (`recordWasMoved`).
 
 - A CSV line is left out of `rows` only when it is a footer: a summary cell ("Total", "Total debits", "Closing balance",
-  see `SUMMARY_CELL`) first, or anywhere in a short line (two or more cells missing); or no date, and short or starting
+  see `TOTAL_CELL` and `BALANCE_CELL`) first, or anywhere in a short line (two or more cells missing); or no date, and short or starting
   "Total". Anything else is read or counted in `skipped`, so a shop named "Total Something" is kept. A row that can't be
   read never makes an account of its own.
   Columns are judged on whole rows only. A quote that is never closed is an ordinary character, and so is

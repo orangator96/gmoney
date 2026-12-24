@@ -163,9 +163,14 @@ export function headerFingerprint(headers: string[], headerRow: number, colKinds
 
 // ---------- detection ----------
 
-/** A cell that says its line is a total or a balance. A shop's name may start with "Total" or "Balance", so what follows counts. */
-const SUMMARY_CELL =
-  /^((sub)?totals?\s*(:\s*)?($|(for|of|as of|debits|credits|withdrawals|deposits|payments|purchases|charges|fees|amount|balance|transactions)\b)|(ending|beginning|opening|closing|available|current|statement|previous|running) balance\b)/i;
+/** A shop's name may start with "Total" or "Balance", so what follows counts. */
+const TOTAL_CELL = /^(grand |sub[- ]?)?totals?\s*(:\s*)?($|(for|of|as of|debits?|credits?|withdrawals?|deposits?|payments?|purchases?|charges?|fees?|amount|balance|transactions?)\b)/i;
+// A balance's name is all the cell says, or a colon, figure, date or "as of", "on", "for" follows: "Statement Balance Autopay" is a payment.
+const BALANCE_CELL =
+  /^((ending|beginning|opening|closing|available|current|statement|previous|running|account|ledger|starting) )?balance( forward)?(?=\s*($|:|[-+($€£]*\s*\d|(as of|on|for)\b|(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[.,]? \d|(january|february|march|april|august|september|october|november|december) \d))/i;
+
+/** Whether a cell says its line is a total or a balance. */
+const isSummary = (c: string) => TOTAL_CELL.test(c) || BALANCE_CELL.test(c);
 
 /**
  * Whether a line under the header is a footer rather than a transaction: it says so in its first cell, it has no date and
@@ -173,10 +178,10 @@ const SUMMARY_CELL =
  * out, so a short row alone isn't enough.
  */
 function leftOut(r: string[], width: number) {
-  if (SUMMARY_CELL.test(r[0] ?? "")) return true;
+  if (isSummary(r[0] ?? "")) return true;
   const short = r.length < width - 1;
   if (!r.some((c) => dateFormatsFor([c]).length > 0) && (short || /^totals?\b/i.test(r[0] ?? ""))) return true;
-  return short && r.some((c) => SUMMARY_CELL.test(c));
+  return short && r.some(isSummary);
 }
 
 interface Col {

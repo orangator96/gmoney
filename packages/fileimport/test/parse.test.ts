@@ -368,6 +368,30 @@ describe("rows that don't look like the rest", () => {
     "Beginning balance,,5904.55,,,",
     "Subtotal,01/31/2026,904.55,,,",
     "Total for January,01/31/2026,904.55,,,",
+    "01/31/2026,Balance,904.55",
+    "01/31/2026,Account balance: $5904.55,904.55",
+    "01/31/2026,Ledger Balance,904.55",
+    "01/31/2026,Starting balance as of 01/31/2026,904.55",
+    "01/31/2026,Balance forward,904.55",
+    "01/31/2026,Balance Forward: 5904.55,904.55",
+    "01/31/2026,Closing balance 5904.55,904.55",
+    "01/31/2026,Ending balance on 01/31/2026,904.55",
+    "01/31/2026,Available balance for January,904.55",
+    "01/31/2026,\"Ending balance Jan 31, 2026\",904.55",
+    "01/31/2026,Grand total,904.55",
+    "01/31/2026,Sub-total,904.55",
+    "01/31/2026,Sub total:,904.55",
+    "01/31/2026,Total debit,904.55",
+    "01/31/2026,Total credit,904.55",
+    "01/31/2026,Total withdrawal,904.55",
+    "01/31/2026,Total deposit,904.55",
+    "01/31/2026,Total payment,904.55",
+    "01/31/2026,Total purchase,904.55",
+    "01/31/2026,Total charge,904.55",
+    "01/31/2026,Total fee,904.55",
+    "01/31/2026,Total transaction,904.55",
+    "Balance forward,,5904.55,,,",
+    "Grand total,01/31/2026,904.55,,,",
   ])("leaves the summary line %s out", (line) => {
     const { s } = read(`${six}${line}\n`);
     expect(s.transactions).toHaveLength(6);
@@ -385,9 +409,11 @@ describe("rows that don't look like the rest", () => {
     expect(skipped(s)).toBe(1);
   });
 
-  it("reads a short row for a shop called New Balance", () => {
-    const { s } = read(`${six}01/19/2026,New Balance,-80.00\n`);
-    expect(s.transactions.map((t) => t.description)).toContain("New Balance");
+  it.each(["New Balance", "Balance Yoga", "Total Garden", "Total Wine", "Statement Balance Autopay"])("reads a row for %s, short or with the description first", (name) => {
+    expect(read(`${six}01/19/2026,${name},-80.00\n`).s.transactions.map((t) => t.description)).toContain(name);
+    const { s } = read(`Description,Date,Amount\n${name},01/19/2026,-80.00\nCorner Cafe,01/14/2026,-5.50\nWine Shop,01/15/2026,-45.10\nGrove Market,01/16/2026,-42.10\nMetro,01/18/2026,-2.75\nAcme Payroll deposit,01/17/2026,2500.00\n`);
+    expect(s.transactions.map((t) => t.description)).toContain(name);
+    expect(s.transactions).toHaveLength(6);
   });
 
   it("does not make an account out of a footer in a file with several", () => {
