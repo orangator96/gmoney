@@ -341,3 +341,64 @@ describe("rule proposals", () => {
     expect(() => run({ type: "acceptProposal", id: p.id, version: p.version }, "user")).toThrow(/out of date/);
   });
 });
+
+describe("a row that drops out or is hidden with a question waiting", () => {
+  type Sent = [id: string, date: string, amount: number, description: string, pending?: boolean];
+  const window = { start: "2026-11-01", end: "2026-11-20" };
+  const feed = (...sent: Sent[]) =>
+    L.importBatch({ source: "simplefin:x", accounts: [{ accountId: acct, transactions: sent.map(([externalId, date, amount, description, pending = false]) => ({ externalId, date, amount, description, pending })), window }] });
+  const GROVE: Sent = ["g", "2026-11-01", -4200, "GROVE MARKET"];
+  const at = (amount: number) => L.listTransactions({ accountId: acct }).find((t) => t.amount === amount)!;
+  const split = (transactionId: string) => propose([{ kind: "split", transactionId, parts: [{ categoryId: cat("Dining Out"), amount: -400 }, { categoryId: cat("Groceries"), amount: -500 }] }]);
+
+  it.each([
+    ["a same payee question", "payee_merge", "GROVE MARKETS"],
+    ["an assistant's split", "split", "TAVERN 9"],
+  ])("asks %s again when the row comes back under its id, and History doesn't say the person changed it", (_, kind, description) => {
+    const pending: Sent = ["p", "2026-11-05", -900, description, true];
+    feed(GROVE);
+    feed(GROVE, pending);
+    const t = at(-900);
+    if (kind === "split") split(t.id);
+    const [asked] = proposals();
+    expect(asked).toMatchObject({ kind, transactionId: t.id });
+    feed(GROVE);
+    expect(proposals()).toHaveLength(0);
+    feed(GROVE, ["p", "2026-11-06", -900, description]);
+    expect(proposals()).toMatchObject([{ id: asked!.id }]);
+    expect((L.transactionDetail(t.id)!.history as any[]).map((h) => h.kind)).not.toContain("proposal_changed");
+  });
+
+  it("doesn't ask a same payee question again when the row comes back under another payee", () => {
+    feed(GROVE);
+    feed(GROVE, ["p", "2026-11-05", -900, "GROVE MARKETS", true]);
+    const [asked] = proposals();
+    feed(GROVE);
+    feed(GROVE, ["p", "2026-11-06", -900, "TAVERN 9"]);
+    expect(at(-900).payee).toBe("Tavern 9");
+    expect(proposals().map((p) => p.id)).not.toContain(asked!.id);
+  });
+
+  it("closes the question of a row folded into the pending row it replaces", () => {
+    const pending: Sent = ["p", "2026-11-05", -5000, "TAVERN 9", true];
+    const posted: Sent = ["x", "2026-11-06", -5000, "GROVE MARKET 118"];
+    feed(pending);
+    const batch = feed(pending, posted).batchId;
+    propose([{ kind: "category", transactionId: L.listTransactions({ accountId: acct }).find((t) => t.bank_description === "GROVE MARKET 118")!.id, categoryId: cat("Dining Out") }]);
+    run({ type: "undoBatch", batchId: batch }, "user");
+    feed(posted);
+    expect(proposals("all")).toMatchObject([{ status: "superseded" }]);
+  });
+
+  it("counts and lists no question on a row an undone import hid, and both return with the row", () => {
+    const load = () => feed(["s", "2026-11-05", -900, "TAVERN 9"]);
+    const batch = load().batchId;
+    split(at(-900).id);
+    run({ type: "undoBatch", batchId: batch }, "user");
+    expect(L.reviewCounts().proposals).toBe(0);
+    expect(proposals()).toHaveLength(0);
+    load();
+    expect(L.reviewCounts().proposals).toBe(1);
+    expect(proposals()).toHaveLength(1);
+  });
+});

@@ -170,6 +170,8 @@ interface change.
   only the newest can be taken over. A pending row never takes one over: one that drops out goes away by itself, so a new
   id makes no double (a row the person worked on stays, flagged `pending_disappeared`), while taking it over lost the
   second of two identical charges for good. Files never do this: one that lacks an id says nothing about it.
+  A dropped row's open questions close as the sync's (`by: "sync"`, so History says nothing), and are asked again if the
+  row comes back under its id (`reopenDropped`).
   The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
   seen. Undoing an import leaves the new id.
 - A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing
@@ -217,9 +219,11 @@ interface change.
   history import added it (`heldByHistory` in `row-holds.ts`, also once the history is undone if a person's change to the row still
   stands: only the bank's records go then; rows the bank brought still go). Undoing hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
-  and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
-  same source that only saw it again doesn't keep the row. The exception: a record left standing by an
-  undone import (an edited row) passes to the next import that sees it (`claim`, `importer.ts`).
+  and the order of undos doesn't matter. Known leftover: an amount corrected and corrected back, with four imports undone
+  oldest first, can leave an amount no import left says. A hidden row's proposals are kept but not counted or listed as
+  open. A record belongs to the import that first brought it, so a second sync from the same source that only saw it
+  again doesn't keep the row. The exception: a record left standing by an undone import (an edited row) passes to the
+  next import that sees it (`claim`, `importer.ts`).
 - A file imported again whose row another source kept reattaches there, and changes the row only if the file now says
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,

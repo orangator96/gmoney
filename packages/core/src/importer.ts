@@ -1,4 +1,4 @@
-import { hasOrderSuggestion, releaseTransaction } from "./retail-settle.ts";
+import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -14,7 +14,7 @@ import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { amountChanged, pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
-import { settleProposals } from "./proposals.ts";
+import { reopenDropped, settleProposals } from "./proposals.ts";
 import { hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
 
@@ -943,12 +943,15 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
     const posted = q.get(ctx.ledger.db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0", tx.id, rec.id);
     if (posted) return;
   }
-  if (tx.deleted && !tx.user_touched) {
+  const back = !!tx.deleted && !tx.user_touched;
+  if (back) {
     // The row came back after we removed it (for example a pending row that reappeared).
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
     ctx.memo.history.clear();
   }
   applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row);
+  // After the bank's facts: they can rename the row, which decides whether its payee question still stands.
+  if (back) reopenDropped(ctx.ledger, rec.transaction_id);
   if (categoryChanged) reguessIfWaiting(ctx, rec.transaction_id);
 }
 
@@ -1199,7 +1202,7 @@ function cleanupPending(ctx: Ctx, accountId: string, window: { start: string; en
       continue;
     }
     if (!tx.user_touched) {
-      settleProposals(ctx.ledger, tx.id, { how: "gone" });
+      settleProposals(ctx.ledger, tx.id, { how: "gone", by: "sync" });
       ctx.ledger.updateRow("transactions", tx.id, { deleted: 1 }, "transaction.removed", { extra: { reason: "pending_disappeared" } });
       if (tx.transfer_peer_id) unlink(ctx, tx);
       freed.push(...closeSuggestions(ctx, tx.id));
@@ -1220,7 +1223,7 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string): s
     ctx.ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "pending-replaced" }, "record.relinked");
   }
   ctx.ledger.updateRow("match_suggestions", suggestionId, { status: "accepted" }, "suggestion.auto_accepted");
-  releaseTransaction(ctx.ledger, dropId);
+  settleProposals(ctx.ledger, dropId, { how: "gone", by: "sync" });
   ctx.ledger.updateRow("transactions", dropId, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
   const freed = closeSuggestions(ctx, dropId);
   ctx.newTx.splice(ctx.newTx.indexOf(dropId), 1);

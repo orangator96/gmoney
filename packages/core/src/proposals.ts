@@ -408,7 +408,7 @@ export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
 }
 
 /** What the user just did to a transaction, as far as its open proposals care. */
-export type Settle = { how: "approve" } | { how: "categorize"; categoryId: string | null } | { how: "split"; parts: { categoryId: string | null; amount: number }[] } | { how: "gone" } | { how: "payee" };
+export type Settle = { how: "approve" } | { how: "categorize"; categoryId: string | null } | { how: "split"; parts: { categoryId: string | null; amount: number }[] } | { how: "gone"; by?: "sync" } | { how: "payee" };
 
 /**
  * Called in the same action as the user's change: a proposal the user's choice agrees with is accepted, any other open
@@ -444,8 +444,30 @@ export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
       (what.how === "approve" && !unseen && p.kind === "category" && t?.category_id === p.category_id) ||
       (what.how === "categorize" && p.kind === "category" && what.categoryId === p.category_id) ||
       (what.how === "split" && p.kind === "split" && (p.origin_kind === "order" ? filled(p, what.parts) : pairs(what.parts) === pairs(parseParts(p.parts))));
-    ledger.updateRow("proposals", p.id, { status: agrees ? "accepted" : "superseded", resolved_at: ledger.now() }, agrees ? "proposal.accepted" : "proposal.superseded", { extra: { by: what.how === "approve" ? "approve" : "user" } });
+    ledger.updateRow("proposals", p.id, { status: agrees ? "accepted" : "superseded", resolved_at: ledger.now() }, agrees ? "proposal.accepted" : "proposal.superseded", { extra: { by: what.how === "approve" ? "approve" : what.how === "gone" && what.by ? what.by : "user" } });
   }
+}
+
+/** Opens a superseded proposal again, unless an open one is in its way: the same suggestion, or another category or split for its row. */
+export function reopenProposal(ledger: Ledger, p: Row): boolean {
+  const rowTaken = p.kind === "category" || p.kind === "split" ? p.transaction_id : null;
+  if (q.get(ledger.db, "SELECT 1 FROM proposals WHERE status = 'open' AND (dedupe_key = ? OR (transaction_id = ? AND kind IN ('category', 'split')))", p.dedupe_key, rowTaken)) return false;
+  ledger.updateRow("proposals", p.id, { status: "open", resolved_at: null }, "proposal.reopened");
+  return true;
+}
+
+/** A row a sync dropped is back: ask again what the sync closed with it. */
+export function reopenDropped(ledger: Ledger, txId: string) {
+  const db = ledger.db;
+  const payee = q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", txId)?.payee_id;
+  const closed = q.all(
+    db,
+    `SELECT p.* FROM proposals p WHERE p.transaction_id = ? AND p.status = 'superseded'
+        AND (SELECT json_extract(e.data, '$.by') FROM events e WHERE e.entity_id = p.id AND e.type = 'proposal.superseded' ORDER BY e.seq DESC LIMIT 1) = 'sync'
+      ORDER BY p.created_at, p.rowid`,
+    txId,
+  );
+  for (const p of closed) if (p.kind !== "payee_merge" || p.payee_id === payee) reopenProposal(ledger, p);
 }
 
 export interface ProposalView {
@@ -476,12 +498,16 @@ export interface ProposalView {
   resolvedAt: string | null;
 }
 
+/** Not on a hidden row: an undone import keeps its rows' proposals for when they come back, and until then nobody can answer them. */
+export const ANSWERABLE = "NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = proposals.transaction_id AND t.deleted = 1)";
+
 /** Proposals newest first, with category paths and the stale flag. Read only. */
 export function listProposals(ledger: Ledger, opts: { status?: string; limit?: number } = {}): ProposalView[] {
   const db = ledger.db;
   const status = opts.status ?? "open";
   const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 200), PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature));
-  const rows = status === "all" ? q.all(db, "SELECT * FROM proposals ORDER BY created_at DESC, rowid DESC LIMIT ?", limit) : q.all(db, "SELECT * FROM proposals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", status, limit);
+  const where = status === "all" ? "1" : status === "open" ? `status = 'open' AND ${ANSWERABLE}` : "status = ?";
+  const rows = q.all(db, `SELECT * FROM proposals WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`, ...(status === "all" || status === "open" ? [limit] : [status, limit]));
   const paths = categoryPaths(db);
   return rows.map((p) => ({
     id: p.id,

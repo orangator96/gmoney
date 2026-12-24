@@ -648,6 +648,20 @@ describe("a bank that gives rows it already sent a new id", () => {
     expect(L.listAccounts().find((x) => x.id === chk)).toMatchObject({ balance: 96400, bank_balance: 96400 });
   });
 
+  it("keeps both of two identical charges of one day when the first is listed as pending between the second's answers", () => {
+    const send = (cents: number, ...sent: Sent[]) => {
+      const transactions = sent.map(([externalId, date, amount, description, pending = false]) => tx({ externalId, date, amount, description, pending }));
+      L.importBatch({ source: SRC, accounts: [{ accountId: chk, transactions, window, balance: cents, balanceDate: "2026-10-08" }] });
+    };
+    const posted: Sent = ["b", "2026-10-05", -500, "CORNER CAFE"];
+    send(99500, posted);
+    send(99500, ["a", "2026-10-05", -500, "CORNER CAFE", true]);
+    send(99500, posted);
+    send(99000, ["a", "2026-10-05", -500, "CORNER CAFE"], posted);
+    expect(live(chk).filter((t) => t.amount === -500)).toHaveLength(2);
+    expect(L.listAccounts().find((x) => x.id === chk)).toMatchObject({ balance: 99000, bank_balance: 99000 });
+  });
+
   it("recognizes a row that posted under its pending id when the id changes afterwards", () => {
     feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
     feed(["p1", "2026-10-05", -2100, "TAVERN 9"]);
