@@ -200,9 +200,9 @@ describe("a range read in pieces", () => {
 });
 
 /** An account synced on Sep 1, cut off for 30 days with a row every third day, and back on Oct 1. */
-async function comingBack() {
+async function comingBack(also: SfTransaction[] = []) {
   const t = await setup();
-  const rows = [row("before", "2026-08-30", 100)];
+  const rows = [row("before", "2026-08-30", 100), ...also];
   for (let d = 2, n = 1; d < 30; d += 3, n++) rows.push(row(`gap${n}`, plus("2026-09-01", d), 100 + n));
   t.bank.accounts = [{ id: "chk", rows }, { id: "other", rows: [] }];
   await t.sync("2026-09-01");
@@ -290,6 +290,34 @@ describe("an answer that leaves something out", () => {
     await t.sync("2026-10-02");
     expect(t.amounts()).toHaveLength(t.rows.length);
     expect(t.off()).toBe(0);
+  });
+
+  it("doesn't take a row on the old balance day for one that was missing", async () => {
+    const t = await comingBack([row("that day", "2026-09-01", 300)]);
+    t.bank.accounts[0]!.rowsThrough = "2026-09-01";
+    await t.sync("2026-10-01");
+    t.bank.accounts[0]!.rowsThrough = undefined;
+    await t.sync("2026-10-02");
+    expect(t.amounts()).toHaveLength(t.rows.length);
+    expect(t.off()).toBe(0);
+  });
+
+  it.each([
+    ["only the newest", (from: string) => from >= "2026-07-20", 90],
+    ["every", () => true, 14],
+  ])("reads far back again after a hole in the newest piece only when the message is news: %s piece has it", async (_, carries, back) => {
+    const t = await setup();
+    t.bank.accounts[0]!.rows = [row("old", "2026-07-01", 700), row("mid", "2026-08-01", 800)];
+    t.bank.alter = (from, body) => {
+      if (carries(from)) body.errors = ["Northwind Bank is slow today"];
+      if (from >= "2026-07-20") for (const a of body.accounts) a.transactions = [];
+    };
+    await t.sync("2026-09-01");
+    expect(t.amounts()).toEqual([700]);
+    t.bank.alter = undefined;
+    await t.sync("2026-09-02");
+    expect(t.bank.asked[0]!.from).toBe(back === 90 ? plus("2026-09-02", -90) : plus("2026-09-01", -14));
+    expect(t.amounts()).toEqual(back === 90 ? [700, 800] : [700]);
   });
 });
 

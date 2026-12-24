@@ -108,6 +108,8 @@ function assemble(pieces: Piece[]) {
     }
     return { ...a, transactions: rows };
   });
+  // A message only the newest piece has, beside an account it has no rows for, is a hole there too.
+  if (older.length && newest.errors.some((e) => !older.some((p) => p.errors.includes(e))) && newest.accounts.some((a) => !a.transactions?.length)) short = true;
   const errors = [...new Set(pieces.flatMap((p) => p.errors))];
   if (short && !errors.length) errors.push(LEFT_OUT);
   return { set: { errors, accounts } satisfies SfAccountSet, from, short };
@@ -169,7 +171,7 @@ export async function syncSimplefin(
       const transactions = a.transactions.map((t) => normalizeTransaction(t, today));
       // Some banks send the new balance a day before the rows, so one that came back with none is asked again.
       const since = cameBack.get(a.id);
-      if (since && !transactions.some((t) => t.date >= since && t.date < usualStart)) incomplete = true;
+      if (since && !transactions.some((t) => t.date > since && t.date < usualStart)) incomplete = true;
       return {
         accountId: accountOf(a),
         transactions,

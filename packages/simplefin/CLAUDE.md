@@ -31,8 +31,11 @@ runs a fake SimpleFIN server.
 - A piece that answers can still leave something out. An account's rows, and its own coverage window, end at the first
   older piece that lacks it, or has no rows for it and a message the newest piece doesn't; an account only an older piece
   has is skipped. Either makes the sync incomplete, with a message of ours when SimpleFIN gave none. So does an account
-  that came back with a newer balance day and no row between its old one and the usual start (some banks send rows late).
+  that came back with a newer balance day and no row after its old one and before the usual start (some banks send rows
+  late), and, in a range read in pieces, an account the newest piece has no rows for beside a message no older piece has.
+  What did come is imported.
 - Limits: an account whose balance day doesn't move can't be noticed as cut off, and rows lost before this was built
-  aren't fetched again.
+  aren't fetched again. Rows that come two or more days after their balance day, once a cut-off is over, are only asked
+  for once more; past the usual 14 days they stay missing.
 - SimpleFIN's `extra` field is undefined and varies by bank: at most a bonus (`gmoney simplefin probe` lists its field names).
 - How a sync matches rows is the core's job. A change to that is a core change and needs Opus.
