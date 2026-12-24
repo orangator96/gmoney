@@ -71,6 +71,7 @@ const figures = () => {
     toDistribute: td(v),
     envelopes: Object.fromEntries(v.lines.filter((l) => l.kind === "envelope" && l.available !== null).map((l) => [l.categoryId, l.available! - l.over])),
     cards: Object.fromEntries(v.cards.map((c) => [c.accountId, c.available])),
+    cardsOver: v.toDistribute.over.filter((o) => o.accountId),
   };
 };
 
@@ -1194,6 +1195,25 @@ describe("a card that joins the budget", () => {
     expect(td()).toBe(before);
     expect(left(food)).toBe(10000);
     expect(cardLine(next).available).toBe(0);
+  });
+
+  it.each(["leaves", "is deleted", "leaves and comes back"])("leaves the card it had paid as it was when the paying card %s", (how) => {
+    const chk = account("Everyday Checking", "checking", 50000);
+    const owing = account("Test Card", "credit");
+    const paying = account("Summit Card", "credit");
+    start();
+    transfer(paying, owing, 1000);
+    const before = { td: td(), available: cardLine(owing).available };
+    if (how === "is deleted") run({ type: "deleteAccount", id: paying, version: L.getAccount(paying)!.version as number, confirm: "Summit Card" });
+    else {
+      onBudget(paying, false);
+      if (how === "leaves and comes back") onBudget(paying, true);
+    }
+    expect(view().toDistribute.over).toEqual([]);
+    expect({ td: td(), available: cardLine(owing).available }).toEqual(before);
+    move(null, card(owing), 500);
+    expect(cardLine(owing)).toMatchObject({ available: 500, over: 0 });
+    expectEquation([chk]);
   });
 
   it("is undone and redone", () => {

@@ -314,7 +314,13 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
         const today = serverDay(ledger);
         const restore = (delta: number) => adjust(ledger, { accountId: a.id }, delta, undefined, last && last > today ? last : today);
         const was = cardAt(cardsBefore.get(a.id));
-        if (now.left !== was.left) restore(was.left - now.left + (was.left > now.left ? now.over : 0));
+        // Money put in repays all of `over` first, so giving a card back what was left clears what it is over too.
+        if (was.left > now.left) restore(was.left - now.left + now.over);
+        else {
+          // What it is newly over (a payment from a card that left is now an ordinary one) is paid, which leaves `left`.
+          if (now.over > was.over) restore(now.over - was.over);
+          if (now.left > was.left) restore(was.left - now.left);
+        }
       }
     }
   }
