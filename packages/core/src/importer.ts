@@ -45,9 +45,9 @@ interface Ctx {
   incoming: Set<string>;
   /** transactions whose bank facts changed in this batch: re-check them for transfers */
   changed: Set<string>;
-  /** transactions this batch took from pending to posted */
+  /** transactions this batch took from pending to posted, or gave a new posted amount */
   posted: Set<string>;
-  /** accounts whose starting balance is worked out afresh: an undone row is back, or a date crossed its coverage */
+  /** accounts whose starting balance is worked out afresh: an undone row is back, or the bank changed a row before its coverage */
   staleBalance: Set<string>;
   /** the posted rows of the account being imported, by amount and date: what may claim a transaction later */
   claimants: Map<string, Incoming[]>;
@@ -135,7 +135,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           const hasHistory = !!q.get(ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? LIMIT 1", acct.accountId);
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
           if (rows.length || (!hasHistory && balanceInWindow)) {
-            ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate);
+            ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate, rows.filter((r) => !r.pending).map((r) => r.date));
             ctx.noStart.delete(acct.accountId);
           }
         }
@@ -257,7 +257,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     const recId = insertRecord(ctx, accountId, row, fingerprint, best.tx.id, `auto:${best.kind}`, best.score);
     ctx.seenRecords.add(recId);
     ctx.matchedTx.add(best.tx.id);
-    applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
+    if (!(row.pending && postedElsewhere(db, best.tx.id, recId))) applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
     ctx.summary.autoMatched++;
     if (row.category) reguessIfWaiting(ctx, best.tx.id);
     return;
@@ -344,7 +344,7 @@ function hasOpenDuplicate(ctx: Ctx, txId: string): boolean {
  * Posted transactions of the same amount and a like description, up to `span` days from `date`, that a bank reported:
  * the same purchase as another source dates it. Without `taken`, ones this source hasn't reported and this batch hasn't
  * used; with it, ones this source already has a record on, beside another's. `history` also counts a row only an imported
- * history knows, a few days away at most.
+ * history knows, a few days away at most, whatever its description.
  */
 function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: string, key: string, span: number, { taken = false, history = false } = {}) {
   const db = ctx.ledger.db;
@@ -360,11 +360,12 @@ function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: stri
   for (const tx of rows) {
     if (!taken && ctx.matchedTx.has(tx.id)) continue;
     const sim = descriptionMatch(ctx, tx, key);
-    if (sim < 0.5) continue;
+    if (sim < 0.5 && !history) continue;
     const records = q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND " + notUndone("imported_records"), tx.id);
     const standing = records.filter((r) => !r.gone);
     const historyOnly = history && standing.length > 0 && standing.every((r) => isHistorySource(r.source)) && Math.abs(dayDiff(tx.date, date)) <= MATCH.windowCrossSource;
-    if (!historyOnly && !standing.some((r) => r.source !== ctx.source && !isHistorySource(r.source))) continue;
+    // Another app's names are the person's own words, so a row only it knows needn't sound like the bank's.
+    if (!historyOnly && (sim < 0.5 || !standing.some((r) => r.source !== ctx.source && !isHistorySource(r.source)))) continue;
     if (standing.some((r) => r.source === ctx.source) !== taken) continue;
     out.push({ tx, sim, records });
   }
@@ -494,7 +495,7 @@ function takenFit(ctx: Ctx, accountId: string, row: ImportTx, key: string): Purc
 
 /**
  * With no purchase day, the same amount a few days apart may be one purchase dated two ways, or two purchases. Each
- * posted row this batch made, or took from pending to posted, is asked about, never merged. So is one left (`freed`) by
+ * posted row this batch made, took from pending to posted or gave a new amount is asked about, never merged. So is one left (`freed`) by
  * a question that closed because its other row went. Run after the whole account, so rows the batch matched are out.
  */
 function askAcrossSources(ctx: Ctx, accountId: string, created: string[], freed: string[]) {
@@ -518,7 +519,7 @@ function askAcrossSources(ctx: Ctx, accountId: string, created: string[], freed:
       // that just posted gives its posted date to the other source's row, unless the person worked on it.
       const keepT = !isNew && (!!t.user_touched || !!t.approved);
       const [txId, otherId] = keepT ? [tx.id, id] : [id, tx.id];
-      const reasons = ["same amount", "similar description", ...(days ? [`${days} day${days > 1 ? "s" : ""} apart`] : [])];
+      const reasons = ["same amount", ...(sim >= 0.5 ? ["similar description"] : []), ...(days ? [`${days} day${days > 1 ? "s" : ""} apart`] : [])];
       pairs.push({ txId, otherId, days, score: 0.8 + 0.2 * sim - 0.03 * days, reasons });
     }
   }
@@ -804,6 +805,14 @@ function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: s
   return id;
 }
 
+/**
+ * Whether another bank or file record says the transaction posted, so a pending copy of it must change nothing. An imported
+ * history doesn't say so: its row left that way couldn't be found again when the bank posts it under another id.
+ */
+function postedElsewhere(db: Db, txId: string, recId: string): boolean {
+  return !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0 AND source NOT LIKE 'history:%'", txId, recId);
+}
+
 function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   const changed = rec.date !== row.date || rec.amount !== row.amount || rec.description !== row.description || !!rec.pending !== row.pending || rec.gone;
   // The source's own category: a row that doesn't carry one leaves the record's alone.
@@ -829,11 +838,8 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   ctx.matchedTx.add(rec.transaction_id);
   const tx = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id);
   if (!tx) return;
-  if (row.pending) {
-    // A pending row the bank still returns after its posted version arrived: keep it, don't apply it.
-    const posted = q.get(ctx.ledger.db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0", tx.id, rec.id);
-    if (posted) return;
-  }
+  // A pending row the bank still returns after its posted version arrived: keep it, don't apply it.
+  if (row.pending && postedElsewhere(ctx.ledger.db, tx.id, rec.id)) return;
   if (tx.deleted && !tx.user_touched) {
     // The row came back after we removed it (for example a pending row that reappeared).
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
@@ -914,21 +920,16 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   ctx.ledger.updateRow("transactions", tx.id, patch, "transaction.bank_updated", { extra });
   ctx.memo.history.clear();
   if ("amount" in patch) amountChanged(ctx.ledger, tx.id);
-  // Keep the starting balance right when an old row posts or changes amount. A row typed by hand was never in a
-  // starting balance (a starting balance is as of when it was entered; rows typed afterwards count on their own),
-  // so its bank matches and later bank changes leave the starting balance alone, as recomputeStartingBalance does.
+  // A change to a row dated before the coverage, or moved there, works the starting balance out again: a difference in
+  // amounts can't say what that does to it. A row typed by hand was never in a starting balance (a starting balance is as
+  // of when it was entered; rows typed afterwards count on their own), so its bank matches and later bank changes leave
+  // it alone, as recomputeStartingBalance does.
   if (!tx.manual) {
     const from = q.get(ctx.ledger.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", tx.account_id)?.f as string | null | undefined;
-    // A date that moves from before the coverage to inside it can't be put right by a difference in amounts.
-    if (from && tx.date < from && row.date >= from) ctx.staleBalance.add(tx.account_id);
-    else {
-      const wasPosted = !tx.pending;
-      const isPosted = !row.pending;
-      const delta = (isPosted ? row.amount : 0) - (wasPosted ? tx.amount : 0);
-      adjustStart(ctx, tx.account_id, row.date, delta);
-    }
+    if (from && (tx.date < from || row.date < from)) ctx.staleBalance.add(tx.account_id);
   }
-  if (tx.pending && !row.pending) ctx.posted.add(tx.id);
+  // A corrected amount is asked about like a row that just posted: it may now be what another source's row has.
+  if ((tx.pending || "amount" in patch) && !row.pending) ctx.posted.add(tx.id);
   ctx.changed.add(tx.id);
   ctx.summary.updatedByBank++;
 }

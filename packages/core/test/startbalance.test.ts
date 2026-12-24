@@ -297,6 +297,59 @@ describe("starting balance", () => {
     });
   });
 
+  describe("what the bank's balance already counts", () => {
+    const OPEN = -10000;
+    const row = (externalId: string, date: string, amount: number) => tx({ externalId, date, amount, description: `SHOP ${externalId}` });
+    const sync = (rows: ImportTx[], balance: number, balanceDate = "2026-12-15") =>
+      L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: rows, window: { start: "2026-11-27", end: balanceDate }, balance, balanceDate }] });
+    const load = (rows: ImportTx[]) => L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: card, transactions: rows }] });
+    /** The account's balance at the end of a day, to set beside what the bank held then. */
+    const on = (date: string) => L.listTransactions({ accountId: card }).filter((t) => t.date <= date).reduce((s, t) => s + t.amount, 0);
+
+    it("leaves out rows a file had from after the date the first balance is for", () => {
+      load([row("f1", "2026-12-02", -4200), row("f2", "2026-12-10", -1000)]);
+      sync([row("s1", "2026-12-02", -4200)], OPEN - 4200, "2026-12-05");
+      expect(on("2026-12-05")).toBe(OPEN - 4200);
+      sync([row("s1", "2026-12-02", -4200), row("s2", "2026-12-10", -1000)], OPEN - 5200, "2026-12-10");
+      expect(posted()).toBe(OPEN - 5200);
+    });
+
+    it("adds nothing back when the file with a row from after that date is undone", () => {
+      const f = load([row("f2", "2026-12-10", -1000)]);
+      sync([row("s1", "2026-12-02", -4200)], OPEN - 4200, "2026-12-05");
+      L.execute({ type: "undoBatch", batchId: f.batchId });
+      expect(posted()).toBe(OPEN - 4200);
+    });
+
+    it("counts a later file's rows from between an older file and the first sync once", () => {
+      load([row("f1", "2026-10-01", -1500), row("f2", "2026-10-05", -900)]);
+      const bank = OPEN - 1500 - 900 - 2000 - 4200;
+      sync([row("s1", "2026-12-01", -4200)], bank);
+      load([row("f3", "2026-11-10", -2000)]);
+      expect(posted()).toBe(bank);
+    });
+
+    it("takes a row in when the bank moves its date to before the coverage", () => {
+      const first = row("s1", "2026-12-01", -4200);
+      sync([first], OPEN);
+      // Reported late: the bank's balance held it all along.
+      sync([first, row("s2", "2026-11-28", -700)], OPEN);
+      sync([first, row("s2", "2026-11-25", -700)], OPEN);
+      expect(posted()).toBe(OPEN);
+    });
+
+    it("isn't moved by a file that dates a later bank row before the coverage", () => {
+      const first = row("s1", "2026-12-01", -4200);
+      sync([first], OPEN);
+      sync([first, row("s2", "2026-11-28", -700)], OPEN - 700);
+      load([row("s2", "2026-11-26", -700)]);
+      expect(rest().map((t) => t.date)).toContain("2026-11-26");
+      const other = load([row("z", "2026-11-01", -333)]);
+      L.execute({ type: "undoBatch", batchId: other.batchId });
+      expect(posted()).toBe(OPEN - 700);
+    });
+  });
+
   it("is left alone when the amount it was created with wasn't recorded", () => {
     const [first, copy] = twiceThenSync();
     const before = sb();

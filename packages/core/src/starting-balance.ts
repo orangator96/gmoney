@@ -5,6 +5,16 @@ import { shift } from "./match.ts";
 import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 
+/**
+ * The day a row `o` posted: the latest a bank or a file gave it, or its own date when that is later. A file that dates a
+ * purchase when it was made can move a row to before the coverage, and it isn't inside the bank's balance for that.
+ */
+const POSTED = `MAX(o.date, COALESCE((SELECT MAX(r.date) FROM imported_records r
+  WHERE r.transaction_id = o.id AND r.pending = 0 AND r.gone = 0 AND r.source NOT LIKE 'history:%'), o.date))`;
+
+/** `through` of a balance that counted rows of any date: it had no date, or its event was made before `through` was kept. */
+const ANY_DAY = "9999";
+
 /** The category a new starting balance gets: Ready to Assign for an on-budget account that isn't a card. */
 export function startingBalanceCategory(db: Db, account: Row): string | null {
   if (!account.on_budget || account.type === "credit") return null;
@@ -13,18 +23,23 @@ export function startingBalanceCategory(db: Db, account: Row): string | null {
 
 /**
  * The first time an account is imported, add a starting balance so the ledger balance equals the bank's:
- * bank balance minus the posted transactions just imported (pending rows are not in the bank balance).
+ * bank balance minus the posted rows it already counts (pending rows are not in the bank balance). `importedDates` are the
+ * dates of the posted rows this import brought, oldest first. A row from an earlier file that is dated after both the
+ * balance and all of those isn't counted: the bank's balance doesn't hold it yet.
  */
-export function ensureStartingBalance(ledger: Ledger, batchId: string | null, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined) {
+export function ensureStartingBalance(ledger: Ledger, batchId: string | null, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined, importedDates: string[] = []) {
   const db = ledger.db;
   if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId)) return;
-  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", accountId) as Row;
+  // The last day the bank's balance reaches. A balance without a date counts every row.
+  const through = balanceDate ? [balanceDate, ...importedDates].sort().at(-1)! : undefined;
+  const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND date <= ?", accountId, through ?? ANY_DAY) as Row;
   const amount = bankBalance - posted.s;
   const acct = ledger.getAccount(accountId)!;
   const earliest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0", accountId) as Row;
-  // Coverage starts at the earliest of: the requested window, the oldest row imported, the balance's own date. Rows
-  // known only from another app's history say nothing about what the bank covers, and undoing that import takes them
-  // away, so they don't move it. The starting balance still comes before them.
+  // Coverage starts at the earliest of the balance's date and the start of what this import covers: its window, or its
+  // oldest posted row. Older rows already here don't move it, or rows a later file puts between them and the import would
+  // count twice. Without either it is the oldest row, leaving out ones only another app's history knows: they say nothing
+  // about what the bank covers, and undoing that import takes them away. The starting balance still comes before them.
   const banked = q.get(
     db,
     `SELECT MIN(date) AS d FROM transactions t WHERE account_id = ? AND deleted = 0
@@ -32,7 +47,8 @@ export function ensureStartingBalance(ledger: Ledger, batchId: string | null, ac
          OR EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}))`,
     accountId,
   ) as Row;
-  const from = [windowStart, banked?.d, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
+  const covered = windowStart || importedDates.length ? [windowStart, importedDates[0]] : [banked?.d];
+  const from = [...covered, balanceDate].filter(Boolean).sort()[0] ?? new Date().toISOString().slice(0, 10);
   const date = shift(earliest?.d && earliest.d < from ? earliest.d : from, -1);
   q.run(db, "UPDATE accounts SET starting_balance_from = ? WHERE id = ?", from, accountId);
   ledger.insertRow(
@@ -53,12 +69,12 @@ export function ensureStartingBalance(ledger: Ledger, batchId: string | null, ac
       updated_at: ledger.now(),
     },
     "transaction.starting_balance",
-    { accountId, amount },
+    { accountId, amount, ...(through ? { through } : {}) },
   );
 }
 
 /**
- * A posted amount appeared or changed on a date the starting balance already covers:
+ * A posted amount appeared on a date the starting balance already covers:
  * the bank balance it was computed from already included it, so move it out of the starting balance.
  */
 export function adjustStartingBalance(ledger: Ledger, accountId: string, date: string, delta: number) {
@@ -97,7 +113,7 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string, { am
   const base = created?.data ? (JSON.parse(created.data as string).amount as number | undefined) : undefined;
   if (typeof base !== "number") return;
   const oldest = q.get(db, "SELECT MIN(date) AS d FROM transactions WHERE account_id = ? AND deleted = 0 AND is_starting_balance = 0", accountId)?.d as string | null;
-  const amount = openingAmount(db, accountId, base, created!.seq as number, from);
+  const amount = openingAmount(db, accountId, base, openedThrough(created!.data as string), created!.seq as number, from);
   const date = shift(oldest && oldest < from ? oldest : from, -1);
   const patch: Row = {};
   if (amount !== sb.amount) patch.amount = amount;
@@ -109,16 +125,17 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string, { am
 /**
  * What a bank's starting balance, created at event `seq` with amount `base`, should be now.
  *
- * A row was *counted* if it existed then, was in this account, was posted and wasn't hidden. So the amount is `base`,
- * - less every row not counted that is from a bank, posted and dated before the coverage `from`,
+ * A row was *counted* if it existed then, was in this account, was posted, wasn't hidden and was dated no later than
+ * `through`. So the amount is `base`,
+ * - less every row not counted that is from a bank and posted (`POSTED`) before the coverage `from`,
  * - plus every counted row hidden since (merged away, or its import undone), at the amount it was counted at, unless
  *   another row took its place: a live row that wasn't counted, dated on or after `from`, that it was merged into or
  *   that holds a record which was on it.
  */
-function openingAmount(db: Db, accountId: string, base: number, seq: number, from: string): number {
+function openingAmount(db: Db, accountId: string, base: number, through: string, seq: number, from: string): number {
   const rows = q.all(
     db,
-    `SELECT o.id, o.date, o.amount, o.pending, o.deleted, o.manual, ${asOf("amount")} AS was_amount,
+    `SELECT o.id, ${POSTED} AS date, o.amount, o.pending, o.deleted, o.manual, ${asOf("amount")} AS was_amount, ${asOf("date")} AS was_date,
             ${asOf("pending")} AS was_pending, ${asOf("deleted")} AS was_deleted, ${asOf("account_id")} AS was_account,
             (SELECT MIN(e.seq) FROM events e WHERE e.entity_id = o.id) AS first_seq,
             (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) AS first_type,
@@ -133,7 +150,7 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
   );
   const byId = new Map(rows.map((r) => [r.id as string, r]));
   const counted = (r: Row) =>
-    r.first_seq < seq && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
+    r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
   const takesPlaces = (r: Row | undefined): r is Row => !!r && !r.deleted && !r.pending && r.date >= from && !counted(r);
 
   let amount = base;
@@ -192,8 +209,8 @@ function openingAmount(db: Db, accountId: string, base: number, seq: number, fro
  * bank's row (useBankAmount).
  */
 export function inStartingBalance(db: Db, row: Row): boolean {
-  const seq = openingSeq(db, row.account_id);
-  return seq !== null && existedIn(db, row, seq);
+  const at = opening(db, row.account_id);
+  return !!at && existedIn(db, row, at.seq) && wasAt(db, row, at.seq).date <= at.through;
 }
 
 /**
@@ -201,17 +218,30 @@ export function inStartingBalance(db: Db, row: Row): boolean {
  * hidden. Such a row can't be moved away, since no account has to work out a figure without it.
  */
 export function countedInStartingBalance(db: Db, row: Row): boolean {
-  const seq = openingSeq(db, row.account_id);
-  if (seq === null || !existedIn(db, row, seq)) return false;
-  const was = q.get(db, `SELECT ${asOf("pending")} AS pending, ${asOf("deleted")} AS deleted FROM transactions o WHERE o.id = :id`, { id: row.id, seq })!;
-  return !was.pending && !was.deleted;
+  const at = opening(db, row.account_id);
+  if (!at || !existedIn(db, row, at.seq)) return false;
+  const was = wasAt(db, row, at.seq);
+  return !was.pending && !was.deleted && was.date <= at.through;
 }
 
-/** The event that made the account's starting balance, or null. One from another app's history never counts rows. */
-function openingSeq(db: Db, accountId: string): number | null {
+/**
+ * The event that made the account's starting balance, and the last day that bank balance reached, or null. One from
+ * another app's history never counts rows.
+ */
+function opening(db: Db, accountId: string): { seq: number; through: string } | null {
   const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
   if (!sb || isFromHistory(db, sb)) return null;
-  return (q.get(db, "SELECT seq FROM events WHERE entity_id = ? AND type = 'transaction.starting_balance' ORDER BY seq LIMIT 1", sb.id)?.seq as number | undefined) ?? null;
+  const created = q.get(db, "SELECT seq, data FROM events WHERE entity_id = ? AND type = 'transaction.starting_balance' ORDER BY seq LIMIT 1", sb.id);
+  return created ? { seq: created.seq as number, through: openedThrough(created.data as string | null) } : null;
+}
+
+/** The `through` of a `transaction.starting_balance` event. */
+function openedThrough(data: string | null): string {
+  return (JSON.parse(data ?? "{}") as { through?: string }).through ?? ANY_DAY;
+}
+
+function wasAt(db: Db, row: Row, seq: number): Row {
+  return q.get(db, `SELECT ${asOf("date")} AS date, ${asOf("pending")} AS pending, ${asOf("deleted")} AS deleted FROM transactions o WHERE o.id = :id`, { id: row.id, seq })!;
 }
 
 function existedIn(db: Db, row: Row, seq: number): boolean {
@@ -226,7 +256,7 @@ export function isFromHistory(db: Db, sb: Row): boolean {
 
 /**
  * The rule for an opening balance taken from another app's history. Its amount is that app's opening balance (kept in
- * the row's `transaction.starting_balance` event) minus every posted row dated before `starting_balance_from` that the
+ * the row's `transaction.starting_balance` event) minus every row posted (`POSTED`) before `starting_balance_from` that the
  * app didn't list (no `history:` record) and nobody typed by hand: the app lists what it knows, so a row from before it
  * began must be inside its opening balance. Dated the day before the account's oldest row. It reads only the rows as
  * they are, so it is safe to apply again, after any change. `starting_balance_from` never moves.
@@ -240,7 +270,7 @@ function applyHistoryStartingBalance(ledger: Ledger, accountId: string, sb: Row,
   const before = q.get(
     db,
     `SELECT COALESCE(SUM(o.amount), 0) AS s FROM transactions o
-      WHERE o.account_id = ? AND o.deleted = 0 AND o.pending = 0 AND o.is_starting_balance = 0 AND o.date < ?
+      WHERE o.account_id = ? AND o.deleted = 0 AND o.pending = 0 AND o.is_starting_balance = 0 AND ${POSTED} < ?
         AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id AND r.source LIKE 'history:%')
         AND (o.manual = 0 OR (SELECT e.type FROM events e WHERE e.entity_id = o.id ORDER BY e.seq LIMIT 1) = ?)`,
     accountId,

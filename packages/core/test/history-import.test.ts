@@ -728,3 +728,33 @@ describe("an order's suggestion on a matched row", () => {
     expect(charges()).not.toContain("accepted");
   });
 });
+
+describe("a row only the history knows, then the bank", () => {
+  const pending = (description: string) => bankRow("2026-09-11", -3200, description, { externalId: "p", pending: true });
+
+  it("asks about it once the bank's row posts, whatever the two are called", () => {
+    sync(chk, [pending("SQ BISTRO 12")]);
+    bring([one(chk, [row("2026-09-10", -3200, "Dinner with friends")])], "review");
+    sync(chk, [bankRow("2026-09-11", -3200, "SQ BISTRO 12", { externalId: "p" })]);
+    const [s, ...more] = suggestions();
+    expect(more).toEqual([]);
+    expect(JSON.parse(s!.reasons)).toEqual(["same amount", "1 day apart"]);
+  });
+
+  it("stays one row when a pending copy joins it and posts under another id", () => {
+    bring([one(chk, [row("2026-09-10", -3200, "Corner Bistro")])]);
+    sync(chk, [pending("CORNER BISTRO")]);
+    sync(chk, [bankRow("2026-09-11", -3200, "CORNER BISTRO", { externalId: "q" })]);
+    expect(rows(chk)).toHaveLength(1);
+  });
+
+  it("isn't moved by a file that dates a later bank row before the history's first day", () => {
+    bring([one(chk, [row("2026-11-20", -500, "Opener")], { date: "2026-11-20", amount: 1000_00 })]);
+    sync(chk, [bankRow("2026-11-22", -700, "GADGET HUT")]);
+    const base = total(chk);
+    L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions: [{ externalId: null, date: "2026-11-19", amount: -700, description: "GADGET HUT", pending: false }] }] });
+    expect(rows(chk).map((t) => t.date)).toContain("2026-11-19");
+    recompute(chk);
+    expect(total(chk)).toBe(base);
+  });
+});

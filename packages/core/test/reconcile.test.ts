@@ -180,11 +180,21 @@ describe("taking the bank's amount", () => {
     L = new Ledger(openDb(":memory:"));
     id = (run({ type: "createAccount", name: "Everyday Checking" }).result as { id: string }).id;
     const hand = type4530();
-    sync([row("2026-12-02", -3000, "GROCER")], 50000, "2026-12-02");
+    sync([row("2026-12-02", -3000, "GROCER")], 50000, "2026-12-03");
     bankRow();
     expect(report().typed).toMatchObject([{ hand: { id: hand }, canMerge: false }]);
     expect(() => merge(hand, -5430)).toThrow(/starting balance/);
     expect(postedTotal()).toBe(44570);
+  });
+
+  it("offers the merge for a row typed before the first import but dated after its balance", () => {
+    L = new Ledger(openDb(":memory:"));
+    id = (run({ type: "createAccount", name: "Everyday Checking" }).result as { id: string }).id;
+    const hand = type4530();
+    sync([row("2026-12-02", -3000, "GROCER")], 50000, "2026-12-02");
+    bankRow();
+    merge(hand, -5430);
+    expect([postedTotal(), check().agrees]).toEqual([44570, true]);
   });
 
   it("offers the merge for a row typed after it, and the total comes out right", () => {

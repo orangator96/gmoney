@@ -86,7 +86,7 @@ interface change.
 - A move changes `transactions.account_id` and refiles the row's file records (account, source and fingerprint, never
   what the file sent). So a row's account can differ from what older events say: ask `accountAt` (`as-of.ts`).
 - "Counted in the starting balance" means it existed, posted and not hidden, **in this account** when the balance was
-  worked out (`starting-balance.ts`).
+  worked out, and was dated no later than the balance reached (`starting-balance.ts`, "The starting balance" below).
 - **A move is never redone,** and no action is redone on a row that is in another account than when it first ran. A redo
   replays writes without a command's checks. `checkRedo`, `checkUndoMove` and `checkTransfers` (`undo.ts`) refuse before
   or instead of writing; the starting balances of both accounts are recomputed after an undone move (`commands.ts`).
@@ -106,8 +106,8 @@ interface change.
   read that rather than comparing `bank_balance` with a sum of their own.
 - The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
 - `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
-  It refuses a row typed before the bank's starting balance was worked out (`inStartingBalance`, decided by event order),
-  because that balance counted it; `reconcileReport` still shows the pair, with `canMerge: false`. Deleting such a row
+  It refuses a row the bank's starting balance counted (`inStartingBalance`: typed before it was worked out, by event
+  order, and dated no later than it reached); `reconcileReport` still shows the pair, with `canMerge: false`. Deleting such a row
   doesn't move the starting balance, so a screen offering it says the total changes by the row's amount.
 - A reconciled row counts as one a person kept when a bank or file import is undone.
 
@@ -155,9 +155,6 @@ interface change.
 - Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
   the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
   that far apart would question ordinary repeat purchases, so it's left to Reconcile.
-- Known leftover: a file's purchase date can move a row that came after the starting balance to before the day that
-  balance covers from. The total stays right, but the next recompute counts the row as covered and shifts the balance by
-  it (`combinations.test.ts`, seed 6597).
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
@@ -170,9 +167,23 @@ interface change.
 - A purchase-day match ends dated the day it posted, whichever source came first. A plain date match within 3 days still
   takes the later import's date. Stage B must not stop at another source's row the batch already matched, or a real
   purchase is lost.
-- A date that moves from before the start of the bank's coverage (`starting_balance_from`) to inside it means the
-  starting balance is worked out again (`staleBalance`), not adjusted by a difference. A move the other way isn't: the
-  bank's balance already held that row.
+- A pending copy never changes a row that a bank or file record says posted (`postedElsewhere`). A history record
+  doesn't count: the row has to turn pending, or it isn't found when the bank posts it under another id.
+- A row whose posted amount the bank corrects is asked about like one that just posted (`ctx.posted`).
+- A row only another app's history knows needn't sound like a posted row to be asked about (up to 3 days apart): its
+  names are the person's own words.
+
+**The starting balance** (`starting-balance.ts`)
+- It is the bank's balance minus what that balance already counts. `starting_balance_from` is the day it covers from: rows
+  posted before it are inside it. It is the earlier of the balance's date and the start of what that import covers (its
+  window, else its oldest posted row); older rows already there don't move it.
+- Rows dated after the balance aren't in it. It counts rows up to `through`, the later of the balance's date and the
+  import's newest posted row, and keeps `through` in its event. `openingAmount`, `inStartingBalance` and
+  `countedInStartingBalance` all read it; an event without it has no limit.
+- Coverage is judged by when a row posted (`POSTED`: the latest posted date a bank or a file gave it, or its own if
+  later), so a file that dates a purchase when it was made doesn't move a bank row inside.
+- A bank change to a row dated before the coverage, or moved there, works the balance out again (`staleBalance`) rather
+  than adjusting it by the difference in amounts.
 - A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
