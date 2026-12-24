@@ -9,7 +9,7 @@ import { api, money, num, type OrderListing } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, dateText, type Chip, type ColumnFilters } from "../Filters.tsx";
 import { Icon } from "../Icons.tsx";
-import { MID, PHONE, useMedia } from "../layout.ts";
+import { MID, WIDE, PHONE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
 import { Charge } from "./Charge.tsx";
 import { ClosestMatch } from "./ClosestMatch.tsx";
@@ -104,9 +104,14 @@ export function OrdersView(p: {
   const [filters, setFilters] = useState(NONE);
   const [open, setOpen] = useState<Column | null>(null);
   const [compact, setCompact] = useRowHeight();
-  const widths = { ...(narrow ? NARROW : WIDTHS), ...(compact && { charge: narrow ? 230 : 360 }) };
-  // Compact rows under 1280px have no room for the account's name.
-  const digitsOnly = compact && narrow && !phone;
+  const tight = !useMedia(WIDE);
+  // The items are the flexible column, so the others give up room first. Under 1280px no row has room for the
+  // account's name, and a compact one none for the order number either: its link goes beside the items. Under 1400px
+  // a compact row still leaves the name out.
+  const base = narrow ? NARROW : WIDTHS;
+  const widths = compact ? { ...base, order: tight ? 184 : WIDTHS.order, charge: tight ? 250 : 360 } : base;
+  const digitsOnly = !phone && (narrow || (compact && tight));
+  const orderColumn = compact && !phone && !narrow;
   /** Orders whose every item is shown, on a phone */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   /** Bumped when a command failed, to ask for the orders again (a success moves `seq`). */
@@ -193,7 +198,7 @@ export function OrdersView(p: {
     .filter((c) => isOn(filters, c))
     .map((c) => ({ key: TITLES[c].toLowerCase(), label: `${TITLES[c]}: ${chipText(filters, c)}`, remove: () => setFilters((f) => ({ ...f, [c]: NONE[c] })) }));
 
-  const columns: Column[] = ["date", ...(twoStores ? (["store"] as const) : []), ...(compact && !phone ? (["order"] as const) : []), "items", "total", "charge"];
+  const columns: Column[] = ["date", ...(twoStores ? (["store"] as const) : []), ...(orderColumn ? (["order"] as const) : []), "items", "total", "charge"];
   const phoneSearch = { label: "Search orders", searchBox, open: searchOpen || !!search, setOpen: setSearchOpen, text, setText, onSearch: setText };
   const count = (
     <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
@@ -333,15 +338,17 @@ export function OrdersView(p: {
                 <tr key={o.id} ref={window_.virt.measureElement} data-index={v.index}>
                   <td className={cn(td, "tw:pl-4 tw:text-muted-foreground tw:tabular-nums")}>{showDate(o.date)}</td>
                   {twoStores && <td className={cn(td, "tw:truncate")}>{storeName(o.retailer)}</td>}
-                  {compact && (
+                  {orderColumn && (
                     <td className={td}>
-                      <OrderLink url={o.url} orderRef={orderLabel(o)} className={narrow ? undefined : "tw:text-sm"} />
+                      <OrderLink url={o.url} orderRef={orderLabel(o)} className={tight ? undefined : "tw:text-sm"} />
                     </td>
                   )}
                   <td className={td}>
-                    <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={itemNames(o).join("\n")}>
+                    {/* With no Order column, a store with no order page has nowhere else to say the number. */}
+                    <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={[...(compact && !orderColumn && !o.receipt && !o.url ? [`Order ${o.orderRef}`] : []), ...itemNames(o)].join("\n")}>
                       <span className="tw:min-w-0 tw:truncate">{itemNames(o)[0]}</span>
                       {o.items.length > 1 && <span className="tw:whitespace-nowrap tw:text-muted-foreground">{moreItems(o.items.length - 1)}</span>}
+                      {compact && !orderColumn && !o.receipt && o.url && <OrderLink url={o.url} orderRef={o.orderRef} iconOnly className="tw:ml-auto tw:flex-none" />}
                     </div>
                     {!compact && !o.receipt && <OrderLink url={o.url} orderRef={o.orderRef} />}
                   </td>
@@ -382,8 +389,8 @@ export function OrdersView(p: {
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 const WIDTHS: Record<Column, number | undefined> = { date: 128, store: 92, order: 224, items: undefined, total: 110, charge: 400 };
-/** Under 1280px wide, so that the items keep some room. */
-const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 290 };
+/** Under 1280px wide. */
+const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 240 };
 
 function chipText(f: OrderFilters, c: Column): string {
   if (c === "store" || c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");
