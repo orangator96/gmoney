@@ -47,6 +47,12 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   is ignored rather than cancelled: rows in `loadBudget`'s test (so `spends` and `cardRows` agree), moves in `endKey`
   (pass it the move's `created_at`). A card pair newer than the later join is a card transfer. Don't write an `adjust`
   to empty a card: a transfer added afterwards takes the money first, at any date, and leaves a false "over".
+- The join day is stored as the day before the server's, `moveDay`'s tolerance. A late row dated that day may count;
+  its envelope and the card change together, so nothing goes out of step.
+- Moving a row between on-budget accounts never changes whether it counts: `move.ts` stores `transactions.budget_counts`
+  where the new account's join would say otherwise, and `cardJoin` forgets it when the row's account joins again.
+- Redoing a join or undoing a card's leaving can give out money twice. It isn't refused: To distribute goes below zero,
+  which is how the budget says so.
 - A card's `adjust` moves restore what a change shouldn't have moved, so `walkCards` applies them after everything
   else that day, card-to-card transfers included, and they are dated no earlier than the card's last counted day (rows
   can be dated ahead of the server). Applied any earlier, a take-out finds nothing and counts as overspending.

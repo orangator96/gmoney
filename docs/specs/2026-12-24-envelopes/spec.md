@@ -67,11 +67,16 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   it reaches the card, and takes nothing from the payment envelope.
 - **A card that joins later** (switched on budget, back from tracking only, added by hand or by a bank sync, or changed to a card type) joins at
   that moment, stored with its day, and starts empty. A row on it counts only if it was added after that moment and is dated on or after that
-  day, for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
+  day (stored as the day before the server's, since west of UTC the person is still on it in the evening), for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
   card transfer once either row was added after the later join (the new card has nothing to hand over); with both rows older, each side stands
   alone, as it did before. A move naming the card's envelope counts for it only if made after the join; an older one stays with To distribute.
   So joining changes no envelope, no other card and not To distribute, and writes no move. It is worked out from the rows, not cancelled by a
   move, because a card transfer can be added before or after the switch and dated either side of it, and no date on a move is right for all.
+- **Moving a row** between two on-budget accounts never changes whether it counts: a move corrects which account it is on, and it was still
+  spent from its envelope (a replaced card's history moved to the new one). Where the new account's join would change the answer, the row keeps
+  the old one (`transactions.budget_counts`), until a card it is on joins again. The start rule still comes first.
+- **Redoing a join, or undoing a card leaving,** isn't refused when its envelope's money has been given out again since: To distribute goes
+  below zero by that much, which already says more was given out than there is.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
   counting row is *held* while it waits for its other side: `transfer_state` is `awaiting` or `suggested`, `POSSIBLE_TRANSFER` holds and `SETTLED_TRANSFER` doesn't, and it is
   dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
@@ -199,6 +204,7 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 |---|---|
 | `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
 | `accounts` (added) | `budget_joined_at`, `budget_joined_date`: when a card joined the running budget; empty is since its start |
+| `transactions` (added) | `budget_counts`: empty, or whether a moved row counts (1) or not (0) |
 | `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
 | `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
 

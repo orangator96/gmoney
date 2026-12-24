@@ -115,6 +115,19 @@ export interface BudgetFacts {
   owed: Map<string, number>;
 }
 
+/**
+ * The join a row is judged by: only a card on budget has one, and one from before this budget started says nothing.
+ */
+export function joinOf(account: Row, startedAt: string | null): { at: string; day: string } | null {
+  const card = !!account.on_budget && (account.type === "credit" || account.type === "loan");
+  const at = account.budget_joined_at as string | null;
+  return card && at && !(startedAt && at <= startedAt) ? { at, day: account.budget_joined_date as string } : null;
+}
+
+/** A card that joined later starts empty: what was on it then, or is dated before, is as if it had stayed outside. */
+export const addedSinceJoin = (row: Row, joined: { at: string; day: string } | null) =>
+  !joined || ((row.created_at as string) > joined.at && (row.date as string) >= joined.day);
+
 export function budgetRow(db: Db): Row | undefined {
   return q.get(db, "SELECT * FROM budget WHERE id = 'budget'");
 }
@@ -165,26 +178,22 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const accounts = new Map<string, Account>(
     q.all(db, "SELECT id, name, type, on_budget, closed, budget_joined_at, budget_joined_date FROM accounts ORDER BY sort_order IS NULL, sort_order, name COLLATE NOCASE, id").map((a) => {
       const card = !!a.on_budget && (a.type === "credit" || a.type === "loan");
-      // Only a card has a join to go by, and one from before this budget started says nothing.
-      const joined = card && running && a.budget_joined_at && (a.budget_joined_at as string) > startedAt! ? { at: a.budget_joined_at as string, day: a.budget_joined_date as string } : null;
+      const joined = running ? joinOf(a, startedAt) : null;
       return [a.id as string, { id: a.id as string, name: a.name as string, card, cash: !!a.on_budget && !card, closed: !!a.closed, joined }];
     }),
   );
 
   const meta = q.all(
     db,
-    `SELECT t.id, t.account_id, t.date, t.amount, t.created_at, t.transfer_peer_id, t.is_starting_balance,
+    `SELECT t.id, t.account_id, t.date, t.amount, t.created_at, t.transfer_peer_id, t.is_starting_balance, t.budget_counts,
        (t.transfer_state IN ('awaiting', 'suggested') AND ${POSSIBLE_TRANSFER} AND NOT ${SETTLED_TRANSFER}) AS one_sided
      FROM transactions t WHERE t.deleted = 0`,
   );
   const rowById = new Map(meta.map((r) => [r.id as string, r]));
   const added = (r: Row) => running && !r.is_starting_balance && r.date >= startDate! && r.created_at > startedAt!;
   const peerOf = (r: Row) => (r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined);
-  // A card that joined later starts empty: what was on it then, or is dated before, is as if it had stayed outside.
-  const sinceJoin = (r: Row) => {
-    const joined = accounts.get(r.account_id as string)!.joined;
-    return !joined || ((r.created_at as string) > joined.at && (r.date as string) >= joined.day);
-  };
+  // A row moved between accounts keeps the answer it had (`budget_counts`, move.ts).
+  const sinceJoin = (r: Row) => (r.budget_counts === null ? addedSinceJoin(r, accounts.get(r.account_id as string)!.joined) : !!r.budget_counts);
   // When one side of a linked transfer is older than the budget, neither counts.
   const started = (r: Row) => {
     const peer = peerOf(r);
@@ -217,7 +226,8 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       // Between two cards it is one transfer once either row is newer than the later join: a card that just joined has
       // nothing to hand over. With both rows older, each side stands alone, as it did before the join.
       const joined = [a.joined?.at, other.joined?.at].filter(Boolean).sort().at(-1);
-      if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined) {
+      const newer = (x: Row) => (x.budget_counts === null ? (x.created_at as string) > joined! : !!x.budget_counts);
+      if (!joined || newer(r) || newer(peer)) {
         // Once, from the side that is paid.
         if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, from: other.id, to: a.id, amount });
         continue;

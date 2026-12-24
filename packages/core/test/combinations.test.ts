@@ -308,6 +308,8 @@ function play(seed: number, counting: boolean) {
     });
   };
 
+  const envelopesNow = () => JSON.stringify(L.budgetView({ today: day }).lines.map((l) => [l.categoryId, l.available, l.over]));
+
   function tables() {
     const all = new Map<string, string>();
     for (const table of TABLES) {
@@ -378,6 +380,8 @@ function play(seed: number, counting: boolean) {
     const cmd = someCommand();
     if (!cmd) return null;
     const before = tables();
+    // Moving rows between accounts on budget changes no envelope.
+    const moving = cmd.type === "moveTransactions" ? envelopesNow() : null;
     const joining = cmd.type === "updateAccount" && cmd.onBudget ? budgetWithout(cmd.id as string) : null;
     let done;
     try {
@@ -387,6 +391,7 @@ function play(seed: number, counting: boolean) {
       throw e;
     }
     const name = JSON.stringify(cmd);
+    if (moving && moving !== envelopesNow()) fail("moving a row changes an envelope", { command: cmd, before: moving, after: envelopesNow() });
     if (joining && joining !== budgetWithout(cmd.id as string)) fail("a card that joins the budget changes something else", { command: cmd, before: joining, after: budgetWithout(cmd.id as string) });
     if (!done.undoable) return name;
     const after = tables();

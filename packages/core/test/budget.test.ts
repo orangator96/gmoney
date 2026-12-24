@@ -1131,7 +1131,7 @@ describe("a card that joins the budget", () => {
     const before = td();
     const source = L.createDataSource("simplefin", "Bridge", null);
     const id = L.ensureSourceAccount(source, { id: "c1", name: "Summit Card", type: "credit" });
-    add(id, -2500, null, new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10));
+    add(id, -2500, null, new Date(Date.parse(day) - 2 * 86_400_000).toISOString().slice(0, 10));
     expect(td()).toBe(before);
     nothingOnIt(id);
   });
@@ -1144,6 +1144,108 @@ describe("a card that joins the budget", () => {
     undo(actionId);
     expect(kept(s)).toEqual(before);
     nothingOnIt(s.x);
+  });
+
+  it("counts a purchase dated the person's day when the server is already on the next one", () => {
+    account("Everyday Checking", "checking", 50000);
+    const food = cat("Test Food");
+    start();
+    move(null, env(food), 10000);
+    const evening = day;
+    vi.setSystemTime((clock = Date.parse(`${later(day, 1)}T01:00:00.000Z`)));
+    const id = account("Summit Card", "credit");
+    add(id, -4000, food, evening);
+    expect(left(food)).toBe(6000);
+    expect(cardLine(id).available).toBe(4000);
+  });
+
+  it.each(["redoing a join", "undoing a card leaving"])("shows money given out again as To distribute below zero, after %s", (how) => {
+    const s = setUp();
+    let again: string;
+    if (how === "redoing a join") {
+      const { actionId } = onBudget(s.x, true);
+      move(null, card(s.x), 1000);
+      // Undoing the join gives its envelope's money back to To distribute.
+      again = undo(actionId);
+    } else {
+      onBudget(s.x, true);
+      move(null, card(s.x), 1000);
+      again = onBudget(s.x, false).actionId;
+    }
+    move(null, env(s.fun), td());
+    const envelopes = figures().envelopes;
+    undo(again);
+    expect(td()).toBe(-1000);
+    expect(figures().envelopes).toEqual(envelopes);
+  });
+
+  describe("rows moved between on-budget accounts", () => {
+    const move_ = (ids: string[], accountId: string) => run({ type: "moveTransactions", rows: ids.map((id) => ({ id, version: version(id) })), accountId });
+    const both = (a: string, b: string) => cardLine(a).available + cardLine(b).available;
+
+    function replaced() {
+      const chk = account("Everyday Checking", "checking", 50000);
+      const old = account("Test Card", "credit");
+      const food = cat("Test Food");
+      start();
+      move(null, env(food), 10000);
+      const rows = [add(old, -3000, food), add(old, 1000), add(old, -500, food)];
+      goTo(later(day, 5));
+      const next = account("Summit Card", "credit");
+      return { chk, old, next, food, rows };
+    }
+
+    it("keeps every envelope, To distribute and what the two cards hold, there and back", () => {
+      const s = replaced();
+      const before = { envelopes: figures().envelopes, td: td(), cards: both(s.old, s.next) };
+      const check = () => {
+        expect(figures().envelopes).toEqual(before.envelopes);
+        expect(td()).toBe(before.td);
+        expect(both(s.old, s.next)).toBe(before.cards);
+        expectEquation([s.chk]);
+      };
+      const moved = move_(s.rows, s.next);
+      check();
+      expect(cardLine(s.next).available).toBe(before.cards);
+      move_(s.rows, s.old);
+      check();
+      expect(q.get(L.db, "SELECT COUNT(*) AS n FROM transactions WHERE budget_counts IS NOT NULL")!.n).toBe(0);
+      expect(() => undo(undo(moved.actionId))).toThrow();
+    });
+
+    it("is undone", () => {
+      const s = replaced();
+      const before = figures();
+      undo(move_(s.rows, s.next).actionId);
+      expect(figures()).toEqual(before);
+    });
+
+    it("leaves money put into the old card by hand with it", () => {
+      const s = replaced();
+      move(null, card(s.old), 700);
+      const envelopes = figures().envelopes;
+      move_(s.rows, s.next);
+      expect(figures().envelopes).toEqual(envelopes);
+      expect(cardLine(s.old).available).toBe(700);
+    });
+
+    it("keeps an ignored row ignored on a bank account, and forgets the answer when the card joins again", () => {
+      const s = replaced();
+      const stale = add(s.old, -800, s.food);
+      onBudget(s.old, false);
+      onBudget(s.old, true);
+      const envelopes = figures().envelopes;
+      move_([stale], s.chk);
+      expect(figures().envelopes).toEqual(envelopes);
+      move_([stale], s.old);
+      expect(figures().envelopes).toEqual(envelopes);
+      move_([s.rows[0]!], s.next);
+      onBudget(s.next, false);
+      const off = kept({ x: s.next });
+      onBudget(s.next, true);
+      expect(kept({ x: s.next })).toEqual(off);
+      nothingOnIt(s.next);
+    });
   });
 
   it("is undone and redone", () => {
