@@ -5,6 +5,7 @@ import { sendUndoable } from "./undo.ts";
 import { ACCOUNT_TYPE_LABELS } from "./AccountsNav.tsx";
 import { BAD_DATE, localToday, parseDay, relativeDay, showDate } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
+import { Modal } from "./ui/modal.tsx";
 
 const TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"] as const;
 
@@ -117,13 +118,8 @@ export function AccountDetailsDialog(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.accountId]);
   useEffect(() => {
-    if (form && document.activeElement === document.body) nameRef.current?.focus();
+    if (form && (document.activeElement === document.body || document.activeElement?.tagName === "DIALOG")) nameRef.current?.focus();
   }, [form != null]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && p.onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, p]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
@@ -222,11 +218,11 @@ export function AccountDetailsDialog(p: {
 
   if (!detail || !form) {
     return (
-      <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
-        <div className="modal account-details" role="dialog" aria-label="Account details">
+      <Modal label="Account details" onClose={p.onClose}>
+        <div className="modal account-details">
           <p className={error ? "error-text" : "sub"}>{error ?? "Loading…"}</p>
         </div>
-      </div>
+      </Modal>
     );
   }
 
@@ -238,8 +234,8 @@ export function AccountDetailsDialog(p: {
   const count = detail.transactions === 1 ? "its 1 transaction" : detail.transactions ? `all ${detail.transactions.toLocaleString()} of its transactions` : null;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && p.onClose()}>
-      <div className="modal account-details" role="dialog" aria-label={`${a.name} details`}>
+    <Modal label={`${a.name} details`} onClose={p.onClose} locked={busy}>
+      <div className="modal account-details">
         <header>
           <h1>{a.name}</h1>
           <p className="sub">
@@ -442,7 +438,7 @@ export function AccountDetailsDialog(p: {
           )}
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
 

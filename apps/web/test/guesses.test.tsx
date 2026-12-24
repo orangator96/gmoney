@@ -77,7 +77,7 @@ it("fetches again when the row changes, and says when it can't", async () => {
 
 const row = { id: "t1", version: 1, account_id: "chk", account: "Checking", date: "2026-03-09", amount: -500, payee: "Corner Grocer", category_id: null, category_source: null, memo: null, bank_description: "CORNER GROCER", pending: false, approved: true, transfer_state: "none", transfer_peer_id: null, is_starting_balance: 0, cleared: "cleared", hand_entered: false, splits: [] } as unknown as Tx;
 
-const panel = (t: Tx) => <TransactionDetail t={t} categories={categories} accounts={[]} run={async () => undefined} batch={async () => undefined} onClose={() => {}} onMove={() => {}} onApprove={() => {}} onSplit={null} onGoto={() => {}} isLoaded={() => false} />;
+const panel = (t: Tx) => <TransactionDetail t={t} categories={categories} accounts={[]} run={async () => undefined} batch={async () => true} onClose={() => {}} onMove={() => {}} onApprove={() => {}} onSplit={null} onGoto={() => {}} isLoaded={() => false} />;
 
 it.each([
   ["a linked transfer", { transfer_peer_id: "t2" }],
