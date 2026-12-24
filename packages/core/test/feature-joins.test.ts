@@ -296,3 +296,273 @@ describe("a bank changes the amount of one side of a transfer", () => {
     expect(peers(a, b)).toEqual([b, a]);
   });
 });
+
+const OUT = "ONLINE TRANSFER TO SAVINGS";
+const IN = "ONLINE TRANSFER FROM CHECKING";
+const patternCounts = () => q.all(L.db, "SELECT count FROM transfer_patterns ORDER BY account_id, payee_key").map((r) => r.count as number);
+
+describe("undoing a sync that took a linked pair apart", () => {
+  /** An imported history links a pair, syncs match both rows, and a later sync may change one amount. */
+  function historyPair(changed: boolean) {
+    const row = (amount: number, transferTo: number): HistoryRow => ({ date: "2026-03-02", amount, payee: "Transfer", memo: null, cleared: "cleared", transferTo, raw: { account: "x", lines: [] } });
+    const h = L.importHistory({ origin: "ynab", leftovers: "leave", accounts: [[chk, -50_00, 1] as const, [sav, 50_00, 0] as const].map(([accountId, amount, to]) => ({ accountId, rows: [row(amount, to)], startingBalance: { date: "2026-02-01", amount: 1000_00 } })) });
+    const syncs = [sync(chk, [tx("a", "2026-03-02", -50_00, OUT)]), sync(sav, [tx("b", "2026-03-02", 50_00, IN)])];
+    const [a, b] = [rows(chk)[0].id, rows(sav)[0].id];
+    expect(raw(a).transfer_peer_id).toBe(b);
+    if (changed) undoImport(sync(chk, [tx("a", "2026-03-02", -60_00, OUT)]).batchId);
+    expect(raw(a).transfer_peer_id).toBe(b);
+    return { h, syncs };
+  }
+  function nextPairIsAsked() {
+    sync(chk, [tx("c", "2026-03-20", -70_00, OUT)]);
+    sync(sav, [tx("d", "2026-03-20", 70_00, IN)]);
+    expect(open("transfer")).toHaveLength(1);
+  }
+
+  it("teaches nothing when it links them again", () => {
+    historyPair(true);
+    expect(patternCounts()).toEqual([]);
+    nextPairIsAsked();
+  });
+
+  it("doesn't count a confirmed pair twice", () => {
+    const { a, b } = linkedPair();
+    expect(patternCounts()).toEqual([1, 1]);
+    // The answer marked both rows as the person's, which would keep the change.
+    q.run(L.db, "UPDATE transactions SET user_touched = 0 WHERE id IN (?, ?)", a, b);
+    undoImport(sync(chk, [tx("a", "2026-03-02", -60_00, OUT)]).batchId);
+    expect(raw(a).transfer_peer_id).toBe(b);
+    expect(patternCounts()).toEqual([1, 1]);
+  });
+
+  it("lets the history be undone in full afterwards", () => {
+    const undoAll = (changed: boolean) => {
+      L = new Ledger(openDb(":memory:"));
+      chk = account("Checking", "checking");
+      sav = account("Savings", "savings");
+      const { h, syncs } = historyPair(changed);
+      const kept = [...syncs, h].map((batch) => (undoImport(batch.batchId).result as { kept: number }).kept);
+      return { kept, totals: [total(chk), total(sav)] };
+    };
+    const never = undoAll(false);
+    expect(never.kept).toEqual([0, 0, 0]);
+    expect(undoAll(true)).toEqual(never);
+  });
+
+  describe("a row waiting for another account", () => {
+    function accepted() {
+      sync(chk, [tx("a", "2026-03-02", -50_00, OUT)]);
+      const a = rows(chk)[0].id;
+      run({ type: "setTransferWait", ...versioned(a), until: "account" });
+      sync(sav, [tx("b", "2026-03-02", 50_00, IN)]);
+      accept(open("transfer")[0].id);
+      const b = rows(sav)[0].id;
+      q.run(L.db, "UPDATE transactions SET user_touched = 0 WHERE id = ?", b);
+      return { a, b, change: sync(sav, [tx("b", "2026-03-02", 60_00, IN)]) };
+    }
+
+    it("is linked again", () => {
+      const { a, b, change } = accepted();
+      expect(raw(a).transfer_state).toBe("expected");
+      undoImport(change.batchId);
+      expect([raw(a).transfer_peer_id, raw(b).transfer_peer_id]).toEqual([b, a]);
+    });
+
+    it("stays apart when the person said since that it waits", () => {
+      const { a, change } = accepted();
+      run({ type: "setTransferWait", ...versioned(a), until: "account" });
+      undoImport(change.batchId);
+      expect(raw(a).transfer_peer_id).toBeNull();
+      expect(raw(a).transfer_state).toBe("expected");
+    });
+  });
+});
+
+describe("transfer sides that stopped being equal and opposite", () => {
+  const states = () => [rows(chk)[0].transfer_state, rows(sav)[0].transfer_state];
+  const edit = (id: string, amount: number) => run({ type: "editManualTransaction", ...versioned(id), amount } as Command);
+  const link = (a: string, b: string) => run({ type: "linkTransfer", id: a, otherId: b });
+
+  /** A typed row and a bank row, with the question about them open. */
+  function typedQuestion() {
+    const a = manual(chk, "2026-03-02", -50_00);
+    sync(sav, [tx("b", "2026-03-02", 50_00, IN)]);
+    expect(open("transfer")).toHaveLength(1);
+    return a;
+  }
+
+  it("closes the question when a typed row's amount changes, until that is undone", () => {
+    const a = typedQuestion();
+    const e = edit(a, -60_00);
+    expect(open("transfer")).toHaveLength(0);
+    expect(rows(sav)[0].transfer_state).not.toBe("suggested");
+    undo(e.actionId);
+    expect(open("transfer")).toHaveLength(1);
+    expect(states()).toEqual(["suggested", "suggested"]);
+  });
+
+  it("doesn't link the edited row when a similar transfer is accepted", () => {
+    const a = typedQuestion();
+    edit(a, -60_00);
+    sync(chk, [tx("c", "2026-03-20", -70_00, OUT)]);
+    sync(sav, [tx("d", "2026-03-20", 70_00, IN)]);
+    accept(open("transfer").find((s) => s.transaction_id !== a && s.other_transaction_id !== a)!.id);
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("never accepts an unequal question by a learned pattern", () => {
+    const a = typedQuestion();
+    q.run(L.db, "UPDATE transactions SET amount = -60_00 WHERE id = ?", a);
+    sync(chk, [tx("c", "2026-03-20", -70_00, OUT)]);
+    sync(sav, [tx("d", "2026-03-20", 70_00, IN)]);
+    accept(open("transfer").find((s) => s.transaction_id !== a && s.other_transaction_id !== a)!.id);
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("refuses to undo an unlink after the bank changed an amount", () => {
+    sync(chk, [tx("a", "2026-03-02", -50_00)]);
+    sync(sav, [tx("b", "2026-03-02", 50_00, "GROVE MARKET")]);
+    const [a, b] = [rows(chk)[0].id, rows(sav)[0].id];
+    link(a, b);
+    const u = run({ type: "unlinkTransfer", id: a });
+    sync(chk, [tx("a", "2026-03-02", -60_00)]);
+    expect(() => undo(u.actionId)).toThrow("This would link two amounts that aren't equal and opposite as a transfer.");
+    expect([raw(a).transfer_peer_id, raw(b).transfer_peer_id]).toEqual([null, null]);
+  });
+
+  it("refuses to redo a link after the bank changed an amount", () => {
+    sync(chk, [tx("a", "2026-03-02", -50_00)]);
+    sync(sav, [tx("b", "2026-03-02", 50_00, "GROVE MARKET")]);
+    const [a, b] = [rows(chk)[0].id, rows(sav)[0].id];
+    const undone = undo(link(a, b).actionId);
+    sync(chk, [tx("a", "2026-03-02", -60_00)]);
+    expect(() => undo(undone.actionId)).toThrow("equal and opposite");
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("refuses to undo an unlink after one of two typed rows was edited", () => {
+    const [a, b] = [manual(chk, "2026-03-02", -50_00), manual(sav, "2026-03-02", 50_00)];
+    link(a, b);
+    const u = run({ type: "unlinkTransfer", id: a });
+    edit(a, -60_00);
+    expect(() => undo(u.actionId)).toThrow("equal and opposite");
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("closes the question that undoing 'not the same transfer' would reopen", () => {
+    sync(chk, [tx("a", "2026-03-02", -50_00, OUT)]);
+    sync(sav, [tx("b", "2026-03-02", 50_00, IN)]);
+    const r = run({ type: "rejectSuggestion", suggestionId: open("transfer")[0].id as string });
+    sync(chk, [tx("a", "2026-03-02", -60_00, OUT)]);
+    const undone = undo(r.actionId);
+    expect(open("transfer")).toHaveLength(0);
+    expect(states()).not.toContain("suggested");
+    undo(undone.actionId);
+    expect(q.all(L.db, "SELECT status FROM match_suggestions").map((s) => s.status)).toEqual(["rejected"]);
+  });
+});
+
+describe("taking the bank's amount on a reconciled, split row", () => {
+  function conflicted(change: { date?: string; amount?: number }) {
+    sync(chk, [tx("s1", "2026-03-02", -50_00)]);
+    const a = rows(chk)[0].id;
+    run({ type: "split", ...versioned(a), splits: [{ categoryId: cat(), amount: -40_00 }, { categoryId: cat(), amount: -10_00 }] });
+    run({ type: "approve", ...versioned(a) });
+    q.run(L.db, "UPDATE transactions SET cleared = 'reconciled' WHERE id = ?", a);
+    sync(chk, [tx("s1", change.date ?? "2026-03-02", change.amount ?? -50_00)]);
+    return { a, resolved: run({ type: "resolveConflict", ...versioned(a), acceptBank: true }) };
+  }
+
+  it("flags a split that no longer adds up, until that is undone", () => {
+    const { a, resolved } = conflicted({ amount: -60_00 });
+    expect(raw(a)).toMatchObject({ amount: -60_00, needs_review: "split_mismatch", approved: 0 });
+    undo(resolved.actionId);
+    expect(raw(a)).toMatchObject({ amount: -50_00, needs_review: "reconciled_changed", approved: 1 });
+  });
+
+  it("flags nothing when the parts still add up", () => {
+    const { a } = conflicted({ date: "2026-03-03" });
+    expect(raw(a)).toMatchObject({ date: "2026-03-03", needs_review: null, approved: 1 });
+  });
+});
+
+describe("undo and redo after the row moved on", () => {
+  const split = (id: string) => run({ type: "split", ...versioned(id), splits: [{ categoryId: cat(), amount: -40_00 }, { categoryId: cat(), amount: -10_00 }] });
+  function unlinked() {
+    const { a } = linkedPair();
+    return { a, u: run({ type: "unlinkTransfer", id: a }) };
+  }
+
+  it("works the starting balance out again when the other side it added goes", () => {
+    sync(chk, [tx("a", "2026-01-10", -50_00)]);
+    const marked = run({ type: "markTransfer", ...versioned(rows(chk)[0].id), accountId: sav } as Command);
+    history(sav, "2026-03-02", -12_34);
+    // The history's opening balance already held that money.
+    expect(total(sav)).toBe(1000_00 - 12_34);
+    undo(marked.actionId);
+    expect(total(sav)).toBe(1000_00 - 12_34);
+  });
+
+  it("refuses to link a row that has a category since", () => {
+    const { a, u } = unlinked();
+    run({ type: "categorize", ...versioned(a), categoryId: cat() });
+    expect(() => undo(u.actionId)).toThrow("This would link a transaction that has a category or a split as a transfer.");
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("refuses to link a row that is split since", () => {
+    const { a, u } = unlinked();
+    split(a);
+    expect(() => undo(u.actionId)).toThrow("category or a split");
+    expect(raw(a).transfer_peer_id).toBeNull();
+  });
+
+  it("refuses to redo a split the bank's new amount doesn't fit", () => {
+    sync(chk, [tx("s1", "2026-03-02", -50_00)]);
+    const a = rows(chk)[0].id;
+    const undone = undo(split(a).actionId);
+    sync(chk, [tx("s1", "2026-03-02", -60_00)]);
+    expect(() => undo(undone.actionId)).toThrow("This would leave a split that doesn't add up to its transaction.");
+    expect(splitRows(a)).toHaveLength(0);
+  });
+
+  it("refuses to change a row reconciled since", () => {
+    sync(chk, [tx("s1", "2026-03-02", -12_34)]);
+    const id = rows()[0].id;
+    load(chk, [tx(null, "2026-03-20", -12_34)]);
+    const other = rows().find((t) => t.id !== id)!.id;
+    q.run(
+      L.db,
+      "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('d', 'duplicate', ?, ?, 1, '[]', 'open', '2026-03-20')",
+      other,
+      id,
+    );
+    const merged = accept("d");
+    q.run(L.db, "UPDATE transactions SET cleared = 'reconciled' WHERE id = ?", id);
+    expect(() => undo(merged.actionId)).toThrow("This would change a transaction that has been reconciled since.");
+    expect(raw(id)).toMatchObject({ date: "2026-03-20", amount: -12_34 });
+    expect(raw(other).deleted).toBe(1);
+  });
+
+  it("refuses to undo the edit that kept a row whose import is undone", () => {
+    const batch = sync(chk, [tx("s1", "2026-03-02", -12_34)]);
+    const id = rows()[0].id;
+    const edit = run({ type: "setMemo", ...versioned(id), memo: "lunch" });
+    undoImport(batch.batchId);
+    expect(raw(id).deleted).toBe(0);
+    // Without the edit nothing holds the row, and the next import's undo would take it away.
+    expect(() => undo(edit.actionId)).toThrow();
+    expect(raw(id)).toMatchObject({ deleted: 0, memo: "lunch" });
+  });
+
+  it("keeps a row that undoing a history import left as the person's", () => {
+    const h = history(chk, "2026-03-02", -12_34);
+    const id = rows()[0].id;
+    undo(run({ type: "setMemo", ...versioned(id), memo: "lunch" }).actionId);
+    undoImport(h.batchId);
+    expect(rows()).toHaveLength(1);
+    // A bank that matches it and is undone at once leaves it there.
+    undoImport(sync(chk, [tx("s1", "2026-03-02", -12_34, "Corner Cafe")]).batchId);
+    expect(raw(id).deleted).toBe(0);
+  });
+});

@@ -4,7 +4,7 @@ import { recomputeStartingBalance } from "../src/starting-balance.ts";
 
 // Imports, transfers, orders, commands and undo in random order, with rules that must hold after every step.
 // Everything comes from the seed, so a failure repeats: COMBINATIONS_FROM=<seed> COMBINATIONS_SEEDS=1.
-const SEEDS = Number(process.env.COMBINATIONS_SEEDS ?? 12);
+const SEEDS = Number(process.env.COMBINATIONS_SEEDS ?? 16);
 const FROM = Number(process.env.COMBINATIONS_FROM ?? 1);
 const STEPS = Number(process.env.COMBINATIONS_STEPS ?? 40);
 const START = "2026-01-01";
@@ -252,6 +252,55 @@ function play(seed: number, counting: boolean) {
     if (differ.length) fail(what, differ.slice(0, 5).map((k) => ({ row: k, expected: expected.get(k), now: now.get(k) })));
   };
 
+  // What could still be undone, by the command that started it, however many undos and redos ago.
+  const past: { actionId: string; command: string }[] = [];
+
+  /** The amount of a row that action wrote changes: the bank corrects it and syncs, or the person edits what they typed. */
+  function changeAmountOf(actionId: string) {
+    const touched = liveRows().filter((t) => q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity_id = ? AND entity = 'transactions'", actionId, t.id));
+    if (!touched.length) return null;
+    const t = pick(touched);
+    if (t.manual) {
+      try {
+        L.execute({ type: "editManualTransaction", id: t.id, version: t.version, amount: t.amount - 100 });
+      } catch (e) {
+        if (!(e instanceof CommandError)) throw e;
+        return null;
+      }
+      return `edit of ${t.id}`;
+    }
+    const of = q.get(db, "SELECT json_extract(raw, '$.p') AS p FROM imported_records WHERE transaction_id = ? AND source = 'simplefin:x'", t.id)?.p;
+    const p = purchases.find((x) => x.id === of);
+    if (!p || p.posted > day) return null;
+    [p.was, p.amount] = [p.was ?? p.amount, p.amount - 100];
+    return `bank corrects ${p.id}, ${sync()}`;
+  }
+
+  /** Undo an earlier action, with whatever has happened since, and sometimes redo it. Refusing is fine. */
+  function undoOlder() {
+    if (!past.length) return null;
+    // Half the time one about a transfer, which has the most that can have changed underneath it.
+    const transfers = past.filter((x) => /Transfer|Suggestion/.test(x.command));
+    const chosen = pick(transfers.length && chance(0.5) ? transfers : past);
+    past.splice(past.indexOf(chosen), 1);
+    const { actionId, command } = chosen;
+    const changed = !counting && chance(0.5) ? changeAmountOf(actionId) : null;
+    const attempt = (id: string) => {
+      try {
+        return L.execute({ type: "undoAction", actionId: id });
+      } catch (e) {
+        if (e instanceof CommandError) return null;
+        throw e;
+      }
+    };
+    const undone = attempt(actionId);
+    const since = changed ? ` after ${changed}` : "";
+    if (!undone) return `refused undo of older ${command}${since}`;
+    const redone = chance(0.4) ? attempt(undone.actionId) : null;
+    past.push({ actionId: (redone ?? undone).actionId, command });
+    return `undo of older ${command}${since}${redone ? ", redone" : ""}`;
+  }
+
   /** Run a command; then undo it, and most times redo it. */
   function command() {
     const cmd = someCommand();
@@ -276,9 +325,13 @@ function play(seed: number, counting: boolean) {
     // Follow-up links from learned transfer patterns are not part of the action, so its undo leaves them.
     const learned = q.get(db, "SELECT 1 FROM events WHERE seq > (SELECT MIN(seq) FROM events WHERE action_id = ?) AND type = 'suggestion.auto_accepted'", done.actionId);
     if (!learned) sameTables(`undoing ${cmd.type} doesn't restore`, before);
-    if (chance(0.3)) return `${name}, undone`;
+    const kept = (actionId: string) => past.push({ actionId, command: name });
+    if (chance(0.3)) {
+      kept(undone.actionId);
+      return `${name}, undone`;
+    }
     try {
-      L.execute({ type: "undoAction", actionId: undone.actionId });
+      kept(L.execute({ type: "undoAction", actionId: undone.actionId }).actionId);
     } catch (e) {
       // A move is never redone.
       if (e instanceof CommandError && /move/i.test(e.message)) return `${name}, undone, redo refused`;
@@ -378,7 +431,7 @@ function play(seed: number, counting: boolean) {
   }
 
   const wait = () => `day ${(day = addDays(day, int(1, 5)))}`;
-  const actions: [number, () => string | null][] = [[14, sync], [6, () => loadFile("csv")], [4, () => loadFile("ofx")], [4, loadOrders], [45, command], [14, wait]];
+  const actions: [number, () => string | null][] = [[14, sync], [6, () => loadFile("csv")], [4, () => loadFile("ofx")], [4, loadOrders], [45, command], [10, undoOlder], [14, wait]];
   if (!counting) actions.push([1, loadHistory], [5, undoImport], [5, importAndUndo], [5, correctAmount]);
   const weighted = actions.flatMap(([weight, action]) => Array<typeof action>(weight).fill(action));
   for (let i = 0; i < STEPS && day < addDays(START, DAYS); i++) {

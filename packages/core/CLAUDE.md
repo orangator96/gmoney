@@ -42,7 +42,10 @@ interface change.
 - Every write in a command path uses `insertRow`, `updateRow` or `deleteRow`; raw SQL can't be undone. A table with a `version` column
   belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
 - `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
-  a conflict on any field refuses the whole thing.
+  a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
+  or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
+  reconciled since (`undo.ts`). The command then closes transfer questions whose amounts stopped being opposite, and recomputes the starting balance where the added side
+  of a marked transfer went or came back.
   Another person's action is refused (`not_yours`).
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
@@ -139,7 +142,8 @@ interface change.
   `imported_records` with `external_id IS NULL` names its index (`INDEXED BY`), or SQLite reads every record of the source
   (`test/import-speed.test.ts`), and a subscriber can name the event types it wants.
 - Wherever a transaction's amount changes, call `amountChanged` (`transfers.ts`): it takes apart transfer links and
-  questions that no longer add up, and import undo puts them back through `restorePair`.
+  questions that no longer add up, and import undo puts them back through `restorePair`. That link is marked `restored`:
+  it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`).
 - A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
   Asking runs after the pending cleanup.
 - Merging a duplicate into a reconciled row (`acceptSuggestion`) keeps the row's facts, and raises a bank conflict when
@@ -167,7 +171,7 @@ interface change.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
 - A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
-  standing history import added it (then only the bank's records go; rows the bank brought still go). Undoing
+  history import added it (then only the bank's records go; rows the bank brought still go). Undoing
   hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
@@ -179,6 +183,7 @@ interface change.
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - `undoAction` refuses a reversal that would leave a standing record on a hidden row, or a row with only undone records.
+  So the edit or reconcile that kept a row when its import was undone can't itself be undone.
 - The starting balance (`openingAmount`): a row it counted and that was hidden since goes back into it, unless another
   row took its place (merged into it, or holding a record that was on it). It reads rows as they were from the events, so
   a change to a transaction's amount, pending or deleted must go through `updateRow`.

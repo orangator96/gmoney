@@ -323,6 +323,9 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const proposed = JSON.parse(t.bank_conflict);
       const patch: Row = { bank_conflict: null, needs_review: null };
       if (cmd.acceptBank) Object.assign(patch, proposed, { cleared: "cleared" });
+      // Splits that no longer add up are flagged, as for a bank's change to an open row.
+      const splits = "amount" in patch ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id) : [];
+      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== patch.amount) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
       ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
       if ("amount" in patch) amountChanged(ledger, t.id);
       return ledger.getTransaction(t.id);
@@ -426,6 +429,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       }
       if (!Object.keys(patch).length) return ledger.getTransaction(t.id);
       ledger.updateRow("transactions", t.id, patch, "transaction.manual_edited", { expectedVersion: cmd.version });
+      if (patch.amount !== undefined) amountChanged(ledger, t.id);
       if ((patch.date || patch.amount !== undefined) && isTransferSide(db, t.id)) recomputeStartingBalance(ledger, t.account_id);
       return ledger.getTransaction(t.id);
     }
@@ -634,8 +638,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
 
     case "undoAction": {
       const { movedAccounts, ...r } = undoAction(ledger, cmd.actionId);
-      for (const id of movedAccounts) recomputeStartingBalance(ledger, id, { amountOnly: true });
+      // As after moves, and after the other side of a marked transfer goes or comes back: an opening balance from
+      // another app's history takes such a row into account.
+      const sides = q.all(db, "SELECT DISTINCT json_extract(data, '$.undo.row.account_id') AS id FROM events WHERE action_id = ? AND json_extract(data, '$.of') = ?", ledger.actionId, TRANSFER_SIDE_ADDED);
+      for (const id of new Set([...movedAccounts, ...sides.map((r) => r.id as string)])) recomputeStartingBalance(ledger, id, { amountOnly: true });
       closeOneAccountQuestions(ledger);
+      closeUnequalQuestions(ledger);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
@@ -1055,6 +1063,21 @@ function closeOneAccountQuestions(ledger: Ledger) {
       if (t.transfer_state === "suggested") ledger.updateRow("transactions", t.id, resting(db, t), "transfer.state_reset");
     }
   }
+}
+
+/**
+ * An undo can also reopen, or leave open, a question about amounts that are no longer opposite. Looks at the rows and
+ * questions this action wrote.
+ */
+function closeUnequalQuestions(ledger: Ledger) {
+  const rows = q.all(
+    ledger.db,
+    `SELECT entity_id AS id FROM events WHERE action_id = ? AND entity = 'transactions'
+     UNION SELECT s.transaction_id FROM events e JOIN match_suggestions s ON s.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'match_suggestions'`,
+    ledger.actionId,
+    ledger.actionId,
+  );
+  for (const r of rows) amountChanged(ledger, r.id as string);
 }
 
 /** Open transfer questions about these rows are answered: close them, and free the row on the other end of each. */

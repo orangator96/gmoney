@@ -796,8 +796,10 @@ export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) =>
     if (first && first !== r.transaction_id) tie(first, r.transaction_id as string);
     else pieces.set(key, r.transaction_id as string);
   }
-  // What undoing a bank import wrote on a row this one added (it stays then) isn't a person changing it.
+  // What undoing a bank import wrote on a row this one added (it stays then), putting a transfer link back included,
+  // isn't a person changing it.
   const changed = `SELECT actor FROM events WHERE entity_id = ? AND seq > ? AND type != 'transaction.import_undone'
+    AND NOT (type = 'transfer.linked' AND json_extract(data, '$.restored') IS 1)
     AND NOT (action_id IS NULL AND type IN ('transfer.unlinked', 'transfer.state_reset', 'transfer.suggested', 'transaction.transfer_set'))`;
   const own = (id: string) =>
     q.all(db, changed, id, last).some((e) => isPersonActor(e.actor as string)) ||

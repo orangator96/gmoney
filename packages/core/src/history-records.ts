@@ -14,15 +14,15 @@ export function hasHistoryRecord(db: Db, transactionId: string): boolean {
 }
 
 /**
- * A history import that still stands added this row, rather than only matching one a bank brought (its record says
- * "new" when it was created, also after a merge moved it here). Such a row doesn't depend on any bank import.
+ * A history import added this row, rather than only matching one a bank brought (its record says "new" when it was
+ * created, also after a merge moved it here). Such a row doesn't depend on any bank import. Undoing the history takes
+ * its records off, except on a row it leaves as the person's, so a record that is there is enough.
  */
 export function addedByHistory(db: Db, transactionId: string): boolean {
   return !!q.get(
     db,
-    `SELECT 1 AS x FROM imported_records r JOIN import_batches b ON b.id = r.batch_id
-       JOIN events e ON e.entity_id = r.id AND e.type = 'record.created' AND json_extract(e.data, '$.matchKind') = 'new'
-      WHERE r.transaction_id = ? AND r.gone = 0 AND b.undone = 0 AND r.source LIKE 'history:%' LIMIT 1`,
+    `SELECT 1 AS x FROM imported_records r JOIN events e ON e.entity_id = r.id AND e.type = 'record.created' AND json_extract(e.data, '$.matchKind') = 'new'
+      WHERE r.transaction_id = ? AND r.gone = 0 AND r.source LIKE 'history:%' LIMIT 1`,
     transactionId,
   );
 }
