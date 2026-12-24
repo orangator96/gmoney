@@ -72,9 +72,8 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   alone, as it did before. A move naming the card's envelope counts for it only if made after the join; an older one stays with To distribute.
   So joining changes no envelope, no other card and not To distribute, and writes no move. It is worked out from the rows, not cancelled by a
   move, because a card transfer can be added before or after the switch and dated either side of it, and no date on a move is right for all.
-- **Moving a row** between two on-budget accounts never changes whether it counts: a move corrects which account it is on, and it was still
-  spent from its envelope (a replaced card's history moved to the new one). Where the new account's join would change the answer, the row keeps
-  the old one (`transactions.budget_counts`), until a card it is on joins again. The start rule still comes first.
+- *Known gap* (BACKLOG.md): a row moved (`moveTransactions`) to a card that joined later is older than the join, so it stops counting and its
+  envelope gets the money back.
 - **Redoing a join, or undoing a card leaving,** isn't refused when its envelope's money has been given out again since: To distribute goes
   below zero by that much, which already says more was given out than there is.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
@@ -204,7 +203,6 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 |---|---|
 | `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
 | `accounts` (added) | `budget_joined_at`, `budget_joined_date`: when a card joined the running budget; empty is since its start |
-| `transactions` (added) | `budget_counts`: empty, or whether a moved row counts (1) or not (0) |
 | `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
 | `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
 

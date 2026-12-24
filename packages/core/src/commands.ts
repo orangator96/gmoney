@@ -1,4 +1,4 @@
-import { cardJoin, distribute, forgetAccountMoves, forgetMovedAnswers, keepingEnvelopes, moveMoney, setEnvelopeLevel, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
+import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setEnvelopeLevel, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
@@ -564,7 +564,6 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const write = () => {
       const joining = cardJoin(ledger, before, { type, onBudget: !!(patch.on_budget ?? before.on_budget) });
       Object.assign(patch, joining);
-      if (joining.budget_joined_at) forgetMovedAnswers(ledger, cmd.id);
       ledger.updateRow("accounts", cmd.id, patch, "account.updated", { expectedVersion: cmd.version });
       const after = ledger.getAccount(cmd.id)!;
       // A starting balance still in the category its account's old settings gave it follows the new ones (Ready to

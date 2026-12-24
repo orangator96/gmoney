@@ -1,7 +1,6 @@
 // Moving transactions typed into, or imported from a file into, the wrong account (docs/specs/2026-12-23-move-transactions).
 // After a move the ledger is as if the rows had been put in the right account in the first place. When in doubt a row is
 // refused. Everything goes through the row writers, so one Undo takes a move back (undo.ts has the checks for that).
-import { addedSinceJoin, budgetRow, joinOf } from "./budget.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount, fileSource, hasHistoryRecord, HISTORY_PREFIX, notUndone } from "./history-records.ts";
 import { fingerprintFor } from "./importer.ts";
@@ -236,10 +235,7 @@ function duplicates(ledger: Ledger, moving: Row[], accountId: string) {
 
 function apply(ledger: Ledger, planned: Planned[], accountId: string) {
   const db = ledger.db;
-  const to = ledger.getAccount(accountId)!;
-  const type = (to.type as string) ?? null;
-  const budget = budgetRow(db);
-  const startedAt = budget?.style === "envelopes" ? (budget.started_at as string) : null;
+  const type = (ledger.getAccount(accountId)!.type as string) ?? null;
   const accounts = new Set<string>([accountId]);
 
   for (const { row } of planned) {
@@ -251,11 +247,6 @@ function apply(ledger: Ledger, planned: Planned[], accountId: string) {
     };
     // Cleared was about the old account's bank. A file's row stays cleared.
     if (isTyped(db, row)) patch.cleared = "uncleared";
-    // Moving a row says which account it is on, not whether it was spent from an envelope: the budget's answer stays.
-    const from = ledger.getAccount(row.account_id)!;
-    const counted = row.budget_counts === null ? addedSinceJoin(row, joinOf(from, startedAt)) : !!row.budget_counts;
-    const keep = from.on_budget && to.on_budget && addedSinceJoin(row, joinOf(to, startedAt)) !== counted ? Number(counted) : null;
-    if (keep !== row.budget_counts) patch.budget_counts = keep;
     ledger.updateRow("transactions", row.id, patch, "transaction.moved", { extra: { from: row.account_id, to: accountId } });
     for (const r of q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? ORDER BY first_seen_at, rowid", row.id)) moveRecord(ledger, r, accountId);
   }

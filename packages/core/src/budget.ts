@@ -115,17 +115,15 @@ export interface BudgetFacts {
   owed: Map<string, number>;
 }
 
-/**
- * The join a row is judged by: only a card on budget has one, and one from before this budget started says nothing.
- */
-export function joinOf(account: Row, startedAt: string | null): { at: string; day: string } | null {
+/** The join a row is judged by: only a card on budget has one, and one from before this budget started says nothing. */
+function joinOf(account: Row, startedAt: string | null): { at: string; day: string } | null {
   const card = !!account.on_budget && (account.type === "credit" || account.type === "loan");
   const at = account.budget_joined_at as string | null;
   return card && at && !(startedAt && at <= startedAt) ? { at, day: account.budget_joined_date as string } : null;
 }
 
 /** A card that joined later starts empty: what was on it then, or is dated before, is as if it had stayed outside. */
-export const addedSinceJoin = (row: Row, joined: { at: string; day: string } | null) =>
+const addedSinceJoin = (row: Row, joined: { at: string; day: string } | null) =>
   !joined || ((row.created_at as string) > joined.at && (row.date as string) >= joined.day);
 
 export function budgetRow(db: Db): Row | undefined {
@@ -185,15 +183,14 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
 
   const meta = q.all(
     db,
-    `SELECT t.id, t.account_id, t.date, t.amount, t.created_at, t.transfer_peer_id, t.is_starting_balance, t.budget_counts,
+    `SELECT t.id, t.account_id, t.date, t.amount, t.created_at, t.transfer_peer_id, t.is_starting_balance,
        (t.transfer_state IN ('awaiting', 'suggested') AND ${POSSIBLE_TRANSFER} AND NOT ${SETTLED_TRANSFER}) AS one_sided
      FROM transactions t WHERE t.deleted = 0`,
   );
   const rowById = new Map(meta.map((r) => [r.id as string, r]));
   const added = (r: Row) => running && !r.is_starting_balance && r.date >= startDate! && r.created_at > startedAt!;
   const peerOf = (r: Row) => (r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined);
-  // A row moved between accounts keeps the answer it had (`budget_counts`, move.ts).
-  const sinceJoin = (r: Row) => (r.budget_counts === null ? addedSinceJoin(r, accounts.get(r.account_id as string)!.joined) : !!r.budget_counts);
+  const sinceJoin = (r: Row) => addedSinceJoin(r, accounts.get(r.account_id as string)!.joined);
   // When one side of a linked transfer is older than the budget, neither counts.
   const started = (r: Row) => {
     const peer = peerOf(r);
@@ -226,8 +223,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       // Between two cards it is one transfer once either row is newer than the later join: a card that just joined has
       // nothing to hand over. With both rows older, each side stands alone, as it did before the join.
       const joined = [a.joined?.at, other.joined?.at].filter(Boolean).sort().at(-1);
-      const newer = (x: Row) => (x.budget_counts === null ? (x.created_at as string) > joined! : !!x.budget_counts);
-      if (!joined || newer(r) || newer(peer)) {
+      if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined) {
         // Once, from the side that is paid.
         if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, from: other.id, to: a.id, amount });
         continue;

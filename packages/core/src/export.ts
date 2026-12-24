@@ -152,7 +152,7 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
         JSON.stringify({
           id: t.id, accountId: t.account_id, date: t.date, amount: t.amount, payeeId: t.payee_id,
           categoryId: t.tracking ? null : t.category_id, memo: t.memo, bankDescription: t.bank_description, pending: !!t.pending,
-          approved: !!t.approved, cleared: t.cleared, budgetCounts: t.budget_counts === null ? null : !!t.budget_counts, transferId: t.transfer_peer_id, transferAccountId: t.transfer_account_id,
+          approved: !!t.approved, cleared: t.cleared, transferId: t.transfer_peer_id, transferAccountId: t.transfer_account_id,
           startingBalance: !!t.is_starting_balance, manual: !!t.manual,
           splits: splits.map((s) => ({ categoryId: s.category_id, amount: s.amount, memo: s.memo })),
         });

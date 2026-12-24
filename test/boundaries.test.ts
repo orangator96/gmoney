@@ -54,7 +54,7 @@ const SQL_OUTSIDE_CORE = [
  * so these never make one (it does look some up for names):
  */
 const NOT_ABOUT_A_TRANSACTION = `
-  budget.envelope_added budget.envelope_removed budget.envelope_updated budget.money_moved budget.move_removed budget.move_repointed budget.row_reset
+  budget.envelope_added budget.envelope_removed budget.envelope_updated budget.money_moved budget.move_removed budget.move_repointed
   budget.started budget.stopped
   account.created account.deleted account.reordered account.updated action.undone ai.feature_set ai.setting_set
   bank_balance.deleted_with_account

@@ -49,8 +49,8 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   to empty a card: a transfer added afterwards takes the money first, at any date, and leaves a false "over".
 - The join day is stored as the day before the server's, `moveDay`'s tolerance. A late row dated that day may count;
   its envelope and the card change together, so nothing goes out of step.
-- Moving a row between on-budget accounts never changes whether it counts: `move.ts` stores `transactions.budget_counts`
-  where the new account's join would say otherwise, and `cardJoin` forgets it when the row's account joins again.
+- Known gap, not intended (BACKLOG.md): a row moved to a card that joined later stops counting, so its envelope gets that
+  money back. To distribute stays right.
 - Redoing a join or undoing a card's leaving can give out money twice. It isn't refused: To distribute goes below zero,
   which is how the budget says so.
 - A card's `adjust` moves restore what a change shouldn't have moved, so `walkCards` applies them after everything

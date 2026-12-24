@@ -332,13 +332,6 @@ export function cardJoin(ledger: Ledger, before: Row | null, after: { type: stri
   return { budget_joined_at: ledger.now(), budget_joined_date: addDays(serverDay(ledger), -1) };
 }
 
-/** A card that joins starts empty, rows moved onto it before included, so what a move kept for them is forgotten. */
-export function forgetMovedAnswers(ledger: Ledger, accountId: string) {
-  for (const t of q.all(ledger.db, "SELECT id FROM transactions WHERE account_id = ? AND budget_counts IS NOT NULL", accountId)) {
-    ledger.updateRow("transactions", t.id, { budget_counts: null }, "budget.row_reset");
-  }
-}
-
 /** An account being deleted leaves the moves that named it pointing at To distribute. */
 export function forgetAccountMoves(ledger: Ledger, accountId: string) {
   for (const m of q.all(ledger.db, "SELECT * FROM envelope_moves WHERE from_account_id = ? OR to_account_id = ?", accountId, accountId)) {

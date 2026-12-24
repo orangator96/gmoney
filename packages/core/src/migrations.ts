@@ -753,8 +753,6 @@ CREATE TABLE category_budgets (
 -- When a card joined a running budget, and its day; empty is since the budget's start.
 ALTER TABLE accounts ADD COLUMN budget_joined_at TEXT;
 ALTER TABLE accounts ADD COLUMN budget_joined_date TEXT;
--- Set by a move between on-budget accounts that would otherwise change whether the row counts: 1 it does, 0 it doesn't.
-ALTER TABLE transactions ADD COLUMN budget_counts INTEGER;
 CREATE TABLE envelope_moves (
   id TEXT PRIMARY KEY,
   date TEXT NOT NULL,

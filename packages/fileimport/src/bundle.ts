@@ -64,7 +64,7 @@ const RULES: Record<string, Record<string, Rule>> = {
     category_confidence: "keep", transfer_peer_id: "keep", transfer_state: "keep", transfer_like: "keep",
     changed_by_bank: "keep", needs_review: "keep", bank_conflict: "json", user_touched: "keep", manual: "keep",
     created_batch_id: "keep", deleted: "keep", version: "keep", created_at: "stamp", updated_at: "stamp",
-    is_starting_balance: "keep", budget_counts: "keep",
+    is_starting_balance: "keep",
   },
   splits: { id: "keep", transaction_id: "keep", category_id: "keep", amount: "amount", memo: "text" },
   imported_records: {
