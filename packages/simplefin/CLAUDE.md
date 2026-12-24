@@ -37,5 +37,7 @@ runs a fake SimpleFIN server.
 - Limits: an account whose balance day doesn't move can't be noticed as cut off, and rows lost before this was built
   aren't fetched again. Rows that come two or more days after their balance day, once a cut-off is over, are only asked
   for once more; past the usual 14 days they stay missing.
+  When an account's very first read has a hole, its starting balance is worked out without the missing rows, so the
+  account stays off by them once they arrive.
 - SimpleFIN's `extra` field is undefined and varies by bank: at most a bonus (`gmoney simplefin probe` lists its field names).
 - How a sync matches rows is the core's job. A change to that is a core change and needs Opus.
