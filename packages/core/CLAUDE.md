@@ -44,7 +44,7 @@ interface change.
   belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
 - `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
   a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
-  or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
+  or on a row with a category or split, a split that doesn't add up and has neither the flag nor an open bank change, or another date or amount on a row
   reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
   The command then closes transfer questions whose amounts stopped being opposite and questions about rows that are
   hidden (it looks at both rows of each question and at the rows of the order charges it wrote), and
@@ -105,6 +105,8 @@ interface change.
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
 - `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
   read that rather than comparing `bank_balance` with a sum of their own.
+- A row holds one `needs_review` reason, so a bank change to a reconciled row replaces `split_mismatch`. `resolveConflict`
+  checks the splits again, whichever the answer.
 - The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
 - `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
   It refuses a row the bank's starting balance counted (`inStartingBalance`: typed before it was worked out, by event
@@ -459,7 +461,8 @@ a first run over waiting rows is large. Anything that lists open suggestions has
 `pnpm test packages/core`. For matching, sync or ledger changes the scorecard must stay clean: `pnpm eval --every 1`, `2`, `3`
 and `5`. All four run before the merge.
 
-`test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order and checks
-the ledger's rules after every step. After changing import, transfer, order or undo logic, run more seeds than its
+`test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order, with a bank
+feed that sometimes lags and a bank that is connected again, and checks the ledger's rules after every step (among them
+that a sync that isn't behind leaves the bank's balance, and that an import keeps what a person approved). After changing import, transfer, order or undo logic, run more seeds than its
 default, for example `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`
 (`COMBINATIONS_FROM` picks the first seed, `COMBINATIONS_STEPS` the actions per seed). A failure names the seed to repeat.

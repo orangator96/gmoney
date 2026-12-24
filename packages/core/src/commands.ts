@@ -326,9 +326,9 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const proposed = JSON.parse(t.bank_conflict);
       const patch: Row = { bank_conflict: null, needs_review: null };
       if (cmd.acceptBank) Object.assign(patch, proposed, { cleared: "cleared" });
-      // Splits that no longer add up are flagged, as for a bank's change to an open row.
-      const splits = "amount" in patch ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id) : [];
-      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== patch.amount) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
+      // Splits that don't add up are flagged whichever the answer: the question may have taken the place of that mark.
+      const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id);
+      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== (patch.amount ?? t.amount)) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
       ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
       if ("amount" in patch) amountChanged(ledger, t.id);
       return ledger.getTransaction(t.id);

@@ -326,12 +326,15 @@ function checkTransfers(db: Db, events: { data: any }[]) {
   }
 }
 
-/** A reversal must not leave a split that doesn't add up to its row, unless the row is flagged for it. */
+/**
+ * A reversal must not leave a split that doesn't add up to its row, unless the row is flagged for it or has a bank change
+ * to answer: the answer flags it.
+ */
 function checkSplits(db: Db, events: { data: any }[]) {
   for (const id of rewritten(events, ["amount", "deleted"])) {
     const off = q.get(
       db,
-      `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch'
+      `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch' AND t.bank_conflict IS NULL
          AND t.amount != (SELECT SUM(amount) FROM splits s WHERE s.transaction_id = t.id)`,
       id,
     );
