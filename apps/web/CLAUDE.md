@@ -97,8 +97,7 @@ Transactions add row, add form, filter popovers and picker still take their look
   title's place, one follows Undo.
 - A dialog is `ui/modal.tsx` (the browser's `<dialog>`), or `Dialog.tsx` for a titled box. Something inside that uses Escape itself calls
   `preventDefault`, or the dialog closes too. Everything outside a modal dialog is inert, so `App.tsx` renders the toast into the dialog on top
-  (`useTopModal`), and the signed-out screen is a locked `Modal`, over whatever was open. A few older dialogs are still a `div.modal-backdrop`;
-  move one over when you work on it.
+  (`useTopModal`), and the signed-out screen is a locked `Modal`, over whatever was open.
 
 ## Read when the job touches it
 

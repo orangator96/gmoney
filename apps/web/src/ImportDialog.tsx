@@ -102,7 +102,9 @@ export function ImportDialog(p: { preview: ImportPreview; accounts: Account[]; c
   const active = preview.statements.filter((_, i) => !choices[i]?.skip);
   // A file with its own categories and no answer yet waits for one.
   const asking = preview.categories?.mode === null;
-  const canImport = !asking && active.length > 0 && active.every((st) => (choices[st.index].accountId === "new" ? !!choices[st.index].newName?.trim() : !!choices[st.index].accountId));
+  // A file whose every row was left out, such as a cut-off download, would only make an empty account.
+  const nothing = active.every((st) => st.rows === 0) && active.some((st) => st.skipped.length);
+  const canImport = !asking && !nothing && active.length > 0 && active.every((st) => (choices[st.index].accountId === "new" ? !!choices[st.index].newName?.trim() : !!choices[st.index].accountId));
 
   const commit = async () => {
     setBusy(true);
@@ -115,8 +117,8 @@ export function ImportDialog(p: { preview: ImportPreview; accounts: Account[]; c
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && p.onClose()}>
-      <div className="modal" role="dialog" aria-label={pasted ? "Import a pasted table" : `Import ${preview.fileName}`}>
+    <Modal label={pasted ? "Import a pasted table" : `Import ${preview.fileName}`} onClose={p.onClose} locked={busy}>
+      <div className="modal">
         <header>
           <div>
             <h1>{pasted ? "Import a pasted table" : `Import ${preview.fileName}`}</h1>
@@ -185,7 +187,7 @@ export function ImportDialog(p: { preview: ImportPreview; accounts: Account[]; c
           </button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -202,7 +204,7 @@ function StatementCard(p: { st: StatementPreview; choice: StatementChoice; accou
           <div className="sub">
             {st.rows} row{st.rows === 1 ? "" : "s"}
             {st.range ? `, ${st.range.start} to ${st.range.end}` : ""}
-            {st.skipped.map((s) => ` · ${s.count} ${s.reason} left out`).join("")}
+            {st.skipped.map((s) => ` · ${s.count} ${s.count === 1 ? s.reason.replace(/(row|amount|trade)s\b/, "$1") : s.reason} left out`).join("")}
           </div>
         </div>
         {p.multiple && (

@@ -45,6 +45,14 @@ describe("the Backups settings", () => {
     for (const name of ["Restore", "Download", "Delete"]) expect(screen.getByRole("button", { name })).toBeTruthy();
   });
 
+  it("stays quiet for someone who may not see them", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "Only an owner of this household can do that." }), { status: 403 }));
+    notify.mockClear();
+    render(<BackupsSettings notify={notify} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("says why the last one failed, and that there are none", async () => {
     data = { backups: [], server: { ...server, lastError: { at: "2026-03-10T06:00:00", message: "the disk is full" } } };
     await open();

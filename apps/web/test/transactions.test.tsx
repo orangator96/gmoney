@@ -32,6 +32,8 @@ let detailHistory: object[];
 /** What the server adds to a command's result. */
 let commandResult: object;
 let undoable: boolean;
+/** Makes the server refuse commands as stale. */
+let stale: boolean;
 /** The ids each move preview asked about, and what holds a move command back until a test lets it go. */
 let previewed: string[][];
 let holdMove: Promise<void> | null;
@@ -83,6 +85,7 @@ beforeEach(() => {
   detailHistory = [];
   commandResult = {};
   undoable = false;
+  stale = false;
   previewed = [];
   holdMove = null;
   role = "owner";
@@ -90,6 +93,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (body?.type === "moveTransactions" && holdMove) await holdMove;
+    if (stale && url.endsWith("/commands")) return new Response(JSON.stringify({ error: "stale" }), { status: 409 });
     return new Response(JSON.stringify(answer(url.replace(/^\/api/, "").split("?")[0], body)));
   });
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
@@ -133,6 +137,27 @@ it("moves with J and K, and approving with A goes on to the next row", async () 
   press("a");
   expect(current()).toBe("Riverside Coffee");
   await sent({ type: "approve", id: "t1", version: 1 });
+});
+
+it("stays on a row whose approval was refused as stale", async () => {
+  await open();
+  press("j");
+  stale = true;
+  press("a");
+  await screen.findByText(/That changed since you loaded it/);
+  await vi.waitFor(() => expect(current()).toBe("Corner Grocer"));
+});
+
+it("stays on a row whose picked category was refused as stale", async () => {
+  await open();
+  press("j");
+  press("c");
+  const box = screen.getByRole("textbox", { name: "Category" });
+  fireEvent.change(box, { target: { value: "eat" } });
+  stale = true;
+  fireEvent.keyDown(box, { key: "Enter" });
+  await screen.findByText(/That changed since you loaded it/);
+  await vi.waitFor(() => expect(current()).toBe("Corner Grocer"));
 });
 
 it("picks a category on the row with C, then approves it", async () => {

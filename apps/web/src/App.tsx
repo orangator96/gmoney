@@ -317,6 +317,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       const actionId = newActionId();
       let undoable = false;
       let label = "Changed";
+      let ok = true;
       try {
         await work(async (cmd) => {
           const r = await api.command(cmd, actionId);
@@ -328,12 +329,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
         if (undoable) recordAction({ actionId, label: text ?? label });
         if (text) notify(text, "info", undoable ? actionId : undefined);
       } catch (e) {
+        ok = false;
         if (undoable) recordAction({ actionId, label: (typeof done === "function" ? undefined : done) ?? label });
         if (e instanceof ApiError && e.status === 409) notify("That changed since you loaded it (maybe a sync or another device). Showing the latest; try again.", "error");
         else notify((e as Error).message, "error");
       } finally {
         await reload();
       }
+      return ok;
     },
     [reload, notify],
   );

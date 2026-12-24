@@ -745,6 +745,12 @@ describe("on a phone", () => {
     expect((await screen.findByText("File · through 02/27/2026")).parentElement!.firstChild!.textContent).toBe("Old Savings");
   });
 
+  it("says tap, not keystroke, on Today", async () => {
+    windowWidth(390);
+    await open();
+    expect(await screen.findByText(/most need one tap/)).toBeTruthy();
+  });
+
   it("offers neither Undo nor Redo in the menu to someone who can only view", async () => {
     role = "view-only";
     windowWidth(390);

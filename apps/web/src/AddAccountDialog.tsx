@@ -4,6 +4,7 @@ import { sendUndoable } from "./undo.ts";
 import { ACCOUNT_TYPE_LABELS } from "./AccountsNav.tsx";
 import { BAD_DATE, localToday, parseDay, showDate } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
+import { Modal } from "./ui/modal.tsx";
 
 const TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"] as const;
 /** Tracking only (net worth, not the budget) is the default for these. */
@@ -24,11 +25,6 @@ export function AddAccountDialog(p: { onClose: () => void; onAdded: (id: string,
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && p.onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, p]);
 
   const owed = OWED.has(type);
   const onBudget = budgetChoice ?? !TRACKING_BY_DEFAULT.has(type);
@@ -58,8 +54,8 @@ export function AddAccountDialog(p: { onClose: () => void; onAdded: (id: string,
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && p.onClose()}>
-      <div className="modal add-account" role="dialog" aria-label="Add an account">
+    <Modal label="Add an account" onClose={p.onClose} locked={busy}>
+      <div className="modal add-account">
         <header>
           <div>
             <h1>Add an account</h1>
@@ -115,6 +111,6 @@ export function AddAccountDialog(p: { onClose: () => void; onAdded: (id: string,
           </button>
         </footer>
       </div>
-    </div>
+    </Modal>
   );
 }
