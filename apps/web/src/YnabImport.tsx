@@ -77,7 +77,7 @@ export function YnabImport(p: { preview: ImportPreview; accounts: Pick<Account, 
     const listed = p.accounts.some((x) => x.id === picked);
     return (
       <div className="tw:flex tw:min-w-0 tw:gap-2">
-        <select className={cn(SELECT, "tw:flex-1")} aria-label={`Where ${a.name} goes`} value={picked} disabled={skipped(a) || busy} onChange={(e) => setAccount(a.name, { accountId: e.target.value })}>
+        <select className={cn(SELECT, "tw:w-0 tw:flex-1")} aria-label={`Where ${a.name} goes`} value={picked} disabled={skipped(a) || busy} onChange={(e) => setAccount(a.name, { accountId: e.target.value })}>
           <option value="new">New account</option>
           {!listed && picked !== "new" && <option value={picked}>{a.name}</option>}
           {p.accounts.map((x) => (

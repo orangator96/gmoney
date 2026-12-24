@@ -47,7 +47,9 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   Its one change is answering a closest match (`ClosestMatch.tsx`: `attachOrder` or `dismissOrderMatch`, also used by the
   details panel), which is never counted or searched as a match. The buttons stay off until new data arrives; a refused
   command asks for it again, since `run` reloads nothing after a 404. `Charge.tsx` and `AccountName.tsx` draw a charge: the
-  account's digits are never cut, and compact rows under 1280px show the digits alone.
+  account's digits are never cut. The items are the list's flexible column, so the others give up room first: under 1280px
+  every row shows the digits alone and compact rows drop the Order column (its link moves beside the items), and compact
+  rows under 1400px show the digits alone too. Look at both row heights at 1024, 1280 and 1440.
 - `src/table/` is what every data table shares: search (desktop and phone), row height, the shortcuts button, the phone's
   filter dialog, the drawn-rows window, the heading style and which keys to leave alone. With `Filters.tsx` (the column
   pickers and chips), that is the register's look: a new table uses these rather than drawing its own.

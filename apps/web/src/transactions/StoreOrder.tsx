@@ -36,7 +36,10 @@ export function splitGuess(t: Tx, sp: ReviewProposal | undefined) {
   const why = unfilled
     ? `Split from your order: ${detail}. Approve or S to fill it in.`
     : `Split ${order ? "from your order" : "guessed by Glen"}: ${detail}. Approve to keep it, S to adjust.`;
-  return { order, unfilled, label: shown.map((x) => x.name).join(" · "), why };
+  // Parts that all read the same are said once, with how many: "Uncategorized · Uncategorized" tells nothing.
+  const names = shown.map((x) => x.name);
+  const label = names.length > 1 && new Set(names).size === 1 ? `Split into ${names.length} · ${names[0]}` : names.join(" · ");
+  return { order, unfilled, label, why };
 }
 
 /** A store order is offered for this row, which was already decided: opens the details, where it's attached. */
