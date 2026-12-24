@@ -38,6 +38,10 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   same action. Undo reverses them and works nothing out.
 - The moves a level change writes carry the moment of the split (`level_since`) as their `created_at`: a window from that
   day reads them as what each envelope started with.
+- A card's `had` in a later window is what was left, not what was over, and transfers between cards are in none of its
+  figures, so a card's line doesn't add up the way an envelope's does. Decide that before the cards screen.
+- Money put into an envelope that is over is limited by what To distribute has, though covering the shortfall takes
+  none of it (the spec's limit).
 - Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
 
 ## Why it's built this way

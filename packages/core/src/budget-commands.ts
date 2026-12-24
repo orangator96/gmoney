@@ -157,7 +157,7 @@ export function moveMoney(ledger: Ledger, cmd: Cmd<"moveMoney">) {
   requireNewest(ledger, cmd.lastMoveId);
   requireCents(cmd.amount);
   const date = moveDay(ledger, cmd.date);
-  const f = loadBudget(ledger.db, serverDay(ledger));
+  const f = loadBudget(ledger.db, date);
   const from = resolveEnd(f, cmd.from);
   const to = resolveEnd(f, cmd.to);
   if (sameEnd(from, to)) throw new CommandError("Choose two different places");
@@ -169,17 +169,18 @@ export function moveMoney(ledger: Ledger, cmd: Cmd<"moveMoney">) {
 
 /** What was moved into an envelope or card from a day on, `cover` and `adjust` left out. */
 function putInSince(f: BudgetFacts, end: MoveEnd, from: string): number {
-  const envelope = end && "categoryId" in end ? end.categoryId : null;
-  const settings = envelope ? f.settings.get(envelope) : undefined;
+  const key = endKey(f, end);
+  if (!key) return 0;
+  const envelope = "envelope" in key ? key.envelope : null;
   if (envelope && !inUseSince(f, envelope)) return 0;
+  const settings = envelope ? f.settings.get(envelope) : undefined;
   const levelDay = settings?.levelSince?.slice(0, 10) ?? null;
   const since = [from, ...(settings?.usedFrom ? [settings.usedFrom] : []), ...(levelDay ? [levelDay] : [])].sort().at(-1)!;
-  const key = JSON.stringify(endKey(f, end));
   let total = 0;
-  for (const m of f.moves) {
-    if (m.kind === "cover" || m.kind === "adjust" || m.date < since) continue;
-    if (since === levelDay && m.date === levelDay && m.createdAt <= settings!.levelSince!) continue;
-    total += ((JSON.stringify(endKey(f, m.to)) === key ? 1 : 0) - (JSON.stringify(endKey(f, m.from)) === key ? 1 : 0)) * m.amount;
+  for (const { move: m, sign } of ("envelope" in key ? f.envelopeMoves.get(key.envelope) : f.cardMoves.get(key.card)) ?? []) {
+    if (m.kind === "cover" || m.kind === "adjust") continue;
+    if (since === levelDay ? m.createdAt <= settings!.levelSince! : m.date < since) continue;
+    total += sign * m.amount;
   }
   return total;
 }
@@ -190,7 +191,7 @@ export function setPutIn(ledger: Ledger, cmd: Cmd<"setPutIn">) {
   if (!Number.isSafeInteger(cmd.putIn)) throw new CommandError("Enter an amount");
   const date = moveDay(ledger, cmd.date);
   const windowFrom = reportDay(cmd.windowFrom, "windowFrom");
-  const f = loadBudget(ledger.db, serverDay(ledger));
+  const f = loadBudget(ledger.db, date);
   const to = resolveEnd(f, cmd.to);
   if (!to) throw new CommandError("Unknown envelope");
   const difference = cmd.putIn - putInSince(f, to, windowFrom);
@@ -210,7 +211,7 @@ export function distribute(ledger: Ledger, cmd: Cmd<"distribute">) {
   requireNewest(ledger, cmd.lastMoveId);
   if (!Array.isArray(cmd.amounts)) throw new CommandError("Say what goes where");
   const date = moveDay(ledger, cmd.date);
-  const f = loadBudget(ledger.db, serverDay(ledger));
+  const f = loadBudget(ledger.db, date);
   const amounts = cmd.amounts.map((a) => {
     requireCents(a?.amount);
     const to = resolveEnd(f, a.to);
@@ -276,6 +277,7 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
     tidy(ledger);
     return result;
   }
+  tidy(ledger);
   const before = loadBudget(ledger.db, serverDay(ledger));
   const had = inUse(before);
   const cardsBefore = opts.cards ? walkCards(before) : null;
@@ -304,9 +306,15 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
       after = loadBudget(ledger.db, serverDay(ledger));
       const cards = walkCards(after);
       for (const a of after.accounts.values()) {
-        if (!a.card || !before.accounts.get(a.id)?.card) continue;
-        const was = cardAt(cardsBefore.get(a.id));
+        if (!a.card) continue;
         const now = cardAt(cards.get(a.id));
+        if (!before.accounts.get(a.id)?.card) {
+          // It had no payment envelope, so it starts with an empty one: all it owes is not covered yet.
+          if (now.left > 0) adjust(ledger, { accountId: a.id }, -now.left);
+          else if (now.over > 0) adjust(ledger, { accountId: a.id }, now.over);
+          continue;
+        }
+        const was = cardAt(cardsBefore.get(a.id));
         if (now.left !== was.left) adjust(ledger, { accountId: a.id }, was.left - now.left + (was.left > now.left ? now.over : 0));
       }
     }
@@ -367,6 +375,8 @@ export function setEnvelopeLevel(ledger: Ledger, cmd: Cmd<"setEnvelopeLevel">) {
   if ((row?.version ?? 0) !== cmd.version) throw new ConflictError({ categoryId: category.id, version: row?.version ?? 0 });
   if (!!row?.split === !!cmd.split) return { categoryId: category.id, split: !!cmd.split };
   if (!atLevel(f, category.id)) throw new CommandError("The categories above it are one envelope. Choose \"By subcategory\" there first.");
+  // Undoing a split leaves what was set on the categories under it; they must not come back with it.
+  tidy(ledger);
   if (cmd.split) {
     if (!(f.children.get(category.id) ?? []).some((c) => c.role !== READY_TO_ASSIGN)) throw new CommandError("There are no subcategories to make envelopes of");
     split(ledger, category.id);

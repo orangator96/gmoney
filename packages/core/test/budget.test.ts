@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, jsonExport, Ledger, openDb, q, type BudgetView, type Command, type ImportTx, type MoveEnd } from "../src/index.ts";
+import { cleanOutsideDatabase } from "../src/export.ts";
+import { ConflictError, jsonExport, writeGmoneyFile, Ledger, openDb, q, type BudgetView, type Command, type ImportTx, type MoveEnd } from "../src/index.ts";
 
 let L: Ledger;
 let clock: number;
@@ -743,7 +747,20 @@ describe("accounts", () => {
     expect(left(s.food)).toBe(before.envelopes[s.food]);
     expectEquation(which === "visa" ? [s.chk, s.second] : [s.chk]);
     update(s[which], { onBudget: true });
-    expect(figures()).toEqual(before);
+    // A card's payment envelope comes back empty: what it had stays in To distribute, and the card shows as not covered.
+    const held = which === "visa" ? before.cards[s.visa]! : 0;
+    expect(figures()).toEqual({ ...before, toDistribute: before.toDistribute + held, cards: { [s.visa]: before.cards[s.visa]! - held } });
+  });
+
+  it("gives a tracking-only card switched on budget an empty payment envelope", () => {
+    const chk = account("Everyday Checking", "checking", 50000);
+    const other = result({ type: "createAccount", name: "Harbor Card", accountType: "credit", onBudget: false } as Command).id as string;
+    start();
+    add(other, -30000);
+    update(other, { onBudget: true });
+    expect(td()).toBe(50000);
+    expect(cardLine(other)).toMatchObject({ available: 0, over: 0, owed: 30000, notCovered: 30000 });
+    expectEquation([chk]);
   });
 
   it.each(["visa", "second"] as const)("leaves the other envelopes what they had when %s is deleted, and Undo restores it", (which) => {
@@ -799,11 +816,13 @@ describe("rows", () => {
     }
     L.db.exec("COMMIT");
     vi.useRealTimers();
-    view();
-    const began = performance.now();
-    view();
-    // The target is under 100 ms; this is generous for a busy test machine.
-    expect(performance.now() - began).toBeLessThan(1000);
+    // About 100 ms on a cloud machine. The best of five, with room for a busy one.
+    const times = [0, 1, 2, 3, 4].map(() => {
+      const began = performance.now();
+      view();
+      return performance.now() - began;
+    });
+    expect(Math.min(...times)).toBeLessThan(300);
   });
 });
 
@@ -816,4 +835,206 @@ it("puts the budget in the JSON download", () => {
   expect(out.budget).toMatchObject({ style: "envelopes", startDate: "2026-12-01" });
   expect(out.categoryBudgets).toEqual([expect.objectContaining({ categoryId: food, usedFrom: "2026-12-01" })]);
   expect(out.envelopeMoves).toEqual([expect.objectContaining({ amount: 2000, toCategoryId: food, fromCategoryId: null })]);
+});
+
+describe("undoing the start", () => {
+  function setUp() {
+    account("Everyday Checking", "checking", 10000);
+    const food = cat("Test Food");
+    const fun = cat("Test Fun");
+    const first = "00000000-0000-4000-8000-000000000002";
+    run({ type: "startBudget", date: day }, first);
+    run({ type: "moveMoney", from: null, to: env(food), amount: 2500, date: day, lastMoveId: null }, first);
+    return { food, fun, first };
+  }
+
+  it.each(["food", "fun"] as const)("is refused while money moved into %s since still stands", (into) => {
+    const s = setUp();
+    const second = move(null, env(s[into]), 2000).actionId;
+    expect(() => undo(s.first)).toThrow(/Undo that first/);
+    undo(second);
+    undo(s.first);
+    expect(view().style).toBe("none");
+  });
+
+  it("is refused when the other money was undone and redone since", () => {
+    account("Everyday Checking", "checking", 10000);
+    const food = cat("Test Food");
+    start();
+    const a = move(null, env(food), 1000).actionId;
+    const b = move(null, env(food), 2000).actionId;
+    const redoB = undo(b);
+    const redoA = undo(a);
+    const again = undo(redoA);
+    undo(redoB);
+    expect(() => undo(again)).toThrow(/Undo that first/);
+    expect(left(food)).toBe(3000);
+  });
+});
+
+describe("redo keeps the command's limits", () => {
+  it("counts the part of a redone cover that nothing is over for any more", () => {
+    const chk = account("Everyday Checking", "checking", 10000);
+    const d = cat("Test D");
+    const f = cat("Test F");
+    start();
+    move(null, env(d), 1000);
+    add(chk, -6000, d);
+    const redo = undo(distribute([[env(f), 4000]]).actionId);
+    move(null, env(d), 4000);
+    expect(() => undo(redo)).toThrow(/isn't there/);
+  });
+
+  it("doesn't let a redone move take a card further over", () => {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const visa = account("Summit Card", "credit");
+    const food = cat("Test Food");
+    start();
+    move(null, env(food), 50000);
+    add(visa, -10000, food);
+    goTo("2026-12-10");
+    const redo = undo(move(card(visa), null, 10000).actionId);
+    goTo("2026-12-12");
+    transfer(chk, visa, 10000);
+    goTo("2026-12-14");
+    add(visa, -10000, food);
+    goTo("2026-12-15");
+    expect(() => undo(redo)).toThrow(/isn't there/);
+    expect(cardLine(visa)).toMatchObject({ available: 10000, over: 0 });
+  });
+});
+
+it("counts a move made after a split as put in, also when the person's day is behind the server's", () => {
+  account("Everyday Checking", "checking", 100000);
+  const home = cat("Test Home");
+  const kitchen = cat("Test Kitchen", home);
+  goTo("2026-12-09");
+  start();
+  move(null, env(home), 1000);
+  // Evening west of UTC: the server is already on the 10th.
+  vi.setSystemTime((clock = Date.parse("2026-12-10T01:00:00.000Z")));
+  level(home, true);
+  const set = () => run({ type: "setPutIn", to: env(kitchen), windowFrom: "2026-12-01", putIn: 5000, date: day, lastMoveId: last() });
+  set();
+  expect(line(kitchen)).toMatchObject({ putIn: 5000, available: 5000 });
+  set();
+  expect(left(kitchen)).toBe(5000);
+});
+
+describe("an undone split", () => {
+  it.each(["moving the part away", "splitting again"])("brings no money back on %s", (how) => {
+    account("Everyday Checking", "checking", 10000);
+    const home = cat("Test Home");
+    const kitchen = cat("Test Kitchen", home);
+    const z = cat("Test Z");
+    start();
+    const split = level(home, true).actionId;
+    move(null, env(kitchen), 2000);
+    undo(split);
+    move(null, env(z), 10000);
+    if (how === "splitting again") level(home, true);
+    else catCommand("moveCategory", kitchen, { parentId: null, index: 0 });
+    expect(td()).toBe(0);
+    expect(line(kitchen).available).toBeNull();
+  });
+});
+
+describe("more of what the spec lists", () => {
+  function tree() {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const home = cat("Test Home");
+    const kitchen = cat("Test Kitchen", home);
+    const other = cat("Test Other");
+    start();
+    return { chk, home, kitchen, other };
+  }
+  const imported = (accountId: string, date: string, amount: number, pending: boolean) => {
+    tick();
+    L.importBatch({ source: "test:bank", accounts: [{ accountId, transactions: [{ externalId: "p1", date, amount, description: "HARDWARE STORE", pending }] }] });
+    return L.listTransactions({ accountId }).find((t) => t.bank_description === "HARDWARE STORE")!;
+  };
+
+  it("adds nothing when the envelope moved or the one it moves into isn't in use", () => {
+    const t = tree();
+    move(null, env(t.other), 700);
+    add(t.chk, -200, t.kitchen);
+    catCommand("moveCategory", t.other, { parentId: t.home, index: 0 });
+    expect(line(t.home)).toMatchObject({ available: 700 });
+    expect(td()).toBe(100000 - 200 - 700);
+    const third = cat("Test Third");
+    const fourth = cat("Test Fourth");
+    const before = td();
+    catCommand("moveCategory", third, { parentId: fourth, index: 0 });
+    expect(line(fourth).available).toBeNull();
+    expect(td()).toBe(before);
+  });
+
+  it("takes a pending row that posts with another date and amount out of its envelope across a split", () => {
+    const t = tree();
+    move(null, env(t.home), 5000);
+    const row = imported(t.chk, "2026-12-01", -1000, true);
+    run({ type: "categorize", id: row.id, version: row.version, categoryId: t.kitchen });
+    level(t.home, true);
+    goTo("2026-12-03");
+    imported(t.chk, "2026-11-30", -1200, false);
+    expectEquation([t.chk]);
+    expect(td()).toBe(95000);
+  });
+
+  it("keeps what was put in on the day of a split with what each envelope started with", () => {
+    const t = tree();
+    add(t.chk, -600, t.kitchen, "2026-11-10");
+    move(null, env(t.home), 5000);
+    level(t.home, true);
+    expect(line(t.home).had! + line(t.home).putIn!).toBe(left(t.home));
+    expect(line(t.home).putIn).toBe(0);
+  });
+
+  it("counts a split that no longer adds up: the rest has no envelope", () => {
+    const t = tree();
+    move(null, env(t.home), 5000);
+    const row = imported(t.chk, "2026-12-01", -1000, true);
+    run({ type: "split", id: row.id, version: row.version, splits: [{ categoryId: t.kitchen, amount: -600 }, { categoryId: t.home, amount: -400 }] });
+    const posted = imported(t.chk, "2026-12-01", -1500, false);
+    expect(posted.amount).toBe(-1500);
+    expectEquation([t.chk]);
+    expect(left(t.home)).toBe(4000);
+  });
+
+  it("lets only the first of two people distributing at once through", () => {
+    const t = tree();
+    const seen = last();
+    distribute([[env(t.home), 100]]);
+    expect(() => run({ type: "distribute", amounts: [{ to: env(t.home), amount: 100 }], date: day, lastMoveId: seen })).toThrow(ConflictError);
+  });
+
+  it("starts again on the day it stopped with nothing in the envelopes", () => {
+    const t = tree();
+    move(null, env(t.home), 5000);
+    run({ type: "stopBudget" });
+    start();
+    expect(td()).toBe(100000);
+    move(null, env(t.home), 300);
+    expect(left(t.home)).toBe(300);
+    expectEquation([t.chk]);
+  });
+});
+
+it("keeps the budget in a gmoney file that can be opened again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gmoney-budget-"));
+  try {
+    L = Ledger.open(join(dir, "ledger.db"));
+    account("Everyday Checking", "checking", 10000);
+    const food = cat("Test Food");
+    start();
+    move(null, env(food), 2000);
+    const before = view();
+    const copy = join(dir, "copy.gmoney");
+    await writeGmoneyFile(join(dir, "ledger.db"), copy);
+    cleanOutsideDatabase(copy);
+    L = Ledger.open(copy);
+    expect(view()).toEqual(before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

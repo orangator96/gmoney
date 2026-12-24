@@ -849,7 +849,7 @@ const sameName = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLower
 /**
  * Remove an account and everything that belongs to it, children first so the foreign keys hold, every row through
  * deleteRow so one Undo restores it all. Links into other accounts are undone, not deleted: a transfer's other side
- * goes back to waiting, and a transfer question with a row elsewhere closes (after resetting that row's state).
+ * is marked as having no other side here (`expected`), and a transfer question with a row elsewhere closes (after resetting that row's state).
  */
 function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAccount" }>) {
   const db = ledger.db;
@@ -866,7 +866,7 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
   const inAccount = "SELECT id FROM transactions WHERE account_id = ?";
   forgetAccountMoves(ledger, a.id as string);
 
-  // The other side of a transfer, in another account, goes back to waiting for a match.
+  // The other side of a transfer, in another account, is left with no other side in gmoney.
   for (const peer of q.all(db, `SELECT * FROM transactions WHERE transfer_peer_id IN (${inAccount}) AND account_id != ? AND deleted = 0`, a.id, a.id)) {
     const rest = resting(db, peer);
     // Its other account is gone, so the money has left: `expected` is never held out of the budget as on its way.

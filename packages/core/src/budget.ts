@@ -29,6 +29,11 @@ export interface BudgetMove {
   createdAt: string;
 }
 
+export interface Touch {
+  move: BudgetMove;
+  sign: number;
+}
+
 export interface CategoryBudget {
   split: boolean;
   usedFrom: string | null;
@@ -95,6 +100,9 @@ export interface BudgetFacts {
   /** Categorized money of on-budget accounts, grouped by the envelope it falls in. */
   spends: Map<string, Spend[]>;
   moves: BudgetMove[];
+  /** The moves that touch each envelope and each card, +1 into it and -1 out of it. */
+  envelopeMoves: Map<string, Touch[]>;
+  cardMoves: Map<string, Touch[]>;
   cardRows: CardRow[];
   /** Card to card, both linked and counting. */
   cardTransfers: { id: string; date: string; from: string; to: string; amount: number }[];
@@ -235,11 +243,26 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       }))
     : [];
 
-  return { today, running, startDate, categories, byId, children, settings, accounts, spends, moves, cardRows, cardTransfers, held, cash, owed };
+  const envelopeMoves = new Map<string, Touch[]>();
+  const cardMoves = new Map<string, Touch[]>();
+  const ends = { byId, settings, accounts };
+  for (const move of moves) {
+    for (const [end, sign] of [[move.to, 1], [move.from, -1]] as const) {
+      const key = endKey(ends, end);
+      if (!key) continue;
+      const [map, id] = "envelope" in key ? [envelopeMoves, key.envelope] : [cardMoves, key.card];
+      const list = map.get(id) ?? map.set(id, []).get(id)!;
+      // Both ends in one envelope, as after a merge: nothing moved.
+      if (list.at(-1)?.move === move) list.pop();
+      else list.push({ move, sign });
+    }
+  }
+
+  return { today, running, startDate, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, cardRows, cardTransfers, held, cash, owed };
 }
 
 /** The envelope or card an end of a move counts in now; null is To distribute. */
-export function endKey(f: BudgetFacts, e: MoveEnd): { envelope: string } | { card: string } | null {
+export function endKey(f: Pick<BudgetFacts, "byId" | "settings" | "accounts">, e: MoveEnd): { envelope: string } | { card: string } | null {
   if (!e) return null;
   if ("accountId" in e) return f.accounts.get(e.accountId)?.card ? { card: e.accountId } : null;
   const envelope = envelopeOf(f, e.categoryId);
@@ -248,16 +271,9 @@ export function endKey(f: BudgetFacts, e: MoveEnd): { envelope: string } | { car
 
 export const inUseSince = (f: BudgetFacts, envelope: string) => (f.running ? (f.settings.get(envelope)?.usedFrom ?? null) : null);
 
-/** +1 when the move goes into the envelope, -1 when it comes out of it, 0 when it doesn't touch it. */
-function moveSign(f: BudgetFacts, m: BudgetMove, envelope: string): number {
-  const to = endKey(f, m.to);
-  const from = endKey(f, m.from);
-  return (to && "envelope" in to && to.envelope === envelope ? 1 : 0) - (from && "envelope" in from && from.envelope === envelope ? 1 : 0);
-}
-
 /** What moves put into an envelope, less what they took out. */
 export function netMoves(f: BudgetFacts, envelope: string): number {
-  return f.moves.reduce((sum, m) => sum + moveSign(f, m, envelope) * m.amount, 0);
+  return (f.envelopeMoves.get(envelope) ?? []).reduce((sum, t) => sum + t.sign * t.move.amount, 0);
 }
 
 /** Put in less spent, since the budget started. Below zero it is over. Zero for an envelope not in use. */
@@ -455,11 +471,11 @@ function envelopeWindow(f: BudgetFacts, envelope: string, from: string, to: stri
   let putIn = 0;
   let covered = 0;
   let changed = 0;
-  for (const m of f.moves) {
-    const signed = moveSign(f, m, envelope) * m.amount;
-    if (!signed) continue;
-    // On the day of a split, the moves made up to it are part of what each envelope started with.
-    if (m.date < since! || (since === levelDay && m.date === levelDay && m.createdAt <= levelSince!)) had += signed;
+  for (const { move: m, sign } of f.envelopeMoves.get(envelope) ?? []) {
+    const signed = sign * m.amount;
+    // From the day of a split, what was made up to it is what each envelope started with. A move's date is the person's
+    // own day and `level_since` a time, so only the time can say which came first.
+    if (since === levelDay ? m.createdAt <= levelSince! : m.date < since!) had += signed;
     else if (m.date > through) continue;
     else if (m.kind === "cover") covered += signed;
     else if (m.kind === "adjust") changed += signed;
@@ -517,7 +533,7 @@ function lines(f: BudgetFacts, from: string, to: string): BudgetLine[] {
     const at = out.length;
     const under: BudgetAmounts[] = [];
     const own = envelopeWindow(f, c.id, from, to);
-    const listOwn = f.spends.has(c.id) || f.settings.get(c.id)?.goal || f.moves.some((m) => moveSign(f, m, c.id) !== 0);
+    const listOwn = f.spends.has(c.id) || f.settings.get(c.id)?.goal || f.envelopeMoves.has(c.id);
     if (listOwn) {
       out.push({ ...base(c, depth + 1), kind: "envelope", other: true, usedFrom: own.usedFrom, since: own.since, ownSpent: 0, ...own.amounts });
       under.push(own.amounts);
@@ -540,11 +556,9 @@ function cardViews(f: BudgetFacts, series: Map<string, CardDay[]>, from: string,
     let putIn = 0;
     let covered = 0;
     let changed = 0;
-    for (const m of f.moves) {
+    for (const { move: m, sign } of f.cardMoves.get(a.id) ?? []) {
       if (m.date < from || m.date > through) continue;
-      const to = endKey(f, m.to);
-      const fromEnd = endKey(f, m.from);
-      const signed = ((to && "card" in to && to.card === a.id ? 1 : 0) - (fromEnd && "card" in fromEnd && fromEnd.card === a.id ? 1 : 0)) * m.amount;
+      const signed = sign * m.amount;
       if (m.kind === "cover") covered += signed;
       else if (m.kind === "adjust") changed += signed;
       else putIn += signed;
@@ -649,7 +663,7 @@ function entries(db: Db, f: BudgetFacts, rows: { id: string; accountId: string; 
     }));
 }
 
-const newestMoves = (f: BudgetFacts, touches: (m: BudgetMove) => boolean) => f.moves.filter(touches).reverse().slice(0, DETAIL_ROWS);
+const newestMoves = (touches: Touch[] = []) => touches.map((t) => t.move).reverse().slice(0, DETAIL_ROWS);
 
 export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): EnvelopeDetail {
   const { from, to } = window(opts);
@@ -669,7 +683,7 @@ export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): 
     usualMonth: usualMonth(f, envelope, new Set(subtree(f, envelope).map((c) => c.id))),
     onCards: sum(w.rows.filter((s) => f.accounts.get(s.accountId)!.card)),
     entries: entries(db, f, w.rows.map((s) => ({ ...s, amount: -s.amount }))),
-    moves: newestMoves(f, (m) => moveSign(f, m, envelope) !== 0),
+    moves: newestMoves(f.envelopeMoves.get(envelope)),
   };
 }
 
@@ -685,6 +699,5 @@ export function cardDetail(db: Db, accountId: string, opts: BudgetWindow): CardD
   const card = cardViews(f, walkCards(f), from, to).find((c) => c.accountId === accountId);
   if (!card) throw new CommandError("There's no card with that id", "not_found");
   const rows = [...f.cardRows.filter((r) => r.accountId === accountId), ...f.cardTransfers.filter((t) => t.to === accountId).map((t) => ({ ...t, accountId })), ...f.cardTransfers.filter((t) => t.from === accountId).map((t) => ({ ...t, accountId, amount: -t.amount }))];
-  const is = (e: MoveEnd) => !!e && "accountId" in e && e.accountId === accountId;
-  return { card, entries: entries(db, f, rows.filter((r) => r.date >= from && r.date <= to)), moves: newestMoves(f, (m) => is(m.from) || is(m.to)) };
+  return { card, entries: entries(db, f, rows.filter((r) => r.date >= from && r.date <= to)), moves: newestMoves(f.cardMoves.get(accountId)) };
 }
