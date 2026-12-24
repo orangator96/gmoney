@@ -283,6 +283,11 @@ export function TransactionsView(p: {
     const i = rows.findIndex((r) => r.id === id);
     if (i >= 0 && i < rows.length - 1) setCursor(rows[i + 1].id);
   };
+  /** A change the server refused leaves the cursor on its row, so "try again" means that row. */
+  const backTo = (id: string) => {
+    setCursor(id);
+    setPicking(null);
+  };
   const approveOne = (t: Tx) => {
     const r = ruleOf(t);
     if (blocked(r)) return p.run({ type: "approve", id: t.id, version: t.version }); // the server says what to fix first
@@ -294,10 +299,11 @@ export function TransactionsView(p: {
       return Promise.resolve();
     }
     keep([t.id]);
+    const moved = reviewList && cursor === t.id;
     advanceFrom(t.id);
     // The cursor moves on at once. A refused approval brings it back, so "try again" means this row.
     return p.run({ type: "approve", id: t.id, version: t.version }).then((r) => {
-      if (r === undefined && reviewList) setCursor(t.id);
+      if (r === undefined && moved) setCursor(t.id);
     });
   };
 
@@ -312,13 +318,14 @@ export function TransactionsView(p: {
       if (nxt && pickableTx(nxt)) setPicking(nxt.id);
     } else if (opts.approve) advanceFrom(t.id);
     const r = ruleOf(t);
-    await p.batch(async (exec) => {
+    const ok = await p.batch(async (exec) => {
       let version = t.version;
       // A new category and its use are one action, so one undo takes both back.
       if (create) categoryId = await makeNewCategory(create, async (cmd) => (await exec(cmd)).id);
       if (categoryId !== t.category_id || t.category_source !== "user") version = (await exec({ type: "categorize", id: t.id, version, categoryId })).version;
       if (opts.approve && needsApprove(r) && !blocked(r)) await exec({ type: "approve", id: t.id, version });
     });
+    if (!ok && (opts.approve || opts.next)) backTo(t.id);
   };
 
   /** The picker was left without a choice: close it, or (Tab) open the next row's. Nothing is changed. */
@@ -339,7 +346,7 @@ export function TransactionsView(p: {
     }
     const r = ruleOf(t);
     let added = false;
-    await p.batch(
+    const ok = await p.batch(
       async (exec) => {
         const res = await exec({ type: "markTransfer", id: t.id, version: t.version, accountId });
         added = !!res.added;
@@ -347,6 +354,7 @@ export function TransactionsView(p: {
       },
       () => transferDone(t.amount, accountLabel(accountId), added),
     );
+    if (!ok && (opts.approve || opts.next)) backTo(t.id);
   };
 
   // ---- selection

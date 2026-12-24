@@ -148,6 +148,18 @@ it("stays on a row whose approval was refused as stale", async () => {
   await vi.waitFor(() => expect(current()).toBe("Corner Grocer"));
 });
 
+it("stays on a row whose picked category was refused as stale", async () => {
+  await open();
+  press("j");
+  press("c");
+  const box = screen.getByRole("textbox", { name: "Category" });
+  fireEvent.change(box, { target: { value: "eat" } });
+  stale = true;
+  fireEvent.keyDown(box, { key: "Enter" });
+  await screen.findByText(/That changed since you loaded it/);
+  await vi.waitFor(() => expect(current()).toBe("Corner Grocer"));
+});
+
 it("picks a category on the row with C, then approves it", async () => {
   await open();
   press("j");
