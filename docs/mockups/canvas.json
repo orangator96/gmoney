@@ -584,21 +584,21 @@
       "y": 6500
     },
     "BudgetEnvelopes.dc.html": {
-      "h": 1096,
+      "h": 1450,
       "title": "Budget: envelopes",
       "w": 1440,
       "x": 1520,
       "y": 6500
     },
     "BudgetOver.dc.html": {
-      "h": 1096,
+      "h": 1450,
       "title": "Budget: one went over",
       "w": 1440,
       "x": 3040,
       "y": 6500
     },
     "BudgetMoneyIn.dc.html": {
-      "h": 1096,
+      "h": 1462,
       "title": "Budget: distributing money",
       "w": 1440,
       "x": 4560,
@@ -612,17 +612,38 @@
       "y": 6500
     },
     "BudgetEdit.dc.html": {
-      "h": 936,
-      "title": "Budget: new, goals and settings",
+      "h": 956,
+      "title": "Budget: goals, levels and settings",
       "w": 1328,
       "x": 7600,
       "y": 6500
     },
     "BudgetToday.dc.html": {
       "h": 900,
-      "title": "Today: Left to spend",
+      "title": "Today: Available to spend",
       "w": 1440,
       "x": 9008,
+      "y": 6500
+    },
+    "BudgetShowBy.dc.html": {
+      "h": 1450,
+      "title": "Budget: choosing the period",
+      "w": 1440,
+      "x": 10528,
+      "y": 6500
+    },
+    "BudgetMonth.dc.html": {
+      "h": 1450,
+      "title": "Budget: an earlier month",
+      "w": 1440,
+      "x": 12048,
+      "y": 6500
+    },
+    "BudgetDeep.dc.html": {
+      "h": 1585,
+      "title": "Budget: levels under an envelope",
+      "w": 1440,
+      "x": 13568,
       "y": 6500
     }
   },
@@ -765,7 +786,10 @@
     "BudgetMoneyIn.dc.html",
     "BudgetCards.dc.html",
     "BudgetEdit.dc.html",
-    "BudgetToday.dc.html"
+    "BudgetToday.dc.html",
+    "BudgetShowBy.dc.html",
+    "BudgetMonth.dc.html",
+    "BudgetDeep.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"
