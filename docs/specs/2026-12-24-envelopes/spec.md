@@ -167,7 +167,7 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 - **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be
   at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
 - **Undo** takes the money back, and the same day isn't filled again. `undoAction` reverses everything in an action, so a run writes two in one database transaction: the first moves the dates, `auto_owed` and `goal_done_on` on and isn't offered for undo; the second has
-  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a goal where there was none, or after removing one, clears `goal_done_on` and sets `goal_since`; changing the amount, month or rhythm of one does neither.
+  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a goal where there was none, or after removing one, clears `goal_done_on` and sets `goal_since`; changing the amount, month or rhythm of one does neither, and a change of kind counts as setting a new goal.
 - **Redo** of any money move checks the same limits as the command, and is refused when the money is no longer there.
 - To distribute says what was filled last: "Giving got $100 automatically on 12/15", or "5 categories got $430 automatically on 12/15".
 
@@ -217,7 +217,7 @@ in its own action, every envelope's `raw` before, makes the change, works it out
 | Change | What each envelope must have after |
 |---|---|
 | Back to one envelope | the sum of those below that were in use, "other" included; one that was over lowers it, and To distribute gets that part back |
-| Split | the ones directly under it share what was available by their usual month (*Proposal*; to the cent, the rest of the division to the largest). Without history, or when it was over, "other" keeps it all. Each new one takes the parent's `used_from`, so a purchase that arrives late or posts with another date still comes out of its envelope, and today is its `level_since`. Not in use before: nothing |
+| Split | the ones directly under it share what was available by their usual month (*Proposal*; to the cent, the rest of the division to the largest). Without history, or when it was over, "other" keeps it all. Each new one takes the parent's `used_from`, so a purchase that arrives late or posts with another date still comes out of its envelope, and now is its `level_since` (a time, since moves of that day before and after it count differently). Not in use before: nothing |
 | A category that is an envelope, or a group of them, moves under a split parent or to the top level | the same as before |
 | One moves into an envelope, or is merged into one | the two sums together |
 | A part of an envelope moves or is merged elsewhere | both the same as before, so a part brings no money |
