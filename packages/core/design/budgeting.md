@@ -1,6 +1,6 @@
 # core: budgeting (planned)
 
-How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
+Planned, not built. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 

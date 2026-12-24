@@ -8,22 +8,29 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 
 | Changing | Read |
 |---|---|
-| `importer.ts`, `match.ts`, rows arriving from a source | [design/matching.md](design/matching.md) |
+| `importer.ts`, `match.ts`, rows arriving from a source | [design/matching.md](design/matching.md), [design/import-undo.md](design/import-undo.md) |
 | `transfers.ts`, `transfer-*.ts` | [design/transfers.md](design/transfers.md) |
-| `payee*.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
-| `categories.ts`, `categorize.ts`, `similar.ts`, `category-schemes.ts`, a source's categories | [design/categories.md](design/categories.md) |
-| `proposals`, assistants' writes, bulk edits | [design/suggestions.md](design/suggestions.md) |
-| `undo.ts`, `history.ts`, events | [design/history-and-undo.md](design/history-and-undo.md) |
-| `import-undo.ts` | [design/import-undo.md](design/import-undo.md) |
-| `history-import.ts` | [design/history-import.md](design/history-import.md) |
-| Accounts, `balances.ts`, `starting-balance.ts`, `bank-balances.ts`, `move.ts`, tracking-only | [design/accounts.md](design/accounts.md) |
+| `payee*.ts`, `set-payee.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
+| `categories.ts`, `categorize.ts`, `similar.ts`, `training.ts`, `category-schemes.ts`, `import-categories.ts`, `import-hints.ts`, `compare-guesses.ts`, `rows-for-model.ts` | [design/categories.md](design/categories.md) |
+| `categorize.ts` naming a payee (`bankPayee`) | [design/payees.md](design/payees.md) |
+| `proposals.ts`, `bulk-edit.ts`, assistants' writes | [design/suggestions.md](design/suggestions.md) |
+| `undo.ts` | [design/history-and-undo.md](design/history-and-undo.md), [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/retail-orders.md](design/retail-orders.md) |
+| `history.ts`, events | [design/history-and-undo.md](design/history-and-undo.md) |
+| `import-undo.ts`, `row-holds.ts` | [design/import-undo.md](design/import-undo.md) |
+| `history-import.ts`, `history-records.ts` | [design/history-import.md](design/history-import.md), [design/import-undo.md](design/import-undo.md) |
+| Accounts, `balances.ts`, `bank-balances.ts`, `move.ts`, `as-of.ts`, tracking-only | [design/accounts.md](design/accounts.md) |
+| `starting-balance.ts` | [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/history-import.md](design/history-import.md) |
 | `reconcile.ts` | [design/reconciling.md](design/reconciling.md) |
-| `report*.ts`, `summary.ts`, `txquery.ts` | [design/reports.md](design/reports.md) |
+| `report*.ts`, `summary.ts`, `investment-activity.ts`, `activity-kind.ts` | [design/reports.md](design/reports.md) |
+| `txquery.ts` | [design/reports.md](design/reports.md), [design/transfers.md](design/transfers.md), [design/accounts.md](design/accounts.md) |
 | Budgeting | [design/budgeting.md](design/budgeting.md) |
 | `retail-*.ts` | [design/retail-orders.md](design/retail-orders.md) |
 | `households.ts`, `users*.ts`, `providers.ts`, `passwords.ts`, `secrets.ts` | [design/households.md](design/households.md) |
 | `backups.ts`, `export.ts`, or a column holding a credential, link or permission to share | [design/backups.md](design/backups.md) |
-| `migrate.ts`, `migrations.ts`, any schema change | [design/migrations.md](design/migrations.md) |
+| `db.ts`, `build.ts`, `migrate.ts`, `migrations.ts`, any schema change | [design/migrations.md](design/migrations.md) |
+
+For `commands.ts` and `ledger.ts`, read the design of the area whose command or read you're changing. `ai.ts`, `config.ts` and
+`types.ts` have none.
 
 **Most changes here need an Opus design and review.** Sonnet works freely only in the read helpers and, with an Opus review,
 in categories (`docs/agents/modules.md`).
@@ -101,6 +108,16 @@ interface change.
   rules out linking again, not asking again. No live row stays `suggested` without an open transfer question: closing one
   puts both sides back to `resting`.
 - Every new column needs a debug-bundle rule (`packages/fileimport/CLAUDE.md`).
+
+**Rules from one area that any change can hit** (the whole story is in that design file)
+- Removing or merging a transaction, or deleting its proposals, calls `releaseTransaction` first: the foreign keys require
+  it (retail-orders).
+- Test for a transfer waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`. Anything that counts waiting,
+  uncategorized or spending uses `BEFORE_HISTORY`. Drop a question or link through `resting` (transfers).
+- A query for a row's records uses `notUndone` (import-undo).
+- "Is this row from a bank?" counts bank records only, never a `history:` one (history-import).
+- A moved row's account can differ from what older events say: ask `accountAt` (accounts).
+- No index, trigger or stored column may use `activity_kind`, or the file can't be opened elsewhere (reports).
 
 ## Tests
 

@@ -1,9 +1,9 @@
 # gmoney design
 
 The public design of gmoney: what it is for, how it is built, the data model, open technical questions, and ideas
-already turned down. This file is the source of truth for design decisions; change it in the same pull request as the
+already turned down. This file is the source of truth for the decisions modules share; change it in the same pull request as the
 code that changes the design. It holds only what modules share. Each module has a `DESIGN.md` (what it is, why, and ideas turned down),
-with feature designs in its `design/` folder for how things work now, and a `CLAUDE.md` with its interface and traps.
+with feature designs in its `design/` folder for how things work now, and most a `CLAUDE.md` with its interface and traps.
 `docs/specs/` records what was planned when a feature was built. The root `CLAUDE.md` holds the working rules.
 
 | Module | Design |

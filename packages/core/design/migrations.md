@@ -13,6 +13,7 @@ and the README ("Is this the build you meant to run?").
 
 ## Rules and traps
 
+- No index, trigger or stored column may use the `activity_kind` SQL function ([reports.md](reports.md)).
 **Migrations** (`migrate.ts`, `migrations.ts`, `users-migrations.ts`)
 - Every open of a database goes through `migrate()` (`openDb`). `schema_migrations` records each one's checksum and channel, so a
   released migration is never edited.

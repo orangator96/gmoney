@@ -2,7 +2,7 @@
 
 What this module is and why. Its interface and traps: [CLAUDE.md](CLAUDE.md). What all modules share: [docs/DESIGN.md](../../docs/DESIGN.md).
 
-Model adapters, the one runner every model call goes through, and Ask Glen. It reads the ledger only through the MCP tools and only ever suggests.
+Model adapters, the one runner every model call goes through, and Ask Glen. Ask Glen reads the ledger only through the MCP tools, and nothing here does more than suggest.
 
 | Feature design | Covers |
 |---|---|
