@@ -16,6 +16,8 @@ describe("GET /budget", () => {
     expect(view).toMatchObject({ style: "envelopes", toDistribute: { amount: 7500 } });
     expect((await (await h.req(`/budget/categories/${food}`)).json()).line).toMatchObject({ available: 2500 });
     expect((await (await h.req(`/budget/cards/${card}`)).json()).card).toMatchObject({ available: 0 });
+    expect(await (await h.req(`/budget/suggestion?today=${day}`)).json()).toMatchObject({ nextPayday: null, items: [] });
+    expect((await h.req("/budget/suggestion?until=soon")).status).toBe(400);
     expect((await h.req("/budget?today=soon")).status).toBe(400);
     expect((await h.req("/budget/categories/nope")).status).toBe(404);
     expect((await h.app.request("/budget")).status).toBe(401);

@@ -466,6 +466,18 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     return apiFor(id).api.fetch(new Request(url, c.req.raw), { userId: a.userId, role: users.roleIn(a.userId, id), ...(a.kind === "token" ? { tokenId: a.tokenId } : {}), alive: aliveFor(c, a, id) });
   });
 
+  /** The daily budget run for every household, whether or not it syncs. */
+  const fillDue = async () => {
+    for (const h of households.list().filter((x) => !users.isAbandoned(x.id))) {
+      if (households.held(h.id)) continue;
+      try {
+        if (!("issues" in households.open(h.id))) apiFor(h.id).fillBudget();
+      } catch (e) {
+        console.error(`[budget] skipping "${h.name}":`, (e as Error).message);
+      }
+    }
+  };
+
   /** Daily sync for every household that has it on. */
   const syncDue = async () => {
     const out: { household: string; id: string; error?: string; summary?: any }[] = [];
@@ -490,5 +502,5 @@ export function createHouseholdApp(households: Households, secrets: Secrets, use
     }
     return out;
   };
-  return { app, syncDue, backups };
+  return { app, syncDue, fillDue, backups };
 }

@@ -51,3 +51,5 @@ export { investmentActivity, activityKind, type InvestmentActivity, type Activit
 export { BULK_MAX } from "./bulk-edit.ts";
 export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";
 export type { TransferCandidate, TransferSearch } from "./transfer-search.ts";
+export type { Goal, Suggestion, SuggestReason, Usual } from "./budget-goals.ts";
+export type { FillResult } from "./budget-fill.ts";

@@ -1,4 +1,4 @@
-import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setEnvelopeLevel, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
+import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setEnvelopeLevel, setGoal, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
@@ -621,6 +621,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return setEnvelopeLevel(ledger, cmd);
     case "moveMoney":
       return moveMoney(ledger, cmd);
+    case "setGoal":
+      return setGoal(ledger, cmd);
     case "setPutIn":
       return setPutIn(ledger, cmd);
     case "distribute":

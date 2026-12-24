@@ -279,6 +279,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   };
   api.get("/budget", (c) => c.json(ledger.budgetView(budgetWindow(c))));
   api.get("/budget/categories/:id", (c) => c.json(ledger.envelopeDetail(c.req.param("id"), budgetWindow(c))));
+  api.get("/budget/suggestion", (c) => {
+    const { today, to: _to, from: _from } = budgetWindow(c);
+    const until = c.req.query("until");
+    return c.json(ledger.suggestSplit({ today, until: until ? reportDay(until, "until") : undefined }));
+  });
   api.get("/budget/cards/:accountId", (c) => c.json(ledger.cardDetail(c.req.param("accountId"), budgetWindow(c))));
   // rows=0: without the awaiting / changed / needs-review row lists (the Transactions screen has its own list).
   api.get("/review", (c) => c.json(ledger.reviewQueue({ rows: c.req.query("rows") !== "0" })));
@@ -391,6 +396,15 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   api.get("/sources", (c) => c.json(ledger.listDataSources()));
 
+  /** The daily budget run: once a day, and again after a sync or an import, which may have brought money. */
+  const fillBudget = (today = localDay()) => {
+    try {
+      ledger.runBudgetFill(today);
+    } catch (e) {
+      console.error("Couldn't run the budget's automatic filling:", e);
+    }
+  };
+
   api.post("/sources/simplefin", async (c) => {
     const { setupToken, name } = (await c.req.json()) as { setupToken: string; name?: string };
     if (!setupToken) return c.json({ error: "Paste the setup token from SimpleFIN Bridge" }, 400);
@@ -400,6 +414,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       const first = await syncSimplefin(ledger, secrets, id, { fetch: opts.fetch, onRaw: opts.onRaw });
       return c.json({ id, firstSync: first });
     } finally {
+      fillBudget();
       guesses.poke();
       connecting--;
     }
@@ -415,7 +430,10 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     } finally {
       syncing.delete(id);
       // The end of a sync, good or not, tries the guesses again.
-      if (!body.dryRun) guesses.poke();
+      if (!body.dryRun) {
+        fillBudget();
+        guesses.poke();
+      }
     }
   });
 
@@ -428,7 +446,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return c.json(files.preview(token));
   });
   api.post("/import/:token/preview", async (c) => c.json(files.preview(c.req.param("token"), ((await c.req.json().catch(() => ({}))) as Choices) ?? {})));
-  api.post("/import/:token/commit", async (c) => c.json(files.commit(c.req.param("token"), ((await c.req.json().catch(() => ({}))) as Choices) ?? {}, { actor: actorOf(c) })));
+  api.post("/import/:token/commit", async (c) => {
+    const result = files.commit(c.req.param("token"), ((await c.req.json().catch(() => ({}))) as Choices) ?? {}, { actor: actorOf(c) });
+    fillBudget();
+    return c.json(result);
+  });
   api.get("/import/profiles", (c) => c.json(files.listProfiles()));
   api.put("/import/profiles/:id", async (c) => {
     const b = (await c.req.json()) as { version: number; mapping?: any; invert?: boolean; downloadUrl?: string | null; reapply?: boolean };
@@ -570,6 +592,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       guesses.dispose();
       await Promise.all([...streams].map((close) => close(restored)));
     },
+    fillBudget,
     /**
      * Run any source that brought no data today. Used by the scheduler. A failed sync is tried again each hour; one that
      * answered with trouble at a bank isn't, since SimpleFIN allows 24 requests a day.
@@ -587,6 +610,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
           results.push({ id: s.id, error: (e as Error).message });
         } finally {
           syncing.delete(s.id);
+          fillBudget(today);
           guesses.poke();
         }
       }

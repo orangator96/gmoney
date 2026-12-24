@@ -1,4 +1,5 @@
 import type { MoveEnd } from "./budget.ts";
+import type { Goal } from "./budget-goals.ts";
 /** One transaction as a data source reports it, already normalized by its adapter. */
 export interface ImportTx {
   externalId: string | null;
@@ -183,6 +184,7 @@ export type Command =
   /** Money from one envelope, card or To distribute (null) to another. `lastMoveId` is the newest the caller saw. */
   | { type: "moveMoney"; from: MoveEnd; to: MoveEnd; amount: number; date: string; lastMoveId: string | null }
   /** Make what was put in since `windowFrom` equal `putIn`: what typing in the list does. */
+  | { type: "setGoal"; categoryId: string; goal: Goal | null; auto: boolean; date: string; version: number }
   | { type: "setPutIn"; to: MoveEnd; windowFrom: string; putIn: number; date: string; lastMoveId: string | null }
   | { type: "distribute"; amounts: { to: MoveEnd; amount: number }[]; date: string; lastMoveId: string | null }
   | { type: "undoBatch"; batchId: string }

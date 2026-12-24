@@ -475,6 +475,8 @@ export interface BudgetView {
     amount: number;
     over: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
     onTheWay: Held[];
+    /** What the last daily run put into envelopes, if any: the day, how much and how many. */
+    filled: { date: string; amount: number; count: number; name: string | null } | null;
   };
   lines: BudgetLine[];
   cards: BudgetCard[];
@@ -632,6 +634,16 @@ function window(opts: BudgetWindow) {
   return { from, to };
 }
 
+function lastFill(f: BudgetFacts): BudgetView["toDistribute"]["filled"] {
+  const auto = f.moves.filter((m) => m.kind === "auto");
+  const date = auto.at(-1)?.date;
+  if (!date) return null;
+  const last = auto.filter((m) => m.date === date);
+  const to = last[0]!.to;
+  const name = last.length === 1 && to && "categoryId" in to ? (f.byId.get(to.categoryId)?.name ?? null) : null;
+  return { date, amount: last.reduce((n, m) => n + m.amount, 0), count: last.length, name };
+}
+
 export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
@@ -655,7 +667,7 @@ export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
     startDate: f.startDate,
     from,
     to,
-    toDistribute: { amount: toDistribute(f, series), over, onTheWay: f.held },
+    toDistribute: { amount: toDistribute(f, series), over, onTheWay: f.held, filled: lastFill(f) },
     lines: all,
     cards: cardViews(f, series, from, to),
     lastMoveId: lastMoveId(db),

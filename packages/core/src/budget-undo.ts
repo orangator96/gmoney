@@ -100,7 +100,10 @@ export function stillFundedCheck(ledger: Ledger, actionId: string, events: Undon
     for (const e of envelopes) {
       const u = e.data.undo;
       const setIt = u.op === "insert" ? !!u.row?.used_from : u.op === "update" && !u.before?.used_from && !!e.data.after?.used_from;
-      if (!setIt || q.get(db, "SELECT used_from FROM category_budgets WHERE category_id = ?", u.id)?.used_from) continue;
+      const now = q.get(db, "SELECT used_from, goal_kind FROM category_budgets WHERE category_id = ?", u.id);
+      if (!setIt || now?.used_from) continue;
+      // This action's own goal is gone again by now, so one still there was set by another.
+      if (now?.goal_kind) throw cantUndo("A goal has been set on this envelope since. Undo that first.");
       const later = f.moves.some((m) => !!m.to && "categoryId" in m.to && envelopeOf(f, m.to.categoryId) === u.id && madeSince(m.id, e.seq));
       if (later) throw cantUndo("Money has been put in this envelope since. Undo that first.");
     }
