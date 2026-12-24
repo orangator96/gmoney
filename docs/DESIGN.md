@@ -97,7 +97,7 @@ ledger core touches the database.
   In the app: Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z, the toast's Undo, and Undo and Redo buttons in the top bar.
 - **The top bar.** One bar above every screen for what isn't about one screen: sync status (click to sync, amber with
   Retry when a connection failed), Undo and Redo, the household switcher, and the signed-in user on the right (name with
-  initial; Sign-in settings and Sign out); later search on the left. A screen's own controls (the budget's month, a register's filters) stay in that screen's header.
+  initial; Sign-in settings and Sign out); later search on the left. A screen's own controls (the budget's period, a register's filters) stay in that screen's header.
 - **Field ownership.** The bank owns date, amount, description and pending; the user owns payee, category, splits, memo
   and approval; the core owns transfer and duplicate links. A sync never overwrites a user-owned field. When the bank
   changes something the user already approved or reconciled, the change is flagged for review, not applied silently.
@@ -155,7 +155,7 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 | `transactions` | Bank-owned, user-owned and core-owned fields as above; transfer peer; review flags |
 | `splits` | Parts of a transaction across categories; always sum to the transaction |
 | `payees`, `payee_aliases` | Readable payee names (versioned, so a merge checks the version it was shown) and the cleaned bank descriptions learned to map to them; `split_at` marks a description that covers more than one payee. `hidden_at` marks a payee that isn't offered any more; a transaction that gets it shows it again |
-| `categories` | A tree of any depth (`parent_id`, `sort`, `hidden`, `role`, `version`); any category can hold transactions, splits and rules. `role = 'ready_to_assign'` marks the category starting balances use. Create, rename, move, hide and delete (merging what used it) are commands; budget levels and labels come with the budget engine |
+| `categories` | A tree of any depth (`parent_id`, `sort`, `hidden`, `role`, `version`); any category can hold transactions, splits and rules. `role = 'ready_to_assign'` marks the category starting balances use. Create, rename, move, hide and delete (merging what used it) are commands; envelopes and labels come with budgeting |
 | `imported_records` | Every row each source reported, as received, with its fingerprint and the transaction it matched |
 | `match_suggestions` | Possible duplicates and transfers waiting for the user, with scores and reasons |
 | `proposals` | What an assistant (an MCP client or one of gmoney's own AI features) suggested and the user decides: a category or a split for one transaction, a rule idea, or gmoney's own `payee_merge` question "same as Starbucks?" (origin `gmoney`/`lookalike`, the new payee, the existing one, how they match; a payee-rename kind comes later), its status (open, accepted, dismissed, superseded), the origin (kind, self-reported name and model, the `ai_calls` row) and a de-duplication key. A category proposal also sits on the row as a `model` guess; a split lives only here until accepted. Written only through the row writers, so accepting and dismissing undo |
@@ -320,19 +320,16 @@ app shows how the linked model does against gmoney without AI.
 
 ### Budgeting (planned)
 
-An architecture review of the budget engine lives in `docs/budget-engine-review.md` (two ledgers, category-to-bucket
-mapping, cadences and rollover policies, deterministic pacing). It's input, not yet a decision: where it differs from
-this section, the differences get settled before the engine is built.
+The first part is specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
 
-- **Envelope budgeting is the default**; a **tracking** style (targets as the budget, no assigning) runs on the same
-  engine. Other styles are presets: how categories are bucketed, whether you assign or compare, the headline number,
-  and the period.
-- **Categories as a tree** (the tree itself is built; budget levels and labels are still planned): categories nest to
-  any depth. With the budget engine the user picks one budget level per branch (different depths in different
-  branches); spending filed at or below that level rolls up into it. Spending filed above a budget level (on an
-  ancestor of a budgeted category) has no budget home, so choosing a budget level below a category that holds
-  transactions will ask to move them down. Reports show a parent's own transactions as an extra line beside its
-  children. Labels cut across the tree.
+- **One ledger, two views.** Accounts say where money is and envelopes say what it's for; both are sums over the same rows. Cash always equals To distribute plus what's left in the envelopes.
+- **No period in the ledger.** Envelope balances run on and never reset. A period (a week to a year, or none) is only a window for looking and for spreading goals and targets. Plan is the one style that needs one.
+- **An envelope is a collection of categories,** wherever they sit in the tree. A category is in at most one (a proposal); a subcategory follows its parent unless it is put elsewhere. Spending in no envelope comes out of To distribute.
+- **Overspending** stops the envelope at zero and lowers To distribute, which may go negative. The envelope keeps saying how much it is over until money is moved in or the next money is distributed.
+- **Credit cards:** each card's payment is an envelope that spending on the card fills and payments empty. Debt is what is owed on the card less that envelope, calculated and never stored. There is no setting for how someone pays.
+- **Goals** are envelopes with an amount and a date.
+- **Styles:** Envelopes first, filled fully or lightly; then Plan, which budgets income before it arrives and compares; Vibe and None are smaller. No style is forced.
+- **Categories** are a tree of any depth (built). Reports show a parent's own transactions as an extra line beside its children. Labels that cut across the tree are still planned.
 - **Starter category schemes:** four ready-made trees (Simple, Everyday detail, Envelope starter, Needs wants savings;
   `packages/core/src/category-schemes.ts`, original names). Envelope starter seeds a new database. Settings →
   Categories applies one with `applyCategoryScheme`: `replace` on a fresh start (nothing but Ready to Assign in use),
@@ -342,10 +339,7 @@ this section, the differences get settled before the engine is built.
   Top level always stays on that step's list, and a name typed there that no category has is offered as a new
   top-level parent ("Reimbursement › Acme" makes both; so does typing that path when Reimbursement doesn't exist yet).
   The category is created and applied in one action, so one undo takes both back.
-- **Credit cards:** spending on a card moves money from the spending category to the card's payment category; balances
-  carried from before become uncovered debt paid down from the payment category.
-- **Savings buckets:** virtual sinking funds tied to one account, for people who don't want full envelope budgeting.
-  Buckets and envelope budgeting aren't used together.
+- **Savings buckets:** goals that divide one savings account, for people who don't use envelopes. Not used together with envelopes.
 - **A first budget from history:** suggested amounts from past spending.
 - **Reports** show overspent and underfunded categories plainly.
 
@@ -467,15 +461,6 @@ an environment variable today.
 
 ## Open questions
 
-- **Credit card overspending.** Plain category overspending (the shortfall comes out of next month's money; one rule for
-  cash and cards) or YNAB's model (the shortfall becomes card debt paid down when the user chooses). Leading idea: a
-  per-card setting ("I pay this card in full" or "this card carries a balance"), defaulting to pay in full, and later a
-  month-end question for any card overspending still uncovered.
-- **Envelope balances as running totals.** A category's available amount as everything assigned minus everything spent,
-  to date, with months as a lens for reports and targets rather than a reset. Overspending would stay visible until
-  covered.
-- **Budgeting horizon.** In envelope style it's only a view (week, paycheck, month, quarter, year). In tracking style it's
-  the budget's period: one horizon for everything, or one per category.
 - **Loans and mortgages.** A loan payment is three things: principal (a transfer to the loan account, since net worth
   doesn't change), interest (spending) and, for many mortgages, escrow for property tax and insurance (spending). Until
   loan accounts exist, users categorize the whole payment as spending (Housing › Mortgage): there's no account for a
@@ -502,6 +487,9 @@ choice.
 
 | Choice | Why |
 |---|---|
+| What an envelope is short by is worked out from the rows, never written by a sync (`docs/specs/2026-12-24-envelopes`) | A written correction has to be found and changed again whenever a purchase arrives late, changes or is deleted. Calculated, the same rows give the same answer in any order, and imports write no budget rows. |
+| A card's payment is an envelope, and debt is what's owed less that envelope | One rule covers paying in full, carrying a balance, interest and refunds, with no setting per card and nothing to keep in step. |
+| Proposal: a payment seen on only one side is held out of the budget for up to 14 days, until the other side arrives | The bank shows a card payment days before the card does. Counting one side alone would make the money to distribute drop and come back. |
 | The server owner can make a one-time reset link for someone who can't sign in (Settings → People) | A lost password is far likelier than misuse. It is one of two ways the server owner can reach a private household through the app (the other is a backup), so it can't happen unnoticed: a link replaces every way in and all API tokens, the person sees a banner while it's waiting, and Settings lists every use. |
 | A downloaded gmoney file is the household's database with bank links, models and the AI call log taken out and AI off, rewritten so nothing deleted stays in it. A file opened here is stripped the same way before it is listed, and refused if it holds a trigger, view or virtual table | The file travels between people and servers. It must not carry a way to someone's bank, and one made to do harm could otherwise sync a stranger's link or plant a model address on this server |
 | A backup holds every household and the key, and only the server owner can download it; each download is logged first and shown to every household owner, even after the backup is deleted | A backup that left private households out would fail the people in them, and the server owner can already copy the files from disk. Making it visible keeps the app's promise honest. |
@@ -555,6 +543,9 @@ Ideas considered and turned down, so they aren't proposed again without a new re
 
 | Idea | Why not |
 |---|---|
+| Months in the budget's ledger, with rollover rules | Not everyone is paid or plans by the month. A running balance needs no rollover, and a period can still be used for looking. |
+| One budget level per branch of the category tree | An envelope that holds any set of categories does the same and more, with no spending left above the level. |
+| A "pays in full" or "carries a balance" setting for each card | The payment envelope makes it unnecessary. |
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
 | Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. Changing one row back covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
