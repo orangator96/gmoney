@@ -79,6 +79,9 @@ function all(n: Node, name: string, out: Node[] = []): Node[] {
 }
 
 const DEBIT_TYPES = new Set(["DEBIT", "PAYMENT", "CHECK", "FEE", "SRVCHG", "ATM", "POS", "DIRECTDEBIT", "WITHDRAWAL", "REPEATPMT"]);
+/** An amount in OFX, where some banks write a decimal comma. */
+const ofxAmount = (text: string) => parseAmount(text, /,\d{1,2}$/.test(text) && !text.includes(".") ? "," : ".");
+
 /** NAME values that say what kind of row it is, not who it was with: the MEMO carries the rest. */
 const GENERIC_NAME = /^(POS|ACH|DEBIT|CREDIT|CHECKCARD|CHECK CARD|PURCHASE|WITHDRAWAL|DEPOSIT|TRANSFER|PAYMENT|ONLINE|POINT OF SALE|DEBIT CARD|VISA|ATM)\b[\w\s/-]{0,20}$/i;
 
@@ -115,7 +118,7 @@ export function parseOfx(text: string): ParsedFile {
       for (const r of rows) {
         const date = parseOfxDate(val(r, "DTPOSTED")) ?? parseOfxDate(val(r, "DTUSER"));
         const amtText = val(r, "TRNAMT") ?? "";
-        const amount = parseAmount(amtText, /,\d{1,2}$/.test(amtText) && !amtText.includes(".") ? "," : ".");
+        const amount = ofxAmount(amtText);
         if (!date || amount == null) {
           unreadable++;
           continue;
@@ -156,7 +159,7 @@ export function parseOfx(text: string): ParsedFile {
       }
 
       const balAmt = val(st, "LEDGERBAL", "BALAMT");
-      const balance = balAmt != null ? parseAmount(balAmt) ?? undefined : undefined;
+      const balance = balAmt != null ? ofxAmount(balAmt) ?? undefined : undefined;
       const start = parseOfxDate(val(list, "DTSTART"));
       const end = parseOfxDate(val(list, "DTEND"));
       const dates = txs.map((t) => t.date).sort();

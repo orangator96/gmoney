@@ -155,6 +155,10 @@ Transactions add row, add form, filter popovers and picker still take their look
 - A row in a tracking-only account (`Tx.tracking`) shows no category, picker, split or guess mark, and being new doesn't make it wait
   (`needsApprove` in `rowState.ts`). Its one split control is "Remove split", when the stored split stops adding up. The add row has no
   category field there, and its account's list has no Uncategorized tab.
+- The household cookie is shared by all tabs. `api.ts` keeps the household the page was loaded for (the first one
+  `GET /households` names) and sends it as `x-gmoney-household` with every request, so a new `fetch` there goes through
+  `withHousehold` and `refused`. A 409 `household_switched`, or another `current` on focus, starts the page over.
+  `EventSource` can't send headers.
 - Send the row's version with every change and show a 409 instead of overwriting. One user motion shares one `x-gmoney-action` id, so one
   undo takes it all back. The undo stack is per tab in `sessionStorage`, never on the server.
 - The top bar holds what belongs to every screen (sync, undo and redo, household, user; search later). Anything for one screen stays in that

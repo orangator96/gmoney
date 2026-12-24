@@ -322,3 +322,57 @@ describe("parseCsvRows", () => {
     expect(parseCsvRows('a, "b ""c"", d" ,e"f\n"" "g",h', ",")).toEqual([["a", 'b "c", d', 'e"f'], ["g", "h"]]);
   });
 });
+
+describe("rows that don't look like the rest", () => {
+  const read = (text: string) => {
+    const d = detectCsv(text);
+    return { d, s: applyCsvMapping(d.rows, d.mapping, d.last4, d.fingerprint).statements[0]! };
+  };
+  const skipped = (s: { skipped: { count: number }[] }) => s.skipped.reduce((n, x) => n + x.count, 0);
+
+  it("reads a purchase at a shop whose name starts with Total", () => {
+    const { s } = read("Merchant,Date,Amount\nCorner Cafe,01/14/2026,-5.50\nTotal Wine Cellar,01/15/2026,-45.10\nGrove Market,01/16/2026,-42.10\nAcme Payroll deposit,01/17/2026,2500.00\nAcme Payroll deposit,01/30/2026,2500.00\nMetro,01/18/2026,-2.75\n");
+    expect(s.transactions.map((t) => t.description)).toContain("Total Wine Cellar");
+    expect(s.transactions).toHaveLength(6);
+  });
+
+  it("reads a row that leaves its empty trailing cells out", () => {
+    const { s } = read("Date,Description,Amount,Category,Tags,Notes\n01/14/2026,Corner Cafe,-5.50,Food,a,b\n01/15/2026,Wine Shop,-45.10,Food\n01/16/2026,Grove Market,-42.10\n01/17/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/30/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/18/2026,Metro,-2.75,Bus,a,b\n");
+    expect(s.transactions.map((t) => t.amount)).toEqual([-550, -4510, -4210, 250000, 250000, -275]);
+  });
+
+  it("finds the columns when most rows are short", () => {
+    const { s } = read("Date,Description,Amount,Category,Tags,Notes\n01/14/2026,Corner Cafe,-5.50\n01/15/2026,Wine Shop,-45.10\n01/16/2026,Grove Market,-42.10\n01/17/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/30/2026,Acme Payroll deposit,2500.00\n01/18/2026,Metro,-2.75\n");
+    expect(s.transactions).toHaveLength(6);
+    expect(s.transactions[3]).toMatchObject({ amount: 250000, description: "Acme Payroll deposit" });
+  });
+
+  it("counts a short dated row it can't read instead of losing it, and leaves total and balance lines out", () => {
+    const { s } = read(
+      "Date,Description,Amount,Category,Tags,Notes\n01/14/2026,Corner Cafe,-5.50,Food,a,b\n01/15/2026,Wine Shop,-45.10,Food,a,b\n01/16/2026,Grove Market,-42.10,Food,a,b\n01/17/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/30/2026,Acme Payroll deposit,2500.00,Pay,a,b\n01/31/2026,Metro,-2.75,Bus,a,b\n02/01/2026,Metro,-2.75,Bus,a,b\n02/02/2026,Metro,-2.75,Bus,a,b\n" +
+        "Statement printed,01/31/2026\nTotal,,4904.55\nTotal,01/31/2026,4904.55\nTotals:,01/31/2026,4904.55\nEnding balance as of 01/31/2026,01/31/2026,4904.55\n",
+    );
+    expect(s.transactions).toHaveLength(8);
+    expect(skipped(s)).toBe(1);
+  });
+
+  it("takes a quote that is never closed as an ordinary character", () => {
+    const { s } = read('Date,Description,Amount,Notes\n01/14/2026,Corner Cafe,-5.50,a\n01/15/2026,"Wine Shop,-45.10,a\n01/16/2026,Grove Market,-42.10,a\n01/17/2026,Acme Payroll deposit,2500.00,a\n01/30/2026,Acme Payroll deposit,2500.00,""\n01/18/2026,Metro,-2.75,a\n');
+    expect(s.transactions.length + skipped(s)).toBe(6);
+    expect(s.transactions.map((t) => t.amount)).toContain(-4510);
+  });
+
+  it("keeps a quoted cell that holds line breaks together", () => {
+    expect(parseCsvRows('a,"one\ntwo",c\nd,"",f\n', ",")).toEqual([["a", "one\ntwo", "c"], ["d", "", "f"]]);
+    expect(parseCsvRows('a,"open,c\nd,"",f\n', ",")).toEqual([["a", '"open', "c"], ["d", "", "f"]]);
+  });
+});
+
+describe("an OFX balance written with a decimal comma", () => {
+  const balance = (amount: string) =>
+    parseOfx(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>EUR<BANKACCTFROM><BANKID>1<ACCTID>1234567<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260114<TRNAMT>-12,34<FITID>a<NAME>CAFE</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>${amount}<DTASOF>20260115</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`).statements[0]!.balance;
+
+  it.each([["-12,34", -1234], ["1234,56", 123456], ["1,234.56", 123456]])("reads %s as %i cents", (text, cents) => {
+    expect(balance(text)).toBe(cents);
+  });
+});

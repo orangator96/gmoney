@@ -3,7 +3,7 @@ import { HouseholdSwitcher } from "./Households.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
 import { SETTINGS_SECTIONS } from "./settings/sections.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type RetailPreview, ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews } from "./api.ts";
+import { type RetailPreview, ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews, seenHousehold } from "./api.ts";
 import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { ImportDialog, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
@@ -349,6 +349,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
     api
       .households()
       .then((h) => {
+        // Switched in another tab, or removed from this one.
+        seenHousehold(h.current);
         if (!h.current) return;
         setHousehold(h.current);
         setConversationHousehold(h.current);

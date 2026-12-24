@@ -129,7 +129,10 @@ ledger core touches the database.
   one `users.db` has never seen (`known_households`), goes to the first owner at the next start; one that someone owns,
   or used to own, is never handed over. Households are private from each other, the server owner included: one you're not
   in answers 404, the list shows only yours, and a browser cookie naming it is ignored (you're served your own, so
-  someone removed from a household isn't locked out). Privacy is from other users, not from whoever runs the server, who
+  someone removed from a household isn't locked out). The cookie is shared by every tab, so each page also sends the
+  household it was loaded for in `x-gmoney-household`, and a session whose page shows another one than the cookie picks
+  is refused (409 `household_switched`) and the page starts over: a clone has the same ids and versions, so the edit
+  would otherwise land in the wrong ledger. Privacy is from other users, not from whoever runs the server, who
   can read the files. Names only need to differ among your own households, so a refused name reveals nobody else's; where a
   name means two (`GMONEY_HOUSEHOLD`), gmoney asks for the id. Nothing inside a household database changes.
 - **Roles.** A write needs member, a short list needs owner (bank connections, AI setup, debug bundles, the migration

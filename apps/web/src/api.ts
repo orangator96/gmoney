@@ -1,6 +1,6 @@
 // A small client for the ledger API. Everything that changes data goes through `command`.
 import { continuedWithoutHttps, notifySignedOut } from "./auth.ts";
-import { reportParams } from "./route.ts";
+import { reportParams, restartAtHome } from "./route.ts";
 
 export interface Account {
   id: string;
@@ -1022,13 +1022,36 @@ export class ApiError extends Error {
 const refusals = new Set<() => void>();
 export const onRefused = (fn: () => void) => (refusals.add(fn), () => void refusals.delete(fn));
 
+/**
+ * The household this page was loaded for: the first one GET /households names, kept until the page reloads. Another tab
+ * can switch the cookie, so every request says which household this one shows and the server refuses a stale one.
+ */
+let pageHousehold: string | null = null;
+let restarting = false;
+const withHousehold = (headers: Record<string, string> = {}) => ({ ...headers, ...(pageHousehold ? { "x-gmoney-household": pageHousehold } : {}) });
+const startOver = () => {
+  if (restarting) return;
+  restarting = true;
+  restartAtHome();
+};
+/** Takes the server's current household; starts over when it is no longer the page's. */
+export function seenHousehold(current: string | null) {
+  pageHousehold ??= current;
+  if (current !== pageHousehold) startOver();
+}
+/** A refusal as an error. A household switched in another tab also starts this one over. */
+function refused(status: number, body: any): ApiError {
+  if (status === 409 && body.code === "household_switched") startOver();
+  return new ApiError(body.error ?? `HTTP ${status}`, status, body);
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+  const res = await fetch(`/api${path}`, { ...init, headers: withHousehold({ "content-type": "application/json", ...(init?.headers as Record<string, string> | undefined) }) });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && body.code === "signed_out") notifySignedOut();
     if (res.status === 403 && (body.code === "view_only" || body.code === "owner_only")) refusals.forEach((fn) => fn());
-    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+    throw refused(res.status, body);
   }
   return body as T;
 }
@@ -1068,21 +1091,21 @@ export interface Backups {
 
 /** A whole backup, fetched rather than linked so that a refusal can be read and "Continue without HTTPS" counts. */
 export async function fetchBackup(id: string): Promise<{ blob: Blob; name: string }> {
-  const res = await fetch(`/api/backups/${encodeURIComponent(id)}/download`, { headers: continuedWithoutHttps() ? { "x-gmoney-allow-http": "1" } : {} });
+  const res = await fetch(`/api/backups/${encodeURIComponent(id)}/download`, { headers: withHousehold(continuedWithoutHttps() ? { "x-gmoney-allow-http": "1" } : {}) });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+    throw refused(res.status, body);
   }
   return { blob: await res.blob(), name: `gmoney-backup-${id}.tar.gz` };
 }
 
 /** Fetches a download and saves it under the server's name for it. Fetched, not linked, so a refusal can be read. */
 export async function saveDownload(path: string): Promise<void> {
-  const res = await fetch(`/api${path}`);
+  const res = await fetch(`/api${path}`, { headers: withHousehold() });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && body.code === "signed_out") notifySignedOut();
-    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+    throw refused(res.status, body);
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(await res.blob());
@@ -1229,7 +1252,11 @@ export const api = {
   migration: () => call<MigrationInfo>("/migration"),
   acceptMigration: (accept: MigrationIssue["kind"][]) => call<{ ok: true }>("/migration", { method: "POST", body: JSON.stringify({ accept }) }),
   /** `current` is null, with an empty list, for someone who is in no household yet. */
-  households: () => call<{ current: string | null; households: Household[] }>("/households"),
+  households: () =>
+    call<{ current: string | null; households: Household[] }>("/households").then((h) => {
+      pageHousehold ??= h.current;
+      return h;
+    }),
   switchHousehold: (id: string) => call<{ ok: true }>("/households/switch", { method: "POST", body: JSON.stringify({ id }) }),
   newHousehold: (name: string) => call<Household>("/households", { method: "POST", body: JSON.stringify({ name }) }),
   cloneHousehold: (id: string, name: string, includeConnections: boolean) =>
@@ -1269,12 +1296,12 @@ export const api = {
   orders: () => call<OrderListing[]>("/retail/orders"),
   commitOrders: (token: string) => call<RetailImported>(`/retail/import/${token}/commit`, { method: "POST" }),
   uploadFile: async (file: File) => {
-    const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });
+    const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: withHousehold({ "content-type": "application/octet-stream" }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 401 && body.code === "signed_out") notifySignedOut();
       if (res.status === 403 && (body.code === "view_only" || body.code === "owner_only")) refusals.forEach((fn) => fn());
-      throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body);
+      throw refused(res.status, body);
     }
     return body as ImportPreview;
   },
@@ -1342,12 +1369,12 @@ export function parseMoney(text: string): number | null {
  * before the stream starts (the feature is off, no model) arrives as an ordinary error with its `code`.
  */
 export async function postEvents(path: string, body: unknown, onEvent: (type: string, data: any) => void, signal?: AbortSignal): Promise<void> {
-  return readEvents(await fetch(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }), onEvent);
+  return readEvents(await fetch(`/api${path}`, { method: "POST", headers: withHousehold({ "content-type": "application/json" }), body: JSON.stringify(body), signal }), onEvent);
 }
 
 /** A GET whose answer is a stream of server-sent events; 204 (nothing to follow) reads as an empty stream. */
 export async function getEvents(path: string, onEvent: (type: string, data: any) => void, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`/api${path}`, { signal });
+  const res = await fetch(`/api${path}`, { headers: withHousehold(), signal });
   if (res.status === 204) return;
   return readEvents(res, onEvent);
 }
@@ -1355,7 +1382,7 @@ export async function getEvents(path: string, onEvent: (type: string, data: any)
 async function readEvents(res: Response, onEvent: (type: string, data: any) => void): Promise<void> {
   if (!res.ok || !res.body) {
     const b = await res.json().catch(() => ({}));
-    throw new ApiError(b.error ?? `HTTP ${res.status}`, res.status, b);
+    throw refused(res.status, b);
   }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
