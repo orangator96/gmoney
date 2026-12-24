@@ -460,7 +460,7 @@ describe("what a later import has said again", () => {
       source: "test:bank",
       accounts: [{ accountId: card, transactions: [{ externalId, date, amount, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance, balanceDate: "2026-12-15" }],
     });
-  const loadOn = (source: string, date: string, amount: number) => L.importBatch({ source, accounts: [{ accountId: card, transactions: [{ externalId: source.includes("csv") ? null : "F", date, amount, description: "GROCER", pending: false }] }] }).batchId;
+  const loadOn = (source: string, date: string, amount: number, description = "GROCER") => L.importBatch({ source, accounts: [{ accountId: card, transactions: [{ externalId: source.includes("csv") ? null : "F", date, amount, description, pending: false }] }] }).batchId;
   const row = () => q.get(L.db, "SELECT date, amount, pending, approved, changed_by_bank, needs_review FROM transactions WHERE deleted = 0 AND is_starting_balance = 0")!;
 
   it.each(["whole", "split"])("keeps a tip and its mark when a file has said it too and the sync is undone, %s", (how) => {
@@ -521,6 +521,41 @@ describe("what a later import has said again", () => {
     }
     undo(files[2]);
     expect(row()).toEqual(before);
+  });
+
+  // The same file loaded again with another text changes the record the first load owns.
+  const withTextAgain = () => [csv(), loadOn("file:ofx:a", "2026-12-12", -4200), loadOn("file:ofx:a", "2026-12-12", -4200, "GROCER MAIN ST")];
+
+  it("hands a change to a file that has its own record of it, not to one that reread another's", () => {
+    pend();
+    const [c, first] = withTextAgain();
+    undo(c);
+    undo(first);
+    post();
+    oneRowAtTheBanks();
+  });
+
+  it("doesn't hand a change to a file that has been undone", () => {
+    feed("post", "2026-12-12", -4200, false);
+    loadOn("file:ofx:a", "2026-12-12", -4200);
+    feed("post", "2026-12-12", -4300, false);
+    const back = feed("post", "2026-12-12", -4200, false).batchId;
+    // Only this reload has touched the file's record since, and it is undone first.
+    const again = loadOn("file:ofx:a", "2026-12-12", -4200, "GROCER MAIN ST");
+    undo(again);
+    undo(back);
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ amount: -4300 });
+  });
+
+  it("takes changes back newest first, those handed on to a file among them", () => {
+    loadOn("file:ofx:a", "2026-12-12", -4300);
+    const lower = loadOn("file:ofx:a", "2026-12-12", -4200);
+    const back = loadOn("file:ofx:a", "2026-12-12", -4300);
+    undo(lower);
+    undo(back);
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ amount: -4300 });
   });
 
   it("takes a corrected amount back once the files that said it are both undone", () => {

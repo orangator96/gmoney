@@ -204,7 +204,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
  * The import that has said again since what this one (its event `seq`) told a row: a standing bank or file import whose
  * record is posted, with the row's date and amount. A copy that says what a row already says changes nothing on it, so
  * its own import has no event to keep the row by, and putting back what was there before would leave a row no later sync
- * posts. A person's event on the record doesn't count.
+ * posts. A person's event on the record doesn't count. An import with its own record of it goes first: one that only
+ * touched another import's record loses it when that import is undone.
  */
 function saidAgain(db: Db, t: Row, batchId: string, seq: number): string | undefined {
   return q.get(
@@ -214,7 +215,7 @@ function saidAgain(db: Db, t: Row, batchId: string, seq: number): string | undef
        JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
       WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0 AND r.date = ? AND r.amount = ?
         AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
-      ORDER BY e.seq DESC LIMIT 1`,
+      ORDER BY (r.batch_id = b.id) DESC, e.seq DESC LIMIT 1`,
     seq, batchId, t.id, t.date, t.amount, batchId,
   )?.id as string | undefined;
 }
