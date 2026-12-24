@@ -36,6 +36,8 @@ export function StatementCheck(p: { account: Account; open: (id: string) => void
     setAnswer(null);
     setError(null);
   };
+  // The date box writes its day out in full whenever it is left, which is no edit: only another day is.
+  const typedDay = (v: string) => (day && parseDay(v) === parseDay(day) && parseDay(v) ? setDay(v) : typed(setDay)(v));
   const balanceName = owed ? "Amount owed" : "Ending balance";
   const check = () => {
     const date = parseDay(day);
@@ -59,7 +61,7 @@ export function StatementCheck(p: { account: Account; open: (id: string) => void
       >
         <div className="field">
           <label htmlFor="statement-date">Statement date</label>
-          <DateField id="statement-date" value={day} onText={typed(setDay)} onBad={() => setError(BAD_DATE)} />
+          <DateField id="statement-date" value={day} onText={typedDay} onBad={() => setError(BAD_DATE)} />
         </div>
         <label className="field">
           {balanceName}

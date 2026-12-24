@@ -571,6 +571,9 @@ describe("main screens", () => {
     fill(panel, "Ending balance", "1");
     fireEvent.click(panel.getByRole("button", { name: "Check" }));
     expect(await panel.findByText("Adds up through 11/30/2026.")).toBeTruthy();
+    // Leaving the date box rewrites it, which isn't an edit.
+    fireEvent.blur(panel.getByLabelText("Statement date", { selector: "input" }));
+    expect(panel.getByText("Adds up through 11/30/2026.")).toBeTruthy();
     expect(panel.getByText("Not counted, still uncleared")).toBeTruthy();
     expect(panel.getByText(/Kiosk/)).toBeTruthy();
   });

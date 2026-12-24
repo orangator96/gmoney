@@ -357,7 +357,13 @@ describe("checking against a statement", () => {
 
   it("leaves out pending rows", () => {
     sync([row("2026-12-03", -999, "PENDING", true)], 50000, "2026-12-03");
-    expect(L.statementCheck(id, "2026-12-31", 50000).status).toBe("adds_up");
+    expect(L.statementCheck(id, "2026-12-31", 50000)).toMatchObject({ status: "adds_up", total: 50000, notCounted: [] });
+  });
+
+  it("leaves out removed rows", () => {
+    const hand = type("2026-12-03", -450, "Kiosk");
+    run({ type: "deleteManualTransaction", id: hand, version: L.getTransaction(hand)!.version });
+    expect(L.statementCheck(id, "2026-12-31", 50000)).toMatchObject({ status: "adds_up", total: 50000, notCounted: [] });
   });
 
   it("adds up without an uncleared row the bank hasn't seen, and lists it", () => {
