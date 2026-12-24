@@ -87,6 +87,19 @@ describe("detection on import", () => {
     expect(ps[0].otherPayee).toBe("Trader Joes");
   });
 
+  it("drops the question when the pending row it was asked on leaves the feed", () => {
+    const feed = (...rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: rows, window: { start: "2026-11-01", end: "2026-11-08" } }] });
+    const posted = tx("GROVE MARKET");
+    feed(posted, { ...tx("GROVE MARKETS", -900), pending: true });
+    expect(open()).toHaveLength(1);
+    const dropped = feed(posted);
+    expect(dropped).toMatchObject({ pendingRemoved: 1 });
+    expect(open()).toHaveLength(0);
+    // Undoing that import brings the row back, and its question with it.
+    run({ type: "undoBatch", batchId: dropped.batchId });
+    expect(open()).toHaveLength(1);
+  });
+
   it("changes nothing on the transactions", () => {
     const base = (withDetection: boolean) => {
       const l = new Ledger(openDb(":memory:"));

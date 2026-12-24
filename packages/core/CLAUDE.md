@@ -164,16 +164,18 @@ interface change.
 - Merging two real, identical charges without a word is worse than a duplicate that is flagged, so a row takes over a
   record only when nothing else is possible; when gmoney can't tell, both rows stay and it asks.
 - A source's own row is found by its id. A feed (an account that came with a `window`) also hands out new ids for rows
-  it already sent, so a row with an id no record has takes over a record there with the same date, amount, pending state
+  it already sent, so a posted row with an id no record has takes over a posted record there with the same date, amount
   and description, exactly as sent (not only the same description key: check numbers tell rows apart), whose id the
-  response no longer has (`unlistedRecord`, event `record.reissued`), one record per row. Of two records of one pending
-  state on a row, only the newest can be taken over. Files never do this: one that lacks an id says nothing about it.
+  response no longer has (`unlistedRecord`, event `record.reissued`), one record per row. Of two posted records on a row,
+  only the newest can be taken over. A pending row never takes one over: one that drops out goes away by itself, so a new
+  id makes no double (a row the person worked on stays, flagged `pending_disappeared`), while taking it over lost the
+  second of two identical charges for good. Files never do this: one that lacks an id says nothing about it.
   The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
   seen. Undoing an import leaves the new id.
 - A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing
   (up to 3 days, a like description) is asked about, never merged (`reissuedRows`).
-- Known limit: when an answer leaves out the first of two identical charges just as the second arrives, gmoney takes the
-  second for the first under a new id and has one; once the first is listed again it adds the second row, without a
+- Known limit: when an answer leaves out the first of two identical posted charges just as the second arrives, gmoney takes
+  the second for the first under a new id and has one; once the first is listed again it adds the second row, without a
   question, since both are listed.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.

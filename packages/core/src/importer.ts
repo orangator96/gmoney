@@ -14,6 +14,7 @@ import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { amountChanged, pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
+import { settleProposals } from "./proposals.ts";
 import { hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
 
@@ -223,7 +224,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     }
     // A feed's same row under a new id (SimpleFIN hands them out for rows it already sent). An id some record has,
     // an undone one included, is not new. A file that lacks an id says nothing about it, so files are left out.
-    const old = rec || !ctx.feed ? undefined : unlistedRecord(ctx, accountId, row);
+    const old = rec || !ctx.feed || row.pending ? undefined : unlistedRecord(ctx, accountId, row);
     if (old) {
       const raw = row.raw == null ? old.raw : JSON.stringify(row.raw);
       ledger.updateRow("imported_records", old.id, { external_id: row.externalId, raw }, "record.reissued");
@@ -313,41 +314,42 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
 }
 
 /**
- * The oldest record of this source that says exactly what this row says under an id the response no longer has, on a live
- * row nothing else in the batch matched. Exactly: a description that is only alike (another check number) may be another
+ * The oldest posted record of this source that says exactly what this posted row says under an id the response no longer
+ * has, on a live row nothing else in the batch matched. A pending row never takes one over: a pending row that drops out
+ * goes away by itself, so a new id makes no double (one a person worked on stays and is asked about), while taking it over
+ * can lose a second real charge for good. Exactly: a description that is only alike (another check number) may be another
  * purchase, which is asked about. One record per row, so two equal purchases stay two. The account's records are read
  * once per batch: a fingerprint keeps what the row said when it was first seen, so it can't find one that posted since.
  */
 function unlistedRecord(ctx: Ctx, accountId: string, row: ImportTx): Row | undefined {
   const db = ctx.ledger.db;
-  const facts = (date: string, amount: number, pending: boolean, description: string) => `${date}|${amount}|${pending}|${description}`;
+  const facts = (date: string, amount: number, description: string) => `${date}|${amount}|${description}`;
   if (!ctx.unlisted) {
     ctx.unlisted = new Map();
     for (const r of unlistedRecords(ctx, accountId)) {
-      const at = facts(r.date, r.amount, !!r.pending, r.description ?? "");
+      const at = facts(r.date, r.amount, r.description ?? "");
       if (!ctx.unlisted.has(at)) ctx.unlisted.set(at, []);
       ctx.unlisted.get(at)!.push(r);
     }
   }
-  const found = ctx.unlisted.get(facts(row.date, row.amount, row.pending, row.description))?.find(
+  const found = ctx.unlisted.get(facts(row.date, row.amount, row.description))?.find(
     (r) => !ctx.seenRecords.has(r.id) && !ctx.matchedTx.has(r.transaction_id) && !!q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 0", r.transaction_id),
   );
   return found && q.get(db, "SELECT * FROM imported_records WHERE id = ?", found.id);
 }
 
 /**
- * This source's standing records in the account whose id the response doesn't have, oldest first. A row can hold two
- * of them (two rows the person said were one, or one posted under another id): only the newest of a pending state stands
- * for it, and the one it replaced is nobody's to take over.
+ * This source's standing posted records in the account whose id the response doesn't have, oldest first. A row can hold two
+ * of them (two rows the person said were one): only the newest stands for it, and the one it replaced is nobody's to take over.
  */
 function unlistedRecords(ctx: Ctx, accountId: string): Row[] {
   return q
     .all(
       ctx.ledger.db,
-      `SELECT id, external_id, transaction_id, date, amount, description, pending FROM imported_records AS r INDEXED BY idx_records_fp
-        WHERE account_id = ? AND source = ? AND external_id IS NOT NULL AND gone = 0 AND transaction_id IS NOT NULL
+      `SELECT id, external_id, transaction_id, date, amount, description FROM imported_records AS r INDEXED BY idx_records_fp
+        WHERE account_id = ? AND source = ? AND external_id IS NOT NULL AND gone = 0 AND pending = 0 AND transaction_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM imported_records AS n INDEXED BY idx_records_tx
-                           WHERE n.transaction_id = r.transaction_id AND n.source = r.source AND n.pending = r.pending AND n.gone = 0
+                           WHERE n.transaction_id = r.transaction_id AND n.source = r.source AND n.pending = 0 AND n.gone = 0
                              AND (n.first_seen_at, n.rowid) > (r.first_seen_at, r.rowid))
         ORDER BY first_seen_at, rowid`,
       accountId,
@@ -772,7 +774,7 @@ function reissuedRows(ctx: Ctx, accountId: string, window: { start: string; end:
   if (!fresh.length) return;
   const createdNow = new Set(ctx.newTx);
   const missing = unlistedRecords(ctx, accountId).filter(
-    (r) => !r.pending && r.date >= window.start && r.date <= window.end && !ctx.seenRecords.has(r.id) && !createdNow.has(r.transaction_id) && !ctx.matchedTx.has(r.transaction_id),
+    (r) => r.date >= window.start && r.date <= window.end && !ctx.seenRecords.has(r.id) && !createdNow.has(r.transaction_id) && !ctx.matchedTx.has(r.transaction_id),
   );
   const byAmount = new Map<number, Row[]>();
   for (const r of missing) {
@@ -1197,7 +1199,7 @@ function cleanupPending(ctx: Ctx, accountId: string, window: { start: string; en
       continue;
     }
     if (!tx.user_touched) {
-      releaseTransaction(ctx.ledger, tx.id);
+      settleProposals(ctx.ledger, tx.id, { how: "gone" });
       ctx.ledger.updateRow("transactions", tx.id, { deleted: 1 }, "transaction.removed", { extra: { reason: "pending_disappeared" } });
       if (tx.transfer_peer_id) unlink(ctx, tx);
       freed.push(...closeSuggestions(ctx, tx.id));

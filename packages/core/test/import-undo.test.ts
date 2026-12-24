@@ -677,4 +677,13 @@ describe("ids a bank changed, around an undone import", () => {
     expect(() => L.execute({ type: "undoAction", actionId: edit.actionId })).not.toThrow();
     expect(rest()).toMatchObject([{ id: row.id }]);
   });
+
+  it("doesn't give the new id to a record of an undone import", () => {
+    const first = send("a1");
+    L.importBatch({ source: "file:csv:a", accounts: [{ accountId: card, transactions: [{ externalId: null, date: "2026-12-05", amount: -650, description: "CORNER CAFE 0042", pending: false }] }] });
+    undo(first);
+    send("b1");
+    expect(q.all(L.db, "SELECT external_id, gone FROM imported_records WHERE external_id IS NOT NULL ORDER BY 1")).toEqual([{ external_id: "a1", gone: 1 }, { external_id: "b1", gone: 0 }]);
+    expect(rest()).toHaveLength(1);
+  });
 });
