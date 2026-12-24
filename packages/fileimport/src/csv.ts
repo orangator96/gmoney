@@ -165,9 +165,17 @@ export function headerFingerprint(headers: string[], headerRow: number, colKinds
 
 /** A shop's name may start with "Total" or "Balance", so what follows counts. */
 const TOTAL_CELL = /^(grand |sub[- ]?)?totals?\s*(:\s*)?($|(for|of|as of|debits?|credits?|withdrawals?|deposits?|payments?|purchases?|charges?|fees?|amount|balance|transactions?)\b)/i;
-// A balance's name is all the cell says, or a colon, figure, date or "as of", "on", "for" follows: "Statement Balance Autopay" is a payment.
-const BALANCE_CELL =
-  /^((ending|beginning|opening|closing|available|current|statement|previous|running|account|ledger|starting) )?balance( forward)?(?=\s*($|:|[-+($€£]*\s*\d|(as of|on|for)\b|(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[.,]? \d|(january|february|march|april|august|september|october|november|december) \d))/i;
+// A named balance ("Ending balance") is all the cell says, or a colon, figure, date or "as of", "on", "for" follows: "Statement Balance Autopay" is a payment.
+// "Balance" by itself starts shop names ("Balance 360", "Balance On Demand"), so only the end, a colon and figure or "as of" follow it.
+const MONTH = String.raw`(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[.,]?|january|february|march|april|august|september|october|november|december) \d`;
+// Two \s* must never stand side by side: a long run of spaces would take quadratic time.
+const FIGURE = String.raw`(?:[-+($€£]+\s*)?\d`;
+const AS_OF = String.raw`\(?as (?:of|at)\b`;
+const CELL_END = String.raw`(?:[.*:]+\s*)?$`;
+const NAMED_BALANCE = "(?:(?:ending|beginning|opening|closing|available|current|statement|previous|running|account|ledger|starting) balance(?: forward)?|balance forward)";
+const AFTER_NAMED = String.raw`\s*(?:${CELL_END}|:|${FIGURE}|${AS_OF}|(?:on|for)\b|${MONTH})`;
+const AFTER_BARE = String.raw`\s*(?:${CELL_END}|:\s*${FIGURE}|(?::\s*)?${AS_OF})`;
+const BALANCE_CELL = new RegExp(`^(?:${NAMED_BALANCE}(?=${AFTER_NAMED})|balance(?=${AFTER_BARE}))`, "i");
 
 /** Whether a cell says its line is a total or a balance. */
 const isSummary = (c: string) => TOTAL_CELL.test(c) || BALANCE_CELL.test(c);

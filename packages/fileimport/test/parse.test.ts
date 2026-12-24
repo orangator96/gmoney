@@ -392,10 +392,27 @@ describe("rows that don't look like the rest", () => {
     "01/31/2026,Total transaction,904.55",
     "Balance forward,,5904.55,,,",
     "Grand total,01/31/2026,904.55,,,",
+    "01/31/2026,Balance:,904.55",
+    "01/31/2026,Balance: -$5904.55,904.55",
+    "01/31/2026,Balance as of 01/31/2026,904.55",
+    "01/31/2026,Balance as at 01/31/2026,904.55",
+    "01/31/2026,Balance (as of 01/31/2026),904.55",
+    "01/31/2026,Ending balance (as of 01/31/2026),904.55",
+    "01/31/2026,Closing balance as at 01/31/2026,904.55",
+    "01/31/2026,Ending balance.,904.55",
+    "01/31/2026,Closing balance*,904.55",
+    "01/31/2026,Ending balance Sept 30,904.55",
   ])("leaves the summary line %s out", (line) => {
     const { s } = read(`${six}${line}\n`);
     expect(s.transactions).toHaveLength(6);
     expect(skipped(s)).toBe(0);
+  });
+
+  it("reads a very long cell that starts like a balance quickly", () => {
+    const start = performance.now();
+    const { s } = read(`${six}01/19/2026,"balance${" ".repeat(200_000)}x",-80.00\n`);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(s.transactions).toHaveLength(7);
   });
 
   it("leaves a balance line out when the description comes first", () => {
@@ -409,7 +426,7 @@ describe("rows that don't look like the rest", () => {
     expect(skipped(s)).toBe(1);
   });
 
-  it.each(["New Balance", "Balance Yoga", "Total Garden", "Total Wine", "Statement Balance Autopay"])("reads a row for %s, short or with the description first", (name) => {
+  it.each(["New Balance", "Balance Yoga", "Total Garden", "Total Wine", "Statement Balance Autopay", "Balance 360", "Balance 24 Fitness", "Balance On Demand", "Balance For Life Yoga", "Balance: Pilates Studio"])("reads a row for %s, short or with the description first", (name) => {
     expect(read(`${six}01/19/2026,${name},-80.00\n`).s.transactions.map((t) => t.description)).toContain(name);
     const { s } = read(`Description,Date,Amount\n${name},01/19/2026,-80.00\nCorner Cafe,01/14/2026,-5.50\nWine Shop,01/15/2026,-45.10\nGrove Market,01/16/2026,-42.10\nMetro,01/18/2026,-2.75\nAcme Payroll deposit,01/17/2026,2500.00\n`);
     expect(s.transactions.map((t) => t.description)).toContain(name);
