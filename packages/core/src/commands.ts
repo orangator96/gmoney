@@ -1,4 +1,5 @@
 import { undoImport } from "./import-undo.ts";
+import { pendingAgain } from "./importer.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
@@ -313,6 +314,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         "transaction.unmatched",
       );
       ledger.updateRow("imported_records", rec.id, { transaction_id: id, match_kind: "unmatched" }, "record.relinked");
+      pendingAgain(ledger, rec.transaction_id, "transaction.bank_updated");
       recomputeStartingBalance(ledger, rec.account_id);
       return ledger.getTransaction(id);
     }

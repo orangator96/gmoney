@@ -314,7 +314,9 @@ function sortAccount(db: Db, origin: string, account: HistoryAccount): Sorted {
 
   // 4. The rest is older than what gmoney knows of the account, or a leftover.
   const boundary = boundaryOf(db, accountId);
-  for (const r of rows) if (!r.is) r.is = boundary === null || r.row.date < boundary ? { kind: "older" } : { kind: "leftover" };
+  const covered = coveredDays(db, accountId);
+  const isOlder = (date: string) => (boundary === null || date < boundary) && !covered.some((c) => date >= c.first && date <= c.last);
+  for (const r of rows) if (!r.is) r.is = isOlder(r.row.date) ? { kind: "older" } : { kind: "leftover" };
   return { account, source, rows: rows as Sorted["rows"], unpaired: existing.filter((t) => !taken(t) && t.ids.length === 1) };
 }
 
@@ -338,6 +340,19 @@ function correspond(db: Db, row: HistoryRow, earlier: string[]): string[] | null
     out.push(fits[0].id as string);
   }
   return out;
+}
+
+/**
+ * The days each bank or file import of an account covered, first record to last. A starting balance's coverage doesn't
+ * reach back to an earlier file, whose days gmoney knows all the same.
+ */
+function coveredDays(db: Db, accountId: string): { first: string; last: string }[] {
+  return q.all(
+    db,
+    `SELECT MIN(date) AS first, MAX(date) AS last FROM imported_records
+      WHERE account_id = ? AND source NOT LIKE 'history:%' AND ${notUndone("imported_records")} GROUP BY batch_id`,
+    accountId,
+  ) as { first: string; last: string }[];
 }
 
 /** The day gmoney's own knowledge of an account begins: rows before it are older. Null when it knows nothing. */

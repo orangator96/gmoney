@@ -758,3 +758,44 @@ describe("a row only the history knows, then the bank", () => {
     expect(total(chk)).toBe(base);
   });
 });
+
+describe("history into days an earlier file covered", () => {
+  const load = () =>
+    L.importBatch({
+      source: "file:ofx:a",
+      accounts: [{ accountId: chk, transactions: [bankRow("2026-08-01", -1000, "GROCER"), bankRow("2026-09-10", -4520, "PINE MARKET"), bankRow("2026-10-10", -700, "CAFE")] }],
+    });
+  const first = () => sync(chk, [bankRow("2026-12-01", -900, "GROCER")], { balance: 100000, balanceDate: "2026-12-08", start: "2026-11-15" });
+  const history = (leftovers?: HistoryInput["leftovers"], ...extra: HistoryRow[]) =>
+    bring([one(chk, [row("2026-08-01", -1000, "Grocer"), row("2026-09-10", -4500, "Pine Market"), row("2026-10-10", -700, "Cafe"), ...extra], { date: "2026-08-01", amount: 5000 })], leftovers);
+
+  it.each([
+    ["before the first sync", [load, first]],
+    ["after the first sync", [first, load]],
+  ])("leaves out a row from the file's days that pairs with nothing, with the file loaded %s", (_, steps) => {
+    for (const step of steps) step();
+    const before = total(chk);
+    const r = history();
+    expect(r.accounts[0]).toMatchObject({ older: 0, matched: 2, leftovers: [{ date: "2026-09-10", amount: -4500 }] });
+    expect(total(chk)).toBe(before);
+  });
+
+  it("fills a gap between the file's last day and the sync's window", () => {
+    load();
+    first();
+    const before = total(chk);
+    const r = history("leave", row("2026-11-01", -333, "Kiosk"));
+    expect(r.accounts[0]).toMatchObject({ older: 1 });
+    expect(byPayee(chk, "Kiosk")).toMatchObject({ approved: true });
+    expect(total(chk)).toBe(before);
+  });
+
+  it("keeps the total when a leftover from before the coverage is added to review", () => {
+    load();
+    first();
+    const before = total(chk);
+    history("review");
+    expect(byPayee(chk, "Pine Market")).toMatchObject({ amount: -4500, approved: false });
+    expect(total(chk)).toBe(before);
+  });
+});

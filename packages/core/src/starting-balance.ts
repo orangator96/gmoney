@@ -24,14 +24,23 @@ export function startingBalanceCategory(db: Db, account: Row): string | null {
 /**
  * The first time an account is imported, add a starting balance so the ledger balance equals the bank's:
  * bank balance minus the posted rows it already counts (pending rows are not in the bank balance). `importedDates` are the
- * dates of the posted rows this import brought, oldest first. A row from an earlier file that is dated after both the
- * balance and all of those isn't counted: the bank's balance doesn't hold it yet.
+ * dates of the posted rows this import brought, oldest first, and `importedRecords` the records it saw. A row from an
+ * earlier file dated after both the balance and every transaction those posted rows are on isn't counted: the bank's
+ * balance doesn't hold it yet.
  */
-export function ensureStartingBalance(ledger: Ledger, batchId: string | null, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined, importedDates: string[] = []) {
+export function ensureStartingBalance(ledger: Ledger, batchId: string | null, accountId: string, bankBalance: number, windowStart: string | undefined, balanceDate: string | undefined, importedDates: string[] = [], importedRecords: string[] = []) {
   const db = ledger.db;
   if (q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId)) return;
-  // The last day the bank's balance reaches. A balance without a date counts every row.
-  const through = balanceDate ? [balanceDate, ...importedDates].sort().at(-1)! : undefined;
+  // The last day the bank's balance reaches. A balance without a date counts every row. A posted row may have joined a
+  // transaction dated later than itself (a purchase-day match), so it is the transaction's date that counts.
+  const landed = q.get(
+    db,
+    `SELECT MAX(t.date) AS d FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
+      WHERE r.id IN (SELECT value FROM json_each(?)) AND r.account_id = ? AND r.pending = 0 AND t.deleted = 0 AND t.pending = 0`,
+    JSON.stringify(importedRecords),
+    accountId,
+  )?.d as string | null | undefined;
+  const through = balanceDate ? [balanceDate, landed ?? balanceDate].sort()[1] : undefined;
   const posted = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND date <= ?", accountId, through ?? ANY_DAY) as Row;
   const amount = bankBalance - posted.s;
   const acct = ledger.getAccount(accountId)!;

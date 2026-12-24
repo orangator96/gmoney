@@ -457,9 +457,10 @@ describe("a file and the bank's changing copy of one purchase", () => {
   });
 
   it("leaves a posted row posted when the bank's copy is still pending", () => {
+    L.importBatch({ source: SRC, accounts: [{ accountId: chk, transactions: [], balance: 100000, balanceDate: "2026-10-01" }] });
     file();
     bank({ pending: true });
-    expect(live(chk)).toMatchObject([{ pending: false, cleared: "cleared" }]);
+    expect(live(chk).filter((t) => !t.is_starting_balance)).toMatchObject([{ pending: false, cleared: "cleared" }]);
   });
 });
 

@@ -168,23 +168,28 @@ interface change.
   takes the later import's date. Stage B must not stop at another source's row the batch already matched, or a real
   purchase is lost.
 - A pending copy never changes a row that a bank or file record says posted (`postedElsewhere`). A history record
-  doesn't count: the row has to turn pending, or it isn't found when the bank posts it under another id.
+  doesn't count: the row has to turn pending, or it isn't found when the bank posts it under another id. Nor does it hold
+  while a pending copy joins a row of an account with no starting balance yet: the row turns pending, or the balance made
+  from that sync would count an amount the bank's doesn't hold.
+- When the record that said a row posted is undone or separated (`unmatch`) and only a pending copy is left, the row is
+  pending and uncleared again (`pendingAgain`), so it is cleaned up or matched like any pending row.
 - A row whose posted amount the bank corrects is asked about like one that just posted (`ctx.posted`).
 - A row only another app's history knows needn't sound like a posted row to be asked about (up to 3 days apart): its
   names are the person's own words.
+- A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **The starting balance** (`starting-balance.ts`)
 - It is the bank's balance minus what that balance already counts. `starting_balance_from` is the day it covers from: rows
   posted before it are inside it. It is the earlier of the balance's date and the start of what that import covers (its
   window, else its oldest posted row); older rows already there don't move it.
-- Rows dated after the balance aren't in it. It counts rows up to `through`, the later of the balance's date and the
-  import's newest posted row, and keeps `through` in its event. `openingAmount`, `inStartingBalance` and
+- Rows dated after the balance aren't in it. It counts rows up to `through`, the later of the balance's date and the date
+  of the newest transaction this import's posted rows are on (which a purchase-day match can leave later than the row
+  itself; where coverage starts is still read from the rows), and keeps `through` in its event. `openingAmount`, `inStartingBalance` and
   `countedInStartingBalance` all read it; an event without it has no limit.
 - Coverage is judged by when a row posted (`POSTED`: the latest posted date a bank or a file gave it, or its own if
   later), so a file that dates a purchase when it was made doesn't move a bank row inside.
 - A bank change to a row dated before the coverage, or moved there, works the balance out again (`staleBalance`) rather
   than adjusting it by the difference in amounts.
-- A file's own categories are a per-source setting, map or ignore (`import-categories.ts`); a mapped one is only a guess, source `imported`.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
 - A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
@@ -216,6 +221,8 @@ interface change.
   with history, `unmatch` refuses its record, and merging it into a bank row changes none of the bank's fields.
 - Writes under the actor `sync`, so no transfer pattern is learned. It never sets `user_touched` (the import couldn't be
   undone) and writes payee aliases directly, never `setPayeeOn` (that marks each row and guesses again each time).
+- A row that pairs with nothing is older (added, approved) only when it is before the account's boundary (`boundaryOf`) and on
+  no day a bank or file import covered, first record to last (`coveredDays`); else it is a leftover.
 - An opening balance it made has its own rule (`starting-balance.ts`): recompute and adjust both hand over to it.
 - Undo keeps a row a person changed since, or a bank has a record on, whole: fields, splits, link and record.
 

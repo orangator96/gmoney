@@ -329,6 +329,24 @@ describe("starting balance", () => {
       expect(posted()).toBe(bank);
     });
 
+    it("follows the bank when the first sync still has a file's row pending", () => {
+      load([row("f1", "2026-12-07", -4520)]);
+      const held = row("s1", "2026-12-07", -4520);
+      sync([{ ...held, description: "SHOP f1", pending: true }], 100000, "2026-12-08");
+      expect(posted()).toBe(100000);
+      sync([{ ...held, description: "SHOP f1" }], 95480, "2026-12-10");
+      expect(posted()).toBe(95480);
+      expect(rest()).toHaveLength(1);
+    });
+
+    it("counts a file's row the first sync joins to a day before the balance's date", () => {
+      const file = tx({ externalId: "f1", date: "2026-12-10", amount: -4520, description: "PINE MARKET", raw: { user: "20261205" } });
+      load([file]);
+      sync([tx({ externalId: "s1", date: "2026-12-05", amount: -4520, description: "PINE MARKET" })], 100000, "2026-12-08");
+      expect(rest().map((t) => t.date)).toEqual(["2026-12-10"]);
+      expect(posted()).toBe(100000);
+    });
+
     it("takes a row in when the bank moves its date to before the coverage", () => {
       const first = row("s1", "2026-12-01", -4200);
       sync([first], OPEN);

@@ -309,3 +309,48 @@ describe("undoing a bank or file import", () => {
     expect(bad).toEqual([]);
   }, 60_000);
 });
+
+describe("a posted row left with only its pending copy", () => {
+  const sync = (balance: number, balanceDate: string, ...more: ImportTx[]) =>
+    L.importBatch({
+      source: "test:bank",
+      accounts: [{ accountId: card, transactions: [...rows("test:bank", [GROCER]), ...more], window: { start: "2026-11-27", end: balanceDate }, balance, balanceDate }],
+    });
+  const pine = (externalId: string | null, date: string, pending = false): ImportTx => ({ externalId, date, amount: -4520, description: "PINE MARKET", pending });
+  const loadFile = () => L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: card, transactions: [pine("f1", "2026-12-09")] }] }).batchId;
+  const pines = () => rest().filter((t) => t.bank_description === "PINE MARKET");
+  const fileThenPending = () => {
+    sync(BANK, "2026-12-08");
+    const f = loadFile();
+    sync(BANK, "2026-12-10", pine("p", "2026-12-09", true));
+    return f;
+  };
+
+  it("is pending again once the file is undone, and posts as one row under another id", () => {
+    undo(fileThenPending());
+    expect(pines()).toMatchObject([{ pending: true, cleared: "uncleared" }]);
+    expect(posted()).toBe(BANK);
+    sync(BANK - 4520, "2026-12-11", pine("q", "2026-12-10"));
+    expect(pines()).toMatchObject([{ pending: false }]);
+    expect(posted()).toBe(BANK - 4520);
+  });
+
+  it("goes when the bank drops the hold after the file was undone", () => {
+    undo(fileThenPending());
+    sync(BANK, "2026-12-11");
+    expect(pines()).toEqual([]);
+    expect(posted()).toBe(BANK);
+  });
+
+  it("is pending again once the file's record is separated, until the separation is undone", () => {
+    fileThenPending();
+    const [row] = pines();
+    const record = L.transactionDetail(row.id)!.records.find((r) => r.source === "file:ofx:a")!;
+    const split = L.execute({ type: "unmatch", recordId: record.id });
+    expect(pines().find((t) => t.id === row.id)).toMatchObject({ pending: true, cleared: "uncleared" });
+    expect(posted()).toBe(BANK - 4520);
+    L.execute({ type: "undoAction", actionId: split.actionId });
+    expect(pines()).toMatchObject([{ id: row.id, pending: false, cleared: "cleared" }]);
+    expect(posted()).toBe(BANK - 4520);
+  });
+});

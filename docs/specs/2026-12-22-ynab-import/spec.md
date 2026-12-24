@@ -113,10 +113,12 @@ this source is known from this file. A pair always has the same signed amount, t
    If the earlier row has no bank record, the new one is always added, unapproved, with an open `duplicate` suggestion to it. If it has one, the bank already settled the
    amount, so the new row is a leftover like any other, and counted only as one. Each earlier record is used once.
    A row deleted in YNAB, with nothing in its place, stays as it is.
-4. Anything else is **older** or a **leftover**, by the account's boundary. Older means dated before it:
+4. Anything else is **older** or a **leftover**. Older means dated before the account's boundary and on a day no bank or file import covered
+   (none runs from a record dated on or before it to one dated on or after it, undone imports aside: the boundary doesn't reach back to an earlier file, whose days
+   gmoney knows). The boundary:
    - the account has a starting balance that no history import made (the batch in its `created_batch_id`, if any, isn't a `history:` one): `starting_balance_from`, and nothing else. It can be earlier than the first bank row, and only rows before it are taken out of the balance;
    - otherwise: its first row with a bank record (one whose source isn't `history:`);
-   - neither: no boundary, everything is older. So an account that lives only in YNAB has no leftovers, and a newer export simply adds to it.
+   - neither: no boundary, everything is older unless a day was covered. So an account that lives only in YNAB has no leftovers, and a newer export simply adds to it.
 
 ### Writing
 

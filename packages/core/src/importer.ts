@@ -135,7 +135,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           const hasHistory = !!q.get(ledger.db, "SELECT 1 FROM transactions WHERE account_id = ? LIMIT 1", acct.accountId);
           const balanceInWindow = !acct.window || !acct.balanceDate || acct.balanceDate >= acct.window.start;
           if (rows.length || (!hasHistory && balanceInWindow)) {
-            ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate, rows.filter((r) => !r.pending).map((r) => r.date));
+            ensureStartingBalance(ledger, batchId, acct.accountId, acct.balance, acct.window?.start ?? rows[0]?.date, acct.balanceDate, rows.filter((r) => !r.pending).map((r) => r.date), [...ctx.seenRecords]);
             ctx.noStart.delete(acct.accountId);
           }
         }
@@ -257,7 +257,10 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     const recId = insertRecord(ctx, accountId, row, fingerprint, best.tx.id, `auto:${best.kind}`, best.score);
     ctx.seenRecords.add(recId);
     ctx.matchedTx.add(best.tx.id);
-    if (!(row.pending && postedElsewhere(db, best.tx.id, recId))) applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
+    // Before there is a starting balance the bank's word wins: a row left posted here would be taken out of a balance that
+    // doesn't hold it yet.
+    const keepPosted = row.pending && !!q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId) && postedElsewhere(db, best.tx.id, recId);
+    if (!keepPosted) applyBankUpdate(ctx, best.tx, row, best.kind === "manual");
     ctx.summary.autoMatched++;
     if (row.category) reguessIfWaiting(ctx, best.tx.id);
     return;
@@ -811,6 +814,22 @@ function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: s
  */
 function postedElsewhere(db: Db, txId: string, recId: string): boolean {
   return !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0 AND source NOT LIKE 'history:%'", txId, recId);
+}
+
+/**
+ * A posted row that only a pending copy still stands behind, once the record that said it posted was undone or separated,
+ * is pending again: else it is neither cleaned up nor matched when the real one posts. Reconciled and hand-typed rows stay.
+ * The next sync brings the rest of the pending copy's facts.
+ */
+export function pendingAgain(ledger: Ledger, txId: string, event: "transaction.import_undone" | "transaction.bank_updated") {
+  const only = q.get(
+    ledger.db,
+    `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.pending = 0 AND t.cleared != 'reconciled' AND t.manual = 0
+       AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.pending = 0)
+       AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.pending = 1 AND r.source NOT LIKE 'history:%')`,
+    txId,
+  );
+  if (only) ledger.updateRow("transactions", txId, { pending: 1, cleared: "uncleared" }, event);
 }
 
 function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
