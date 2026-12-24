@@ -1,3 +1,4 @@
+import { distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setEnvelopeLevel, setPutIn, startBudget, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
@@ -559,6 +560,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       }
       if (!Object.keys(patch).length) return current;
       const before = current;
+      const write = () => {
       ledger.updateRow("accounts", cmd.id, patch, "account.updated", { expectedVersion: cmd.version });
       const after = ledger.getAccount(cmd.id)!;
       // A starting balance still in the category its account's old settings gave it follows the new ones (Ready to
@@ -573,10 +575,14 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // Rows that arrived while the account was tracking only have no guess yet.
       if (!before.on_budget && after.on_budget) reguessWaiting(ledger, { onlyAccountId: cmd.id });
       return after;
+      };
+      // A new type or a switch on or off budget changes which money the envelopes count.
+      const counted = (patch.type ?? before.type) !== before.type || (patch.on_budget ?? before.on_budget) !== before.on_budget;
+      return counted ? keepingEnvelopes(ledger, write, { cards: true }) : write();
     }
 
     case "deleteAccount":
-      return deleteAccount(ledger, cmd);
+      return keepingEnvelopes(ledger, () => deleteAccount(ledger, cmd), { cards: true });
 
     case "reorderAccounts": {
       if (!Array.isArray(cmd.ids) || new Set(cmd.ids).size !== cmd.ids.length) throw new CommandError("List each account once");
@@ -592,14 +598,30 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return createCategory(ledger, cmd);
     case "renameCategory":
       return renameCategory(ledger, cmd);
-    case "moveCategory":
-      return moveCategory(ledger, cmd);
+    case "moveCategory": {
+      // Reordering among siblings leaves every envelope as it was.
+      const parent = q.get(db, "SELECT parent_id FROM categories WHERE id = ?", cmd.id)?.parent_id ?? null;
+      return parent === (cmd.parentId ?? null) ? moveCategory(ledger, cmd) : keepingEnvelopes(ledger, () => moveCategory(ledger, cmd));
+    }
     case "setCategoryHidden":
-      return setCategoryHidden(ledger, cmd);
+      return keepingEnvelopes(ledger, () => setCategoryHidden(ledger, cmd));
     case "deleteCategory":
-      return deleteCategory(ledger, cmd);
+      return keepingEnvelopes(ledger, () => deleteCategory(ledger, cmd), { mergedInto: cmd.mergeInto });
     case "applyCategoryScheme":
-      return applyCategoryScheme(ledger, cmd);
+      return keepingEnvelopes(ledger, () => applyCategoryScheme(ledger, cmd));
+
+    case "startBudget":
+      return startBudget(ledger, cmd);
+    case "stopBudget":
+      return stopBudget(ledger);
+    case "setEnvelopeLevel":
+      return setEnvelopeLevel(ledger, cmd);
+    case "moveMoney":
+      return moveMoney(ledger, cmd);
+    case "setPutIn":
+      return setPutIn(ledger, cmd);
+    case "distribute":
+      return distribute(ledger, cmd);
 
     case "setAiFeature":
     case "setAiSetting":
@@ -842,10 +864,15 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
     if (n > 1) throw new CommandError("Two bank connections report this account. Remove the extra connection in Settings first.");
   }
   const inAccount = "SELECT id FROM transactions WHERE account_id = ?";
+  forgetAccountMoves(ledger, a.id as string);
 
   // The other side of a transfer, in another account, goes back to waiting for a match.
   for (const peer of q.all(db, `SELECT * FROM transactions WHERE transfer_peer_id IN (${inAccount}) AND account_id != ? AND deleted = 0`, a.id, a.id)) {
-    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, ...resting(db, peer) }, "transfer.unlinked", { extra: { reason: "account deleted" } });
+    const rest = resting(db, peer);
+    // Its other account is gone, so the money has left: `expected` is never held out of the budget as on its way.
+    ledger.updateRow("transactions", peer.id, { transfer_peer_id: null, ...rest }, "transfer.unlinked", { extra: { reason: "account deleted" } });
+    // Written as its own change, so undoing the delete takes back what the event says too.
+    if (rest.transfer_state === "awaiting") ledger.updateRow("transactions", peer.id, { transfer_state: "expected" }, "transfer.expected");
   }
   // Suggestions that involve one of its rows (from either end) go; a row elsewhere they had marked stops waiting on them.
   for (const s of q.all(db, `SELECT * FROM match_suggestions WHERE transaction_id IN (${inAccount}) OR other_transaction_id IN (${inAccount})`, a.id, a.id)) {

@@ -142,7 +142,7 @@ describe("before history", () => {
     const other = account("Riverstone Savings", "savings");
     L.execute({ type: "markTransfer", id: t.id, version: t.version, accountId: other });
     L.execute({ type: "deleteAccount", id: other, version: L.listAccounts().find((x) => x.id === other)!.version, confirm: "Riverstone Savings" });
-    expect(cardPayment().transfer_state).toBe("awaiting");
+    expect(cardPayment().transfer_state).toBe("expected");
   });
 
   it("choosing a category takes it out of the transfers", () => {

@@ -15,6 +15,7 @@ import { previewMove } from "./move.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
+import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
@@ -53,7 +54,7 @@ export const TX_BANK_FIELDS = ["date", "amount", "bank_description", "pending"] 
 type SubscriberHandler = (events: LedgerEvent[], ledger: Ledger) => void;
 
 /** Tables whose version `updateRow` raises. A test fails for a table with a version column that isn't covered. */
-const VERSIONED = new Set(["transactions", "accounts", "categories", "payees", "proposals", "import_profiles", "ai_providers", "ai_features", "retail_orders", "retail_charges"]);
+const VERSIONED = new Set(["transactions", "accounts", "categories", "payees", "proposals", "import_profiles", "ai_providers", "ai_features", "retail_orders", "retail_charges", "budget", "category_budgets"]);
 
 /**
  * The ledger core. Owns all transaction data. Every change goes through a command,
@@ -412,6 +413,19 @@ export class Ledger {
     ) as Row;
     const balance = (q.get(this.db, "SELECT COALESCE(SUM(amount), 0) AS b FROM transactions WHERE account_id = ? AND deleted = 0", id) as Row).b as number;
     return { account, connections, files, transactions: facts.transactions as number, firstDate: facts.first_date ?? null, lastDate: facts.last_date ?? null, balance };
+  }
+
+  /** The envelopes over a window, To distribute and each card's payment envelope (budget.ts). Read only. */
+  budgetView(opts: BudgetWindow) {
+    return budgetView(this.db, opts);
+  }
+
+  envelopeDetail(categoryId: string, opts: BudgetWindow) {
+    return envelopeDetail(this.db, categoryId, opts);
+  }
+
+  cardDetail(accountId: string, opts: BudgetWindow) {
+    return cardDetail(this.db, accountId, opts);
   }
 
   /** An account's running balance over a period (see balances.ts). Read only. */

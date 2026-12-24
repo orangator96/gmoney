@@ -1,24 +1,44 @@
-# core: budgeting (planned)
+# core: budgeting
 
-Planned, not built. Overview of the module: [../DESIGN.md](../DESIGN.md).
+The ledger side of envelopes is built; goals, the screens and the other styles are not. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 
-### Budgeting (planned)
+### Envelopes
 
-The first part is specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
+Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
 
 - **One ledger, two views.** Accounts say where money is and envelopes say what it's for; both are sums over the same rows. Cash always equals To distribute plus what's available in the envelopes.
 - **No period in the ledger.** Envelope balances run on and never reset. The period picked on the budget screen (a week to a year, or the last 30 days) is only a window for looking. Plan is the one style that needs one.
 - **Envelopes are the category tree.** In each branch the person picks the level that is an envelope. Everything below is grouped into it, at any depth, and levels above only add up. Rows filed above the envelopes have an "other" envelope. To begin with, every top-level category is one.
 - **Overspending** stops the envelope at zero and lowers To distribute, which may go negative. The envelope keeps saying how much it is over until money is moved in or the next money is distributed.
 - **Credit cards:** each card's payment is an envelope that spending on the card fills and payments empty. Debt is what is owed on the card less that envelope, calculated and never stored. There is no setting for how someone pays.
+- **Code:** `budget.ts` reads everything once and works it out; `budget-commands.ts` holds the commands and
+  `keepingEnvelopes`; `budget-undo.ts` what an undo refuses. Three tables: `budget` (one row), `category_budgets` (a
+  category's level, day it was put in use, later its goal) and `envelope_moves` (both ends in one row, so a move can't be
+  unbalanced). No balance is stored.
+- **To distribute is a remainder:** cash less what every envelope and card payment envelope has. So the equation can't
+  break, and tests of it say nothing about the parts; test the parts against numbers.
 - **Goals** are a setting on a category: an amount every so often or by a date. One can be filled automatically, which never takes To distribute below zero.
 - **Styles:** Envelopes first, filled fully or lightly; then Plan, which budgets income before it arrives and compares; Vibe and None are smaller. No style is forced.
 
 - **Savings buckets:** goals that divide one savings account, for people who don't use envelopes. Not used together with envelopes.
 - **A first budget from history:** suggested amounts from past spending.
 - **Reports** show overspent and underfunded categories plainly.
+
+## Rules and traps
+
+- A row counts only if it is dated on or after the start day **and** was added after the start (`created_at`). Moves count
+  from `started_at` on; older ones are kept and ignored.
+- A card payment seen on one side, or only suggested as a pair, is held for 14 days: it changes neither To distribute nor a
+  payment envelope. `expected` is never held, which is why deleting an account leaves the other side `expected`.
+- Money in the envelopes is `walkRows`' `counted` parts. A card's payment envelope reads the card's rows itself, transfers
+  included, day by day.
+- Every change that can move what an envelope counts goes through `keepingEnvelopes`, which writes `adjust` moves in the
+  same action. Undo reverses them and works nothing out.
+- The moves a level change writes carry the moment of the split (`level_since`) as their `created_at`: a window from that
+  day reads them as what each envelope started with.
+- Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
 
 ## Why it's built this way
 

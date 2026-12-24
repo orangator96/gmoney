@@ -206,7 +206,7 @@ An end that is a card no longer on budget reads as To distribute. `deleteAccount
 - `setEnvelopeLevel { categoryId, split, version }`, `setGoal { categoryId, goal, auto, version }`.
 - `moveMoney { from, to, amount, date, lastMoveId }`: refuses more than the source has available, To distribute included, since envelopes only hold money that has arrived.
   A move is dated the day it is made, never in the past, and is refused if it would raise `over` on any day.
-- `setPutIn { to, windowFrom, putIn, lastMoveId }`: what typing in the list does. It writes one `move` for the difference between the typed amount and what the window has, from To distribute, or back to it when the amount is lower. The same limits apply.
+- `setPutIn { to, windowFrom, putIn, date, lastMoveId }`: what typing in the list does. It writes one `move` for the difference between the typed amount and what the window has, from To distribute, or back to it when the amount is lower. The same limits apply.
 - `distribute { amounts, date, lastMoveId }`: writes the `cover` moves, then one move per amount. Refuses more in total than To distribute has.
 
 All three ways of moving money answer 409 when `lastMoveId` isn't the newest move, so a double click or two people can't move the same money twice.

@@ -128,6 +128,19 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
     rules: q.all(db, "SELECT * FROM rules ORDER BY priority, created_at, id").map((r) => ({
       id: r.id, matchType: r.match_type, pattern: r.pattern, payee: r.set_payee, categoryId: r.set_category_id, priority: r.priority,
     })),
+    // Budgeting: what was set, and every move of money between envelopes. An end with neither id is To distribute.
+    budget: q.all(db, "SELECT style, start_date AS startDate, started_at AS startedAt FROM budget")[0] ?? null,
+    categoryBudgets: q.all(db, "SELECT * FROM category_budgets ORDER BY category_id").map((r) => ({
+      categoryId: r.category_id, split: !!r.split, usedFrom: r.used_from, levelSince: r.level_since,
+      goal: r.goal_kind
+        ? { kind: r.goal_kind, amount: r.goal_amount, n: r.goal_n, unit: r.goal_unit, month: r.goal_month, after: r.goal_after, since: r.goal_since, doneOn: r.goal_done_on }
+        : null,
+      auto: r.auto ? { nextOn: r.auto_next_on, payday: r.auto_payday, owed: r.auto_owed } : null,
+    })),
+    envelopeMoves: q.all(db, "SELECT * FROM envelope_moves ORDER BY date, created_at, rowid").map((r) => ({
+      id: r.id, date: r.date, amount: r.amount, kind: r.kind, createdAt: r.created_at,
+      fromCategoryId: r.from_category_id, fromAccountId: r.from_account_id, toCategoryId: r.to_category_id, toAccountId: r.to_account_id,
+    })),
   };
   yield JSON.stringify(head).slice(0, -1) + ',"transactions":[';
   let first = true;

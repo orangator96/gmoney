@@ -23,7 +23,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 | `reconcile.ts` | [design/reconciling.md](design/reconciling.md) |
 | `report*.ts`, `summary.ts`, `investment-activity.ts`, `activity-kind.ts` | [design/reports.md](design/reports.md) |
 | `txquery.ts` | [design/reports.md](design/reports.md), [design/transfers.md](design/transfers.md), [design/accounts.md](design/accounts.md) |
-| Budgeting | [design/budgeting.md](design/budgeting.md) |
+| `budget*.ts`, envelopes | [design/budgeting.md](design/budgeting.md) |
 | `retail-*.ts` | [design/retail-orders.md](design/retail-orders.md) |
 | `households.ts`, `users*.ts`, `providers.ts`, `passwords.ts`, `secrets.ts` | [design/households.md](design/households.md) |
 | `backups.ts`, `export.ts`, or a column holding a credential, link or permission to share | [design/backups.md](design/backups.md) |
@@ -60,6 +60,9 @@ interface change.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
+- **Budgeting** (`budget.ts`, read only): `ledger.budgetView({ today, from, to })`, `envelopeDetail` and `cardDetail`.
+  Changes are the commands `startBudget`, `stopBudget`, `setEnvelopeLevel`, `moveMoney`, `setPutIn` and `distribute`
+  (`budget-commands.ts`). The three that move money take the newest move's id (`lastMoveId`) and answer 409 on a stale one.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
   `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.
@@ -110,6 +113,8 @@ interface change.
 - Every new column needs a debug-bundle rule (`packages/fileimport/CLAUDE.md`).
 
 **Rules from one area that any change can hit** (the whole story is in that design file)
+- A new command that changes which categories or accounts exist, where a category sits, or whether it or an account
+  counts, runs inside `keepingEnvelopes` (budgeting).
 - Removing or merging a transaction, or deleting its proposals, calls `releaseTransaction` first: the foreign keys require
   it (retail-orders).
 - Test for a transfer waiting with `isWaiting` or `WAITING_SQL`, never `= 'awaiting'`. Anything that counts waiting,

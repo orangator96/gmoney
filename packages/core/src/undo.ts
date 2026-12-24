@@ -4,6 +4,7 @@ import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
 import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
+import { checkRedoneMoves, checkStillFunded } from "./budget-undo.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -113,6 +114,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   }
 
   checkRedo(db, events);
+  checkRedoneMoves(ledger, events);
   const moves = events.filter((e) => e.type === "transaction.moved");
   if (moves.length) checkUndoMove(db, actionId, moves);
 
@@ -180,6 +182,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   checkSplits(db, events);
   checkReconciled(ledger);
   checkRecords(db, events);
+  checkStillFunded(ledger, actionId, events);
   ledger.appendEvent("action.undone", "action", actionId, { events: undone });
   // The caller works their starting balances out again, in this same action.
   return { undone, movedAccounts: [...new Set(moves.flatMap((e) => [e.data.from as string, e.data.to as string]))] };

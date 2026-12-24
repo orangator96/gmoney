@@ -40,6 +40,9 @@ export const CATEGORY_REFS = [
   // What an order's product was filed under; with nowhere to move it, it is forgotten (the column can't be empty).
   { table: "retail_product_categories", column: "category_id", event: "retail_product.category_moved", forget: "retail_product.removed" },
   { table: "import_category_maps", column: "category_id", event: "import_category_map.category_moved" },
+  // Budget money put in or taken out of a category that goes away is in To distribute (no column set).
+  { table: "envelope_moves", column: "from_category_id", event: "budget.move_repointed" },
+  { table: "envelope_moves", column: "to_category_id", event: "budget.move_repointed" },
 ] as const;
 
 const byOrder = (a: Row, b: Row) => a.sort - b.sort || String(a.name).localeCompare(String(b.name), undefined, { sensitivity: "base" });
@@ -282,6 +285,7 @@ export function deleteCategory(ledger: Ledger, cmd: { id: string; version: numbe
   }
   // Rows that only deleted transactions use go to the target when there is one, else they lose the category.
   const moved = moveReferences(ledger, ids, target);
+  for (const id of ids) ledger.deleteRow("category_budgets", id, "budget.envelope_removed", { pk: "category_id" });
   for (const id of [...ids].reverse()) ledger.deleteRow("categories", id, "category.deleted", { extra: { name: getCat(db, id).name } });
   renumber(ledger, siblings(db, c.parent_id));
   return { deleted: ids.length, moved };
@@ -335,6 +339,7 @@ export function applyCategoryScheme(ledger: Ledger, cmd: { schemeId: string; mod
     // Rows that only deleted transactions still point at go uncategorized.
     if (others.length) moveReferences(ledger, others.map((c) => c.id), null);
     for (const c of [...others].reverse()) {
+      ledger.deleteRow("category_budgets", c.id, "budget.envelope_removed", { pk: "category_id" });
       ledger.deleteRow("categories", c.id, "category.deleted", { extra: { name: c.name } });
       removed++;
     }

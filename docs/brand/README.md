@@ -12,7 +12,8 @@ The name is a nod to the Florida Gators, in the name and the green only. All bra
 ## Wording
 
 - Sentence case everywhere: titles, buttons, tabs, labels. Only the first word and names take a capital ("Start your own household",
-  "Copy link"). Names are people, households, banks, products, and Ready to Assign, which people know from YNAB. "gmoney" is
+  "Copy link"). Names are people, households, banks, products, and Ready to Assign, which people know from YNAB and which starting a
+  budget renames To distribute. "gmoney" is
   always lower case. The small all-caps group labels (ACCOUNTS) are the one exception.
 - Keep on-screen text short: say what the person needs for this step, and leave out what they just chose or will see next.
 
