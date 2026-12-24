@@ -312,3 +312,32 @@ describe("undoing an import with a question on a reconciled row", () => {
     expect(L.getTransaction(grocer.id)).toMatchObject({ amount: -3000, cleared: "reconciled", needs_review: null, bank_conflict: null });
   });
 });
+
+describe("a bank change to a reconciled split that already didn't add up", () => {
+  let grocer: string;
+  const answer = (acceptBank: boolean) => run({ type: "resolveConflict", id: grocer, version: L.getTransaction(grocer)!.version, acceptBank });
+
+  beforeEach(() => {
+    const part = (name: string, amount: number) => ({ categoryId: (run({ type: "createCategory", name, parentId: null }).result as { id: string }).id, amount });
+    const row = find(-3000);
+    grocer = row.id;
+    const externalId = L.db.prepare("SELECT external_id FROM imported_records WHERE transaction_id = ?").get(grocer)!.external_id as string;
+    const bankSays = (amount: number, balance: number) => sync([{ externalId, date: "2026-12-02", amount, description: "GROCER", pending: false }], balance, "2026-12-03");
+    run({ type: "split", id: grocer, version: row.version, splits: [part("Food", -2000), part("Home", -1000)] });
+    bankSays(-3200, 49800);
+    reconcile();
+    bankSays(-3400, 49600);
+    expect(L.getTransaction(grocer)!.needs_review).toBe("reconciled_changed");
+  });
+
+  it("is flagged again when the person keeps theirs", () => {
+    answer(false);
+    expect(L.getTransaction(grocer)).toMatchObject({ amount: -3200, needs_review: "split_mismatch", approved: false, bank_conflict: null });
+  });
+
+  it("can have the answer undone", () => {
+    const { actionId } = answer(true);
+    run({ type: "undoAction", actionId });
+    expect(L.getTransaction(grocer)).toMatchObject({ amount: -3200, needs_review: "reconciled_changed" });
+  });
+});

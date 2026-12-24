@@ -44,9 +44,10 @@ interface change.
   belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
 - `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
   a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
-  or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
+  or on a row with a category or split, a split that doesn't add up and has neither the flag nor an open bank change, or another date or amount on a row
   reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
-  The command then closes transfer questions whose amounts stopped being opposite and questions about rows it hid, and
+  The command then closes transfer questions whose amounts stopped being opposite and questions about rows that are
+  hidden (it looks at both rows of each question and at the rows of the order charges it wrote), and
   recomputes the starting balance wherever a row came, went or changed its amount.
   Another person's action is refused (`not_yours`).
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
@@ -104,6 +105,8 @@ interface change.
 **Reconciling** (`reconcile.ts`, `docs/specs/2026-12-23-reconcile`)
 - `bankCheck` is the one rule for "agrees with the bank". `listAccounts` returns it as `bank_check`; screens and tools
   read that rather than comparing `bank_balance` with a sum of their own.
+- A row holds one `needs_review` reason, so a bank change to a reconciled row replaces `split_mismatch`. `resolveConflict`
+  checks the splits again, whichever the answer.
 - The `reconcile` command takes the total the user was shown and refuses when the rows no longer add up to it.
 - `useBankAmount` folds a hand-typed row into a bank row. The hand row goes; the bank's record and fields don't change.
   It refuses a row the bank's starting balance counted (`inStartingBalance`: typed before it was worked out, by event
@@ -145,8 +148,11 @@ interface change.
   `imported_records` with `external_id IS NULL` names its index (`INDEXED BY`), or SQLite reads every record of the source
   (`test/import-speed.test.ts`), and a subscriber can name the event types it wants.
 - Wherever a transaction's amount changes, call `amountChanged` (`transfers.ts`): it takes apart transfer links and
-  questions that no longer add up, and import undo puts them back through `restorePair`. That link is marked `restored`:
-  it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`).
+  questions that no longer add up. Import undo puts back through `restorePair`, both rows together, every link or
+  question the import took apart or withdrew, whatever the reason. A link put back is marked `restored`:
+  it is not a person confirming a transfer (no pattern learned) or changing the row (`keptByUndo`). What the user decided
+  rules out linking again, not asking again. No live row stays `suggested` without an open transfer question: closing one
+  puts both sides back to `resting`.
 - A duplicate question that closed because a row went away (`superseded`) can be asked again, an answered one can't.
   Asking runs after the pending cleanup.
 - Merging a duplicate into a reconciled row (`acceptSuggestion`) keeps the row's facts, and raises a bank conflict when
@@ -202,7 +208,15 @@ interface change.
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
   not in the detail panel. A query for a row's records uses `notUndone` (`history-records.ts`).
+- A bank change to a posted row isn't taken back while another standing bank or file record has said the same since
+  (posted, same date and amount, an event on that record after the change, written by a standing bank or file import):
+  its own import wrote nothing on the row to keep it by. The change passes to the import that said it
+  (`transaction.bank_update_kept`, in that import's batch, naming the event), so undoing that one takes it back, or
+  passes it on again. A history undo matches and writes posted rows only.
+  A bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
+- Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
+  holds it, so the next one that claims the record couldn't take it away otherwise.
 - `undoAction` refuses a reversal that would leave a standing record on a hidden row, or a row with only undone records.
   So the edit or reconcile that kept a row when its import was undone can't itself be undone.
 - The starting balance (`openingAmount`): a row it counted and that was hidden since goes back into it, unless another
@@ -280,7 +294,10 @@ interface change.
   keys require it).
 - A release of what the user decided (accepted, dismissed) stays in the import that caused it, so undoing that import
   brings it back; releasing a suggestion or a candidate doesn't. Whatever restores charges calls `dropDoubles` afterwards, so no item
-  is accepted twice. `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
+  is accepted twice and no undecided match stands on a row with another amount (`resolveConflict` that takes the bank's
+  amount calls it for the same reason). An undo also passes it the undecided
+  charges on the rows it wrote, since it may have put back an older amount under one. An undo also withdraws an open order
+  proposal left without a suggested charge (`dropStrandedOrderGuesses`). `undoBatch` never replays a bank import's charge events raw: `restoreReleased` puts a charge back
   only if it is still as the release left it and everything it points at exists.
 - A kept match's suggestion is redone when what would be suggested changes. Undoing a category change runs the matcher
   inside the undo.
@@ -454,7 +471,8 @@ a first run over waiting rows is large. Anything that lists open suggestions has
 `pnpm test packages/core`. For matching, sync or ledger changes the scorecard must stay clean: `pnpm eval --every 1`, `2`, `3`
 and `5`. All four run before the merge.
 
-`test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order and checks
-the ledger's rules after every step. After changing import, transfer, order or undo logic, run more seeds than its
+`test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order, with a bank
+feed that sometimes lags and a bank that is connected again, and checks the ledger's rules after every step (among them
+that a sync that isn't behind leaves the bank's balance, and that an import keeps what a person approved). After changing import, transfer, order or undo logic, run more seeds than its
 default, for example `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`
 (`COMBINATIONS_FROM` picks the first seed, `COMBINATIONS_STEPS` the actions per seed). A failure names the seed to repeat.

@@ -661,6 +661,74 @@ describe("one charge, one order", () => {
     expect(paid(l, id)).toEqual([]);
   });
 
+  it("doesn't put a charge back on a row that became a transfer since, when Undo takes back a dismissal", () => {
+    const { l, bank, orders } = setup();
+    const { id: other } = l.execute({ type: "createAccount", name: "Checking" }).result as { id: string };
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    l.execute({ type: "markTransfer", id, version: tx(l, id).version, accountId: other });
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("doesn't bring back a suggestion for another amount than the row has now, when Undo takes back a dismissal", () => {
+    const { l, bank, orders } = setup();
+    const id = bank(-2000, { externalId: "lamp" });
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = dismiss(l, id);
+    bank(-2100, { externalId: "lamp" });
+    l.execute({ type: "undoAction", actionId });
+    expect(live(l, id)).toEqual([]);
+  });
+
+  it("doesn't reopen an order's category suggestion once its charge is gone, when Undo takes back a category choice", () => {
+    const { l, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const id = bank(-2000);
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    const { actionId } = l.execute({ type: "categorize", id, version: tx(l, id).version, categoryId: null });
+    // A second charge fits as well, so neither is suggested any more.
+    bank(-2000, { date: "2026-03-05" });
+    l.execute({ type: "undoAction", actionId });
+    expect([live(l, id), proposal(l, id), tx(l, id).category_id]).toEqual([[], undefined, null]);
+  });
+
+  it("takes a suggestion off a row whose amount an undone merge puts back, until that is redone", () => {
+    const { l, account, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    l.importBatch({ source: "file:csv:card", accounts: [{ accountId: account, transactions: [{ externalId: null, date: "2026-03-04", amount: -2000, description: "AMAZON MKTPL*AB12CD34", pending: false }] }] });
+    const kept = l.listTransactions({ accountId: account })[0]!.id;
+    const other = bank(-2300, { date: "2026-03-12" });
+    // Asked about as one purchase.
+    q.run(l.db, "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('d', 'duplicate', ?, ?, 1, '[]', 'open', '2026-03-12')", other, kept);
+    const { actionId } = l.execute({ type: "acceptSuggestion", suggestionId: "d" });
+    orders([order("112-1", 2300, [item("Lamp", 2300)], { date: "2026-03-10" })]);
+    expect(live(l, kept)).toEqual(["suggested"]);
+
+    const undone = l.execute({ type: "undoAction", actionId });
+    expect(tx(l, kept).amount).toBe(-2000);
+    expect([live(l, kept), proposal(l, kept), tx(l, kept).category_id]).toEqual([[], undefined, null]);
+
+    l.execute({ type: "undoAction", actionId: undone.actionId });
+    expect(live(l, kept)).toEqual(["suggested"]);
+    expect(proposal(l, kept)).toBeDefined();
+  });
+
+  it("takes a suggestion off a reconciled row when the bank's changed amount is taken", () => {
+    const { l, account, bank, orders, category } = setup();
+    teach(l, "lamp", category("Home"));
+    const id = bank(-2000, { externalId: "x" });
+    orders([order("112-1", 2000, [item("Lamp", 2000)])]);
+    l.execute({ type: "reconcile", accountId: account, throughDate: "2026-03-31", balance: -2000 });
+    bank(-2300, { externalId: "x" });
+    const { actionId } = l.execute({ type: "resolveConflict", id, version: tx(l, id).version, acceptBank: true });
+    expect([tx(l, id).amount, live(l, id), proposal(l, id), tx(l, id).category_id]).toEqual([-2300, [], undefined, null]);
+    const undone = l.execute({ type: "undoAction", actionId });
+    l.execute({ type: "undoAction", actionId: undone.actionId });
+    expect([tx(l, id).amount, live(l, id)]).toEqual([-2300, []]);
+  });
+
   it("keeps the split and its memos when an approved order is taken off", () => {
     const { l, bank, orders, category } = setup();
     const home = category("Home");

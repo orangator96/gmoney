@@ -1,21 +1,27 @@
 import { restoreBankBalances } from "./bank-balances.ts";
-import { q, type Row } from "./db.ts";
+import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { heldByHistory } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
-import { AMOUNT_CHANGED, amountChanged, restorePair, retireLinks, type Left } from "./transfers.ts";
+import { amountChanged, restorePair, resting, retireLinks, type Left } from "./transfers.ts";
 
 /** Changes that tie two rows together. They are taken back only when one of the two goes. */
 const TIES = new Set(["transaction.transfer_set", "transfer.suggested", "suggestion.auto_accepted"]);
+
+/**
+ * Written for the import that said again what an undone one told a row (its data names that change's event), so undoing it
+ * takes the change back. Not a change of its own.
+ */
+const KEPT = "transaction.bank_update_kept";
 
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 
 /**
  * Undo a bank or file import. A row exists while an import that hasn't been undone reports it, or a person edited it.
  * Undoing hides a row and keeps its identity (its records, marked gone), so importing it again brings back the same
- * row (importer.ts). `events` are the batch's, newest first.
+ * row (importer.ts). `events` are the batch's, newest first; changes handed on to it are taken back with its own.
  */
 export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { reverted: number; kept: number } {
   const db = ledger.db;
@@ -28,7 +34,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   const openings: string[] = [];
   const ties: { u: Row; after: Row }[] = [];
   const partners = new Map<string, string[]>();
-  // Transfer links and questions this import took apart because an amount changed.
+  // Transfer links and questions this import took apart.
   const apart: { a: string; b: string; suggestionId?: string }[] = [];
   const left = new Map<string, Left>();
   let reverted = 0;
@@ -47,7 +53,11 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     reverted++;
   };
 
-  for (const e of events) {
+  const changes = events
+    .map((e) => (e.type === KEPT ? q.get(db, "SELECT * FROM events WHERE seq = ?", JSON.parse(e.data as string).seq)! : e))
+    .sort((a, b) => Number(b.seq) - Number(a.seq));
+
+  for (const e of changes) {
     const data = e.data ? JSON.parse(e.data) : null;
     const u = data?.undo;
     if (!u) continue;
@@ -64,14 +74,12 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       partners.set(b, [...(partners.get(b) ?? []), a]);
     }
     // Put back at the end, as pairs: one side may be kept as the person's while the other is reverted.
-    if (data.reason === AMOUNT_CHANGED) {
+    const question = e.type === "suggestion.superseded" ? q.get(db, "SELECT kind, transaction_id AS a, other_transaction_id AS b FROM match_suggestions WHERE id = ?", u.id) : undefined;
+    if (e.type === "transfer.unlinked" || e.type === "transfer.state_reset" || question?.kind === "transfer") {
       // Newest first, so the first one seen is how the row was left.
       if (u.table === "transactions" && data.after?.transfer_state && !left.has(u.id)) left.set(u.id, { state: data.after.transfer_state, seq: Number(e.seq) });
       if (e.type === "transfer.unlinked" && u.before?.transfer_peer_id) apart.push({ a: u.id, b: u.before.transfer_peer_id });
-      if (e.type === "suggestion.superseded") {
-        const s = q.get(db, "SELECT transaction_id AS a, other_transaction_id AS b FROM match_suggestions WHERE id = ?", u.id);
-        if (s) apart.push({ a: s.a as string, b: s.b as string, suggestionId: u.id });
-      }
+      if (question) apart.push({ a: question.a as string, b: question.b as string, suggestionId: u.id });
       continue;
     }
     // Bringing a row back is settled below, like a row the import created.
@@ -90,12 +98,15 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       }
     } else if (u.op === "update") {
       const t = u.table === "transactions" ? row(u.id) : undefined;
+      let heir: string | undefined;
       if (byPerson(t) && t!.cleared === "reconciled") {
         // The row stays as it was reconciled, but a question this import raised on it goes with the import.
         kept.add(u.id);
         const { bank_conflict, needs_review } = (data.after ?? {}) as Row;
         revert(u, { ...(bank_conflict !== undefined && { bank_conflict }), ...(needs_review !== undefined && { needs_review }) });
       } else if (t?.user_touched) kept.add(u.id);
+      else if (e.type === "transaction.bank_updated" && t && !t.deleted && !t.pending && (heir = saidAgain(db, t, batchId, Number(e.seq))))
+        ledger.appendEvent(KEPT, "transactions", u.id, { seq: e.seq }, { batchId: heir });
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
       else revert(u, data.after ?? {});
     } else if (u.op === "delete") {
@@ -176,8 +187,35 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   }
   for (const a of accounts) recomputeStartingBalance(ledger, a);
   restoreReleased(ledger, [...events].reverse());
-  // Amounts are what they were: a pair made since this import may not add up now, and the ones it took apart may again.
+  // Amounts are what they were: a pair made since this import may not add up now. The ones it took apart go back whole.
   for (const id of touched) amountChanged(ledger, id);
   for (const p of apart) restorePair(ledger, p.a, p.b, left, p.suggestionId);
+  // A question that couldn't be asked again leaves no side marked as asked about.
+  for (const id of new Set(apart.flatMap((p) => [p.a, p.b]))) {
+    const t = row(id);
+    if (!t || t.deleted || t.transfer_state !== "suggested") continue;
+    if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND ? IN (transaction_id, other_transaction_id)", id)) continue;
+    ledger.updateRow("transactions", id, resting(db, t), "transfer.state_reset");
+  }
   return { reverted, kept: kept.size };
+}
+
+/**
+ * The import that has said again since what this one (its event `seq`) told a row: a standing bank or file import whose
+ * record is posted, with the row's date and amount. A copy that says what a row already says changes nothing on it, so
+ * its own import has no event to keep the row by, and putting back what was there before would leave a row no later sync
+ * posts. A person's event on the record doesn't count. An import with its own record of it goes first: one that only
+ * touched another import's record loses it when that import is undone.
+ */
+function saidAgain(db: Db, t: Row, batchId: string, seq: number): string | undefined {
+  return q.get(
+    db,
+    `SELECT b.id FROM imported_records r
+       JOIN events e ON e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ?
+       JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
+      WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0 AND r.date = ? AND r.amount = ?
+        AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
+      ORDER BY (r.batch_id = b.id) DESC, e.seq DESC LIMIT 1`,
+    seq, batchId, t.id, t.date, t.amount, batchId,
+  )?.id as string | undefined;
 }

@@ -80,6 +80,7 @@ const LEFT_OUT: Record<string, string> = {
   "record.refingerprinted": "internal matching key",
   "record.reimported": "a row brought back keeps the history it had",
   "record.updated": "what it changes on the row has its own transaction line",
+  "transaction.bank_update_kept": "marks which import's undo takes a bank change back; the row didn't change",
   "transaction.guess_cleared": "the dismissal already says it",
   "transaction.import_undone": "the import's own undone line says it",
   "transaction.marked_transfer": "the transfer link written with it has its own line",

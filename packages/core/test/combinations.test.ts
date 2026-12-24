@@ -2,7 +2,8 @@ import { describe, it } from "vitest";
 import { CommandError, importRetailOrders, Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
 import { recomputeStartingBalance } from "../src/starting-balance.ts";
 
-// Imports, transfers, orders, commands and undo in random order, with rules that must hold after every step.
+// Imports, transfers, orders, commands and undo in random order, with rules that must hold after every step. The bank's
+// feed sometimes lags by a few days, and the bank is now and then connected again under a new source.
 // Everything comes from the seed, so a failure repeats: COMBINATIONS_FROM=<seed> COMBINATIONS_SEEDS=1.
 const SEEDS = Number(process.env.COMBINATIONS_SEEDS ?? 16);
 const FROM = Number(process.env.COMBINATIONS_FROM ?? 1);
@@ -70,13 +71,22 @@ const BROKEN: Record<string, string> = {
     WHERE s.status = 'open' AND (a.deleted OR b.deleted OR CASE s.kind
       WHEN 'transfer' THEN a.account_id = b.account_id OR a.amount != -b.amount OR a.transfer_peer_id IS NOT NULL OR b.transfer_peer_id IS NOT NULL
       ELSE a.account_id != b.account_id END)`,
+  "a row shown as asked about as a transfer with no open question": `
+    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.transfer_state = 'suggested' AND NOT EXISTS (
+      SELECT 1 FROM match_suggestions s WHERE s.status = 'open' AND s.kind = 'transfer' AND t.id IN (s.transaction_id, s.other_transaction_id))`,
   "a split that doesn't add up and isn't flagged": `
-    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch'
+    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch' AND t.bank_conflict IS NULL
       AND t.amount != (SELECT SUM(amount) FROM splits s WHERE s.transaction_id = t.id)`,
+  // A file's row may turn pending, since a feed can lag a file; what the feed itself posted may not.
+  "a pending row that a feed has posted": `
+    SELECT t.id, r.source FROM transactions t JOIN imported_records r ON r.transaction_id = t.id JOIN import_batches b ON b.id = r.batch_id
+    WHERE t.deleted = 0 AND t.pending = 1 AND r.pending = 0 AND r.gone = 0 AND b.undone = 0 AND r.source LIKE 'simplefin:%'`,
   // Not checked: an accepted charge keeps the older amount after the bank corrects the row.
   "an order charge on a row that is hidden or a transfer": `
     SELECT c.id FROM retail_charges c JOIN transactions t ON t.id = c.transaction_id
     WHERE c.state IN ('suggested', 'accepted', 'candidate') AND (t.deleted OR t.transfer_peer_id IS NOT NULL)`,
+  "two starting balances in one account": `
+    SELECT account_id FROM transactions WHERE is_starting_balance = 1 AND deleted = 0 GROUP BY account_id HAVING COUNT(*) > 1`,
   "two order charges on one row": `
     SELECT transaction_id FROM retail_charges WHERE state IN ('suggested', 'accepted', 'candidate') GROUP BY transaction_id HAVING COUNT(*) > 1`,
   // A history record may stay on a hidden row.
@@ -98,14 +108,19 @@ const LET_GO = `
 function play(seed: number, counting: boolean) {
   const rng = random(seed);
   const { int, pick, chance } = rng;
-  const L = new Ledger(openDb(":memory:"));
-  const db = L.db;
+  // Counted ids and times, from the start: the ledger makes its categories as it is created.
   let ids = 0;
   let ticks = 0;
-  Object.assign(L, {
-    id: () => `${(Math.imul(++ids, 2654435761) >>> 0).toString(16).padStart(8, "0")}-${String(ids).padStart(6, "0")}`,
-    now: () => new Date(Date.UTC(2026, 0, 1) + ticks++).toISOString(),
-  });
+  class Counted extends Ledger {
+    override id(): ReturnType<Ledger["id"]> {
+      return `${(Math.imul(++ids, 2654435761) >>> 0).toString(16).padStart(8, "0")}-0000-0000-0000-${String(ids).padStart(12, "0")}`;
+    }
+    override now() {
+      return new Date(Date.UTC(2026, 0, 1) + ticks++).toISOString();
+    }
+  }
+  const L = new Counted(openDb(":memory:"));
+  const db = L.db;
   const create = (command: object) => (L.execute(command as Command).result as { id: string }).id;
   const accounts = [["Checking", "checking"], ["Savings", "savings"], ["Card", "credit"]].map(([name, accountType]) => create({ type: "createAccount", name, accountType }));
   const categories = ["Aa", "Bb", "Cc"].map((name) => create({ type: "createCategory", name, parentId: null }));
@@ -115,6 +130,12 @@ function play(seed: number, counting: boolean) {
   const lastSync: (string | undefined)[] = [];
   let day = addDays(START, 20);
   let lastBatch = "";
+  let connection = 1;
+  /** The accounts each connection has reported: the first sync of one reads 90 days back. */
+  const reported = new Set<string>();
+  /** What the sync just run said: for which accounts, and whether it was behind. */
+  let synced: { accounts: number[]; lagging: boolean } | null = null;
+  const live = (a: number) => !!q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accounts[a]!);
 
   const log: string[] = [];
   const fail = (what: string, detail: unknown): never => {
@@ -128,24 +149,36 @@ function play(seed: number, counting: boolean) {
   const imported = (result: { batchId: string }) => (lastBatch = result.batchId);
 
   function sync() {
+    // Sometimes the bank's data is a few days old, though never older than what an account was already given.
+    const newest = lastSync.filter(Boolean).sort().at(-1);
+    const lagged = chance(0.25) ? addDays(day, -int(1, 4)) : day;
+    const asOf = newest && lagged < newest ? newest : lagged;
     // The window reaches at least two weeks before the last sync, as a real one does.
     const since = lastSync.filter(Boolean).sort()[0];
-    const start = addDays(day, -Math.max(int(20, 45), since ? (Date.parse(day) - Date.parse(since)) / 86_400_000 + 14 : 0));
-    const chosen = [0, 1, 2].filter(() => chance(0.9));
+    const start = addDays(asOf, -Math.max(int(20, 45), since ? (Date.parse(asOf) - Date.parse(since)) / 86_400_000 + 14 : 0));
+    const chosen = [0, 1, 2].filter((a) => chance(0.9) && live(a));
     if (!chosen.length) return null;
-    imported(L.importBatch({ source: "simplefin:x", accounts: chosen.map((a) => {
-      lastSync[a] = day;
-      const transactions = purchases.filter((p) => p.acct === a && p.bought <= day).flatMap((p) => {
-        if (p.posted > day) return [fileRow(p, p.id, p.bought, true)];
-        return p.posted >= start ? [fileRow(p, p.sameId ? p.id : `${p.id}-post`, p.posted)] : [];
+    const first = chosen.filter((a) => !reported.has(`${connection} ${a}`));
+    imported(L.importBatch({ source: `simplefin:${connection}`, accounts: chosen.map((a) => {
+      lastSync[a] = asOf;
+      const from = first.includes(a) ? addDays(START, -10) : start;
+      reported.add(`${connection} ${a}`);
+      const transactions = purchases.filter((p) => p.acct === a && p.bought <= asOf).flatMap((p) => {
+        if (p.posted > asOf) return [fileRow(p, p.id, p.bought, true)];
+        return p.posted >= from ? [fileRow(p, p.sameId ? p.id : `${p.id}-post`, p.posted)] : [];
       });
-      return { accountId: accounts[a]!, transactions, window: { start, end: day }, balance: balanceAt(a, day), balanceDate: day };
+      return { accountId: accounts[a]!, transactions, window: { start: from, end: asOf }, balance: balanceAt(a, asOf), balanceDate: asOf };
     }) }));
-    return `sync on ${day} from ${start}, accounts ${chosen}`;
+    synced = { accounts: chosen, lagging: asOf < day };
+    return `sync on ${asOf}${asOf < day ? ` (today is ${day})` : ""} from ${start}, accounts ${chosen}${first.length ? ` (${first} read for the first time)` : ""}`;
   }
+
+  /** The same purchases arrive under a new source from here on. */
+  const reconnect = () => `bank connected again as simplefin:${++connection}`;
 
   function loadFile(format: "csv" | "ofx") {
     const a = int(0, 2);
+    if (!live(a)) return null;
     const to = addDays(day, -int(0, 10));
     const from = addDays(to, -int(10, 60));
     const dateOf = (p: Purchase) => (format === "csv" && filesGivePurchaseDates ? p.bought : p.posted);
@@ -162,7 +195,7 @@ function play(seed: number, counting: boolean) {
       date: p.posted, amount: p.amount, payee: p.desc.split(" ")[0]!, memo: null, cleared: "cleared" as const, raw: { account: `x${a}`, lines: [], p: p.id },
       ...(p.id.startsWith("t") ? { transferTo: null } : { category: { text: "Aa", id: categories[0]! } }),
     }));
-    imported(L.importHistory({ origin: "ynab", leftovers: pick(["leave", "review"]), accounts: [0, 1, 2].map((a) => ({ accountId: accounts[a]!, rows: rows(a), startingBalance: { date: START, amount: opening[a]! } })) }));
+    imported(L.importHistory({ origin: "ynab", leftovers: pick(["leave", "review"]), accounts: [0, 1, 2].filter(live).map((a) => ({ accountId: accounts[a]!, rows: rows(a), startingBalance: { date: START, amount: opening[a]! } })) }));
     return `history import on ${day}`;
   }
 
@@ -199,7 +232,7 @@ function play(seed: number, counting: boolean) {
     const charges = q.all(db, "SELECT * FROM retail_charges");
     const proposals = L.listProposals() as unknown as typeof rows;
     const typed = rows.filter((r) => r.manual);
-    const elsewhere = () => pick(accounts.filter((a) => a !== t.account_id));
+    const elsewhere = () => pick(accounts.filter((a, i) => a !== t.account_id && live(i)));
     const safe = [
       () => ({ type: "approve", ...base }),
       () => ({ type: "categorize", ...base, categoryId: pick([...categories, null]) }),
@@ -232,6 +265,11 @@ function play(seed: number, counting: boolean) {
       () => one(typed, (r) => ({ type: "editManualTransaction", id: r.id, version: r.version, amount: r.amount - 100 })),
       () => one(typed, (r) => ({ type: "deleteManualTransaction", id: r.id, version: r.version })),
       () => ({ type: "moveTransactions", rows: [base], accountId: elsewhere() }),
+      // Rarely, or few runs would keep their accounts.
+      () => {
+        const account = pick(L.listAccounts()) as unknown as { id: string; version: number; name: string };
+        return chance(0.3) ? { type: "deleteAccount", id: account.id, version: account.version, confirm: account.name } : null;
+      },
       () => one(charges.filter((c) => c.state === "candidate"), (c) => ({ type: "attachOrder", chargeId: c.id, version: c.version })),
       () => one(charges.filter((c) => c.transaction_id && c.state !== "dismissed"), (c) => ({ type: "dismissOrderMatch", chargeId: c.id, version: c.version })),
       () => one(proposals, (p) => ({ type: "acceptProposal", id: p.id, version: p.version })),
@@ -274,7 +312,7 @@ function play(seed: number, counting: boolean) {
       }
       return `edit of ${t.id}`;
     }
-    const of = q.get(db, "SELECT json_extract(raw, '$.p') AS p FROM imported_records WHERE transaction_id = ? AND source = 'simplefin:x'", t.id)?.p;
+    const of = q.get(db, "SELECT json_extract(raw, '$.p') AS p FROM imported_records WHERE transaction_id = ? AND source LIKE 'simplefin:%'", t.id)?.p;
     const p = purchases.find((x) => x.id === of);
     if (!p || p.posted > day) return null;
     [p.was, p.amount] = [p.was ?? p.amount, p.amount - 100];
@@ -374,12 +412,45 @@ function play(seed: number, counting: boolean) {
     return `${what}, undone at once`;
   }
 
+  /** What a person set on each approved row. */
+  const approved = () => new Map(q.all(db, "SELECT * FROM transactions WHERE deleted = 0 AND approved = 1 AND is_starting_balance = 0")
+    .map((t) => [t.id as string, { payee_id: t.payee_id, category_id: t.category_id, memo: t.memo, transfer_peer_id: t.transfer_peer_id, splits: JSON.stringify(q.all(db, "SELECT category_id, amount, memo FROM splits WHERE transaction_id = ? ORDER BY id", t.id)) }]));
+
+  /** `history`: by its spec a history import may name the payee the person never named, and fill an empty category. */
+  function checkApproved(before: ReturnType<typeof approved>, action: string, history: boolean) {
+    const after = approved();
+    for (const [id, was] of before) {
+      const is = after.get(id);
+      if (!is) continue;
+      // Linking a transfer clears the category.
+      const linked = !was.transfer_peer_id && is.transfer_peer_id && !is.category_id;
+      const kept = (history || is.payee_id === was.payee_id) && is.memo === was.memo && is.splits === was.splits && (linked || (history && !was.category_id) || is.category_id === was.category_id);
+      if (!kept) fail(`an import changed what the person set (${action})`, { id, was, is });
+    }
+  }
+
+  /** After a sync that isn't behind, each synced account's posted rows add up to what the bank holds. */
+  function checkBalances() {
+    if (!synced || synced.lagging) return;
+    for (const a of synced.accounts) {
+      const account = accounts[a]!;
+      // A duplicate question or a bank change waiting for an answer can leave a difference. Without a starting balance there is nothing to compare.
+      if (q.get(db, "SELECT 1 FROM match_suggestions s JOIN transactions t ON t.id = s.transaction_id WHERE s.status = 'open' AND s.kind = 'duplicate' AND t.account_id = ?", account)) continue;
+      if (q.get(db, "SELECT 1 FROM transactions WHERE deleted = 0 AND bank_conflict IS NOT NULL AND account_id = ?", account)) continue;
+      if (!q.get(db, "SELECT 1 FROM transactions WHERE deleted = 0 AND is_starting_balance = 1 AND account_id = ?", account)) continue;
+      const total = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS n FROM transactions WHERE deleted = 0 AND pending = 0 AND account_id = ?", account)!.n;
+      if (total !== balanceAt(a, day)) fail("the balance after a sync isn't the bank's", { account: a, total, bank: balanceAt(a, day) });
+    }
+  }
+
   const reconciled = new Map<string, string>();
   function checkRules(action: string) {
     for (const [rule, sql] of Object.entries(BROKEN)) {
       const found = q.all(db, sql);
       if (found.length) fail(rule, found.slice(0, 3));
     }
+    const dangling = q.all(db, "PRAGMA foreign_key_check");
+    if (dangling.length) fail("a dangling reference", dangling.slice(0, 3));
     for (const { id } of q.all(db, LET_GO)) {
       const events = q.all(db, "SELECT seq, type, json_extract(data, '$.undoes') AS undoes FROM events WHERE entity_id = ? AND action_id IS NOT NULL AND json_type(data, '$.undo') IS NOT NULL", id);
       const stands = (seq: number): boolean => !events.some((e) => e.undoes === seq && stands(e.seq));
@@ -416,7 +487,10 @@ function play(seed: number, counting: boolean) {
     const net = L.moneyReport({ dates, accounts: "all" }, { today: day, detail: true }).totals.net;
     const listed = L.listTransactions({ counted: "all", dateFrom: dates.from, dateTo: dates.to }).reduce((sum, t) => sum + t.amount, 0);
     if (net !== listed) fail("the report's net differs from the sum of its list", { net, listed });
-    if (counting) checkPurchases();
+    if (counting) {
+      checkPurchases();
+      checkBalances();
+    }
   }
 
   /** Per account and shop: a row for every purchase reported, and no spare row without a duplicate question. */
@@ -441,11 +515,16 @@ function play(seed: number, counting: boolean) {
   }
 
   const wait = () => `day ${(day = addDays(day, int(1, 5)))}`;
-  const actions: [number, () => string | null][] = [[14, sync], [6, () => loadFile("csv")], [4, () => loadFile("ofx")], [4, loadOrders], [45, command], [10, undoOlder], [14, wait]];
+  const csv = () => loadFile("csv");
+  const ofx = () => loadFile("ofx");
+  const imports = new Set<() => string | null>([sync, csv, ofx, loadOrders, loadHistory]);
+  const actions: [number, () => string | null][] = [[14, sync], [6, csv], [4, ofx], [4, loadOrders], [45, command], [10, undoOlder], [14, wait], [2, reconnect]];
   if (!counting) actions.push([1, loadHistory], [5, undoImport], [5, importAndUndo], [5, correctAmount]);
   const weighted = actions.flatMap(([weight, action]) => Array<typeof action>(weight).fill(action));
   for (let i = 0; i < STEPS && day < addDays(START, DAYS); i++) {
     const action = pick(weighted);
+    const before = imports.has(action) ? approved() : null;
+    synced = null;
     let done: string | null;
     try {
       done = action();
@@ -455,6 +534,7 @@ function play(seed: number, counting: boolean) {
     }
     if (done === null) continue;
     log.push(done);
+    if (before) checkApproved(before, done, action === loadHistory);
     checkRules(done);
   }
 }

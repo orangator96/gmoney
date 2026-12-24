@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, type ImportTx } from "../src/index.ts";
+import { Ledger, openDb, q, type ImportTx } from "../src/index.ts";
 
 const BANK = -50000;
 let L: Ledger;
@@ -71,6 +71,18 @@ describe("undoing a bank or file import", () => {
     file();
     expect(posted()).toBe(BANK);
     void s;
+  });
+
+  it("keeps the row a person separated from a match when the import that made it had been undone", () => {
+    const f = file();
+    const g = grocers()[0];
+    L.execute({ type: "setMemo", id: g.id, version: g.version, memo: "kept" });
+    undo(f);
+    sync(GROCER);
+    const record = L.transactionDetail(g.id)!.records.find((r) => r.source === "file:ofx:a")!;
+    L.execute({ type: "unmatch", recordId: record.id });
+    undo(file());
+    expect(grocers()).toHaveLength(2);
   });
 
   it("keeps an edited row, and importing again doesn't add a second", () => {
@@ -308,4 +320,307 @@ describe("undoing a bank or file import", () => {
     }
     expect(bad).toEqual([]);
   }, 60_000);
+});
+
+describe("undoing a file that had a pending purchase posted", () => {
+  const BOUGHT = "2026-12-12";
+  const POSTED = "2026-12-14";
+  // The bank's balance counts the purchase once it has posted.
+  const feed = (id: string, date: string, pending: boolean, source = "test:bank") =>
+    L.importBatch({
+      source,
+      accounts: [{ accountId: card, transactions: [{ externalId: id, date, amount: -4200, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance: pending ? BANK : BANK - 4200, balanceDate: "2026-12-15" }],
+    });
+  const load = () => imp("file:ofx:a", [["g", POSTED, -4200, "GROCER"]]);
+
+  it("leaves the row posted, with the bank's posted date, when the bank has reported it posted too", () => {
+    feed("pend", BOUGHT, true);
+    const f = load();
+    feed("post", POSTED, false);
+    undo(f);
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
+    feed("post", POSTED, false);
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
+  });
+
+  it("puts the row back to pending when the bank has only reported it pending", () => {
+    feed("pend", BOUGHT, true);
+    undo(load());
+    expect(grocers()).toMatchObject([{ pending: true, cleared: "uncleared", date: BOUGHT }]);
+    expect(posted()).toBe(BANK);
+  });
+
+  it("leaves the row as it was when a sync that posted it again is undone at once", () => {
+    load();
+    feed("pend", "2026-12-13", true);
+    const before = grocers();
+    expect(before).toMatchObject([{ pending: true, date: "2026-12-13" }]);
+    undo(feed("post", POSTED, false).batchId);
+    expect(grocers()).toMatchObject([{ pending: true, date: "2026-12-13", cleared: before[0].cleared }]);
+  });
+
+  const EARLY = "2026-12-09";
+
+  it("posts the row when a second connection of the bank brings its posted copy again, after both its imports were undone", () => {
+    // Far enough before the posting that only the record itself, not the dates, ties the two together.
+    feed("pend", EARLY, true);
+    const first = feed("pend", POSTED, false);
+    // The bank connected again: the same purchase, already posted, under another source.
+    const second = feed("pend", POSTED, false, "test:bank2");
+    undo(second.batchId);
+    undo(first.batchId);
+    expect(grocers()).toMatchObject([{ pending: true, date: EARLY }]);
+    feed("pend", POSTED, false, "test:bank2");
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
+  });
+});
+
+describe("a transfer question about a pending row that a sync leaves out", () => {
+  const OUT = "ONLINE TRANSFER TO SAVINGS";
+  const IN = "ONLINE TRANSFER FROM CHECKING";
+  let savings: string;
+  let dining: string;
+  beforeEach(() => {
+    savings = (L.execute({ type: "createAccount", name: "Rainy Day", accountType: "savings" }).result as any).id;
+    dining = (L.execute({ type: "createCategory", name: "Dining", parentId: null }).result as any).id;
+  });
+  const t = (externalId: string, date: string, amount: number, description: string, pending = false): ImportTx => ({ externalId, date, amount, description, pending });
+  const feed = (accountId: string, ...transactions: ImportTx[]) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId, transactions, window: { start: "2026-02-01", end: "2026-03-31" } }] }).batchId;
+  const OTHER = t("c", "2026-03-04", -50000, OUT);
+  const PENDING = t("a", "2026-03-02", -50000, OUT, true);
+  const sync = () => feed(checking, OTHER, PENDING);
+  const open = () => q.all(L.db, "SELECT transaction_id, other_transaction_id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer'");
+  const idOf = (externalId: string) => q.get(L.db, "SELECT transaction_id AS id FROM imported_records WHERE external_id = ?", externalId)!.id as string;
+  const read = (externalId: string) => q.get(L.db, "SELECT deleted, pending, transfer_state, category_id, category_source, approved FROM transactions WHERE id = ?", idOf(externalId))!;
+  const stuck = () =>
+    q.all(L.db, "SELECT id FROM transactions t WHERE deleted = 0 AND transfer_state = 'suggested' AND NOT EXISTS (SELECT 1 FROM match_suggestions s WHERE s.status = 'open' AND s.kind = 'transfer' AND t.id IN (s.transaction_id, s.other_transaction_id))");
+
+  function asked() {
+    sync();
+    feed(savings, t("b", "2026-03-02", 50000, IN));
+    expect(open()).toHaveLength(1);
+    expect(read("a").transfer_state).toBe("suggested");
+  }
+
+  it("doesn't leave the row stuck as suggested when the feed reports it again", () => {
+    asked();
+    feed(checking, OTHER);
+    feed(checking, OTHER, { ...PENDING, date: "2026-03-03", pending: false });
+    expect(read("a")).toMatchObject({ deleted: 0 });
+    expect(stuck()).toEqual([]);
+  });
+
+  it("doesn't leave the row stuck as suggested when that sync is undone at once", () => {
+    asked();
+    undo(feed(checking, OTHER));
+    expect(read("a")).toMatchObject({ deleted: 0, pending: 1 });
+    expect(stuck()).toEqual([]);
+    feed(checking, OTHER, { ...PENDING, date: "2026-03-03", pending: false });
+    expect(stuck()).toEqual([]);
+  });
+
+  it("frees a side that an older import left asked about, when the question can't be asked again", () => {
+    asked();
+    // The other side is asked about with the next row instead, so the old question can't come back.
+    const s = feed(checking, OTHER);
+    // As imports ran before: the row that went away stayed marked, with no event saying otherwise.
+    q.run(L.db, "DELETE FROM events WHERE type = 'transfer.state_reset' AND entity_id = ?", idOf("a"));
+    q.run(L.db, "UPDATE transactions SET transfer_state = 'suggested' WHERE id = ?", idOf("a"));
+    undo(s);
+    expect(read("a")).toMatchObject({ deleted: 0 });
+    expect(stuck()).toEqual([]);
+  });
+
+  it.each(["a guessed", "a picked"])("puts everything back when the other side was approved with %s category", (how) => {
+    if (how === "a guessed") L.execute({ type: "createRule", pattern: "ACME", categoryId: dining });
+    feed(savings, t("b", "2026-03-02", 5000, "ACME PAYROLL"));
+    feed(checking, { ...PENDING, amount: -5000 });
+    expect(open()).toHaveLength(1);
+    const b = q.get(L.db, "SELECT id, version FROM transactions WHERE id = ?", idOf("b"))!;
+    if (how === "a guessed") L.execute({ type: "approve", id: b.id as string, version: b.version as number });
+    else {
+      L.execute({ type: "categorize", id: b.id as string, version: b.version as number, categoryId: dining });
+      L.execute({ type: "approve", id: b.id as string, version: b.version as number + 1 });
+    }
+    expect(read("b")).toMatchObject({ approved: 1, category_id: dining, transfer_state: "suggested" });
+    const before = [read("a"), read("b"), open()];
+    undo(feed(checking));
+    expect([read("a"), read("b"), open()]).toEqual(before);
+  });
+});
+
+describe("what a later import has said again", () => {
+  const GROCER_POSTED = { externalId: "post", amount: -4800, description: "GROCER", pending: false };
+  const feed = (externalId: string, date: string, amount: number, pending: boolean, balance = BANK) =>
+    L.importBatch({
+      source: "test:bank",
+      accounts: [{ accountId: card, transactions: [{ externalId, date, amount, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance, balanceDate: "2026-12-15" }],
+    });
+  const loadOn = (source: string, date: string, amount: number, description = "GROCER") => L.importBatch({ source, accounts: [{ accountId: card, transactions: [{ externalId: source.includes("csv") ? null : "F", date, amount, description, pending: false }] }] }).batchId;
+  const row = () => q.get(L.db, "SELECT date, amount, pending, approved, changed_by_bank, needs_review FROM transactions WHERE deleted = 0 AND is_starting_balance = 0")!;
+
+  it.each(["whole", "split"])("keeps a tip and its mark when a file has said it too and the sync is undone, %s", (how) => {
+    feed("pend", "2026-12-10", -4000, true);
+    const t = grocers()[0];
+    if (how === "whole") L.execute({ type: "approve", id: t.id, version: t.version });
+    else {
+      const id = (name: string) => (L.execute({ type: "createCategory", name, parentId: null }).result as any).id;
+      L.execute({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: id("Food"), amount: -3000 }, { categoryId: id("Home"), amount: -1000 }] });
+    }
+    const s = L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: [{ ...GROCER_POSTED, date: "2026-12-12" }], window: { start: "2026-11-27", end: "2026-12-15" } }] }).batchId;
+    loadOn("file:ofx:a", "2026-12-12", -4800);
+    const before = row();
+    expect(before).toMatchObject({ pending: 0, amount: -4800 });
+    if (how === "whole") expect(before.changed_by_bank).toBe(1);
+    else expect(before.needs_review).toBe("split_mismatch");
+    undo(s);
+    expect(row()).toEqual(before);
+  });
+
+  it("doesn't take a purchase day from a file that joined later", () => {
+    feed("pend", "2026-12-10", -4200, true);
+    const f = loadOn("file:ofx:a", "2026-12-13", -4200);
+    feed("post", "2026-12-14", -4200, false);
+    loadOn("file:csv:a", "2026-12-10", -4200);
+    expect(rest()).toHaveLength(1);
+    undo(f);
+    expect(row()).toMatchObject({ pending: 0, date: "2026-12-14" });
+  });
+
+  const pend = () => feed("pend", "2026-12-10", -4200, true);
+  const csv = () => loadOn("file:csv:a", "2026-12-12", -4200);
+  const post = () => feed("post", "2026-12-12", -4200, false, BANK - 4200);
+  // The bank's balance counts the purchase once it has posted.
+  const oneRowAtTheBanks = () => {
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ pending: 0, date: "2026-12-12" });
+    expect(posted()).toBe(BANK - 4200);
+  };
+
+  it.each(["first file first", "second file first"])("goes back to pending when both files that posted it are undone, %s", (order) => {
+    pend();
+    const before = row();
+    const files = [loadOn("file:ofx:a", "2026-12-12", -4200), csv()];
+    for (const f of order === "first file first" ? files : files.reverse()) undo(f);
+    expect(row()).toEqual(before);
+    post();
+    oneRowAtTheBanks();
+  });
+
+  it("stays posted until the last of three files that say so is undone", () => {
+    pend();
+    const before = row();
+    const files = [loadOn("file:ofx:a", "2026-12-12", -4200), csv(), loadOn("file:ofx:b", "2026-12-12", -4200)];
+    for (const f of files.slice(0, 2)) {
+      undo(f);
+      expect(row()).toMatchObject({ pending: 0, date: "2026-12-12" });
+    }
+    undo(files[2]);
+    expect(row()).toEqual(before);
+  });
+
+  // The same file loaded again with another text changes the record the first load owns.
+  const withTextAgain = () => [csv(), loadOn("file:ofx:a", "2026-12-12", -4200), loadOn("file:ofx:a", "2026-12-12", -4200, "GROCER MAIN ST")];
+
+  it("hands a change to a file that has its own record of it, not to one that reread another's", () => {
+    pend();
+    const [c, first] = withTextAgain();
+    undo(c);
+    undo(first);
+    post();
+    oneRowAtTheBanks();
+  });
+
+  it("doesn't hand a change to a file that has been undone", () => {
+    feed("post", "2026-12-12", -4200, false);
+    loadOn("file:ofx:a", "2026-12-12", -4200);
+    feed("post", "2026-12-12", -4300, false);
+    const back = feed("post", "2026-12-12", -4200, false).batchId;
+    // Only this reload has touched the file's record since, and it is undone first.
+    const again = loadOn("file:ofx:a", "2026-12-12", -4200, "GROCER MAIN ST");
+    undo(again);
+    undo(back);
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ amount: -4300 });
+  });
+
+  it("takes changes back newest first, those handed on to a file among them", () => {
+    loadOn("file:ofx:a", "2026-12-12", -4300);
+    const lower = loadOn("file:ofx:a", "2026-12-12", -4200);
+    const back = loadOn("file:ofx:a", "2026-12-12", -4300);
+    undo(lower);
+    undo(back);
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ amount: -4300 });
+  });
+
+  it("takes a corrected amount back once the files that said it are both undone", () => {
+    loadOn("file:ofx:a", "2026-12-12", -4200);
+    const before = row();
+    const corrected = loadOn("file:ofx:a", "2026-12-12", -4300);
+    const again = loadOn("file:csv:a", "2026-12-12", -4300);
+    undo(corrected);
+    expect(row()).toMatchObject({ amount: -4300 });
+    undo(again);
+    expect(row()).toMatchObject({ date: before.date, amount: -4200 });
+    expect(rest()).toHaveLength(1);
+  });
+
+  it("puts a transfer's side back to pending when both files that posted it are undone", () => {
+    const savings = (L.execute({ type: "createAccount", name: "Rainy Day", accountType: "savings" }).result as any).id;
+    const chk = (externalId: string, date: string, pending: boolean) =>
+      L.importBatch({ source: "test:bank", accounts: [{ accountId: checking, transactions: [{ externalId, date, amount: -50000, description: "ONLINE TRANSFER TO SAVINGS", pending }], window: { start: "2026-11-27", end: "2026-12-15" } }] });
+    chk("pend", "2026-12-10", true);
+    imp("test:bank", [["b", "2026-12-12", 50000, "ONLINE TRANSFER FROM CHECKING"]], savings);
+    const files = ["file:ofx:a", "file:csv:a"].map((source) => imp(source, [["F", "2026-12-12", -50000, "ONLINE TRANSFER TO SAVINGS"]], checking));
+    const s = q.get(L.db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer'");
+    if (s) L.execute({ type: "acceptSuggestion", suggestionId: s.id as string });
+    for (const f of files) undo(f);
+    const side = () => L.listTransactions({ accountId: checking }).filter((t) => !t.is_starting_balance);
+    expect(side()).toMatchObject([{ pending: true, date: "2026-12-10" }]);
+    chk("post", "2026-12-12", false);
+    expect(side()).toMatchObject([{ pending: false, date: "2026-12-12" }]);
+    expect(L.listTransactions({ accountId: savings }).filter((t) => !t.is_starting_balance)).toHaveLength(1);
+  });
+
+  it("doesn't count a person's merge, taken back, as the bank saying it again", () => {
+    loadOn("file:csv:a", "2026-12-17", -4200);
+    pend();
+    // The bank posts it under the id it was pending with.
+    const s = feed("pend", "2026-12-12", -4200, false, BANK - 4200).batchId;
+    const question = q.get(L.db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'duplicate'")!;
+    const merge = L.execute({ type: "acceptSuggestion", suggestionId: question.id as string });
+    L.execute({ type: "undoAction", actionId: merge.actionId! });
+    undo(s);
+    expect(rest().map((t) => [t.pending, t.date]).sort()).toEqual([[false, "2026-12-17"], [true, "2026-12-10"]]);
+  });
+
+  it("doesn't take a change handed to another import for a person's when a history is undone", () => {
+    const groceries = () => L.listCategories().find((c) => c.name === "Groceries")!.id;
+    pend();
+    const s = post().batchId;
+    csv();
+    const history = L.importHistory({
+      origin: "ynab",
+      leftovers: "leave",
+      accounts: [{ accountId: card, rows: [{ date: "2026-12-12", amount: -4200, payee: "Grocer", memo: null, cleared: "cleared", category: { text: "Food", id: groceries() }, raw: { account: "Harbor Card", lines: [] } }] }],
+    }).batchId;
+    expect(rest()).toMatchObject([{ category_id: groceries() }]);
+    undo(s);
+    undo(history);
+    expect(rest()).toMatchObject([{ category_id: null }]);
+  });
+
+  it("undoes a sync that changed a row whose account was deleted since", () => {
+    feed("pend", "2026-12-10", -4000, true);
+    const s = feed("post", "2026-12-12", -4000, false).batchId;
+    const account = (L.listAccounts() as any[]).find((a) => a.id === card);
+    L.execute({ type: "deleteAccount", id: card, version: account.version, confirm: account.name });
+    undo(s);
+    expect(rest()).toHaveLength(0);
+  });
 });

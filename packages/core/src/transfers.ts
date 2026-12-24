@@ -60,11 +60,8 @@ const isAnswer = (e: Row) => {
 };
 const answeredSince = (db: Db, id: string, seq: number) => standingEvents(db, id, ANSWERS).some((e) => e.seq > seq && isAnswer(e));
 
-/** The state `amountChanged` left a row in, and the event that did. */
+/** The state an import left a row in when it took a pair apart, and the event that did. */
 export interface Left { state: string; seq: number }
-
-/** Marks the events of a link or question taken apart because an amount changed (import-undo.ts puts those back). */
-export const AMOUNT_CHANGED = "amount_changed";
 
 const opposite = (a: Row | undefined, b: Row | undefined) => !!a && !!b && a.amount === -b.amount;
 
@@ -77,7 +74,7 @@ export function amountChanged(ledger: Ledger, id: string) {
   const tx = (x: unknown) => q.get(db, "SELECT * FROM transactions WHERE id = ?", x);
   const t = tx(id);
   if (!t || t.deleted) return;
-  const extra = { reason: AMOUNT_CHANGED };
+  const extra = { reason: "amount_changed" };
   if (t.transfer_peer_id && !opposite(t, tx(t.transfer_peer_id))) {
     for (const side of [t, tx(t.transfer_peer_id)]) {
       if (side) ledger.updateRow("transactions", side.id, { transfer_peer_id: null, ...resting(db, side) }, "transfer.unlinked", { extra });
@@ -94,15 +91,15 @@ export function amountChanged(ledger: Ledger, id: string) {
 }
 
 /**
- * Put back a pair `amountChanged` took apart, once the amounts are undone (import-undo.ts): linked again, or, for a
- * question (`suggestionId`), asked again. Only when nothing has been done with either row since: `left` says what state
- * `amountChanged` left each row in, and after which event.
+ * Put back a pair an import took apart, once the import is undone (import-undo.ts): linked again, or, for a question
+ * (`suggestionId`), asked again. Only when nothing has been done with either row since: `left` says what state the
+ * import left each row in, and after which event. What the user decided rules out linking again, not asking again.
  */
 export function restorePair(ledger: Ledger, aId: string, bId: string, left: Map<string, Left>, suggestionId?: string) {
   const db = ledger.db;
   const read = (id: string) => q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
   const [a, b] = [read(aId), read(bId)];
-  if (!a || !b || a.account_id === b.account_id || !opposite(a, b) || !mayAutoLink(db, a, b)) return;
+  if (!a || !b || a.account_id === b.account_id || !opposite(a, b) || (!suggestionId && !mayAutoLink(db, a, b))) return;
   for (const t of [a, b]) {
     if (t.transfer_peer_id) return;
     const was = left.get(t.id);

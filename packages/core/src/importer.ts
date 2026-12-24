@@ -271,11 +271,12 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   // Still there, kept by another source, and nothing else matched: it is that row, not a second one.
   if (ownRow && !ownRow.deleted && !ctx.matchedTx.has(ownRow.id)) {
     // Read before the record takes the new facts. Unchanged since it was last read, it has nothing to tell the row,
-    // which may have been corrected by another source since. And a pending copy never takes back a posted row.
+    // which may have been corrected by another source since. A pending copy never takes back a posted row, and a posted
+    // one posts a row that is pending, unchanged or not: an undo may have put it back.
     const changed = own!.date !== row.date || own!.amount !== row.amount || own!.description !== row.description || !!own!.pending !== row.pending;
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
     ctx.matchedTx.add(ownRow.id);
-    if (changed && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
+    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
     ctx.summary.autoMatched++;
     return;
   }
@@ -1128,7 +1129,10 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string): s
   return freed;
 }
 
-/** Open suggestions that involve a transaction that no longer exists are closed. Returns the other row of each duplicate question. */
+/**
+ * Open suggestions that involve a transaction that no longer exists are closed, and no side of a transfer question is left
+ * marked as asked about. Returns the other row of each duplicate question.
+ */
 function closeSuggestions(ctx: Ctx, txId: string): string[] {
   const db = ctx.ledger.db;
   const freed: string[] = [];
@@ -1136,9 +1140,11 @@ function closeSuggestions(ctx: Ctx, txId: string): string[] {
     ctx.ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
     const other = s.transaction_id === txId ? s.other_transaction_id : s.transaction_id;
     if (s.kind === "duplicate") freed.push(other);
-    const o = q.get(db, "SELECT * FROM transactions WHERE id = ?", other);
-    if (s.kind === "transfer" && o && o.transfer_state === "suggested") {
-      ctx.ledger.updateRow("transactions", o.id, resting(ctx.ledger.db, o), "transfer.state_reset");
+    if (s.kind !== "transfer") continue;
+    // The row that went too: its feed may report it again.
+    for (const side of [other, txId]) {
+      const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", side);
+      if (t && t.transfer_state === "suggested") ctx.ledger.updateRow("transactions", t.id, resting(ctx.ledger.db, t), "transfer.state_reset");
     }
   }
   return freed;

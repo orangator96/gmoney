@@ -4,7 +4,7 @@ import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
 import { fileByItem } from "./retail-split.ts";
-import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory, inStartingBalance } from "./starting-balance.ts";
@@ -308,6 +308,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
           pending: rec.pending,
           cleared: rec.pending ? "uncleared" : "cleared",
           transfer_like: readsLikeTransfer(rec.description ?? "", rec.amount, ledger.getAccount(rec.account_id)?.type) ? 1 : 0,
+          // Its import was undone, so no import holds the row: only this separation does.
+          user_touched: q.get(db, "SELECT undone FROM import_batches WHERE id = ?", rec.batch_id)?.undone ? 1 : 0,
           created_at: now,
           updated_at: now,
         },
@@ -324,11 +326,15 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const proposed = JSON.parse(t.bank_conflict);
       const patch: Row = { bank_conflict: null, needs_review: null };
       if (cmd.acceptBank) Object.assign(patch, proposed, { cleared: "cleared" });
-      // Splits that no longer add up are flagged, as for a bank's change to an open row.
-      const splits = "amount" in patch ? q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id) : [];
-      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== patch.amount) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
+      // Splits that don't add up are flagged whichever the answer: the question may have taken the place of that mark.
+      const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", t.id);
+      if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== (patch.amount ?? t.amount)) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
       ledger.updateRow("transactions", t.id, patch, "transaction.conflict_resolved", { expectedVersion: cmd.version, extra: { acceptBank: cmd.acceptBank } });
-      if ("amount" in patch) amountChanged(ledger, t.id);
+      if ("amount" in patch) {
+        amountChanged(ledger, t.id);
+        // An order suggested for the old amount no longer fits.
+        dropDoubles(ledger, q.all(db, "SELECT id FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id).map((c) => c.id as string));
+      }
       return ledger.getTransaction(t.id);
     }
 
@@ -655,7 +661,15 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
       const restored = q.all(db, "SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_charges'", ledger.actionId).map((e) => e.id as string);
-      dropDoubles(ledger, restored);
+      // A charge matched since stands on a row whose amount this may have changed back.
+      const standing = q.all(
+        db,
+        `SELECT DISTINCT c.id FROM events e JOIN retail_charges c ON c.transaction_id = e.entity_id
+          WHERE e.action_id = ? AND e.entity = 'transactions' AND c.state IN ('suggested', 'candidate')`,
+        ledger.actionId,
+      ).map((c) => c.id as string);
+      dropDoubles(ledger, [...restored, ...standing]);
+      dropStrandedOrderGuesses(ledger, ledger.actionId!);
       if (crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }
@@ -1075,13 +1089,19 @@ function closeOneAccountQuestions(ledger: Ledger) {
 
 /**
  * An undo can also reopen, or leave open, a question about amounts that are no longer opposite, or, when it hides a row
- * again, one asked about that row since. A store order matched since to a row that is hidden or linked again is let go. Looks at the rows and questions this action wrote.
+ * again, one asked about that row since. A store order matched since to a row that is hidden or linked again is let go.
+ * Looks at the rows this action wrote, both rows of each question and the rows of its order charges: either end of what
+ * came back may have changed since.
  */
 function closeStaleQuestions(ledger: Ledger) {
   const rows = q.all(
     ledger.db,
     `SELECT entity_id AS id FROM events WHERE action_id = ? AND entity = 'transactions'
-     UNION SELECT s.transaction_id FROM events e JOIN match_suggestions s ON s.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'match_suggestions'`,
+     UNION SELECT s.transaction_id FROM events e JOIN match_suggestions s ON s.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'match_suggestions'
+     UNION SELECT s.other_transaction_id FROM events e JOIN match_suggestions s ON s.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'match_suggestions'
+     UNION SELECT c.transaction_id FROM events e JOIN retail_charges c ON c.id = e.entity_id WHERE e.action_id = ? AND e.entity = 'retail_charges' AND c.transaction_id IS NOT NULL`,
+    ledger.actionId,
+    ledger.actionId,
     ledger.actionId,
     ledger.actionId,
   );
