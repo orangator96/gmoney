@@ -17,6 +17,7 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
+import { lastReportedBalance } from "./bank-balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
 import { moneyReport, type ReportSettings } from "./report.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
@@ -747,12 +748,28 @@ export class Ledger {
     return q.get(this.db, "SELECT * FROM data_sources WHERE id = ?", id);
   }
 
-  /** syncDate lets replays record the simulated day; otherwise the current time is stored. */
+  /**
+   * A sync that brought data: `last_sync_at` moves on. `error` is what the source said was wrong all the same (one bank's
+   * login, say). syncDate lets replays record the simulated day; otherwise the current time is stored.
+   */
   recordSyncResult(id: string, error: string | null, syncDate?: string) {
     this.transaction(() => {
       q.run(this.db, "UPDATE data_sources SET last_sync_at = ?, last_error = ? WHERE id = ?", syncDate ?? this.now(), error, id);
-      this.appendEvent(error ? "source.sync_failed" : "source.synced", "data_sources", id, error ? { error } : null);
+      this.appendEvent("source.synced", "data_sources", id, error ? { error } : null);
     }, { actor: "sync" });
+  }
+
+  /** A sync that brought nothing. `last_sync_at` stays, so the next one reads from the last day that did. */
+  recordSyncFailure(id: string, error: string) {
+    this.transaction(() => {
+      q.run(this.db, "UPDATE data_sources SET last_error = ? WHERE id = ?", error, id);
+      this.appendEvent("source.sync_failed", "data_sources", id, { error });
+    }, { actor: "sync" });
+  }
+
+  /** See `lastReportedBalance` in bank-balances.ts. */
+  lastReportedBalance(source: string, accountId: string) {
+    return lastReportedBalance(this.db, source, accountId);
   }
 
   /** Map a source's account to a ledger account, creating the ledger account the first time it is seen. */

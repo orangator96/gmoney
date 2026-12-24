@@ -89,6 +89,23 @@ describe("the bank's balances", () => {
     expect(bank()).toEqual([1200, "2026-12-01"]);
   });
 
+  it("tells the newest day one source reported, by imports that still stand", () => {
+    const last = () => L.lastReportedBalance("simplefin:x", id);
+    report(100, "2026-12-09", "file:ofx");
+    expect(last()).toBeUndefined();
+    report(200, undefined);
+    expect(last()).toEqual({ date: null });
+    report(300, "2026-12-01");
+    const newer = report(400, "2026-12-05").batchId;
+    report(500, "2026-12-03");
+    expect(last()).toEqual({ date: "2026-12-05" });
+    undo(newer);
+    expect(last()).toEqual({ date: "2026-12-03" });
+    // Kept from before imports were recorded with a balance.
+    q.run(L.db, "INSERT INTO bank_balances (id, account_id, date, balance, reported_at) VALUES ('old', ?, '2026-12-07', 1, '1970-01-01T00:00:00.000Z')", id);
+    expect(last()).toEqual({ date: "2026-12-07" });
+  });
+
   it("goes with a deleted account and comes back with undo", () => {
     report(1000, "2026-12-01");
     const a = L.getAccount(id)!;

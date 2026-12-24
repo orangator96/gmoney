@@ -35,7 +35,7 @@ same loop-to-tail gap: about 12% of the loop's height. The wordmark is outlined 
 The mascot, an upright bookkeeper gator. How he looks and where he may appear: [mascot.md](mascot.md). In the app today he:
 
 - dozes on an empty To review list, and waves on the connect card before the first bank is connected;
-- is puzzled on a bank connection whose last sync failed;
-- greets at the top of Today, waving, or puzzled when a connection didn't sync (hidden while the Ask Glen panel is open);
+- is puzzled on a bank connection that needs attention (its last sync failed, or reported trouble);
+- greets at the top of Today, waving, or puzzled when a connection needs attention (hidden while the Ask Glen panel is open);
 - is the face of Ask Glen: the welcome and no-model states, then small in the panel's header during a conversation (puzzled
   after a problem, hidden on short windows).

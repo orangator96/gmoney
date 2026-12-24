@@ -172,7 +172,7 @@ function ConnectionsCard({ state, now, settings, pickFile }: { state: State; now
             </span>
             {s.last_error ? (
               <span className={cn(status, "tw:font-semibold tw:text-warning")} title={s.last_error}>
-                Last sync failed
+                Needs attention
               </span>
             ) : s.last_sync_at ? (
               <span className={cn(status, daysAgo(s.last_sync_at, now) > 2 ? "tw:font-semibold tw:text-warning" : "tw:text-success")}>Synced {relativeDay(s.last_sync_at, now)}</span>

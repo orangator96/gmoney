@@ -14,7 +14,7 @@ interface change.
 - **Commands** (`ledger.execute(command, actor, actionId)`) are how a user or an assistant changes a household's data. Bad input
   throws `CommandError`, a stale version `ConflictError` (HTTP 409). A new kind of user change is a new command.
 - **Not commands,** and already there: imports and syncs (`importBatch`, `importRetailOrders`, `createDataSource`, `ensureSourceAccount`,
-  `recordSyncResult`); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
+  `recordSyncResult` for a sync that brought data, `recordSyncFailure` for one that brought none); `reapplyRecords`, which rereads imported rows' bank fields after an import setting is corrected; the import settings
   themselves, which `packages/fileimport` saves with the row writers; `reguessPayees`, which refreshes guesses; and the AI call log and test
   results (`ai.ts`).
 - **Comparing guessers** (`compare-guesses.ts`, `compareGuesses`): what each way would pick for one row now, and which one
@@ -76,6 +76,7 @@ interface change.
 - `bank_balances` keeps one row for every time a bank or file reported a balance; `accounts.bank_balance` is only the
   latest. It is the bank's record, so it is written directly and never edited: `bankBalances` (which readers use) skips
   reports by an undone batch, and `restoreBankBalances` puts the account's own figure back when a batch is undone.
+  `lastReportedBalance(source, accountId)` is the newest day one source reported, which tells a sync how far back to read.
   Deleting an account deletes its rows through `deleteRow`.
 
 **Moving rows to another account** (`move.ts`, `docs/specs/2026-12-23-move-transactions`)

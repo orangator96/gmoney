@@ -214,13 +214,13 @@ export const checkedAgainstBank = (a: Account) => a.bank_check != null;
 /** gmoney doesn't agree with the bank. The server decides, by the same rule Reconcile uses. */
 export const offFromBank = (a: Account) => a.bank_check?.agrees === false;
 
-/** "Last synced today at 6:02 AM", "Last synced yesterday", "Last synced Dec 9". The connection records its last
- *  attempt, so a failed one reads "Last tried ..., and it failed". */
+/** "Last synced today at 6:02 AM", "Last synced yesterday", "Last synced Dec 9". The day is the last sync that
+ *  brought data; a failed one since, or trouble at a bank, adds "needs attention". */
 const lastSynced = (at: string | null | undefined, failed: boolean) => {
   if (!at) return "Not synced yet";
   const when = relativeDay(at);
   const said = daysAgo(at) <= 0 && when !== "today" ? `today at ${when}` : when;
-  return failed ? `Last tried ${said}, and it failed` : `Last synced ${said}`;
+  return `Last synced ${said}${failed ? ", needs attention" : ""}`;
 };
 
 /** How the account gets its transactions: linked to a bank connection, or from files you import. Nothing for one kept

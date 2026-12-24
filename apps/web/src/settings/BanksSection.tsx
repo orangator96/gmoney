@@ -81,7 +81,7 @@ export function BanksSection({ state, notify, reload, pickFile, onAccountDetails
             <RowName
               name={s.name}
               tone={s.last_error ? "bad" : undefined}
-              sub={s.last_error ? `Last sync failed: ${s.last_error}` : s.last_sync_at ? `Synced ${showMoment(String(s.last_sync_at))}` : "Not synced yet"}
+              sub={s.last_error ? `Needs attention: ${s.last_error}` : s.last_sync_at ? `Synced ${showMoment(String(s.last_sync_at))}` : "Not synced yet"}
             />
             {canEdit && testing && (
               <input className={cn(FIELD, "tw:w-44 tw:text-xs")} placeholder="Simulated day (testing)" value={simDay} onChange={(e) => setSimDay(e.target.value)} title="Only for testing against the mock server: sync as if today were this date (YYYY-MM-DD)" />
