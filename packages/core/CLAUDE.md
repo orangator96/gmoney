@@ -161,6 +161,13 @@ interface change.
 - Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
   the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
   that far apart would question ordinary repeat purchases, so it's left to Reconcile.
+- A source's own row is found by its id. A feed (an account that came with a `window`) also hands out new ids for rows
+  it already sent, so a row with an id no record has takes over a record there with the same date, amount, description
+  key and pending state whose id the response no longer has (`unlistedRecord`, event `record.reissued`), one record per
+  row. Files never do this: one that lacks an id says nothing about it. Its records are read once per account and batch,
+  not found by fingerprint, which keeps what the row said when first seen. Undoing an import leaves the new id.
+- A new posted row of a feed that is a little off from such a record (another date, a like description) is asked about,
+  never merged (`reissuedRows`).
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
@@ -472,7 +479,7 @@ a first run over waiting rows is large. Anything that lists open suggestions has
 and `5`. All four run before the merge.
 
 `test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order, with a bank
-feed that sometimes lags and a bank that is connected again, and checks the ledger's rules after every step (among them
+feed that sometimes lags or gives its rows new ids and a bank that is connected again, and checks the ledger's rules after every step (among them
 that a sync that isn't behind leaves the bank's balance, and that an import keeps what a person approved). After changing import, transfer, order or undo logic, run more seeds than its
 default, for example `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`
 (`COMBINATIONS_FROM` picks the first seed, `COMBINATIONS_STEPS` the actions per seed). A failure names the seed to repeat.

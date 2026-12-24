@@ -78,6 +78,7 @@ const LEFT_OUT: Record<string, string> = {
   "proposal.payee_released": "housekeeping on a proposal that was already closed",
   "record.moved": "the row's own move line says it",
   "record.refingerprinted": "internal matching key",
+  "record.reissued": "the bank's new id for a row it already sent: nothing on the row changes",
   "record.reimported": "a row brought back keeps the history it had",
   "record.updated": "what it changes on the row has its own transaction line",
   "transaction.bank_update_kept": "marks which import's undo takes a bank change back; the row didn't change",

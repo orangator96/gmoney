@@ -30,6 +30,9 @@ the budget engine, investments, long-term planning. Design detail that exists is
   every order confirmed.
 - **Download robot:** a Chrome extension with declarative per-bank recipes and hard safety rules, in the user's own browser.
   Never on a server, never with stored bank passwords. And CSV presets shared between installs.
+- **Joining a re-added bank to its old account:** a bank removed and added again at SimpleFIN comes with a new account id
+  too, so gmoney makes a second account with 90 days of the same rows. Saying "this is the same account" needs a design
+  and the user's yes.
 - **Moving from other apps:** YNAB first, alongside the budget engine; then Actual, Monarch and Quicken (QIF).
 
 ## Budgeting

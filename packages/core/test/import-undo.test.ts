@@ -624,3 +624,26 @@ describe("what a later import has said again", () => {
     expect(rest()).toHaveLength(0);
   });
 });
+
+describe("undoing around a sync that brought new ids for the same rows", () => {
+  const send = (ids: string) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: rows("test:bank", [GROCER, CAFE]).map((r) => ({ ...r, externalId: ids + r.externalId })), window: { start: "2026-11-27", end: "2026-12-15" }, balance: BANK, balanceDate: "2026-12-15" }] }).batchId;
+  const state = () => [posted(), rest().map((t) => `${t.date} ${t.amount}`).sort()];
+
+  /** What is there after undoing one of two syncs, and after one more sync with either set of ids. */
+  function play(second: string, undone: 0 | 1) {
+    setup();
+    const batches = [send("a"), send(second)];
+    undo(batches[undone]!);
+    const after = state();
+    send(second);
+    const again = state();
+    send("a");
+    return [after, again, state()];
+  }
+
+  it.each([["the sync that brought them", 1], ["the first sync", 0]] as const)("leaves what it would have left without the change: %s", (_, undone) => {
+    expect(play("b", undone)).toEqual(play("a", undone));
+    expect(rest()).toHaveLength(2);
+  });
+});

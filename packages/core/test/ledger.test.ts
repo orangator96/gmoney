@@ -579,3 +579,61 @@ describe("event log", () => {
     expect(seen.length).toBeGreaterThan(0);
   });
 });
+
+describe("a bank that gives rows it already sent a new id", () => {
+  const window = { start: "2026-09-20", end: "2026-10-20" };
+  type Sent = [id: string, date: string, amount: number, description: string, pending?: boolean];
+  const feed = (...sent: Sent[]) =>
+    sync(chk, sent.map(([externalId, date, amount, description, pending = false]) => tx({ externalId, date, amount, description, pending })), window);
+  const CAFE = (id: string): Sent => [id, "2026-10-02", -650, "CORNER CAFE 0042"];
+  const MARKET = (id: string): Sent => [id, "2026-10-03", -4210, "GROVE MARKET 118"];
+  const total = () => live(chk).reduce((s, t) => s + t.amount, 0);
+  const rows = () => live(chk).map((t) => [t.id, t.payee, t.category, t.approved, t.version]).sort();
+  const questions = () => q.all(L.db, "SELECT * FROM match_suggestions WHERE kind = 'duplicate' AND status = 'open'");
+  const nothing = { created: 0, duplicateSuggestions: 0, updatedByBank: 0, pendingRemoved: 0 };
+
+  it("keeps each row as it was, asks nothing, and takes the old ids back if they return", () => {
+    feed(CAFE("a1"), MARKET("a2"));
+    const cafe = live(chk).find((t) => t.amount === -650)!;
+    L.execute({ type: "setPayee", id: cafe.id, version: cafe.version, payee: "Morning Stop" });
+    L.execute({ type: "categorize", id: cafe.id, version: L.getTransaction(cafe.id)!.version, categoryId: cat("Dining Out") });
+    L.execute({ type: "approve", id: cafe.id, version: L.getTransaction(cafe.id)!.version });
+    const before = rows();
+    const sum = total();
+    for (const ids of [["b1", "b2"], ["b1", "b2"], ["a1", "a2"]]) {
+      expect(feed(CAFE(ids[0]!), MARKET(ids[1]!))).toMatchObject({ ...nothing, unchanged: 2 });
+      expect(rows()).toEqual(before);
+      expect(total()).toBe(sum);
+      expect(questions()).toHaveLength(0);
+    }
+  });
+
+  it("keeps two equal purchases on a day as two rows, whether one or both get new ids", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    expect(feed(CAFE("b1"), CAFE("b2"))).toMatchObject(nothing);
+    expect(feed(CAFE("b1"), CAFE("c2"))).toMatchObject(nothing);
+    expect(live(chk)).toHaveLength(2);
+  });
+
+  it("adds a third equal purchase without a question when both old ids are still sent", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    expect(feed(CAFE("a1"), CAFE("a2"), CAFE("a3"))).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+    expect(live(chk)).toHaveLength(3);
+  });
+
+  it("keeps what the person did to a pending row that gets a new id and later posts", () => {
+    feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
+    const row = live(chk)[0]!;
+    L.execute({ type: "categorize", id: row.id, version: row.version, categoryId: cat("Dining Out") });
+    expect(feed(["p2", "2026-10-04", -1800, "TAVERN 9", true])).toMatchObject(nothing);
+    feed(["p3", "2026-10-05", -2100, "TAVERN 9"]);
+    expect(live(chk)).toMatchObject([{ id: row.id, category: "Dining Out", amount: -2100, pending: false }]);
+  });
+
+  it("recognizes a row that posted under its pending id when the id changes afterwards", () => {
+    feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
+    feed(["p1", "2026-10-05", -2100, "TAVERN 9"]);
+    expect(feed(["p2", "2026-10-05", -2100, "TAVERN 9"])).toMatchObject(nothing);
+    expect(live(chk)).toHaveLength(1);
+  });
+});

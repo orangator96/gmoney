@@ -43,6 +43,10 @@ interface Ctx {
   newPayees: Map<string, string>;
   /** external ids present anywhere in the current response for the account being imported */
   incoming: Set<string>;
+  /** the account being imported came with a window: a feed that lists what it has, not a file of some rows */
+  feed?: boolean;
+  /** this source's records in the account being imported that the response no longer has by id, built when first needed */
+  unlisted?: Map<string, Row[]>;
   /** transactions whose bank facts changed in this batch: re-check them for transfers */
   changed: Set<string>;
   /** transactions this batch took from pending to posted, or gave a new posted amount */
@@ -111,6 +115,8 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           occurrences.set(occKey, occ);
           return { row, key, fingerprint: fingerprintFor(acct.accountId, row, occ), done: false };
         });
+        ctx.feed = !!acct.window;
+        ctx.unlisted = undefined;
         ctx.claimants = new Map();
         for (const i of incoming) {
           if (i.row.pending) continue;
@@ -124,6 +130,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           importRow(ctx, acct.accountId, item.row, item.key, item.fingerprint);
         }
         restatedRows(ctx, acct.accountId, rows, ctx.newTx.slice(newBefore));
+        if (acct.window) reissuedRows(ctx, acct.accountId, acct.window, ctx.newTx.slice(newBefore));
         // After the cleanup, so a row is asked about as what it ends up: folded into, or freed of a question.
         const freed = acct.window ? cleanupPending(ctx, acct.accountId, acct.window) : [];
         askAcrossSources(ctx, acct.accountId, ctx.newTx.slice(newBefore), freed);
@@ -214,6 +221,17 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
       refreshRecord(ctx, rec, row);
       return;
     }
+    // A feed's same row under a new id (SimpleFIN hands them out for rows it already sent). An id some record has,
+    // an undone one included, is not new. A file that lacks an id says nothing about it, so files are left out.
+    const old = rec || !ctx.feed ? undefined : unlistedRecord(ctx, accountId, row, key);
+    if (old) {
+      const raw = row.raw == null ? old.raw : JSON.stringify(row.raw);
+      ledger.updateRow("imported_records", old.id, { external_id: row.externalId, raw }, "record.reissued");
+      ctx.seenRecords.add(old.id);
+      claim(ctx, old);
+      refreshRecord(ctx, { ...old, external_id: row.externalId, raw }, row);
+      return;
+    }
   }
 
   // B. Same fingerprint already recorded for this account (same row from a source without ids,
@@ -292,6 +310,41 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   ctx.matchedTx.add(txId);
   if (ask) suggestDuplicate(ctx, txId, ask.tx.id, ask.score, ask.reasons);
   else if (best && best.score >= MATCH.suggestScore) suggestDuplicate(ctx, txId, best.tx.id, best.score, best.reasons);
+}
+
+/**
+ * The oldest record of this source that says the same as this row under an id the response no longer has, on a live row
+ * nothing else in the batch matched. One record per row, so two equal purchases stay two. The account's records are read
+ * once per batch: a fingerprint keeps what the row said when it was first seen, so it can't find one that posted since.
+ */
+function unlistedRecord(ctx: Ctx, accountId: string, row: ImportTx, key: string): Row | undefined {
+  const db = ctx.ledger.db;
+  const facts = (date: string, amount: number, descKey: string, pending: boolean) => `${date}|${amount}|${pending}|${descKey}`;
+  if (!ctx.unlisted) {
+    ctx.unlisted = new Map();
+    for (const r of unlistedRecords(ctx, accountId)) {
+      const at = facts(r.date, r.amount, descriptionKey(r.description ?? ""), !!r.pending);
+      if (!ctx.unlisted.has(at)) ctx.unlisted.set(at, []);
+      ctx.unlisted.get(at)!.push(r);
+    }
+  }
+  const found = ctx.unlisted.get(facts(row.date, row.amount, key, row.pending))?.find(
+    (r) => !ctx.seenRecords.has(r.id) && !ctx.matchedTx.has(r.transaction_id) && !!q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 0", r.transaction_id),
+  );
+  return found && q.get(db, "SELECT * FROM imported_records WHERE id = ?", found.id);
+}
+
+/** This source's standing records in the account whose id the response doesn't have, oldest first. */
+function unlistedRecords(ctx: Ctx, accountId: string): Row[] {
+  return q
+    .all(
+      ctx.ledger.db,
+      `SELECT id, external_id, transaction_id, date, amount, description, pending FROM ${BY_FINGERPRINT}
+        WHERE account_id = ? AND source = ? AND external_id IS NOT NULL AND gone = 0 AND transaction_id IS NOT NULL ORDER BY first_seen_at, rowid`,
+      accountId,
+      ctx.source,
+    )
+    .filter((r) => !ctx.incoming.has(r.external_id));
 }
 
 function joinByPurchase(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: string, fit: PurchaseFit) {
@@ -694,6 +747,44 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
     }
   }
   suggestPairs(ctx, pairs.sort((a, b) => b.score - a.score));
+}
+
+/**
+ * A feed that gives a row a new id may change it a little at the same time, and the same purchase then comes in twice.
+ * A new posted row is asked about when the feed no longer lists a like one it should still cover: never merged, since
+ * it may as well be a second purchase.
+ */
+function reissuedRows(ctx: Ctx, accountId: string, window: { start: string; end: string }, created: string[]) {
+  if (!created.length) return;
+  const db = ctx.ledger.db;
+  const fresh = created
+    .filter((id) => !!q.get(db, "SELECT 1 FROM imported_records INDEXED BY idx_records_tx WHERE transaction_id = ? AND source = ? AND batch_id = ? AND external_id IS NOT NULL AND match_kind = 'new'", id, ctx.source, ctx.batchId))
+    .map((id) => q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0 AND pending = 0", id))
+    .filter((t): t is Row => !!t && !hasOpenDuplicate(ctx, t.id));
+  if (!fresh.length) return;
+  const createdNow = new Set(ctx.newTx);
+  const missing = unlistedRecords(ctx, accountId).filter(
+    (r) => !r.pending && r.date >= window.start && r.date <= window.end && !ctx.seenRecords.has(r.id) && !createdNow.has(r.transaction_id) && !ctx.matchedTx.has(r.transaction_id),
+  );
+  const byAmount = new Map<number, Row[]>();
+  for (const r of missing) {
+    if (!byAmount.has(r.amount)) byAmount.set(r.amount, []);
+    byAmount.get(r.amount)!.push(r);
+  }
+  const pairs: (Pair & { days: number })[] = [];
+  for (const t of fresh) {
+    const key = descriptionKey(t.bank_description ?? "");
+    for (const r of byAmount.get(t.amount) ?? []) {
+      const days = Math.abs(dayDiff(r.date, t.date));
+      if (days > MATCH.windowCrossSource || askedBefore(ctx, t.id, r.transaction_id)) continue;
+      const tx = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0 AND is_starting_balance = 0", r.transaction_id);
+      const sim = tx ? descriptionMatch(ctx, tx, key) : 0;
+      if (sim < 0.5) continue;
+      const reasons = ["same amount", "similar description", ...(days ? [`${days} day${days > 1 ? "s" : ""} apart`] : []), "the bank no longer lists the earlier one"];
+      pairs.push({ txId: t.id, otherId: r.transaction_id, days, score: 0.8 + 0.2 * sim - 0.03 * days, reasons });
+    }
+  }
+  suggestPairs(ctx, pairs.sort((a, b) => a.days - b.days || b.score - a.score));
 }
 
 /** How this merchant's pending rows have behaved when they posted, in this account. */

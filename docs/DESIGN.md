@@ -170,8 +170,11 @@ Money is always integer cents. Dates are `YYYY-MM-DD`; timestamps are ISO 8601. 
 
 ### Import and matching
 
-1. Each row gets a fingerprint (account, day, amount, cleaned description, pending, occurrence) so the same row is
-   recognized when a source has no stable ids.
+1. A source's own rows are recognized by its ids. Each row also gets a fingerprint (account, day, amount, cleaned
+   description, pending, occurrence) so the same row is recognized when a source has no stable ids. A bank feed can give
+   rows it already sent new ids, so there a row with an unknown id that says the same (day, amount, description, pending)
+   as one whose id the feed stopped sending is that row. One that also differs a little (another day, a slightly
+   different description) may be a second purchase, so it is asked about.
 2. Pending rows are matched to their posted versions even when the amount or description changes (tips, holds).
    **Bought and posted:** a file can date a charge when it was bought and the bank when it posted, further apart than
    two sources are matched by date. A posted row is matched by its day of purchase when a pending copy or the source says
