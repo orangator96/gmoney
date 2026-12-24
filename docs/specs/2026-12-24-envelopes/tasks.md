@@ -5,7 +5,7 @@ Steps 1 and 2 are core changes with an Opus review; the screens are Sonnet's.
 
 - [ ] **1. The ledger side** (Opus review): migration, levels in the category tree, moves, `budgetView` with overspending, cards and money on the way, windows, balances that stay put, bundle rules, JSON download, server routes. Tests 1 to 8, 10 and 11
 - [ ] **2. Goals, the suggested split and filling automatically** (Opus review): the usual, everyday, payday, `suggestSplit`, the daily run. Test 9. The fill can be a pull request of its own
-- [ ] **3. The Budget screen:** first time, the tree, typing amounts, Show by, details with goals and levels, move money, settings; a phone board first
+- [ ] **3. The Budget screen:** the columns on `report_settings` (users database), first time, the tree, typing amounts, Show by, details with goals and levels, move money, settings; a phone board first
 - [ ] **4. Distribute**
 - [ ] **5. Card payments in the list and details,** Leave on the card, more than is owed, on the way
 - [ ] **6. Available to spend on Today**
