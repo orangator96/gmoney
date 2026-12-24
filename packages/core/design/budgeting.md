@@ -1,6 +1,6 @@
 # core: budgeting
 
-The ledger side of envelopes is built; goals, the screens and the other styles are not. Overview of the module: [../DESIGN.md](../DESIGN.md).
+The ledger side of envelopes is built; goals, the screens and the other styles are not. **The spec was revised after it was built:** going over, card debt, categories not in use, "other" and what a change of level does are different there. This page describes the code as it is until step 1b of `docs/specs/2026-12-24-envelopes/tasks.md` is merged; for new work the spec holds. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 
@@ -77,3 +77,10 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 | Goals as a separate kind of envelope | Most are spent from in the end, and something like a yearly tax is both. A goal on a category covers every case. |
 | A dialog for distributing money, and a setting for the next payday | Amounts are typed where they are shown, and few people could answer the question. Payday is worked out from past income. |
 | A "pays in full" or "carries a balance" setting for each card | The payment envelope makes it unnecessary. |
+| To distribute covering a category that went over on a card (built, dropped in the revised spec) | Paying by card already says how it was covered: with debt. Taking it from To distribute as well hides that, and makes someone who never planned to pay it off at once look out of money. |
+| Keeping track of a card overage in the category after it became debt | It is a fact about that period. The debt is on the card, which is where it is paid down. |
+| Holding money back for a negative category, with a choice to put it back in To distribute | To distribute already leaves it out, and letting the person give out more than it shows does the same with nothing to explain. |
+| An amount planned for a category, typed beside what is put in it | Two numbers to keep for each category. What was allocated is what spending is compared with. |
+| An envelope inside an envelope, with spending taken from the closest one | Harder to picture than one level per branch, for little gain. |
+| Letting spending above the envelopes pass unnoticed, or taking it from an envelope below | The first hides a mistake, and in the second gmoney would guess which one. It is flagged, with its transactions. |
+| A budget list for people who don't budget | It would be the In and out report again. They have one envelope: what is available. |

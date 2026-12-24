@@ -1,17 +1,25 @@
 # Tasks
 
-Spec: [spec.md](spec.md). The boards are approved (12/24/2026). Building waits for the stabilization round to end. One pull request per step, in this order.
-Steps 1 and 2 are core changes with an Opus review; the screens are Sonnet's.
+Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b and 2 are core changes with an Opus review; the screens are Sonnet's.
 
-- [x] **1. The ledger side** (Opus review): migration, levels in the category tree, moves, `budgetView` with overspending, cards and money on the way, windows, balances that stay put, bundle rules, JSON download, server routes. Tests 1 to 8, 10 and 11
-- [ ] **2. Goals, the suggested split and filling automatically** (Opus review): the usual, everyday, payday, `suggestSplit`, the daily run. Test 9. The fill can be a pull request of its own
-- [ ] **3. The Budget screen:** the columns on `report_settings` (users database), first time, the tree, typing amounts, Show by, details with goals and levels, move money, settings; a phone board first
-- [ ] **4. Distribute**
-- [ ] **5. Card payments in the list and details,** Leave on the card, more than is owed, on the way
-- [ ] **6. Available to spend on Today**
-- [ ] **7. Speaking up when ahead** (core, Opus review, then the two screens)
-- [ ] **8. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
+- [x] **1. The ledger side** (Opus review), on the spec's first version: migration, levels in the category tree, moves, `budgetView`, cards and money on the way, windows, balances that stay put, bundle rules, JSON download, server routes
+- [ ] **1b. The ledger side, brought up to the revised spec** (Opus review; bigger than it sounds: money logic, a migration, and `budgetView`'s interface). No screen uses it yet, so nothing has to stay compatible. Tests 1 to 8, 10 and 11
+  - `budget.ts`: envelopes are walked day by day, as cards are. A card purchase beyond what there is becomes debt; an envelope can be negative; a category not in use pays from To distribute and shows it; To distribute counts negatives as 0; the total card debt; allocated in every line; the rows above the envelopes
+  - `budget-commands.ts`: `setAllocated` replaces `setPutIn`, To distribute may go below zero, `distribute` writes no `cover` moves, `settleRows` is new, `stopBudget` as described, `startBudget` goes and the start is written by gmoney
+  - `keepingEnvelopes`: the shorter table, cards' debt kept too, a new group's money stays on "other" (no sharing by usual month), `level_since` goes
+  - `budget-undo.ts`: what it refuses for the start, for levels and for goals changes with the above
+  - a new migration for `used_on` and for what is dropped (`level_since`, `cover` moves), with bundle rules, JSON download and README's list of its columns
+  - then `packages/core/design/budgeting.md`, which describes the first version until this is merged
+- [ ] **2. Goals, the suggested split and filling automatically** (Opus review): the usual, everyday, payday, `suggestSplit`, the daily run. Test 9. The fill can be a pull request of its own.
+  A draft on the first version, unreviewed and never merged, is on the branch `claude/project-thread-ls2aq8` (`budget-goals.ts`, `budget-fill.ts` and their tests). Start from it after 1b. What to change in it: a goal no longer puts a category in use, negative ones come first in the suggestion, and whatever read "over"
+- [ ] **3. The Budget screen:** the columns on `report_settings` (users database), not budgeting, first time, the tree, typing amounts, Show by, details with goals and levels, move money, negatives with their banner, the notice for cards, settings; a phone board first
+- [ ] **4. Above the envelopes:** the flag and its three choices
+- [ ] **5. Distribute**
+- [ ] **6. Cards in the list and details,** more than is owed, on the way
+- [ ] **7. Today:** the banner, the notice and Available to spend
+- [ ] **8. Speaking up when ahead** (core, Opus review, then the two screens)
+- [ ] **9. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
 
 With each step: the module's `CLAUDE.md`, `README.md` where people see a change, and `docs/mockups/README.md` when a board is built.
-If Ready to Assign is renamed, also `docs/brand/README.md`, which lists it as a kept name.
+The built-in Ready to Assign category keeps its name until step 3 decides whether to rename it To distribute (*Proposal*); then also `docs/brand/README.md`, which lists it as a kept name.
 Then a new spec for Plan.

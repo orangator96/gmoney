@@ -1,21 +1,28 @@
 # Envelope budgeting
 
-Designed-by: Claude Opus 5.6. **The boards were approved on 12/24/2026.** Nothing is built before the stabilization round ends.
+Designed-by: Claude Opus 5.6. The first version's boards were approved on 12/24/2026. **Revised later that day:** what going over does, card debt, the envelope level,
+"other" and people who don't budget all changed. Step 1 was built on the first version; [tasks.md](tasks.md) has the step that brings it up to date.
 
 **The owner decided:**
 
 - **The model:** no months in the ledger; accounts and envelopes are two views of one ledger; envelopes come before Plan, and using only a few of them is fine.
-- **Envelopes are the category tree,** not a list of their own. The person picks the level in each branch that is an envelope. Everything below it, however deep, is grouped into it; levels above only add up.
-  What is filed above the envelopes gets an "other" envelope.
-- **Money** moves between envelopes. Overspending lowers To distribute, below zero if need be, and the envelope shows how much it is over.
-- **Cards:** a card's payment is an envelope that card spending fills, overpaying overspends it, and what a payment doesn't use stays in it; leaving some on the card brings To distribute back up; interest is an ordinary purchase.
+- **Envelopes are the category tree,** not a list of their own. The person picks which level in a branch is an envelope. Everything below it is only for reporting. There is never an envelope inside an envelope.
+- **Spending filed above the envelopes** is flagged. gmoney shows those transactions and offers to reassign them, make a category for them, or allocate money to cover them.
+- **Going over on a card** settles at once into debt on that card. The category stands at $0 and says it went over; nothing else about it is tracked. The debt is paid down by allocating money to the card.
+- **Going over from a bank account** leaves the category negative, a big red flag. Paying a card more than it has available does the same to the card. A negative one can be covered bit by bit.
+- **To distribute** is lowered by every negative one. The person may give out more than it shows, so it can go below zero until money comes in. Then it says "You're over-allocated" and nothing more.
+- **Not budgeting is one envelope for all spending.** Its number is Available. "To distribute" and the Allocated and Available columns are for people who budget; spending by category is the In and out report's job.
+- **Cards:** a card is an envelope that spending on it fills, and what a payment doesn't use stays in it; interest is an ordinary purchase. The list shows each card's balance and uses the same words as for categories. The top shows only the total card debt.
 - **Goals** are set on a category: an amount every so often or by a date, and one with a date is hidden or saves again once it is spent. Any category can be filled automatically every so many days.
-- **The screen:** the list opens on a period the person picks, amounts are typed in the list without a dialog, the word is Available, and nobody is asked when their next money comes. "Ahead" never assumes an even pace.
+- **The screen:** the list opens on a period the person picks, amounts are typed in the list without a dialog, spending is compared with what was allocated (what the category started with, plus what was put in), and nobody is asked when
+  their next money comes. "Ahead" never assumes an even pace.
 
 **Everything else here is a proposal,** including every formula, limit and number of days. *Proposal* in the text marks the ones that people would notice most.
 
-Boards: `docs/mockups/BudgetStart`, `BudgetEnvelopes`, `BudgetShowBy`, `BudgetDeep`, `BudgetOver`, `BudgetMoneyIn`, `BudgetMonth`, `BudgetCards`, `BudgetEdit` and `BudgetToday`
-(`.dc.html`). Sizes, color and components: `docs/agents/ui.md`. Order of work: [tasks.md](tasks.md).
+**Open, ask before building it:** a purchase on a card before payday, in a category that has been given money before but has $0 now, becomes debt at once, and money put in later doesn't cover it. The rules below do that. The owner hasn't said whether it should.
+
+Boards (`docs/mockups/*.dc.html`): `BudgetOne`, `BudgetStart`, `BudgetEnvelopes`, `BudgetShowBy`, `BudgetDeep`, `BudgetOther`, `BudgetOtherNew`, `BudgetOver`, `BudgetOverCard`, `BudgetOverAllocated`, `BudgetMoneyIn`, `BudgetMonth`, `BudgetCards`,
+`BudgetManyCards`, `BudgetEdit` and `BudgetToday`. Sizes, color and components: `docs/agents/ui.md`. Order of work: [tasks.md](tasks.md).
 
 Money comes in, the person distributes it into envelopes, and spending takes it out. Nothing in that needs a month.
 This spec is the Envelopes style. Plan, Vibe and None come later on the same amounts ("Other styles", at the end).
@@ -29,29 +36,34 @@ neither is stored as the truth.
 |---|---|---|
 | Money comes in | goes up | To distribute goes up |
 | A purchase from a bank account | goes down | its envelope goes down |
-| A purchase on a card | the person owes more | the amount goes from its envelope to that card's payment envelope |
-| A payment to a card | the bank goes down, the person owes less | that card's payment envelope goes down |
+| A purchase on a card | the person owes more | what its envelope has moves to that card's envelope; the rest is debt on the card |
+| A payment to a card | the bank goes down, the person owes less | that card's envelope goes down |
 | A transfer between bank accounts | one down, one up | nothing |
 | Distributing or moving money | nothing | one down, one up |
 
-- **Each branch of the category tree has one envelope level.** A category is *split* or not. Not split, it is one envelope with everything under it, at any depth. Split, it is a group: each category
-  directly under it is an envelope, or split in turn. So a row's envelope is found by walking down its category's path to the first category that isn't split.
-- **"Other".** Rows filed on a split category itself belong to its own envelope, "Home, other", named as in the reports. It is listed when it has rows, money or a goal. So every category id is at most one envelope,
-  and no categorized row is without one.
-- **At the start nothing is split:** every top-level category is one envelope. A new category follows its parent, or is an envelope at the top level or under a split parent.
+- **Each branch of the category tree has one envelope level.** A category is an envelope or a *group* (`split`). An envelope holds everything under it, at any depth, and what is under it only has spending, for reporting. A group only adds up:
+  each category directly under it is an envelope, or a group in turn. So a row's envelope is found by walking down its category's path to the first category that isn't a group.
+- **"Other".** A row filed on a group itself is above the envelopes. It shows on a line of its own, "Home, other", listed only while it has rows or money in the period, or a goal. It is flagged until it has been given money (see "Above the envelopes"); given money, that line is an
+  envelope like the ones beside it. So every category id is at most one envelope, and no categorized row is without a line.
+- **At the start there are no groups:** every top-level category can become an envelope. A new category follows its parent, or can become one at the top level or under a group.
 - **Ready to Assign** (`role`) is never an envelope: what is filed there is money in To distribute. Its parent is listed only when it holds something else. A category that a person made for income is an envelope like any other, and
   money filed there raises it, as a refund does; the reports count it the same way.
-- **In use.** `used_from` on the category says since when its envelope counts. Empty means not in use: its spending comes straight out of To distribute, it shows no "over", and Available is empty. The first money put in, or the first goal, sets it to
-  the first of this month (*Proposal*), or to the day the budget started when that is later. Rows dated before it are paid by To distribute, also when they arrive late, so old spending never uses up new money. Clearing a goal or emptying the envelope doesn't end it;
-  starting the budget again does. When it is set, moves that already point into the envelope are evened out by an `adjust` in the same action, so it starts with nothing but its spending since then. An undo that would clear it is refused while a counting move made after it was set, by another action, points into the envelope, or while the envelope has a goal that another action set.
+- **In use.** A category is *in use* once it was given money; a goal alone doesn't do it. `used_on` is the day of that, and `used_from` says since when it counts: the first of that month (*Proposal*), or the day the budget started when that is later. Rows dated before it are paid by To distribute, also when they
+  arrive late. Putting it in use evens out, with an `adjust`, moves that already point into it, so it begins with nothing but its spending since then. Taking all the money out doesn't end it; "Stop budgeting" does. An undo that would clear it is refused while a counting move made
+  after it was set, by another action, points into the envelope.
+- **Not in use,** its spending comes straight out of To distribute, on a card too: the card gets the whole amount. The list shows what was spent in the period as a negative Available in gray, with no flag, and starts from nothing in the next period (*Proposal*).
+  Typing that amount brings it to $0 and leaves To distribute where it is.
 - **Uncategorized spending** comes out of To distribute.
-- **To distribute** is an envelope with no row of its own: it is what the others leave.
-- **Each card has a payment envelope,** also without a row. A card is an on-budget account of type `credit` or `loan`. Every other on-budget account is **cash**.
+- **To distribute** is an envelope with no row of its own: it is what the others leave. For someone who has nothing in use it is the only one, and is called Available.
+- **Each card has an envelope,** also without a row. A card is an on-budget account of type `credit` or `loan`. Every other on-budget account is **cash**.
 - **A goal** is a setting on an envelope, not another kind of thing. An emergency fund is a category that rarely has spending.
-- **Available** is a running balance: everything put in less everything spent, since the budget was started. Nothing resets, so nothing rolls over.
+- **Available** is a running balance: everything put in less everything spent, leaving out what became card debt. Nothing resets, so nothing rolls over, and a negative one stays negative until it is covered.
 
-Always: **cash = To distribute + what's available in every envelope + what's available in every card payment envelope.** Money on the way (below) counts in
-cash as if it hadn't moved yet.
+Always: **To distribute = cash − what every envelope in use has − what every card has set aside,** where one that is negative counts as 0. So a negative envelope is already taken out: the money left the bank. Covering it from To distribute
+doesn't change To distribute, up to the amount that is missing. Money on the way (below) counts in cash as if it hadn't moved yet.
+
+**When it starts** (*Proposal*). gmoney writes the start by itself: for a new household when it is made, for an existing one when it first runs the version with the Budget screen. What a card owes then is card debt. So there is nothing to set up, and someone
+who starts allocating a year later has the right number from the first day.
 
 Filling a few envelopes and leaving the rest in To distribute is a normal way to use it. gmoney never asks the person to distribute more.
 
@@ -59,12 +71,12 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
 
 - Money is `walkRows`' (`report.ts`), the calculation the reports use: a guessed category counts, splits count part by part, a refund
   goes back to its category. Pending rows count, as they do in an account's balance.
-- `walkRows` leaves out transfers, which cards need, so a card's payment envelope reads all the card's rows itself.
+- `walkRows` leaves out transfers, which cards need, so a card's envelope reads all the card's rows itself.
 - **Starting.** `started_at` and `start_date` are stored. A row *counts* in an envelope when it is dated on or after `start_date`, was
   added after `started_at` and isn't a starting balance. Every other row only changes an account's balance: it is already in the cash on the first day, or changes To
-  distribute when it arrives late. On a card it shows as not covered.
+  distribute when it arrives late. On a card it is debt.
 - **A transfer that straddles the start.** When one side of a linked transfer doesn't count, neither does the other. So a card payment that left the bank before the start lowers what's owed when
-  it reaches the card, and takes nothing from the payment envelope.
+  it reaches the card, and takes nothing from the card's envelope.
 - **A card that joins later** (switched on budget, back from tracking only, added by hand or by a bank sync, or changed to a card type) joins at
   that moment, stored with its day, and starts empty. A row on it counts only if it was added after that moment and is dated on or after that
   day (stored as the day before the server's, since west of UTC the person is still on it in the evening), for envelopes and the card alike, so editing an old purchase or a late one changes neither. A linked pair of two cards on budget is one
@@ -78,72 +90,82 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
   below zero by that much, which already says more was given out than there is.
 - **Money on the way** (*Proposal*). A payment leaves the bank days before the card shows it, and To distribute would drop until then. So a
   counting row is *held* while it waits for its other side: `transfer_state` is `awaiting` or `suggested`, `POSSIBLE_TRANSFER` holds and `SETTLED_TRANSFER` doesn't, and it is
-  dated within the last 14 days. A held row changes neither To distribute nor a payment envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
+  dated within the last 14 days. A held row changes neither To distribute nor a card's envelope, whichever side came first, and To distribute names it: "On the way to Store card $512".
   It ends when the sides are linked, the person says what the row is (To review already asks), or the 14 days are over; then the row counts for what it is.
   A row marked `expected` is never held: the person has said its other account isn't in gmoney, so the money is gone.
   `deleteAccount` leaves the other side of the account's linked transfers as `expected` instead of `awaiting` for the same reason (with its `transfer.expected` event, which `resting` reads), so deleting an account never puts money back on the way.
 - A linked transfer from cash to a tracking-only account comes out of To distribute. *Proposal, later:* an envelope can hold tracking-only
   accounts as it holds categories, so that money set aside for investing is used by the transfer.
 
-### Overspending
+### Going over
 
-An envelope stops at $0 and To distribute covers the rest, below zero if need be. The envelope reads "$102 over", and To distribute lists
-each one that went over with its amount. To distribute is the only envelope that can stay below zero.
+What an envelope has is worked out from its rows and moves, day by day, and never written: a sync writes no budget rows, and a purchase that arrives late, changes or is deleted needs no repair. For an envelope in use, `left` starts at 0 on its `used_from`. Each day, in this order:
 
-**The shortfall is calculated, never written.** A sync writes no budget rows, and a purchase that arrives late, changes or is deleted needs
-no repair.
+1. Money put in is added and money moved out is taken out.
+2. Purchases from bank accounts are taken out, and refunds to them added. `left` may go below zero.
+3. Refunds on a card first lower what this envelope has put on that card as debt, and the rest goes back to `left` and out of the card (*Proposal*).
+4. Purchases on cards take what `left` has above zero, and that much is set aside on the card. The rest is debt on that card. `left` doesn't change by it. Cards go by account id, then rows by id.
 
-- For an envelope: `raw = put in − taken out − spent`, over its category and everything grouped into it, rows from its `used_from` on. Available is `raw` or 0, over is `−raw` or 0. The order of rows doesn't matter.
-- Money put into an envelope that is over covers that first, so To distribute doesn't change by that part.
-- "Over" ends when money is moved in, or at the next Distribute, which writes a `cover` move from To distribute for each one that is still over. Filling automatically writes none.
-  That changes no balance, because To distribute had already paid.
+- **The days from `used_from` to the day before `used_on`** are different: the category wasn't in use yet, so To distribute paid. A card purchase then is taken from `left` in full and set aside in full, and makes no debt. So $500 put into a category with $410 already
+  spent this month has $90 available, and To distribute goes down by $90.
+- **Negative** means bank purchases took more than there was. It is red until covered, and nothing covers it by itself. Money put in fills it first.
+- **On card debt:** "$102 over, on Visa debt" ("on card debt" for more than one card) is what became debt in the period being shown. It is a plain note that goes with the period, not a warning. Money put in later is for new spending and doesn't change the note or the debt.
+- **A purchase that arrives late** counts on its own date, so it can turn purchases after it into debt. If money was moved out in between, the envelope can go negative through a card purchase as well. *Proposal:* that is left as it is, red, since the same money was given out twice.
+- **A group** adds up its lines, gray and negative ones too, and repeats the note: "$102 over".
+
+### Above the envelopes
+
+A row filed on a group itself, whose "other" line isn't in use, comes out of To distribute like any other spending without an envelope. That line is flagged: "2 not in an envelope", in amber with an icon, and on the group's own line when the group is closed.
+Its details list those rows, all checked, with three choices:
+
+- **Reassign:** the checked rows get another category.
+- **New category:** a name, where it goes (this group, to begin with) and an amount, filled in with what the checked rows come to. It makes the category, moves the rows into it and allocates the amount, as one action (`settleRows`).
+- **Allocate:** puts the amount on the line itself, which puts it in use and ends the flag. From then on it goes over like any other envelope.
+
+Nothing is blocked and gmoney never picks an envelope by itself. Uncategorized rows aren't flagged here; To review already asks about them.
 
 ### Cards
 
-A payment envelope is filled by spending on its card and emptied by payments. It needs its own arithmetic for one reason: after a payment larger than
-the envelope held, the next purchase must fill it for the next bill, not repay the shortfall. So walk the days of its counting rows and moves in order,
-with `left` (what is available) and `over` starting at 0. Each day:
+Spending on a card fills its envelope and payments empty it. After a payment larger than it had, the next purchase must be kept for the next bill, not repay the shortfall. So walk the days of its counting rows and moves in order,
+with `left` (what is set aside) and `over` starting at 0. Each day:
 
-1. Add the day's purchases (all rows that raise what is owed) to `left`.
+1. Add to `left` what the day's purchases brought (above): all of it from a category not in use and from uncategorized rows, and only the covered part from an envelope.
 2. Money put in by hand lowers `over` first, then raises `left`.
-3. Take out the day's payments, refunds and money moved out. What `left` can't pay goes to `over`.
-
-4. **A transfer from one card to another** (a balance transfer) pays nothing from cash. The payment envelope of the card that is paid hands over what it has left, up to the amount, to the other card's. The rest changes no envelope: it was not covered on one card and is
-   now not covered on the other. All cards are walked together, and transfers on one day go by account id, then row id.
+3. Take out the day's payments, the refunds that weren't debt, and money moved out. What `left` can't pay goes to `over`.
+4. **A transfer from one card to another** (a balance transfer) pays nothing from cash. The card that is paid hands over what it has left, up to the amount, to the other card. The rest changes no envelope: it was debt on one card and is
+   now debt on the other. All cards are walked together, and transfers on one day go by account id, then row id.
 
 Working by whole days makes the order within a day irrelevant, and a purchase that arrives after the payment but is dated before it corrects the shortfall.
 
-- **Owed** is the card account's own balance, held rows left out. The payment envelope never stands for it.
-- **Not covered yet** = owed − what the payment envelope has, when above 0. It is the debt: calculated, never stored. Buying doesn't change it, with one
-  exception: a purchase dated on or before a payment or refund that took more than the envelope held fills that shortfall instead, and To distribute gets the money back.
-- **Paying down:** put money in the payment envelope. Money a payment doesn't use stays there.
-- **Leaving some on the card:** money moved from the payment envelope to To distribute. *Proposal:* when To distribute is below zero, that card's envelope still
-  holds money and a payment to it is dated in the last 30 days, offer "Leave $102 on the card" with the smaller of the two amounts. gmoney
-  never does it alone, and doing nothing is fine.
-- **Interest** is a purchase in an Interest category, paid by that category's envelope or by To distribute.
-- **A refund** goes back to its category's envelope and out of the payment envelope.
-- **A card that already has a balance** starts with an empty payment envelope, so all of it is not covered yet, also when the card is added after the start (see "A card that joins later").
-  Nothing is asked.
-- *Proposal:* when the envelope holds more than is owed (paid too much, then bought something), offer to move the difference to To distribute.
+- **Available** is `left`, or −`over` while there is any. It is red and flagged like a negative category. If purchases since then set money aside, the details show it on a line of its own.
+- **Balance** is the card account's own balance, held rows left out, shown as what is owed.
+- **Debt** = balance − `left`, when above 0: calculated, never stored. It includes what the card owed before the start. It never lowers To distribute. The total of all cards stands beside To distribute.
+- **Paying down:** allocate money to the card, then pay it. Money a payment doesn't use stays there.
+- **Leaving some on the card:** move money from the card to To distribute. That much is debt again.
+- **Interest** is a purchase in an Interest category, paid by that category's envelope or, when it isn't in use, by To distribute.
+- **A card that already has a balance** starts with nothing available, so all of it is debt, also when the card is added after the start (see "A card that joins later"). Nothing is asked.
+- *Proposal:* when the card has more than is owed (paid too much, then bought something, or a refund after its debt was covered), offer to move the difference to To distribute.
 
 There is no "pays in full" setting, no carried state and no question after a payment.
 
-**Example.** $3,000 arrives and all of it is distributed: Rent 1,500, Groceries 600, Utilities 300, Fun 300, Dining out 200, Insurance 100.
+**Example.** $3,000 arrives and all of it is distributed: Rent 1,500, Groceries 600, Utilities 300, Fun 300, Dining out 200, Insurance 100. The card owes nothing.
 
-| After | Cash | To distribute | Envelopes | Card payment | Card owed |
-|---|---|---|---|---|---|
-| Rent is paid | 1,500 | 0 | 1,500 | 0 | 0 |
-| $800 on the card, from Groceries and Utilities | 1,500 | 0 | 700 | 800 | 800 |
-| $302 on the card for Dining out, which has $200 | 1,500 | −102 | 500 | 1,102 | 1,102 |
-| A payment of $800 | 700 | −102 | 500 | 302 | 302 |
-| "Leave $102 on the card" | 700 | 0 | 500 | 200 | 302 |
-| $3,000 arrives | 3,700 | 3,000 | 500 | 200 | 302 |
-| $52 put in to pay down | 3,700 | 2,948 | 500 | 252 | 302 |
-| $2 of interest, no envelope for it | 3,700 | 2,946 | 500 | 254 | 304 |
-| A payment of $254 | 3,446 | 2,946 | 500 | 0 | 50 |
+| After | Cash | To distribute | Envelopes | Card available | Card balance | Card debt |
+|---|---|---|---|---|---|---|
+| Rent is paid | 1,500 | 0 | 1,500 | 0 | 0 | 0 |
+| $800 on the card, from Groceries and Utilities | 1,500 | 0 | 700 | 800 | 800 | 0 |
+| $302 on the card for Dining out, which has $200 | 1,500 | 0 | 500 | 1,000 | 1,102 | 102 |
+| A payment of $800 | 700 | 0 | 500 | 200 | 302 | 102 |
+| $3,000 arrives | 3,700 | 3,000 | 500 | 200 | 302 | 102 |
+| $52 allocated to the card | 3,700 | 2,948 | 500 | 252 | 302 | 50 |
+| $2 of interest, no envelope for it | 3,700 | 2,946 | 500 | 254 | 304 | 50 |
+| A payment of $254 | 3,446 | 2,946 | 500 | 0 | 50 | 50 |
 
-A payment of all $1,102 instead leaves cash 398, To distribute −102 and nothing owed; the next money fills it. Moving $102 from Fun to Dining out
-instead puts To distribute back at 0.
+Three other ways on from the third line:
+
+- **All $1,102 is paid:** cash 398, the card −102 and nothing owed, To distribute −102. When $3,000 arrives, To distribute is 2,898; $102 allocated to the card brings the card to 0 and leaves To distribute at 2,898.
+- **The $102 is covered from Fun:** Fun 198, the card has 1,102, no debt, To distribute 0. Dining out still says it went over.
+- **The $302 was paid from checking instead:** cash 1,198, Dining out −102, the card has 800 and owes 800, To distribute −102.
 
 ## Goals and the suggested split
 
@@ -154,17 +176,19 @@ instead puts To distribute back at 0.
   *Proposal:* it is spent once purchases dated on or after `goal_since` (the day the person set the goal) and after `goal_done_on` come to at least 90% of its amount or, in the goal's month or later, once such a purchase has emptied it. `goal_done_on` is the day it was
   last handled. It stays when the goal moves on a year or that is undone, so the same purchases never count twice and next year's do. Money moved out doesn't count. A month that passes unspent changes nothing: the money stays, nothing more is suggested or filled, and
   the goal reads "Was due Jun 2027". The daily run below does this, as an action of its own.
-  "Other" can't be hidden on its own: there, *Hide it* removes the goal and returns what "other" has to To distribute, and leaves the category and the envelopes under it alone. The same holds when a category with such a goal is split.
+  "Other" can't be hidden on its own: there, *Hide it* removes the goal and returns what "other" has to To distribute, and leaves the category and the envelopes under it alone. The same holds when a category with such a goal becomes a group.
 - **The usual** month is the median of the last 6 full calendar months of the envelope's rows, and a usual day is that ÷ 30.4. An envelope is **everyday** when it has at least 3
   purchases in a usual month. "About 16 days" (available ÷ usual day) shows for everyday envelopes with 3 full months of history.
 - **Payday** is estimated from money that came from one payee at similar gaps (the last 3 within 4 days of each other), the earliest payer first. Nobody is asked for it and it isn't stored.
 - **"Make it last until"** shows only while distributing: the next payday, or 30 days from today when none is known. The person can change it for that one time, such as someone paid once or twice a year. It never affects a balance.
-- **The suggested split** (*Proposal*), whole dollars rounded up to $5, until To distribute runs out:
+- **The suggested split** (*Proposal*), whole dollars rounded up to $5, until To distribute is at zero (the person can go further, the suggestion doesn't):
   1. bills due before that date (the same payee at gaps of 25 to 35 days, 3 times or more), less what the envelope has;
   2. everyday envelopes without a goal, up to their usual pace until then;
   3. goals with an amount every so often; 4. goals by a date.
 
-  The rest stays in To distribute. Goals that are filled automatically are left out. Card debt is listed with what isn't covered yet and no amount. All of it is arithmetic, with no AI, and the person can change every amount.
+  Before these come the negative ones, filled in with all that is missing (*Proposal*). That takes nothing from To distribute, and the person can lower it to cover only part.
+
+  The rest stays in To distribute. Goals that are filled automatically are left out. Card debt is listed with what it comes to and no amount. All of it is arithmetic, with no AI, and the person can change every amount.
 
 ### Filling automatically
 
@@ -174,12 +198,12 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 - **Money first.** It goes down the list in its order and stops when To distribute is at zero, so it never makes To distribute negative. The last one can get part of its amount.
 - **When there wasn't enough** (*Proposal*), an amount every so often keeps the missing part of its latest fill in `auto_owed` and gets it at the next run that finds money. Older missing parts are dropped, so they never pile up. A goal by a date
   keeps nothing: its later amounts rise.
-- **Only while the budget runs:** `style` is `envelopes`, the category isn't hidden, and a goal by a date isn't reached. After stopping and starting again, the next day is worked out from today and nothing is owed.
+- **Only while the budget runs:** `style` is `envelopes`, the category isn't hidden, and a goal by a date isn't reached. When it is switched on again after Stop budgeting, the next day is worked out from today and nothing is owed.
 - **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be
   at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
 - **Undo** takes the money back, and the same day isn't filled again. `undoAction` reverses everything in an action, so a run writes two in one database transaction: the first moves the dates, `auto_owed` and `goal_done_on` on and isn't offered for undo; the second has
   the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a goal where there was none, or after removing one, clears `goal_done_on` and sets `goal_since`; changing the amount, month or rhythm of one does neither, and a change of kind counts as setting a new goal.
-- **Undo of the start** is refused while money another action moved since still stands, wherever it went.
+- **The start** isn't an action of a person and can't be undone. Stop budgeting can.
 - **Redo** of any money move checks the same limits as the command, and is refused when the money is no longer there.
 - To distribute says what was filled last: "Giving got $100 automatically on 12/15", or "5 categories got $430 automatically on 12/15".
 
@@ -188,12 +212,13 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 **Show by** (*picked in the list*): last 30 days, week, two weeks, twice a month, month, quarter or year. It opens on month. It is only a window for looking, kept for each person, and never changes a balance, a goal or a fill.
 Weeks start as in the reports, and two weeks start on the last payday, or on a Monday when none is known.
 
-- **Put in** and **Spent** count the window. Put in is everything moved in less everything moved out, with `cover` and `adjust` moves left out. A card's Put in counts only what was moved there, not what purchases filled.
-- **Available** is the balance at the end of the window, or today. So had + put in − spent = available. A `cover` or `adjust` move in the window gets its own line in the details, "Covered by To distribute" or "Categories changed", and belongs in the sum; had and the sum are below zero while it is over.
-- **The arrows** step to earlier windows, which are view-only. There is no later one than today's. To distribute is always today's.
-- **Levels are today's,** also in earlier windows. An envelope shows balances only from the later of its `used_from` and `level_since`. A window before that day shows Spent alone, as for one not in use. A window that holds it starts there: "Had on 12/23", then Put in and Spent
-  from that day, counting rows only. After a split, had is what the envelope got by the split plus what was spent that day: the split's `adjust` is part of had, not a line of its own, and a late row dated before the split lowers had.
-  Put in counts only moves made after the split; earlier ones of that day are in had.
+- **Allocated** = what it had when the window began + what was put in, less what was moved out. It is the number the person types. **Spent** counts the window. So had + put in = allocated, and allocated − spent + what became card debt = available. The details show each on a line.
+  `adjust` moves in the window get their own line, "Categories changed", and belong in the sum.
+- **A card** shows Allocated, Balance and Available. Allocated is what is available + what was paid in the window; the details list what came in and out.
+- **Available** is the balance at the end of the window, or today.
+- **Typing an amount** moves the difference from To distribute, or back to it when it is lower. It can't be lower than what was spent, since only what is available can be taken out. Typing less than the category started with is fine.
+- **The arrows** step to earlier windows, which are view-only. There is no later one than today's. To distribute and card debt are always today's.
+- **Levels are today's,** also in earlier windows. An envelope shows balances from its `used_from`; a window before that shows Spent alone, and one that holds it starts there.
 
 ## Core
 
@@ -201,52 +226,49 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 
 | Table | Columns |
 |---|---|
-| `budget` | one row: `style` (`envelopes` or `none`), `start_date`, `started_at`, `version` |
+| `budget` | one row, written by gmoney itself: `style` (`envelopes`; others come with Plan), `start_date`, `started_at`, `version` |
 | `accounts` (added) | `budget_joined_at`, `budget_joined_date`: when a card joined the running budget; empty is since its start |
-| `category_budgets` | `category_id` (primary key), `split`, `used_from`, `level_since`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
-| `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `cover`, `adjust`), `created_at` |
+| `category_budgets` | `category_id` (primary key), `split`, `used_from`, `used_on`, `goal_kind` (`every`, `by_date` or empty), `goal_amount`, `goal_n`, `goal_unit` (`day`, `week`, `month`, `payday`), `goal_month`, `goal_after` (`hide`, `again`), `goal_since`, `goal_done_on`, `auto`, `auto_next_on`, `auto_payday`, `auto_owed`, `auto_move_id`, `version`, `created_at`, `updated_at` |
+| `envelope_moves` | `id`, `date`, `amount` (above 0), `from_category_id`, `from_account_id`, `to_category_id`, `to_account_id`, `kind` (`distribute`, `move`, `auto`, `adjust`), `created_at` |
 
-A category without a row in `category_budgets` isn't split and has no goal. There is no table of envelopes and nothing that says which categories an envelope holds: the tree says it. Show by and which rows are open are columns on `report_settings`, in the users database.
+`split` marks a group. A category without a row in `category_budgets` isn't one, isn't in use and has no goal. There is no table of envelopes and nothing that says which categories an envelope holds: the tree says it. Show by, which rows are open and which notices were answered with OK are columns on `report_settings`, in the users database.
 
 A move has two ends in one row, so it can't be unbalanced. An end is a category, a card (by its account), or To distribute (both empty). A category end counts in whatever envelope that category is in now. It never names the bank account the money sits in.
 An end that is a card no longer on budget reads as To distribute. `deleteAccount` clears that end, and deletes a move left with none.
 
 **Commands,** each one undoable action:
 
-- `startBudget { date }`: sent together with the first money put in; there is no setup. *Proposal:* the built-in Ready to Assign category is renamed To distribute here
-  unless the person renamed it, so one thing has one name (it is still found by `role`).
-- `stopBudget`: style `none`, everything kept. Starting again sets a new `start_date` and `started_at`; older moves (by `created_at`) stop counting, and levels and goals stay, and every `used_from` is cleared, or set to the new start where there is a goal.
+- `stopBudget`: every envelope gives what it has to To distribute and stops being in use, and automatic filling is turned off. Cards, groups, goals and the start stay, so it is one envelope again and its number is right. A category put in use again starts over.
 - `setEnvelopeLevel { categoryId, split, version }`, `setGoal { categoryId, goal, auto, version }`.
-- `moveMoney { from, to, amount, date, lastMoveId }`: refuses more than the source has available, To distribute included, since envelopes only hold money that has arrived.
-  A move is dated the day it is made, never in the past, and is refused if it would raise `over` on any day.
-- `setPutIn { to, windowFrom, putIn, date, lastMoveId }`: what typing in the list does. It writes one `move` for the difference between the typed amount and what the window has, from To distribute, or back to it when the amount is lower. The same limits apply.
-- `distribute { amounts, date, lastMoveId }`: writes the `cover` moves, then one move per amount. Refuses more in total than To distribute has.
+- `moveMoney { from, to, amount, date, lastMoveId }`: an envelope or a card can't give more than it has available. To distribute can: it goes below zero. A move is dated the day it is made, never in the past.
+- `setAllocated { to, windowFrom, allocated, date, lastMoveId }`: what typing in the list does. It writes one `move` for the difference. The same limits apply.
+- `distribute { amounts, date, lastMoveId }`: one move per amount, from To distribute.
+- `settleRows { transactionIds, categoryId or newCategory, amount, lastMoveId }`: the choices under "Above the envelopes". It checks each row's version like any recategorizing.
 
-All three ways of moving money answer 409 when `lastMoveId` isn't the newest move, so a double click or two people can't move the same money twice.
+All ways of moving money answer 409 when `lastMoveId` isn't the newest move, so a double click or two people can't move the same money twice.
 
-**One rule when envelopes change.** Changing a level, moving, merging, deleting or hiding a category, deleting an account, switching it on or off budget or changing its type between cash and card can all change which rows and moves an envelope counts. Each of these commands works out,
-in its own action, every envelope's `raw` before, makes the change, works it out again, and writes one `adjust` move against To distribute wherever the result isn't what this table says. An envelope not in use is never adjusted and counts as nothing.
+**One rule when envelopes change.** Making a group, going back to one envelope, moving, merging, deleting or hiding a category, deleting an account, switching it on or off budget or changing its type between cash and card can all change which rows and moves an envelope counts. After each of them,
+**everything has what it had before**: every envelope's available, every card's available and debt, and To distribute. The exceptions are only these:
 
-| Change | What each envelope must have after |
+| Change | What is different after |
 |---|---|
-| Back to one envelope | the sum of those below that were in use, "other" included; one that was over lowers it, and To distribute gets that part back |
-| Split | the ones directly under it share what was available by their usual month (*Proposal*; to the cent, the rest of the division to the largest). Without history, or when it was over, "other" keeps it all. Each new one takes the parent's `used_from`, so a purchase that arrives late or posts with another date still comes out of its envelope, and now is its `level_since` (a time, since moves of that day before and after it count differently). Not in use before: nothing |
-| A category that is an envelope, or a group of them, moves under a split parent or to the top level | the same as before |
-| One moves into an envelope, or is merged into one | the two sums together |
-| A part of an envelope moves or is merged elsewhere | both the same as before, so a part brings no money |
-| Deleted | its money is in To distribute. `deleteCategory` already refuses one that is still used by rows unless they get a target, which makes it a merge |
-| Hidden | nothing: what was available is in To distribute |
-| Accounts | the same as before. A payment envelope that goes away gives what it held to To distribute, and one that appears (a card switched on budget, or back) starts empty, as a card added with a balance does (see "A card that joins later") |
+| Back to one envelope; an envelope moves into another; two are merged | the one that remains has the sum, a negative one included. If only one was in use, the result is |
+| An envelope becomes a group | its money and its goal stay on its "other" line until the person moves them. The categories under it aren't in use |
+| Deleted or hidden | what it had is in To distribute. `deleteCategory` already refuses one that is still used by rows unless they get a target, which makes it a merge |
+| A card leaves (deleted, tracking only, or no longer a card) | what it had is in To distribute, and so its debt is gone from the total. One that appears starts with nothing available (see "A card that joins later") |
 
-- When two come together and one was in use, the result is, from the earlier `used_from`. The moves of a merged or deleted category point to the target or to To distribute (`CATEGORY_REFS`).
-- An envelope that comes to hold others clears their `split`, goals and `auto`, at any depth, so nothing hidden comes back with a later split; the screen says so before. On a split the goal stays on "other". Before the budget is started, levels are only stored.
+- A category that is only for reporting has no money, so moving or merging it elsewhere brings none.
+- **How:** the command works everything out before, makes the change, works it out again and writes `adjust` moves against To distribute, for cards as well as categories, in its own action. A changed envelope is worked out anew day by day, so what had become debt can differ; the card's `adjust` puts it back.
+  A purchase later that day must come out of what the screen shows, not out of what was there before the `adjust`.
+- An envelope that remains counts from the first of the current month, with the day of the change as its `used_on`. The moves of a merged or deleted category point to the target or to To distribute (`CATEGORY_REFS`).
+- An envelope that comes to hold others clears their group marks, goals and `auto`, at any depth, so nothing hidden comes back later; the screen says so before.
 - Hiding turns `auto` off. A hidden category is listed again while its balance isn't zero, such as after a late refund.
 - So deleting a card doesn't hand its groceries back to Groceries, and deleting a bank account lowers To distribute by its balance.
 
 Applying a category scheme and importing categories go through the same commands. Undo doesn't: it reverses the recorded changes, `adjust` moves included, and works nothing out. No transaction is recategorized. Recategorizing a transaction does change the envelopes, and that is the point of it.
 
-**Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute with its reasons (over, on the way, filled automatically), the tree with had, put in, spent, available and over for
-each envelope, sums for the groups above and Spent for what is grouped below, and each card with owed and not covered; `envelopeDetail` adds months, entries and how much was spent on cards; `suggestSplit(db, { today, until })`. Everything the screens, Today and assistants show
+**Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute (on the way, filled automatically), the total card debt, whether anything is in use, the tree with had, put in, allocated, spent, on card debt and available for
+each envelope, sums for the groups above and Spent for what is below, the rows above the envelopes, and each card with balance, available and debt; `envelopeDetail` adds months, entries and how much was spent on cards; `suggestSplit(db, { today, until })`. Everything the screens, Today and assistants show
 comes from these. A household with 20,000 rows since the start answers in about 100 ms; the test allows three times that, so a busy machine doesn't fail it.
 
 **Server.** `GET /api/budget`, `GET /api/budget/categories/:id`, `GET /api/budget/cards/:accountId`, `GET /api/budget/suggestion`. Commands go through `/api/commands` and need the right to edit.
@@ -255,32 +277,36 @@ comes from these. A household with 20,000 rows since the start answers in about 
 
 `apps/web/src/budget/`, with Budget in the sidebar between Transactions and Reports.
 
-- **First time** (`BudgetStart`): the same list, with every top-level category as one envelope, its usual month under its name and empty amounts. The board shows Food after "By subcategory" was chosen, which works before the start too. Typing one, or Distribute, starts the budget.
-- **The list** (`BudgetEnvelopes`, `BudgetDeep`): To distribute with Move money and Distribute. Distribute is the main action while money came in since the last one. Then the category tree in its own order, and the card payments. Three kinds of row:
-  - **an envelope** has a bar, a field for Put in, Spent and Available;
-  - **a group above** has the sums, in plain text;
-  - **a category grouped below** has Spent alone, indented a step for each level, with "Dining out, other" for a parent's own rows.
+- **Not budgeting** (`BudgetOne`), while nothing is in use: Available, Card debt, a link to In and out, and **Start budgeting**. No list, since In and out has it. Start budgeting opens the page below; nothing is saved until money is allocated.
+- **First time** (`BudgetStart`): the list, with every top-level category, its usual month under its name and empty amounts. The board shows Food after "By subcategory" was chosen.
+- **The top:** To distribute and Card debt, with Move money and Distribute. Distribute is the main action while money came in since the last one. Below zero, To distribute is red with "You're over-allocated" under it (`BudgetOverAllocated`), there as amounts are typed, with no other warning.
+- **The list** (`BudgetEnvelopes`, `BudgetDeep`): the category tree in its own order, then the cards. Three kinds of row:
+  - **an envelope,** or a category that can become one, has a bar, a field for Allocated, Spent and Available;
+  - **a group** has the sums, in plain text;
+  - **a category below an envelope** has Spent alone, indented a step for each level, with "Dining out, other" for a parent's own rows.
 
-  Rows open and close with an arrow, kept for each person; what is under an envelope is closed to begin with. A goal's bar is how much is saved; a card's is how much of what's owed is covered.
+  Rows open and close with an arrow, kept for each person; what is under an envelope is closed to begin with. A goal's bar is how much is saved; a card's is how much of its balance is available.
   Add makes a category or, from the details, a goal. Order and names are changed as on the Categories page.
-- **Typing an amount** saves on Enter or when leaving the field, To distribute follows, and Undo takes it back. Too much, or less than was spent, says so at the field and saves nothing.
+- **Cards** (`BudgetManyCards`, `BudgetCards`): Allocated, Balance, Available, with the debt in small text under the name. More than five fold into one line with their totals, closed to begin with (*Proposal*); those with debt or a negative come first.
+- **Typing an amount** saves on Enter or when leaving the field, To distribute follows, and Undo takes it back. Less than was spent says so at the field and saves nothing.
 - **Show by** (`BudgetShowBy`, `BudgetMonth`): the menu on the period's name, and an earlier month.
-- **Details,** docked as in Transactions: Move money, had, put in and spent with "On cards" under it, the goal, the usual month and the latest rows. A category with others under it has **One envelope** or **By subcategory**. "On cards" is there
+- **Details,** docked as in Transactions: Move money, had, put in, allocated and spent with "On cards" under it, the goal, the usual month and the latest rows. A category with others under it has **One envelope** or **By subcategory**. "On cards" is there
   so that nobody thinks a card purchase lowers what was planned: it counts in Spent like any other.
-- **Went over** (`BudgetOver`): "$102 over" in red, never color alone. Move money opens in the details, filled in with the amount and, as the source, the everyday envelope with the most available. One with a goal or a
-  bill is never suggested as the source, but can be picked.
+- **Negative** (`BudgetOver`): a red banner across the top of Budget and of Today, "Dining out −$300" with Cover, with a line for each when there are several. It can't be dismissed and goes when it is covered. **Cover** opens in the details: From, and an amount filled in with all that is missing,
+  with what a smaller one leaves.
+- **Went over on a card** (`BudgetOverCard`): the note under Available, and once, at the top of Budget and Today, "Dining out went $102 over, on Summit Rewards Visa debt" with Cover and OK (*Proposal*). OK hides it for that person until the category goes over again. Cover moves money from another category to the card,
+  filled in with the everyday envelope that has the most available; one with a goal or a bill isn't suggested but can be picked. The note under Available stays.
+- **Above the envelopes** (`BudgetOther`, `BudgetOtherNew`).
 - **Distribute** (`BudgetMoneyIn`): no dialog. The first press fills the suggested amounts into the list, with "+$150" and the reason under each name, and To distribute shows what came in, what was there and what stays. The button then says
   "Distribute $2,770" and saves them all as one action; Clear puts the list back. Until then nothing is saved, typed amounts included.
-- **Cards** (`BudgetCards`), **goals, levels and settings** (`BudgetEdit`). Settings has Stop budgeting, and Style once there is a second one.
-- **Today** (`BudgetToday`): an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places it like a report tile (`report_settings`). Over the total sits
-  one line for the envelope that is furthest over, with Move money and "Fine for now", which quiets it for that person
-  for 30 days. That is a new column on `report_settings`, category ids with a date.
+- **Goals, levels and settings** (`BudgetEdit`). Settings has Stop budgeting, and Style once there is a second one.
+- **Today** (`BudgetToday`): the banner and the notice, and an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places the card like a report tile (`report_settings`).
 - **Phone:** the same parts in one column: To distribute, the list with name, bar and available, details as a full screen, Distribute with its button in a bar at the bottom. A board comes with the screen's step.
 - Loading and errors as in Reports. View-only people see everything without the buttons. Undo after every change.
 
 ## Speaking up when ahead (its own step)
 
-Over is always shown. "Ahead" never assumes an even pace: it compares the person with their own past months by the same day. All of these: an everyday envelope, 3 full months of history, more spent by this day than in every one of
+Going over is always shown. "Ahead" never assumes an even pace: it compares the person with their own past months by the same day. All of these: an everyday envelope, 3 full months of history, more spent by this day than in every one of
 the last 6 months, and heading more than 5% over its goal or usual month (spent so far plus what usually still follows). Bills early in the month never set it off.
 
 ## Other styles (not in this spec)
@@ -291,22 +317,23 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 
 ## Tests
 
-1. The example above, row by row, and both of its "instead" endings.
-2. Random runs of purchases, refunds, payments, moves and income on two cards, with transfers between them: the equation always holds; a transfer between cards never changes To distribute; a card purchase changes To distribute only by what newly went over and doesn't change what isn't covered, unless a payment or refund that day or later had a shortfall;
-   the same rows in any arrival order give the same answer.
-3. A payment whose two sides arrive days apart, in both orders: To distribute never moves when the payment envelope covers the payment. After 14 days, and for
+1. The example above, row by row, and its three other ways on.
+2. Random runs of purchases, refunds, payments, moves and income in envelopes in use and not, on two cards and a bank account, with transfers between the cards: To distribute is what the rule says, worked out apart from the code; a transfer between cards never changes it; a card purchase in an envelope in use never lowers it;
+   every card purchase is either set aside or debt, to the cent; covering a negative one from To distribute leaves it alone; the same rows in any arrival order give the same answer. Bank and card purchases in one envelope on one day, money put in the same day, and refunds of a purchase that was all, partly or not at all debt, before and after the debt was covered.
+   A first amount above and below what was already spent that month, on a card and from a bank account.
+3. A payment whose two sides arrive days apart, in both orders: To distribute never moves when the card's envelope covers the payment. After 14 days, and for
    an `expected` row, it does.
 4. A purchase dated before a payment and imported after it corrects the shortfall.
-5. Levels, four deep: every row lands in exactly one envelope or "other"; groups add up to what is under them. Every line of the table under "One rule when envelopes change", each with both sides in use, one, and none, one side over, and a flag or goal deeper down: every
-   envelope and To distribute have what the table says, checked against their values before and not only by the equation, and one Undo restores everything. An envelope put in use after months of spending. A late refund to a hidden category.
-   A late row, and a pending row that posts with another date, across a split. Two people putting money in a new envelope and the first one undoing; a part with old moves merged into an envelope not in use, then its first money undone at once. Money put in and a split on the same day. A goal to hide on "other".
+5. Levels, four deep: every row lands on exactly one line; groups add up to what is under them. Every line of the table under "One rule when envelopes change", each with both sides in use, one, and none, one side negative, one with card debt, and a group or goal deeper down: every
+   envelope, card, debt and To distribute have what the table says, checked against their values before and not only by the equation, and one Undo restores everything. An envelope put in use after months of spending. A late refund to a hidden category.
+   A late row, and a pending row that posts with another date, across a change of level, and a purchase later on the day of one. Two people putting money in a new envelope and the first one undoing; a part with old moves merged into an envelope not in use, then its first money undone at once. Money put in and a new group on the same day. A goal to hide on "other". The three choices for rows above the envelopes, with only some rows checked, a split part among them, and one Undo.
 6. Splits, a split that no longer adds up, uncategorized rows, subcategories in another envelope, pending rows that post with another amount.
 7. A card switched to tracking only and back, closed, or deleted, with purchases paid off and with money in its envelope: the other envelopes keep what they had. The same for a bank account.
    Deleting the card, and separately the bank account, the day after a linked payment: right that day and after 14 days.
    A card added after the start with a balance: To distribute doesn't change. A payment on its way when the budget starts, in both orders.
-8. Two people distributing at once; more than there is; stopping and starting again on the same day.
+8. Two people distributing at once; more than there is, then money coming in; stopping and using a category again on the same day. Nobody budgeting for months, with card purchases and payments, then a first amount.
 9. Suggestions: no history, no known payday, too little money, a year between paychecks.
-   Filling automatically: twice on one day, after days off, two runs at once, half the money, nothing to distribute, an undone fill, a paycheck that posts a day later or is imported again, a goal reached, stopping and starting again, a redo without the money.
+   Filling automatically: twice on one day, after days off, two runs at once, half the money, nothing to distribute, an undone fill, a paycheck that posts a day later or is imported again, a goal reached, stopping and switching it on again, a redo without the money.
    A bill paid a month late, a goal emptied by moving money out, a spent goal handled once: two daily runs after it moved on, the second year's bill, and a small early purchase that empties it. A new employer.
-10. Show by: every choice adds up to had + put in + covered + changed − spent = available, on the days around a month's end, the start and a change of level; typing an amount up and down in each.
+10. Show by: every choice adds up to had + put in + changed − spent + on card debt = available, on the days around a month's end, the start and a change of level; typing an amount up and down in each.
 11. Export, backup, restore and the debug bundle hold the new tables, and the bundle no names or amounts in the clear.
