@@ -3,6 +3,7 @@ import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { heldByHistory } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
+import { readsLikeTransfer } from "./payee.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
 import { amountChanged, restorePair, retireLinks, type Left } from "./transfers.ts";
@@ -150,6 +151,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     hidden.push(t.id);
   }
   for (const id of openings) if (!row(id)!.deleted) hidden.push(id);
+  for (const id of touched) keepPosted(ledger, id);
 
   const going = new Set(hidden);
   for (const { u, after } of ties) {
@@ -178,4 +180,31 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   for (const id of touched) amountChanged(ledger, id);
   for (const p of apart) restorePair(ledger, p.a, p.b, left, p.suggestionId);
   return { reverted, kept: kept.size };
+}
+
+/**
+ * A bank or file record that is still standing may say a row posted although what was put back says pending: a feed's
+ * posted copy that changed nothing when it joined wrote no event, and no later sync would post the row.
+ */
+function keepPosted(ledger: Ledger, id: string) {
+  const db = ledger.db;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  if (!t || t.deleted || !t.pending) return;
+  const r = q.get(
+    db,
+    `SELECT date, amount, description FROM imported_records r WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0
+       AND r.source NOT LIKE 'history:%' AND ${notUndone("r")} ORDER BY r.last_seen_at DESC, r.date DESC LIMIT 1`,
+    id,
+  );
+  if (!r) return;
+  const patch: Row = { pending: 0, date: r.date, amount: r.amount };
+  if (t.cleared === "uncleared") patch.cleared = "cleared";
+  if (r.description !== t.bank_description) {
+    patch.bank_description = r.description;
+    patch.transfer_like = readsLikeTransfer(r.description as string, r.amount as number, ledger.getAccount(t.account_id as string)!.type) ? 1 : 0;
+  }
+  // As a sync does when the amount leaves a split behind.
+  const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", id);
+  if (splits.length && splits.reduce((s, x) => s + (x.amount as number), 0) !== r.amount) Object.assign(patch, { needs_review: "split_mismatch", approved: 0 });
+  ledger.updateRow("transactions", id, patch, "transaction.import_undone");
 }

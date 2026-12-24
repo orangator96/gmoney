@@ -321,3 +321,34 @@ describe("undoing a bank or file import", () => {
     expect(bad).toEqual([]);
   }, 60_000);
 });
+
+describe("undoing a file that had a pending purchase posted", () => {
+  const BOUGHT = "2026-12-12";
+  const POSTED = "2026-12-14";
+  // The bank's balance counts the purchase once it has posted.
+  const feed = (id: string, date: string, pending: boolean) =>
+    L.importBatch({
+      source: "test:bank",
+      accounts: [{ accountId: card, transactions: [{ externalId: id, date, amount: -4200, description: "GROCER", pending }], window: { start: "2026-11-27", end: "2026-12-15" }, balance: pending ? BANK : BANK - 4200, balanceDate: "2026-12-15" }],
+    });
+  const load = () => imp("file:ofx:a", [["g", POSTED, -4200, "GROCER"]]);
+
+  it("leaves the row posted, with the bank's posted date, when the bank has reported it posted too", () => {
+    feed("pend", BOUGHT, true);
+    const f = load();
+    feed("post", POSTED, false);
+    undo(f);
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
+    feed("post", POSTED, false);
+    expect(grocers()).toMatchObject([{ pending: false, cleared: "cleared", date: POSTED }]);
+    expect(posted()).toBe(BANK - 4200);
+  });
+
+  it("puts the row back to pending when the bank has only reported it pending", () => {
+    feed("pend", BOUGHT, true);
+    undo(load());
+    expect(grocers()).toMatchObject([{ pending: true, cleared: "uncleared", date: BOUGHT }]);
+    expect(posted()).toBe(BANK);
+  });
+});
