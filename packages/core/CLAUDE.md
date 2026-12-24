@@ -44,8 +44,9 @@ interface change.
 - `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
   a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
   or on a row with a category or split, a split that doesn't add up and isn't flagged, or another date or amount on a row
-  reconciled since (`undo.ts`). The command then closes transfer questions whose amounts stopped being opposite, and recomputes the starting balance where the added side
-  of a marked transfer went or came back.
+  reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
+  The command then closes transfer questions whose amounts stopped being opposite and questions about rows it hid, and
+  recomputes the starting balance where the added side of a marked transfer went or came back.
   Another person's action is refused (`not_yours`).
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
@@ -152,6 +153,9 @@ interface change.
 - Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
   the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
   that far apart would question ordinary repeat purchases, so it's left to Reconcile.
+- Known leftover: a file's purchase date can move a row that came after the starting balance to before the day that
+  balance covers from. The total stays right, but the next recompute counts the row as covered and shifts the balance by
+  it (`combinations.test.ts`, seed 6597).
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
@@ -171,7 +175,7 @@ interface change.
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)
 - A row from a bank or a file exists while an import that hasn't been undone reports it, a person edited it, or a
-  history import added it (then only the bank's records go; rows the bank brought still go). Undoing
+  history import added it (`heldByHistory`: only the bank's records go then; rows the bank brought still go). Undoing
   hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
   and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the

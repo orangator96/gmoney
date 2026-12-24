@@ -566,3 +566,86 @@ describe("undo and redo after the row moved on", () => {
     expect(raw(id).deleted).toBe(0);
   });
 });
+
+describe("the order of undoing a history and what a bank or a file matched to it", () => {
+  const orders = <T,>(list: T[]): T[][] => (list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+
+  for (const source of ["bank", "file"]) {
+    it(`leaves nothing behind when the history goes first (${source})`, () => {
+      const h = history(chk, "2026-03-02", -12_34);
+      const later = source === "bank" ? sync(chk, [tx("s1", "2026-03-02", -12_34, "Corner Cafe")]) : load(chk, [tx(null, "2026-03-02", -12_34, "Corner Cafe")]);
+      undoImport(h.batchId);
+      expect(rows()).toHaveLength(1);
+      undoImport(later.batchId);
+      expect(rows()).toHaveLength(0);
+    });
+  }
+
+  it("leaves nothing of a linked pair in any order", () => {
+    for (const order of orders([0, 1, 2, 3, 4])) {
+      L = new Ledger(openDb(":memory:"));
+      chk = account("Checking", "checking");
+      sav = account("Savings", "savings");
+      const side = (accountId: string, amount: number, to: number): object => ({
+        accountId,
+        rows: [{ date: "2026-03-02", amount, payee: "Transfer", memo: null, cleared: "cleared", raw: { account: "x", lines: [] }, transferTo: to }],
+        startingBalance: { date: "2026-02-01", amount: 0 },
+      });
+      const pair = L.importHistory({ origin: "ynab", leftovers: "leave", accounts: [side(chk, -50_00, 1), side(sav, 50_00, 0)] } as never);
+      const batches = [
+        pair,
+        sync(chk, [tx("a", "2026-03-02", -50_00, "ONLINE TRANSFER TO SAVINGS")]),
+        sync(sav, [tx("b", "2026-03-02", 50_00, "ONLINE TRANSFER FROM CHECKING")]),
+        load(chk, [tx(null, "2026-03-02", -50_00, "ONLINE TRANSFER TO SAVINGS")]),
+        sync(chk, [tx("a", "2026-03-02", -60_00, "ONLINE TRANSFER TO SAVINGS")]),
+      ];
+      for (const i of order) undoImport(batches[i].batchId);
+      expect([order.join(), rows(chk).length, rows(sav).length]).toEqual([order.join(), 0, 0]);
+    }
+  });
+});
+
+it("closes a question asked since about a row a redo takes away again", () => {
+  const typed = manual(chk, "2026-03-02", -12_34);
+  const removed = undo(run({ type: "deleteManualTransaction", ...versioned(typed) }).actionId);
+  sync(chk, [tx("s1", "2026-03-20", -99_00)]);
+  const bank = rows().find((t) => t.id !== typed)!.id;
+  q.run(
+    L.db,
+    "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('d', 'duplicate', ?, ?, 1, '[]', 'open', '2026-03-20')",
+    bank,
+    typed,
+  );
+  undo(removed.actionId);
+  expect(raw(typed).deleted).toBe(1);
+  expect(open()).toHaveLength(0);
+});
+
+it("refuses to redo a deletion of a typed row the bank has reported since", () => {
+  const typed = manual(chk, "2026-03-02", -12_34);
+  const back = undo(run({ type: "deleteManualTransaction", ...versioned(typed) }).actionId);
+  sync(chk, [tx("s1", "2026-03-20", -99_00)]);
+  const record = q.get(L.db, "SELECT id, transaction_id FROM imported_records")!;
+  // As when the bank's row matches the typed one without changing it.
+  q.run(L.db, "UPDATE imported_records SET transaction_id = ? WHERE id = ?", typed, record.id);
+  expect(() => undo(back.actionId)).toThrow();
+  expect(raw(typed).deleted).toBe(0);
+});
+
+describe("undoing something else on a row that was already wrong", () => {
+  it("takes a memo back on one side of an unequal link from an older version", () => {
+    const { a } = linkedPair();
+    q.run(L.db, "UPDATE transactions SET amount = -6000 WHERE id = ?", a);
+    undo(run({ type: "setMemo", ...versioned(a), memo: "x" }).actionId);
+    expect(raw(a).memo).toBeNull();
+  });
+
+  it("takes an approval back on a split that lost its flag", () => {
+    sync(chk, [tx("s1", "2026-03-02", -50_00)]);
+    const a = rows(chk)[0].id;
+    run({ type: "split", ...versioned(a), splits: [{ categoryId: cat(), amount: -40_00 }, { categoryId: cat(), amount: -10_00 }] });
+    q.run(L.db, "UPDATE transactions SET amount = -6000, needs_review = 'pending_disappeared', approved = 0 WHERE id = ?", a);
+    undo(run({ type: "setMemo", ...versioned(a), memo: "x" }).actionId);
+    expect(raw(a).memo).toBeNull();
+  });
+});

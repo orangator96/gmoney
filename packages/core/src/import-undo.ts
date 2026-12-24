@@ -1,7 +1,8 @@
 import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { addedByHistory, notUndone } from "./history-records.ts";
+import { heldByHistory } from "./history-import.ts";
+import { notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
 import { AMOUNT_CHANGED, amountChanged, restorePair, retireLinks, type Left } from "./transfers.ts";
@@ -132,14 +133,23 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     if (reported) {
       if (t.deleted) ledger.updateRow("transactions", id, { deleted: 0 }, "transaction.import_undone");
       goneRecords(id);
-    // A row an imported history added stays while that import stands: only the bank's records go.
-    } else if (t.manual || addedByHistory(db, id)) goneRecords(id);
+    // A row an imported history added stays: only the bank's records go.
+    } else if (t.manual || heldByHistory(db, id)) goneRecords(id);
     else if (!byPerson(t)) {
       // Only a row a bank or a file reported can go: one with no such record isn't this undo's to judge.
       if (!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%'", id)) continue;
       goneRecords(id);
       if (!t.deleted) hidden.push(id);
     }
+  }
+  // Undoing a history keeps a transfer's two sides together, so a side nothing else holds goes when the other one does.
+  for (const id of [...hidden]) {
+    const t = row(row(id)!.transfer_peer_id as string);
+    if (!t || t.deleted || t.manual || byPerson(t) || hidden.includes(t.id) || heldByHistory(db, t.id)) continue;
+    if (q.get(db, "SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id WHERE r.transaction_id = ? AND r.gone = 0 AND b.undone = 0", t.id)) continue;
+    accounts.add(t.account_id as string);
+    goneRecords(t.id);
+    hidden.push(t.id);
   }
   for (const id of openings) if (!row(id)!.deleted) hidden.push(id);
 

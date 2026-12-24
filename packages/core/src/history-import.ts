@@ -20,7 +20,7 @@ import { isFromHistory, recomputeStartingBalance, startingBalanceCategory } from
 import { linkTransfer } from "./transfers.ts";
 import { isTracking } from "./txquery.ts";
 import { payeeSetByUser } from "./undo.ts";
-import { HISTORY_PREFIX, notUndone } from "./history-records.ts";
+import { addedByHistory, HISTORY_PREFIX, notUndone } from "./history-records.ts";
 import { isPersonActor } from "./users.ts";
 import { CommandError, type HistoryAccount, type HistoryInput, type HistoryPlan, type HistoryPlanAccount, type HistoryResult, type HistoryRow, type ImportSummary } from "./types.ts";
 
@@ -768,6 +768,34 @@ function learnNames(w: Writer) {
 // ---------- undo ----------
 
 /**
+ * Whether a person changed the row after this event. What undoing a bank import wrote on a row a history added (it stays
+ * then), putting a transfer link back included, isn't a person changing it.
+ */
+function changedByPerson(db: Db, id: string, seq: number): boolean {
+  return q
+    .all(
+      db,
+      `SELECT actor FROM events WHERE entity_id = ? AND seq > ? AND type != 'transaction.import_undone'
+         AND NOT (type = 'transfer.linked' AND json_extract(data, '$.restored') IS 1)
+         AND NOT (action_id IS NULL AND type IN ('transfer.unlinked', 'transfer.state_reset', 'transfer.suggested', 'transaction.transfer_set'))`,
+      id,
+      seq,
+    )
+    .some((e) => isPersonActor(e.actor as string));
+}
+
+/**
+ * Whether a row stands on an imported history alone, so undoing a bank's import leaves it: a history that hasn't been
+ * undone added it, or one that has and left it because the person had changed it.
+ */
+export function heldByHistory(db: Db, id: string): boolean {
+  const by = addedByHistory(db, id);
+  if (!by?.undone) return !!by;
+  const last = q.get(db, "SELECT MAX(seq) AS seq FROM events WHERE batch_id = ?", by.batchId)?.seq;
+  return changedByPerson(db, id, Number(last ?? 0));
+}
+
+/**
  * Which rows undoing a history import leaves as they are: one a person changed afterwards; one it added that anything
  * else has a record on since (a bank, which a sync wouldn't bring back, or a later import, which would take it as
  * known); and everything tied to such a row by this import, which is the other side of a transfer it linked and the
@@ -796,13 +824,8 @@ export function keptByUndo(db: Db, batch: Row, events: Row[]): (txId: string) =>
     if (first && first !== r.transaction_id) tie(first, r.transaction_id as string);
     else pieces.set(key, r.transaction_id as string);
   }
-  // What undoing a bank import wrote on a row this one added (it stays then), putting a transfer link back included,
-  // isn't a person changing it.
-  const changed = `SELECT actor FROM events WHERE entity_id = ? AND seq > ? AND type != 'transaction.import_undone'
-    AND NOT (type = 'transfer.linked' AND json_extract(data, '$.restored') IS 1)
-    AND NOT (action_id IS NULL AND type IN ('transfer.unlinked', 'transfer.state_reset', 'transfer.suggested', 'transaction.transfer_set'))`;
   const own = (id: string) =>
-    q.all(db, changed, id, last).some((e) => isPersonActor(e.actor as string)) ||
+    changedByPerson(db, id, last) ||
     (added.has(id) && !!q.get(db, "SELECT 1 AS x FROM imported_records WHERE transaction_id = ? AND batch_id IS NOT ? AND " + notUndone("imported_records") + " LIMIT 1", id, batch.id));
   const kept = new Set<string>();
   const spread = [...new Set([...touched, ...tied.keys()])].filter(own);

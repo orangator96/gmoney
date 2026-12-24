@@ -83,6 +83,10 @@ const BROKEN: Record<string, string> = {
   "a standing record on a hidden row, or in another account than its row": `
     SELECT r.id, r.source FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
     WHERE r.gone = 0 AND (r.account_id != t.account_id OR (t.deleted AND r.source NOT LIKE 'history:%'))`,
+  "a row that every import let go of and no person ever changed": `
+    SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.manual = 0 AND t.is_starting_balance = 0
+      AND NOT EXISTS (SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id WHERE r.transaction_id = t.id AND b.undone = 0)
+      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.action_id IS NOT NULL)`,
   // A payee_merge proposal is about two payees, so it may stay open on a row that became a transfer.
   "an open proposal on a row that is gone or a transfer": `
     SELECT p.id, p.kind FROM proposals p JOIN transactions t ON t.id = p.transaction_id

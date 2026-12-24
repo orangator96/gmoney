@@ -643,7 +643,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const sides = q.all(db, "SELECT DISTINCT json_extract(data, '$.undo.row.account_id') AS id FROM events WHERE action_id = ? AND json_extract(data, '$.of') = ?", ledger.actionId, TRANSFER_SIDE_ADDED);
       for (const id of new Set([...movedAccounts, ...sides.map((r) => r.id as string)])) recomputeStartingBalance(ledger, id, { amountOnly: true });
       closeOneAccountQuestions(ledger);
-      closeUnequalQuestions(ledger);
+      closeStaleQuestions(ledger);
       // Order matches the undo brought back may now pay something twice, or stand beside a suggestion made since; and a
       // category brought back changes what the undecided ones suggest. All of it is part of this action, so a redo takes
       // it back too.
@@ -1066,10 +1066,10 @@ function closeOneAccountQuestions(ledger: Ledger) {
 }
 
 /**
- * An undo can also reopen, or leave open, a question about amounts that are no longer opposite. Looks at the rows and
- * questions this action wrote.
+ * An undo can also reopen, or leave open, a question about amounts that are no longer opposite, or, when it hides a row
+ * again, one asked about that row since. Looks at the rows and questions this action wrote.
  */
-function closeUnequalQuestions(ledger: Ledger) {
+function closeStaleQuestions(ledger: Ledger) {
   const rows = q.all(
     ledger.db,
     `SELECT entity_id AS id FROM events WHERE action_id = ? AND entity = 'transactions'
@@ -1077,7 +1077,10 @@ function closeUnequalQuestions(ledger: Ledger) {
     ledger.actionId,
     ledger.actionId,
   );
-  for (const r of rows) amountChanged(ledger, r.id as string);
+  for (const { id } of rows) {
+    if (q.get(ledger.db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 1", id)) retireLinks(ledger, id as string);
+    else amountChanged(ledger, id as string);
+  }
 }
 
 /** Open transfer questions about these rows are answered: close them, and free the row on the other end of each. */

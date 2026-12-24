@@ -295,19 +295,32 @@ function checkRecords(db: Db, events: { data: any }[]) {
 }
 
 /**
+ * The transactions whose `columns`, or splits, this reversal wrote. A rule is checked on those alone: a row that broke it
+ * before (in an older version, or by a bank's change) doesn't stop an undo of something else on it.
+ */
+function rewritten(events: { data: any }[], columns: string[]): Set<string> {
+  const ids = new Set<string>();
+  for (const { data } of events) {
+    const u = data?.undo;
+    if (u?.table === "splits") ids.add((u.row ?? data.after)?.transaction_id);
+    else if (u?.table === "transactions" && (u.op !== "update" || columns.some((c) => c in (u.before ?? {})))) ids.add(u.id);
+  }
+  return ids;
+}
+
+/**
  * A reversal must not leave a transfer link between two rows of one account (one of them may have moved since), between
  * amounts that aren't equal and opposite (one may have changed since), or on a row that has a category or a split.
  */
 function checkTransfers(db: Db, events: { data: any }[]) {
-  for (const { data } of events) {
-    if (data?.undo?.table !== "transactions") continue;
+  for (const id of rewritten(events, ["transfer_peer_id", "amount", "account_id", "category_id", "deleted"])) {
     const link = q.get(
       db,
       `SELECT p.account_id = t.account_id AS one_account, p.amount != -t.amount AS unequal,
               t.category_id IS NOT NULL OR p.category_id IS NOT NULL
                 OR EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id IN (t.id, p.id)) AS categorized
          FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.id = ?`,
-      data.undo.id,
+      id,
     );
     if (link?.one_account) throw cantUndo("This would link two transactions of one account as a transfer.");
     if (link?.unequal) throw cantUndo("This would link two amounts that aren't equal and opposite as a transfer.");
@@ -317,10 +330,7 @@ function checkTransfers(db: Db, events: { data: any }[]) {
 
 /** A reversal must not leave a split that doesn't add up to its row, unless the row is flagged for it. */
 function checkSplits(db: Db, events: { data: any }[]) {
-  for (const { data } of events) {
-    const u = data?.undo;
-    const id = u?.table === "transactions" ? u.id : u?.table === "splits" ? u.row?.transaction_id : null;
-    if (!id) continue;
+  for (const id of rewritten(events, ["amount", "deleted"])) {
     const off = q.get(
       db,
       `SELECT 1 FROM transactions t WHERE t.id = ? AND t.deleted = 0 AND t.needs_review IS NOT 'split_mismatch'
@@ -350,7 +360,7 @@ function checkReconciled(ledger: Ledger) {
 }
 
 /**
- * Rows the reversal left at odds with an import undone since: a standing record on a hidden row (the charge would be
+ * Rows the reversal left at odds with an import made or undone since: a standing record on a hidden row (the charge would be
  * gone), or a row in the list whose only bank records are undone ones (a charge with no source, or a second copy).
  * An edit or a reconcile keeps a row when its import is undone, so taking that back is refused then.
  * Looks at every row the action touched or moved a record from or to.
@@ -359,10 +369,12 @@ function strandedRows(db: Db, events: { data: any }[]): string[] {
   const ids = new Set<string>();
   // Rows this reversal may have let go of: it wrote what marks them as a person's.
   const released = new Set<string>();
+  const hid = new Set<string>();
   for (const { data } of events) {
     const u = data?.undo;
     if (u?.table === "transactions") {
       ids.add(u.id);
+      if (u.before?.deleted === 1) hid.add(u.id);
       if (u.before && ("user_touched" in u.before || "cleared" in u.before)) released.add(u.id);
     }
     if (u?.table === "imported_records") {
@@ -374,9 +386,9 @@ function strandedRows(db: Db, events: { data: any }[]): string[] {
     if (!t || t.is_starting_balance) return false;
     const records = (where: string) => !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND ${where}`, id);
     const undone = `NOT (${notUndone("imported_records")})`;
-    // Only an undone import makes this the undo's business: others leave rows in these states on purpose, as does
-    // undoing a bank import of a row an imported history holds.
-    if (t.deleted) return records("gone = 0") && records(undone);
+    // Only hiding the row again (a bank may have reported it since), or an undone import, makes this the undo's
+    // business: others leave rows in these states on purpose, as does undoing a bank import of a row a history holds.
+    if (t.deleted) return records("gone = 0") && (hid.has(id) || records(undone));
     if (t.manual || hasHistoryRecord(db, id)) return false;
     // A row a person kept has its records standing, though their import is undone.
     const letGo = released.has(id) && !t.user_touched && t.cleared !== "reconciled";
