@@ -43,7 +43,7 @@ neither is stored as the truth.
   money filed there raises it, as a refund does; the reports count it the same way.
 - **In use.** `used_from` on the category says since when its envelope counts. Empty means not in use: its spending comes straight out of To distribute, it shows no "over", and Available is empty. The first money put in, or the first goal, sets it to
   the first of this month (*Proposal*), or to the day the budget started when that is later. Rows dated before it are paid by To distribute, also when they arrive late, so old spending never uses up new money. Clearing a goal or emptying the envelope doesn't end it;
-  starting the budget again does. When it is set, moves that already point into the envelope are evened out by an `adjust` in the same action, so it starts with nothing but its spending since then. An undo that would clear it is refused while another counting move points into the envelope.
+  starting the budget again does. When it is set, moves that already point into the envelope are evened out by an `adjust` in the same action, so it starts with nothing but its spending since then. An undo that would clear it is refused while a counting move made after it was set, by another action, points into the envelope, or while the envelope has a goal that another action set.
 - **Uncategorized spending** comes out of To distribute.
 - **To distribute** is an envelope with no row of its own: it is what the others leave.
 - **Each card has a payment envelope,** also without a row. A card is an on-budget account of type `credit` or `loan`. Every other on-budget account is **cash**.
@@ -167,7 +167,7 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 - **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be
   at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
 - **Undo** takes the money back, and the same day isn't filled again. `undoAction` reverses everything in an action, so a run writes two in one database transaction: the first moves the dates, `auto_owed` and `goal_done_on` on and isn't offered for undo; the second has
-  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a new goal clears `goal_done_on`.
+  the money moves, or the hiding or the later month of a spent goal. `auto_move_id` names the move a missing part belongs to; when that move was undone, nothing is owed. Setting a goal where there was none, or after removing one, clears `goal_done_on` and sets `goal_since`; changing the amount, month or rhythm of one does neither.
 - **Redo** of any money move checks the same limits as the command, and is refused when the money is no longer there.
 - To distribute says what was filled last: "Giving got $100 automatically on 12/15", or "5 categories got $430 automatically on 12/15".
 
@@ -181,6 +181,7 @@ Weeks start as in the reports, and two weeks start on the last payday, or on a M
 - **The arrows** step to earlier windows, which are view-only. There is no later one than today's. To distribute is always today's.
 - **Levels are today's,** also in earlier windows. An envelope shows balances only from the later of its `used_from` and `level_since`. A window before that day shows Spent alone, as for one not in use. A window that holds it starts there: "Had on 12/23", then Put in and Spent
   from that day, counting rows only. After a split, had is what the envelope got by the split plus what was spent that day: the split's `adjust` is part of had, not a line of its own, and a late row dated before the split lowers had.
+  Put in counts only moves made after the split; earlier ones of that day are in had.
 
 ## Core
 
@@ -285,7 +286,7 @@ the last 6 months, and heading more than 5% over its goal or usual month (spent 
 4. A purchase dated before a payment and imported after it corrects the shortfall.
 5. Levels, four deep: every row lands in exactly one envelope or "other"; groups add up to what is under them. Every line of the table under "One rule when envelopes change", each with both sides in use, one, and none, one side over, and a flag or goal deeper down: every
    envelope and To distribute have what the table says, checked against their values before and not only by the equation, and one Undo restores everything. An envelope put in use after months of spending. A late refund to a hidden category.
-   A late row, and a pending row that posts with another date, across a split. Two people putting money in a new envelope and the first one undoing; a part with old moves merged into an envelope not in use. A goal to hide on "other".
+   A late row, and a pending row that posts with another date, across a split. Two people putting money in a new envelope and the first one undoing; a part with old moves merged into an envelope not in use, then its first money undone at once. Money put in and a split on the same day. A goal to hide on "other".
 6. Splits, a split that no longer adds up, uncategorized rows, subcategories in another envelope, pending rows that post with another amount.
 7. A card switched to tracking only and back, closed, or deleted, with purchases paid off and with money in its envelope: the other envelopes keep what they had. The same for a bank account.
    Deleting the card, and separately the bank account, the day after a linked payment: right that day and after 14 days.
