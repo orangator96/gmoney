@@ -3,6 +3,7 @@ import { q, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
+import { reopenProposal } from "./proposals.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
 import { payeeChosenByUser, payeeSetByUser, standingEvents } from "./undo.ts";
@@ -148,13 +149,11 @@ function reopenGuess(ledger: Ledger, txId: string, actions: string[]): boolean {
   const db = ledger.db;
   const p = q.get(
     db,
-    `SELECT p.id, p.dedupe_key FROM proposals p JOIN events e ON e.entity_id = p.id AND e.type = 'proposal.superseded'
+    `SELECT p.* FROM proposals p JOIN events e ON e.entity_id = p.id AND e.type = 'proposal.superseded'
       WHERE p.transaction_id = ? AND p.kind = 'category' AND p.status = 'superseded' AND e.action_id IN (${actions.map(() => "?").join(", ")})
       ORDER BY e.seq DESC LIMIT 1`,
     txId,
     ...actions,
   );
-  if (!p || q.get(db, "SELECT 1 FROM proposals WHERE status = 'open' AND (dedupe_key = ? OR (transaction_id = ? AND kind IN ('category', 'split')))", p.dedupe_key, txId)) return false;
-  ledger.updateRow("proposals", p.id, { status: "open", resolved_at: null }, "proposal.reopened");
-  return true;
+  return !!p && reopenProposal(ledger, p);
 }

@@ -161,6 +161,24 @@ interface change.
 - Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
   the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
   that far apart would question ordinary repeat purchases, so it's left to Reconcile.
+- Merging two real, identical charges without a word is worse than a duplicate that is flagged, so a row takes over a
+  record only when nothing else is possible; when gmoney can't tell, both rows stay and it asks.
+- A source's own row is found by its id. A feed (an account that came with a `window`) also hands out new ids for rows
+  it already sent, so a posted row with an id no record has takes over a posted record there with the same date, amount
+  and description, exactly as sent (not only the same description key: check numbers tell rows apart), whose id the
+  response no longer has (`unlistedRecord`, event `record.reissued`), one record per row. Of two posted records on a row,
+  only the newest can be taken over. A pending row never takes one over: one that drops out goes away by itself, so a new
+  id makes no double (a row the person worked on stays, flagged `pending_disappeared`), while taking it over lost the
+  second of two identical charges for good. Files never do this: one that lacks an id says nothing about it.
+  A dropped row's open questions close as the sync's (`by: "sync"`, so History says nothing), and are asked again if the
+  row comes back under its id (`reopenDropped`), except a same payee question answered or gone stale meanwhile.
+  The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
+  seen. Undoing an import leaves the new id.
+- A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing
+  (up to 3 days, a like description) is asked about, never merged (`reissuedRows`).
+- Known limit: when an answer leaves out the first of two identical posted charges just as the second arrives, gmoney takes
+  the second for the first under a new id and has one; once the first is listed again it adds the second row, without a
+  question, since both are listed.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
@@ -201,9 +219,11 @@ interface change.
   history import added it (`heldByHistory` in `row-holds.ts`, also once the history is undone if a person's change to the row still
   stands: only the bank's records go then; rows the bank brought still go). Undoing hides it (`deleted`) and keeps its identity: its records stay, `gone` in an undone batch. Importing it again brings back
   the same row (`transaction.reimported`, which carries what `transaction.imported` does), so nothing has to be paired up
-  and the order of undos doesn't matter. A record belongs to the import that first brought it, so a second sync from the
-  same source that only saw it again doesn't keep the row. The exception: a record left standing by an
-  undone import (an edited row) passes to the next import that sees it (`claim`, `importer.ts`).
+  and the order of undos doesn't matter. Known leftover: an amount corrected and corrected back, with four imports undone
+  oldest first, can leave an amount no import left says. A hidden row's proposals are kept but not counted or listed as
+  open. A record belongs to the import that first brought it, so a second sync from the same source that only saw it
+  again doesn't keep the row. The exception: a record left standing by an undone import (an edited row) passes to the
+  next import that sees it (`claim`, `importer.ts`).
 - A file imported again whose row another source kept reattaches there, and changes the row only if the file now says
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,
@@ -472,7 +492,7 @@ a first run over waiting rows is large. Anything that lists open suggestions has
 and `5`. All four run before the merge.
 
 `test/combinations.test.ts` runs imports, transfers, store orders, commands and undo in a seeded random order, with a bank
-feed that sometimes lags and a bank that is connected again, and checks the ledger's rules after every step (among them
+feed that sometimes lags or gives its rows new ids and a bank that is connected again, and checks the ledger's rules after every step (among them
 that a sync that isn't behind leaves the bank's balance, and that an import keeps what a person approved). After changing import, transfer, order or undo logic, run more seeds than its
 default, for example `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`
 (`COMBINATIONS_FROM` picks the first seed, `COMBINATIONS_STEPS` the actions per seed). A failure names the seed to repeat.

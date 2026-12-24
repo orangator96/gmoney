@@ -3,7 +3,8 @@ import { CommandError, importRetailOrders, Ledger, openDb, q, type Command, type
 import { recomputeStartingBalance } from "../src/starting-balance.ts";
 
 // Imports, transfers, orders, commands and undo in random order, with rules that must hold after every step. The bank's
-// feed sometimes lags by a few days, and the bank is now and then connected again under a new source.
+// feed sometimes lags by a few days, gives an account's rows new ids now and then, and the bank is now and then
+// connected again under a new source.
 // Everything comes from the seed, so a failure repeats: COMBINATIONS_FROM=<seed> COMBINATIONS_SEEDS=1.
 const SEEDS = Number(process.env.COMBINATIONS_SEEDS ?? 16);
 const FROM = Number(process.env.COMBINATIONS_FROM ?? 1);
@@ -133,6 +134,8 @@ function play(seed: number, counting: boolean) {
   let connection = 1;
   /** The accounts each connection has reported: the first sync of one reads 90 days back. */
   const reported = new Set<string>();
+  /** How often the feed has given each account's rows new ids. */
+  const renamed = [0, 0, 0];
   /** What the sync just run said: for which accounts, and whether it was behind. */
   let synced: { accounts: number[]; lagging: boolean } | null = null;
   const live = (a: number) => !!q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accounts[a]!);
@@ -164,8 +167,9 @@ function play(seed: number, counting: boolean) {
       const from = first.includes(a) ? addDays(START, -10) : start;
       reported.add(`${connection} ${a}`);
       const transactions = purchases.filter((p) => p.acct === a && p.bought <= asOf).flatMap((p) => {
-        if (p.posted > asOf) return [fileRow(p, p.id, p.bought, true)];
-        return p.posted >= from ? [fileRow(p, p.sameId ? p.id : `${p.id}-post`, p.posted)] : [];
+        const feedId = (id: string) => (renamed[a] ? `${id}~${renamed[a]}` : id);
+        if (p.posted > asOf) return [fileRow(p, feedId(p.id), p.bought, true)];
+        return p.posted >= from ? [fileRow(p, feedId(p.sameId ? p.id : `${p.id}-post`), p.posted)] : [];
       });
       return { accountId: accounts[a]!, transactions, window: { start: from, end: asOf }, balance: balanceAt(a, asOf), balanceDate: asOf };
     }) }));
@@ -175,6 +179,13 @@ function play(seed: number, counting: boolean) {
 
   /** The same purchases arrive under a new source from here on. */
   const reconnect = () => `bank connected again as simplefin:${++connection}`;
+
+  /** Everything the feed already sent for an account arrives under new ids from here on. */
+  function newIds() {
+    const a = int(0, 2);
+    renamed[a]!++;
+    return `the bank gives account ${a} new ids`;
+  }
 
   function loadFile(format: "csv" | "ofx") {
     const a = int(0, 2);
@@ -518,7 +529,7 @@ function play(seed: number, counting: boolean) {
   const csv = () => loadFile("csv");
   const ofx = () => loadFile("ofx");
   const imports = new Set<() => string | null>([sync, csv, ofx, loadOrders, loadHistory]);
-  const actions: [number, () => string | null][] = [[14, sync], [6, csv], [4, ofx], [4, loadOrders], [45, command], [10, undoOlder], [14, wait], [2, reconnect]];
+  const actions: [number, () => string | null][] = [[14, sync], [6, csv], [4, ofx], [4, loadOrders], [45, command], [10, undoOlder], [14, wait], [2, reconnect], [2, newIds]];
   if (!counting) actions.push([1, loadHistory], [5, undoImport], [5, importAndUndo], [5, correctAmount]);
   const weighted = actions.flatMap(([weight, action]) => Array<typeof action>(weight).fill(action));
   for (let i = 0; i < STEPS && day < addDays(START, DAYS); i++) {

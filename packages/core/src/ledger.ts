@@ -23,7 +23,7 @@ import { moneyReport, type ReportSettings } from "./report.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
-import { listProposals, type ProposalView } from "./proposals.ts";
+import { ANSWERABLE, listProposals, type ProposalView } from "./proposals.ts";
 import { modelRows, rowsForModel, type ModelRow, type RowsForModel } from "./rows-for-model.ts";
 import { showPayee } from "./payee-hidden.ts";
 import { payeeList, type Payee } from "./payee-list.ts";
@@ -687,7 +687,7 @@ export class Ledger {
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
-      proposals: n("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge'"),
+      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${ANSWERABLE}`),
       toReview: this.transactionCounts().review,
     };
   }

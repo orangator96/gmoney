@@ -624,3 +624,66 @@ describe("what a later import has said again", () => {
     expect(rest()).toHaveLength(0);
   });
 });
+
+describe("undoing around a sync that brought new ids for the same rows", () => {
+  const send = (ids: string) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: rows("test:bank", [GROCER, CAFE]).map((r) => ({ ...r, externalId: ids + r.externalId })), window: { start: "2026-11-27", end: "2026-12-15" }, balance: BANK, balanceDate: "2026-12-15" }] }).batchId;
+  const state = () => [posted(), rest().map((t) => `${t.date} ${t.amount}`).sort()];
+
+  /** What is there after undoing one of two syncs, and after one more sync with either set of ids. */
+  function play(second: string, undone: 0 | 1) {
+    setup();
+    const batches = [send("a"), send(second)];
+    undo(batches[undone]!);
+    const after = state();
+    send(second);
+    const again = state();
+    send("a");
+    return [after, again, state()];
+  }
+
+  it.each([["the sync that brought them", 1], ["the first sync", 0]] as const)("leaves what it would have left without the change: %s", (_, undone) => {
+    expect(play("b", undone)).toEqual(play("a", undone));
+    expect(rest()).toHaveLength(2);
+  });
+});
+
+describe("ids a bank changed, around an undone import", () => {
+  const send = (...ids: string[]) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: ids.map((externalId) => ({ externalId, date: "2026-12-05", amount: -650, description: "CORNER CAFE 0042", pending: false })), window: { start: "2026-11-27", end: "2026-12-15" } }] }).batchId;
+  const ids = () => q.all(L.db, "SELECT external_id FROM imported_records WHERE gone = 0 ORDER BY 1").map((r) => r.external_id);
+
+  it("counts an undone id as known when the bank sends it again", () => {
+    undo(send("a1"));
+    send("b1");
+    expect(() => send("a1")).not.toThrow();
+    expect(rest()).toHaveLength(1);
+  });
+
+  it("leaves the new id when the sync that brought it is undone, though both ids are in use by then", () => {
+    send("a1");
+    const renaming = send("b1");
+    send("a1", "b1");
+    expect(() => undo(renaming)).not.toThrow();
+    expect(ids()).toEqual(["a1", "b1"]);
+  });
+
+  it("lets an edit be undone on a row whose import was undone and whose id changed since", () => {
+    const first = send("a1");
+    const row = rest()[0]!;
+    const edit = L.execute({ type: "setMemo", id: row.id, version: row.version, memo: "mine" });
+    undo(first);
+    send("b1");
+    expect(() => L.execute({ type: "undoAction", actionId: edit.actionId })).not.toThrow();
+    expect(rest()).toMatchObject([{ id: row.id }]);
+  });
+
+  it("doesn't give the new id to a record of an undone import", () => {
+    const first = send("a1");
+    L.importBatch({ source: "file:csv:a", accounts: [{ accountId: card, transactions: [{ externalId: null, date: "2026-12-05", amount: -650, description: "CORNER CAFE 0042", pending: false }] }] });
+    undo(first);
+    send("b1");
+    expect(q.all(L.db, "SELECT external_id, gone FROM imported_records WHERE external_id IS NOT NULL ORDER BY 1")).toEqual([{ external_id: "a1", gone: 1 }, { external_id: "b1", gone: 0 }]);
+    expect(rest()).toHaveLength(1);
+  });
+});

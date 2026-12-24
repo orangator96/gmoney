@@ -579,3 +579,201 @@ describe("event log", () => {
     expect(seen.length).toBeGreaterThan(0);
   });
 });
+
+describe("a bank that gives rows it already sent a new id", () => {
+  const window = { start: "2026-09-20", end: "2026-10-20" };
+  type Sent = [id: string, date: string, amount: number, description: string, pending?: boolean];
+  const feed = (...sent: Sent[]) =>
+    sync(chk, sent.map(([externalId, date, amount, description, pending = false]) => tx({ externalId, date, amount, description, pending })), window);
+  const CAFE = (id: string): Sent => [id, "2026-10-02", -650, "CORNER CAFE 0042"];
+  const MARKET = (id: string): Sent => [id, "2026-10-03", -4210, "GROVE MARKET 118"];
+  const total = () => live(chk).reduce((s, t) => s + t.amount, 0);
+  const rows = () => live(chk).map((t) => [t.id, t.payee, t.category, t.approved, t.version]).sort();
+  const questions = () => q.all(L.db, "SELECT * FROM match_suggestions WHERE kind = 'duplicate' AND status = 'open'");
+  const nothing = { created: 0, duplicateSuggestions: 0, updatedByBank: 0, pendingRemoved: 0 };
+
+  it("keeps each row as it was, asks nothing, and takes the old ids back if they return", () => {
+    feed(CAFE("a1"), MARKET("a2"));
+    const cafe = live(chk).find((t) => t.amount === -650)!;
+    L.execute({ type: "setPayee", id: cafe.id, version: cafe.version, payee: "Morning Stop" });
+    L.execute({ type: "categorize", id: cafe.id, version: L.getTransaction(cafe.id)!.version, categoryId: cat("Dining Out") });
+    L.execute({ type: "approve", id: cafe.id, version: L.getTransaction(cafe.id)!.version });
+    const before = rows();
+    const sum = total();
+    for (const ids of [["b1", "b2"], ["b1", "b2"], ["a1", "a2"]]) {
+      expect(feed(CAFE(ids[0]!), MARKET(ids[1]!))).toMatchObject({ ...nothing, unchanged: 2 });
+      expect(rows()).toEqual(before);
+      expect(total()).toBe(sum);
+      expect(questions()).toHaveLength(0);
+    }
+  });
+
+  it("keeps two equal purchases on a day as two rows, whether one or both get new ids", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    expect(feed(CAFE("b1"), CAFE("b2"))).toMatchObject(nothing);
+    expect(feed(CAFE("b1"), CAFE("c2"))).toMatchObject(nothing);
+    expect(live(chk)).toHaveLength(2);
+  });
+
+  it("adds a third equal purchase without a question when both old ids are still sent", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    expect(feed(CAFE("a1"), CAFE("a2"), CAFE("a3"))).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+    expect(live(chk)).toHaveLength(3);
+  });
+
+  it("asks about a pending row the person worked on when it comes under a new id", () => {
+    feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
+    const row = live(chk)[0]!;
+    L.execute({ type: "categorize", id: row.id, version: row.version, categoryId: cat("Dining Out") });
+    expect(feed(["p2", "2026-10-04", -1800, "TAVERN 9", true])).toMatchObject({ created: 1, pendingFlagged: 1 });
+    feed(["p3", "2026-10-05", -2100, "TAVERN 9"]);
+    expect(L.getTransaction(row.id)).toMatchObject({ category: "Dining Out", amount: -1800, needs_review: "pending_disappeared" });
+    expect(live(chk).map((t) => t.amount).sort()).toEqual([-1800, -2100]);
+  });
+
+  it.each([["the same day", "2026-10-05"], ["a day apart", "2026-10-06"]])("keeps both of two identical charges that are left out of answers while pending and post %s", (_, second) => {
+    const balance = (cents: number) => ({ balance: cents, balanceDate: "2026-10-08" });
+    const send = (cents: number, ...sent: Sent[]) => {
+      const transactions = sent.map(([externalId, date, amount, description, pending = false]) => tx({ externalId, date, amount, description, pending }));
+      L.importBatch({ source: SRC, accounts: [{ accountId: chk, transactions, window, ...balance(cents) }] });
+    };
+    const old: Sent = ["o", "2026-09-25", -900, "GROVE MARKET 118"];
+    const pending = (id: string): Sent => [id, "2026-10-04", -1800, "TAVERN 9", true];
+    const a: Sent = ["a", "2026-10-05", -1800, "TAVERN 9"];
+    send(100000, old, pending("a"));
+    send(100000, old, pending("b"));
+    send(98200, old, a);
+    send(96400, old, a, ["b", second, -1800, "TAVERN 9"]);
+    expect(live(chk).filter((t) => t.amount === -1800)).toHaveLength(2);
+    expect(L.listAccounts().find((x) => x.id === chk)).toMatchObject({ balance: 96400, bank_balance: 96400 });
+  });
+
+  it("keeps both of two identical charges of one day when the first is listed as pending between the second's answers", () => {
+    const send = (cents: number, ...sent: Sent[]) => {
+      const transactions = sent.map(([externalId, date, amount, description, pending = false]) => tx({ externalId, date, amount, description, pending }));
+      L.importBatch({ source: SRC, accounts: [{ accountId: chk, transactions, window, balance: cents, balanceDate: "2026-10-08" }] });
+    };
+    const posted: Sent = ["b", "2026-10-05", -500, "CORNER CAFE"];
+    send(99500, posted);
+    send(99500, ["a", "2026-10-05", -500, "CORNER CAFE", true]);
+    send(99500, posted);
+    send(99000, ["a", "2026-10-05", -500, "CORNER CAFE"], posted);
+    expect(live(chk).filter((t) => t.amount === -500)).toHaveLength(2);
+    expect(L.listAccounts().find((x) => x.id === chk)).toMatchObject({ balance: 99000, bank_balance: 99000 });
+  });
+
+  it("recognizes a row that posted under its pending id when the id changes afterwards", () => {
+    feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
+    feed(["p1", "2026-10-05", -2100, "TAVERN 9"]);
+    expect(feed(["p2", "2026-10-05", -2100, "TAVERN 9"])).toMatchObject(nothing);
+    expect(live(chk)).toHaveLength(1);
+  });
+
+  it("adds a third of two identical charges, when all three arrive under new ids", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    expect(feed(CAFE("b1"), CAFE("b2"), CAFE("b3"))).toMatchObject({ created: 1 });
+    expect(live(chk)).toHaveLength(3);
+  });
+
+  it("leaves a row to the id the bank still sends, when another's new id sorts first", () => {
+    feed(CAFE("a1"), CAFE("a2"));
+    const first = q.get(L.db, "SELECT transaction_id AS id FROM imported_records WHERE external_id = 'a1'")!.id as string;
+    L.execute({ type: "setMemo", id: first, version: L.getTransaction(first)!.version, memo: "mine" });
+    expect(feed(CAFE("0new"), CAFE("a1"))).toMatchObject(nothing);
+    expect(q.all(L.db, "SELECT external_id FROM imported_records WHERE transaction_id = ?", first)).toEqual([{ external_id: "a1" }]);
+  });
+
+  it.each([["b1", "b2"], ["b2", "b1"]])("keeps every edit with its own description, with new ids %s and %s", (one, two) => {
+    const sent = (a: string, b: string) => feed([a, "2026-10-02", -5000, "CHECK 1001"], [b, "2026-10-02", -5000, "CHECK 1002"]);
+    sent("a1", "a2");
+    const check = (n: string) => live(chk).find((t) => t.bank_description === `CHECK ${n}`)!;
+    const first = check("1001").id;
+    L.execute({ type: "setMemo", id: first, version: L.getTransaction(first)!.version, memo: "piano" });
+    L.execute({ type: "approve", id: first, version: L.getTransaction(first)!.version });
+    sync(sav, [tx({ externalId: "s1", date: "2026-10-02", amount: 5000, description: "DEPOSIT" })], window);
+    L.execute({ type: "linkTransfer", id: check("1002").id, otherId: live(sav)[0]!.id });
+    const rows = () => live(chk).map((t) => [t.id, t.bank_description, t.memo, t.approved, t.transfer_peer_id]).sort();
+    const before = rows();
+    expect(sent(one, two)).toMatchObject(nothing);
+    expect(rows()).toEqual(before);
+  });
+
+  it("asks about a row whose description is only alike, and leaves both", () => {
+    feed(["a1", "2026-10-02", -5000, "CHECK 1001"]);
+    expect(feed(["b1", "2026-10-02", -5000, "CHECK 1002"])).toMatchObject({ created: 1, duplicateSuggestions: 1 });
+    expect(live(chk)).toHaveLength(2);
+  });
+
+  /** A row the person said two rows were: it holds the record the bank replaced and the one it sends now. */
+  function oneFromTwo() {
+    feed(["a1", "2026-10-05", -650, "CORNER CAFE 0042"]);
+    feed(["b1", "2026-10-06", -650, "CORNER CAFE 0042"]);
+    L.execute({ type: "acceptSuggestion", suggestionId: questions()[0]!.id });
+    expect(live(chk)).toHaveLength(1);
+  }
+
+  it("doesn't let a second purchase disappear into a record that another replaced", () => {
+    oneFromTwo();
+    expect(feed(["b1", "2026-10-06", -650, "CORNER CAFE 0042"], ["c1", "2026-10-05", -650, "CORNER CAFE 0042"])).toMatchObject({ created: 1 });
+    expect(live(chk)).toHaveLength(2);
+  });
+
+  it("keeps one row when the id that replaced another changes again", () => {
+    oneFromTwo();
+    expect(feed(["c1", "2026-10-06", -650, "CORNER CAFE 0042"])).toMatchObject(nothing);
+    expect(live(chk)).toHaveLength(1);
+  });
+
+  it("adds an extra pending row while a lingering pending copy has a new id, until the bank drops the copy", () => {
+    const posted: Sent = ["b1", "2026-10-05", -1800, "TAVERN 9"];
+    const copy = (id: string): Sent => [id, "2026-10-04", -1800, "TAVERN 9", true];
+    feed(copy("p1"));
+    feed(posted);
+    // The feed lags and lists the pending copy again, then under a new id: it may be a second purchase.
+    feed(posted, copy("p1"));
+    expect(feed(posted, copy("p2"))).toMatchObject({ created: 1 });
+    expect(live(chk)).toHaveLength(2);
+    expect(feed(posted)).toMatchObject({ pendingRemoved: 1 });
+    expect(live(chk)).toHaveLength(1);
+    expect(total()).toBe(-1800);
+  });
+
+  it("keeps a second equal purchase that arrives as pending just as the first one's pending copy drops out", () => {
+    const first: Sent = ["a1", "2026-10-05", -1800, "TAVERN 9"];
+    const pending = (id: string): Sent => [id, "2026-10-04", -1800, "TAVERN 9", true];
+    feed(pending("p1"));
+    feed(first);
+    feed(first, pending("p1"));
+    feed(first, pending("p2"));
+    feed(first, ["p2", "2026-10-04", -1800, "TAVERN 9"]);
+    expect(live(chk)).toHaveLength(2);
+    expect(total()).toBe(-3600);
+  });
+
+  it("keeps a second equal purchase pending beside the sync that posted the first", () => {
+    feed(["p1", "2026-10-04", -1800, "TAVERN 9", true]);
+    feed(["b1", "2026-10-04", -1800, "TAVERN 9"], ["p2", "2026-10-04", -1800, "TAVERN 9", true]);
+    expect(live(chk)).toHaveLength(2);
+  });
+
+  it("doesn't ask again about a pair the person has answered", () => {
+    feed(["a1", "2026-10-02", -650, "CORNER CAFE 0042"]);
+    feed(["b1", "2026-10-03", -650, "CORNER CAFE 0042"]);
+    L.execute({ type: "rejectSuggestion", suggestionId: questions()[0]!.id });
+    // The bank corrects the amount and then takes the correction back, so the row is looked at again.
+    feed(["b1", "2026-10-03", -700, "CORNER CAFE 0042"]);
+    expect(feed(["b1", "2026-10-03", -650, "CORNER CAFE 0042"])).toMatchObject({ duplicateSuggestions: 0 });
+    expect(questions()).toHaveLength(0);
+  });
+
+  it("asks when a copy that came back as pending under a new id posts beside the row the bank no longer lists", () => {
+    feed(["a1", "2026-10-05", -650, "CORNER CAFE 0042"]);
+    feed(["p2", "2026-10-04", -650, "CORNER CAFE 0042", true]);
+    const copy = live(chk).find((t) => t.pending)!;
+    L.execute({ type: "categorize", id: copy.id, version: copy.version, categoryId: cat("Dining Out") });
+    feed(["b2", "2026-10-04", -650, "CORNER CAFE 0042"]);
+    expect(live(chk)).toHaveLength(2);
+    // Merging keeps the second of the two: the one the person worked on.
+    expect(questions()).toMatchObject([{ other_transaction_id: copy.id }]);
+  });
+});

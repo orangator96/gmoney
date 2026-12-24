@@ -61,6 +61,8 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     const data = e.data ? JSON.parse(e.data) : null;
     const u = data?.undo;
     if (!u) continue;
+    // The id a bank now calls a row by stays: it isn't what the import brought, and the old one may be taken since.
+    if (e.type === "record.reissued") continue;
     // Order matches are put back afterwards, with checks (restoreReleased).
     if (u.table === "retail_charges" || u.table === "retail_charge_items") continue;
     if (u.table === "transactions") touched.add(u.id);

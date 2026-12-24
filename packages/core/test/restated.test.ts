@@ -117,3 +117,55 @@ describe("what is left alone", () => {
     expect(s).toMatchObject({ created: 1, duplicateSuggestions: 0 });
   });
 });
+
+describe("a bank feed that changes a row's id along with the row", () => {
+  const feed = (externalId: string, date: string, amount: number, window: { start: string; end: string } | undefined = { start: "2026-02-20", end: "2026-03-20" }) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ ...row(date, amount, "CORNER CAFE 0042"), externalId }], window }] });
+
+  it("asks about the new row when it is dated a day later, and merges nothing", () => {
+    feed("a1", "2026-03-05", -1200);
+    const before = live()[0]!;
+    expect(feed("b1", "2026-03-06", -1200)).toMatchObject({ created: 1, duplicateSuggestions: 1 });
+    const added = live().find((t) => t.id !== before.id)!;
+    expect(open()).toMatchObject([{ transaction_id: added.id, other_transaction_id: before.id }]);
+    expect(JSON.parse(open()[0]!.reasons)).toContain("the bank no longer lists the earlier one");
+  });
+
+  it("asks nothing about another amount", () => {
+    feed("a1", "2026-03-05", -1200);
+    expect(feed("b1", "2026-03-05", -1500)).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+  });
+
+  it("asks nothing about an earlier row dated before what the bank sent", () => {
+    feed("a1", "2026-03-05", -1200);
+    expect(feed("b1", "2026-03-06", -1200, { start: "2026-03-06", end: "2026-03-20" })).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+  });
+
+  it("asks up to three days apart, and not four", () => {
+    feed("a1", "2026-03-05", -1200);
+    expect(feed("b1", "2026-03-08", -1200)).toMatchObject({ created: 1, duplicateSuggestions: 1 });
+    feed("c1", "2026-03-12", -900);
+    expect(feed("d1", "2026-03-16", -900)).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+  });
+
+  it("asks nothing about an unlike description", () => {
+    feed("a1", "2026-03-05", -1200);
+    const other = L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ ...row("2026-03-06", -1200, "FUEL STOP PORTLAND"), externalId: "b1" }], window: { start: "2026-02-20", end: "2026-03-20" } }] });
+    expect(other).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+  });
+
+  it("asks nothing about a row that was only pending", () => {
+    const pending = { ...row("2026-03-07", -1200, "CORNER CAFE 0042"), externalId: "p1", pending: true };
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [pending], window: { start: "2026-02-20", end: "2026-03-20" } }] });
+    // Dated too early to be the pending row posting.
+    expect(feed("b1", "2026-03-05", -1200)).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+  });
+
+  it("asks nothing for a file, which has no window", () => {
+    const file = (externalId: string, date: string) => L.importBatch({ source: "file:ofx:a", accounts: [{ accountId: acct, transactions: [{ ...row(date, -1200, "CORNER CAFE 0042"), externalId }] }] });
+    file("a1", "2026-03-05");
+    expect(file("b1", "2026-03-06")).toMatchObject({ created: 1, duplicateSuggestions: 0 });
+    // Nor does a file that lacks an id say the row has a new one.
+    expect(file("c1", "2026-03-05")).toMatchObject({ created: 1 });
+  });
+});
