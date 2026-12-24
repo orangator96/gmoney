@@ -647,3 +647,34 @@ describe("undoing around a sync that brought new ids for the same rows", () => {
     expect(rest()).toHaveLength(2);
   });
 });
+
+describe("ids a bank changed, around an undone import", () => {
+  const send = (...ids: string[]) =>
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: card, transactions: ids.map((externalId) => ({ externalId, date: "2026-12-05", amount: -650, description: "CORNER CAFE 0042", pending: false })), window: { start: "2026-11-27", end: "2026-12-15" } }] }).batchId;
+  const ids = () => q.all(L.db, "SELECT external_id FROM imported_records WHERE gone = 0 ORDER BY 1").map((r) => r.external_id);
+
+  it("counts an undone id as known when the bank sends it again", () => {
+    undo(send("a1"));
+    send("b1");
+    expect(() => send("a1")).not.toThrow();
+    expect(rest()).toHaveLength(1);
+  });
+
+  it("leaves the new id when the sync that brought it is undone, though both ids are in use by then", () => {
+    send("a1");
+    const renaming = send("b1");
+    send("a1", "b1");
+    expect(() => undo(renaming)).not.toThrow();
+    expect(ids()).toEqual(["a1", "b1"]);
+  });
+
+  it("lets an edit be undone on a row whose import was undone and whose id changed since", () => {
+    const first = send("a1");
+    const row = rest()[0]!;
+    const edit = L.execute({ type: "setMemo", id: row.id, version: row.version, memo: "mine" });
+    undo(first);
+    send("b1");
+    expect(() => L.execute({ type: "undoAction", actionId: edit.actionId })).not.toThrow();
+    expect(rest()).toMatchObject([{ id: row.id }]);
+  });
+});

@@ -161,13 +161,20 @@ interface change.
 - Known leftover: when a file with purchase dates is loaded before the bank and someone often pays the same amount at
   the same shop, matches can chain, so the spare row ends more than six days from its twin and nobody is asked. Asking
   that far apart would question ordinary repeat purchases, so it's left to Reconcile.
+- Merging two real, identical charges without a word is worse than a duplicate that is flagged, so a row takes over a
+  record only when nothing else is possible; when gmoney can't tell, both rows stay and it asks.
 - A source's own row is found by its id. A feed (an account that came with a `window`) also hands out new ids for rows
-  it already sent, so a row with an id no record has takes over a record there with the same date, amount, description
-  key and pending state whose id the response no longer has (`unlistedRecord`, event `record.reissued`), one record per
-  row. Files never do this: one that lacks an id says nothing about it. Its records are read once per account and batch,
-  not found by fingerprint, which keeps what the row said when first seen. Undoing an import leaves the new id.
-- A new posted row of a feed that is a little off from such a record (another date, a like description) is asked about,
-  never merged (`reissuedRows`).
+  it already sent, so a row with an id no record has takes over a record there with the same date, amount, pending state
+  and description, exactly as sent (not only the same description key: check numbers tell rows apart), whose id the
+  response no longer has (`unlistedRecord`, event `record.reissued`), one record per row. Of two records of one pending
+  state on a row, only the newest can be taken over. Files never do this: one that lacks an id says nothing about it.
+  The records are read once per account and batch, not found by fingerprint, which keeps what the row said when first
+  seen. Undoing an import leaves the new id.
+- A posted row of a feed that is new, or posted in this sync, and is a little off from a record the feed stopped listing
+  (up to 3 days, a like description) is asked about, never merged (`reissuedRows`).
+- Known limit: when an answer leaves out the first of two identical charges just as the second arrives, gmoney takes the
+  second for the first under a new id and has one; once the first is listed again it adds the second row, without a
+  question, since both are listed.
 - Rows without ids that a newer file restates get a duplicate suggestion, never a merge (`restatedRows`). Rows a newer file no
   longer has stay.
 - A file may date a charge when it was bought and a bank when it posted. A posted row is matched, in this order: on the
