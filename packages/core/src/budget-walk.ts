@@ -29,6 +29,8 @@ export interface CardFlow extends At {
   /** `brought`: spending To distribute paid. `refund`: its refunds. `payment`: money that lowers the card's balance. */
   kind: "brought" | "refund" | "payment";
   amount: number;
+  /** The envelope the row is filed in, when it is one that didn't take it. */
+  envelope?: string;
 }
 
 export interface CardTransfer extends At {

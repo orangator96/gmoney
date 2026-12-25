@@ -362,3 +362,87 @@ describe("a card that paid another leaves the budget", () => {
     expect([cardLine(h).available, cardLine(a).available, td()]).toEqual([0, 0, before]);
   });
 });
+
+describe("a transfer between cards whose sides post days apart", () => {
+  it.each(["paid side first", "paying side first"])("moves no money to To distribute, %s", (order) => {
+    account("Everyday Checking", "checking", 100000);
+    const x = account("Test Card", "credit");
+    const y = account("Summit Card", "credit");
+    const food = cat("Test Food");
+    move(null, env(food), 20000);
+    nextDay();
+    add(x, -10000, food);
+    const before = td();
+    const [xDay, yDay] = order === "paid side first" ? [later(day, 1), later(day, 3)] : [later(day, 3), later(day, 1)];
+    goTo(later(day, 4));
+    const into = add(x, 10000, null, xDay);
+    const out = add(y, -10000, null, yDay);
+    run({ type: "linkTransfer", id: into, otherId: out });
+    expect([td(), cardLine(x).setAside, cardLine(y).setAside, view().cardDebt]).toEqual([before, 0, 10000, 0]);
+  });
+});
+
+describe("a category not in use, after card refunds", () => {
+  function setUp() {
+    const chk = account("Everyday Checking", "checking", 100000);
+    const visa = account("Summit Card", "credit");
+    const clothes = cat("Test Clothes");
+    nextDay();
+    return { chk, visa, clothes };
+  }
+  const coverIt = (clothes: string) => {
+    move(null, env(clothes), -line(clothes).available!);
+    expect(line(clothes).available).toBe(0);
+    expect(view().negative).toEqual([]);
+  };
+
+  it("doesn't count as room what was refunded to a card already paid", () => {
+    const s = setUp();
+    add(s.visa, -10000, s.clothes);
+    nextDay();
+    transfer(s.chk, s.visa, 10000);
+    nextDay();
+    add(s.visa, 4000, s.clothes);
+    expect(line(s.clothes)).toMatchObject({ inUse: false, available: -10000, toCard: 4000, spent: 6000 });
+    coverIt(s.clothes);
+  });
+
+  it("is right for a refund before a purchase, on a card with nothing set aside", () => {
+    const s = setUp();
+    add(s.visa, 2000, s.clothes);
+    nextDay();
+    add(s.visa, -3000, s.clothes);
+    expect(line(s.clothes).available).toBe(-3000);
+    coverIt(s.clothes);
+  });
+});
+
+it("leaves no card red for an uncategorized refund after it was paid", () => {
+  const chk = account("Everyday Checking", "checking", 100000);
+  const visa = account("Summit Card", "credit");
+  const food = cat("Test Food");
+  move(null, env(food), 10000);
+  nextDay();
+  add(visa, -5000, food);
+  transfer(chk, visa, 5000);
+  nextDay();
+  add(visa, 5000);
+  expect(cardLine(visa).available).toBe(0);
+  expect(view().negative).toEqual([]);
+});
+
+it("leaves no card red after stopping, also one an earlier change had put right", () => {
+  const chk = account("Everyday Checking", "checking", 100000);
+  const visa = account("Summit Card", "credit");
+  const food = cat("Test Food");
+  const fun = cat("Test Fun");
+  move(null, env(food), 10000);
+  nextDay();
+  add(visa, -5000, food);
+  transfer(chk, visa, 5500);
+  expect(cardLine(visa).available).toBe(-500);
+  run({ type: "deleteCategory", id: food, version: L.listCategories().find((c) => c.id === food)!.version, mergeInto: fun });
+  run({ type: "stopBudget" });
+  expect(cardLine(visa).available).toBe(0);
+  expect(view().negative).toEqual([]);
+});

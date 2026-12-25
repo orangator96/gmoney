@@ -36,8 +36,11 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - A card payment seen on one side, or only suggested as a pair, is held for 14 days: it changes neither To distribute nor a
   card. `expected` is never held, which is why deleting an account leaves the other side `expected`.
 - A card's row is split between the two: parts in an envelope in use go to that envelope; the rest is a `flow` (`brought`,
-  `refund` or `payment`). Money in on a card with no category counts as a payment (its other side isn't in gmoney);
-  filed as income it counts as a refund, which never puts a card over.
+  `refund` or `payment`). Only a transfer or half of one is a `payment`: other money in, categorized or not, is a
+  `refund`, which never puts a card over.
+- The sides of a transfer between cards can post days apart. Both change what is owed on the paid side's day.
+- The gray figure of a category not in use comes from a second walk (`walkAsIfUsed`), as if it had been given nothing
+  on the first of the month, so that a refund the card can't give back isn't counted as room.
 - Money taken off a card on or before `budgeting_on` that it doesn't have is dropped, not owed: To distribute paid. So a
   first amount allocated to a card on the day of a payment is used by that payment.
 - Every change that can move what an envelope counts goes through `keepingEnvelopes`, which writes `adjust` moves in the

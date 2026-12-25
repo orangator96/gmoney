@@ -318,7 +318,8 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
   // One that took in another counts from the first of this month, with yesterday as the day it was given money, so that
   // card purchases from today on go on becoming debt.
   const today = serverDay(ledger);
-  const month = monthStart(today);
+  // Yesterday's month: west of UTC the person can still be on the last day of it.
+  const month = monthStart(addDays(today, -1));
   for (const [id, t] of target) {
     if (t.from.some((x) => x !== id)) setCategory(ledger, id, { used_from: month > after.startDate! ? month : after.startDate!, used_on: addDays(today, -1), level_since: null });
   }
@@ -343,7 +344,7 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
       if (!a.card) continue;
       const was = cards.get(a.id) ?? { left: 0, over: 0 };
       const is = cardAt(w, a.id);
-      const want = { left: was.left, over: opts.stopping ? is.over : was.over };
+      const want = { left: was.left, over: opts.stopping ? 0 : was.over };
       if (want.left === is.left && want.over === is.over) continue;
       const date = day(w.cards.get(a.id)?.at(-1)?.date);
       const card = { accountId: a.id };
