@@ -114,6 +114,8 @@ export interface BudgetFacts {
   cash: number;
   /** What each card owes, held rows left out. */
   owed: Map<string, number>;
+  /** The rows of cards and cash accounts that count, those on the way included. */
+  counted: Set<string>;
 }
 
 /** The join a row is judged by: only a card on budget has one, and one from before this budget started says nothing. */
@@ -162,7 +164,11 @@ export function categoryBudgets(db: Db): Map<string, CategoryBudget> {
   );
 }
 
-export function loadBudget(db: Db, today: string): BudgetFacts {
+/**
+ * `asJoined`: rows to read as if their card had been on the budget all along. `without`: moves to leave out. Both are for
+ * budget-commands.ts `keepingMoved`.
+ */
+export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoined?: ReadonlySet<string>; without?: ReadonlySet<string> } = {}): BudgetFacts {
   const budget = budgetRow(db);
   const running = budget?.style === "envelopes";
   const budgetingOn = running ? ((budget!.budgeting_on as string | null) ?? null) : null;
@@ -192,7 +198,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const rowById = new Map(meta.map((r) => [r.id as string, r]));
   const added = (r: Row) => running && !r.is_starting_balance && r.date >= startDate! && r.created_at > startedAt!;
   const peerOf = (r: Row) => (r.transfer_peer_id ? rowById.get(r.transfer_peer_id as string) : undefined);
-  const sinceJoin = (r: Row) => addedSinceJoin(r, accounts.get(r.account_id as string)!.joined);
+  const sinceJoin = (r: Row) => !!asJoined?.has(r.id as string) || addedSinceJoin(r, accounts.get(r.account_id as string)!.joined);
   // When one side of a linked transfer is older than the budget, neither counts.
   const started = (r: Row) => {
     const peer = peerOf(r);
@@ -203,6 +209,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const heldFrom = addDays(today, -HELD_DAYS);
   const held: Held[] = [];
   const heldIds = new Set<string>();
+  const counted = new Set<string>();
   const cardTransfers: BudgetFacts["cardTransfers"] = [];
   const owedRows: BudgetFacts["owedRows"] = [];
   const owed = new Map<string, number>();
@@ -213,6 +220,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
     const a = accounts.get(r.account_id as string)!;
     if (!a.card && !a.cash) continue;
     const amount = r.amount as number;
+    if (counts(r)) counted.add(r.id as string);
     if (r.one_sided && r.date >= heldFrom && counts(r)) {
       heldIds.add(r.id as string);
       held.push({ transactionId: r.id as string, accountId: a.id, account: a.name, date: r.date as string, amount, toAccountId: null });
@@ -230,7 +238,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       // Between two cards it is one transfer once either row is newer than the later join: a card that just joined has
       // nothing to hand over. With both rows older, each side stands alone, as it did before the join.
       const joined = [a.joined?.at, other.joined?.at].filter(Boolean).sort().at(-1);
-      if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined) {
+      if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined || asJoined?.has(r.id as string) || asJoined?.has(peer.id as string)) {
         // Once, from the side that is paid.
         if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, createdAt: r.created_at as string, from: other.id, to: a.id, amount });
         else {
@@ -298,7 +306,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   for (const [id, r] of onCard) if (!seen.has(id)) flow(r, (r.amount as number) > 0 ? "payment" : "brought", Math.abs(r.amount as number));
 
   const moves = running
-    ? q.all(db, "SELECT * FROM envelope_moves WHERE created_at >= ? ORDER BY date, created_at, rowid", startedAt).map((m) => ({
+    ? q.all(db, "SELECT * FROM envelope_moves WHERE created_at >= ? ORDER BY date, created_at, rowid", startedAt).filter((m) => !without?.has(m.id as string)).map((m) => ({
         id: m.id as string,
         date: m.date as string,
         amount: m.amount as number,
@@ -324,7 +332,7 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
     }
   }
 
-  return { today, running, startDate, budgetingOn, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, spending, flows, cardTransfers, owedRows, cardRows, held, cash, owed };
+  return { today, running, startDate, budgetingOn, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, spending, flows, cardTransfers, owedRows, cardRows, held, cash, owed, counted };
 }
 
 /**

@@ -1,6 +1,8 @@
 // Moving transactions typed into, or imported from a file into, the wrong account (docs/specs/2026-12-23-move-transactions).
 // After a move the ledger is as if the rows had been put in the right account in the first place. When in doubt a row is
 // refused. Everything goes through the row writers, so one Undo takes a move back (undo.ts has the checks for that).
+import { keepingMoved } from "./budget-commands.ts";
+import type { BudgetFacts } from "./budget.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount, fileSource, hasHistoryRecord, HISTORY_PREFIX, notUndone } from "./history-records.ts";
 import { fingerprintFor } from "./importer.ts";
@@ -48,7 +50,17 @@ export function moveTransactions(ledger: Ledger, cmd: Cmd) {
   const { planned, refused } = plan(ledger, rows, cmd.accountId);
   const first = refused[0];
   if (first) throw new CommandError(MOVE_REFUSALS[first.reason], "cant_move");
-  apply(ledger, planned, cmd.accountId);
+  keepingMoved(
+    ledger,
+    {
+      accountId: cmd.accountId,
+      rows: planned.map((p) => p.row.id as string),
+      carried: (f) => new Set(carriedRows(ledger.db).filter((id) => !f.counted.has(id))),
+      // The row already on the new card pays for it: carrying both would charge twice for good.
+      leaveOut: (f: BudgetFacts) => new Set(planned.filter((p) => p.question?.drop === p.row.id && f.counted.has(p.question!.keep)).map((p) => p.row.id as string)),
+    },
+    () => apply(ledger, planned, cmd.accountId),
+  );
   return { moved: planned.length, possibleDuplicates: planned.filter((p) => p.question).length };
 }
 
@@ -71,6 +83,21 @@ export function previewMove(ledger: Ledger, ids: string[], accountId: string | n
     possibleDuplicates: planned.filter((p) => p.question).length,
     accounts: before.map((a) => ({ ...a, after: balance(a.id) })),
   };
+}
+
+/** The rows an earlier move brought where they are and charged to their envelope with an `adjust`. */
+function carriedRows(db: Db): string[] {
+  const moved = q.all(
+    db,
+    `SELECT DISTINCT t.id, t.account_id FROM events e JOIN transactions t ON t.id = e.entity_id AND t.deleted = 0
+     WHERE e.type = 'transaction.moved' AND EXISTS (SELECT 1 FROM events x WHERE x.action_id = e.action_id AND x.type = 'budget.money_moved')`,
+  );
+  return moved
+    .filter((t) => {
+      const last = standingEvents(db, t.id as string, ["transaction.moved"]).at(-1);
+      return !!last && JSON.parse(last.data as string).to === t.account_id;
+    })
+    .map((t) => t.id as string);
 }
 
 function read(ledger: Ledger, ids: unknown[]): Row[] {

@@ -1192,21 +1192,106 @@ describe("a card that joins the budget", () => {
     expect(figures().envelopes).toEqual(envelopes);
   });
 
-  // A known gap (BACKLOG.md), pinned here: not how it should be.
-  it("gives an envelope its money back when a purchase is moved to a card that joined later", () => {
-    account("Everyday Checking", "checking", 50000);
-    const old = account("Test Card", "credit");
-    const food = cat("Test Food");
-    start();
-    move(null, env(food), 10000);
-    const bought = add(old, -3000, food);
-    goTo(later(day, 5));
-    const next = account("Summit Card", "credit");
-    const before = td();
-    run({ type: "moveTransactions", rows: [{ id: bought, version: version(bought) }], accountId: next });
-    expect(td()).toBe(before);
-    expect(left(food)).toBe(10000);
-    expect(cardLine(next).available).toBe(0);
+  describe("a purchase moved to a card that joined later", () => {
+    const moveTo = (id: string, accountId: string) => run({ type: "moveTransactions", rows: [{ id, version: version(id) }], accountId });
+    /** Food has `given`, and 30 was bought on the old card or from checking; then a new card is added. */
+    function setUp(given = 10000, fromChecking = false) {
+      const chk = account("Everyday Checking", "checking", 50000);
+      const old = account("Test Card", "credit");
+      const food = cat("Test Food");
+      start();
+      move(null, env(food), given);
+      nextDay();
+      const bought = add(fromChecking ? chk : old, -3000, food);
+      goTo(later(day, 5));
+      const next = account("Summit Card", "credit");
+      return { chk, old, food, next, bought };
+    }
+    const now = (s: ReturnType<typeof setUp>) => ({ td: td(), food: left(s.food), old: cardLine(s.old).available, next: cardLine(s.next).available });
+
+    it("stays spent from its envelope and set aside on the new card, and undo or moving back takes that back", () => {
+      const s = setUp();
+      const before = now(s);
+      expect(before).toEqual({ td: 40000, food: 7000, old: 3000, next: 0 });
+      const { actionId } = moveTo(s.bought, s.next);
+      const moved = { td: 40000, food: 7000, old: 0, next: 3000 };
+      expect(now(s)).toEqual(moved);
+      expectEquation([s.chk]);
+      undo(actionId);
+      expect(now(s)).toEqual(before);
+      // Moved, moved back, and moved again: what was charged once isn't charged twice.
+      moveTo(s.bought, s.next);
+      expect(now(s)).toEqual(moved);
+      moveTo(s.bought, s.old);
+      expect(now(s)).toEqual(before);
+      moveTo(s.bought, s.next);
+      expect(now(s)).toEqual(moved);
+    });
+
+    it.each([[1000, 4000], [5000, 4000], [1000, 500]])("counts once when a history is moved in two goes, %i allocated", (given, first) => {
+      /** Two purchases, moved to the new card together or one at a time. */
+      const figuresAfter = (separately: boolean) => {
+        goTo("2026-12-01");
+        L = new Ledger(openDb(":memory:"));
+        const s = setUp(given);
+        goTo(later(day, -4));
+        const more = [add(s.old, -first, s.food), (nextDay(), add(s.old, -3500, s.food))];
+        goTo(later(day, 5));
+        const rows = [s.bought, ...more].map((id) => ({ id, version: version(id) }));
+        for (const batch of separately ? rows.map((r) => [r]) : [rows]) run({ type: "moveTransactions", rows: batch, accountId: s.next });
+        return now(s);
+      };
+      expect(figuresAfter(true)).toEqual(figuresAfter(false));
+    });
+
+    it("is paid from the new card's envelope", () => {
+      const s = setUp();
+      moveTo(s.bought, s.next);
+      transfer(s.chk, s.next, 3000);
+      expect(now(s)).toEqual({ td: 40000, food: 7000, old: 0, next: 0 });
+    });
+
+    it("keeps what was over as debt on the new card", () => {
+      const s = setUp(2000);
+      const before = td();
+      moveTo(s.bought, s.next);
+      expect(now(s)).toEqual({ td: before, food: 0, old: 0, next: 2000 });
+      expect(cardLine(s.next).balance).toBe(3000);
+    });
+
+    it("takes a purchase from checking off the shortfall when it was really on the card", () => {
+      const s = setUp(2000, true);
+      expect([td(), left(s.food)]).toEqual([47000, -1000]);
+      moveTo(s.bought, s.next);
+      expect(now(s)).toEqual({ td: 48000, food: 0, old: 0, next: 2000 });
+    });
+
+    it("can't be undone once the old card left the budget, but can be moved back", () => {
+      const s = setUp();
+      const { actionId } = moveTo(s.bought, s.next);
+      onBudget(s.old, false);
+      onBudget(s.old, true);
+      expect(() => undo(actionId)).toThrow(/Move them back/);
+      expect([left(s.food), cardLine(s.next).available]).toEqual([7000, 3000]);
+    });
+
+    it("stays spent when the new card leaves and comes back", () => {
+      const s = setUp();
+      moveTo(s.bought, s.next);
+      onBudget(s.next, false);
+      onBudget(s.next, true);
+      expect(now(s)).toEqual({ td: 43000, food: 7000, old: 0, next: 0 });
+    });
+
+    it("keeps a card from being switched back under it", () => {
+      const s = setUp();
+      const other = account("Spare Account", "checking");
+      const version = () => L.getAccount(other)!.version as number;
+      const { actionId } = run({ type: "updateAccount", id: other, version: version(), accountType: "credit" });
+      moveTo(s.bought, other);
+      expect(() => undo(actionId)).toThrow(/Move those first/);
+      expect(left(s.food)).toBe(7000);
+    });
   });
 
   it.each(["leaves", "is deleted", "leaves and comes back"])("leaves the card it had paid as it was when the paying card %s", (how) => {
