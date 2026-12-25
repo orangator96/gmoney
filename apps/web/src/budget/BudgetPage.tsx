@@ -130,7 +130,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate }) {
       )}
       {!budgeting ? (
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4">
-          {canEdit && <Button onClick={() => setStarted(true)}>Start budgeting</Button>}
+          {canEdit && <Button variant="primary" size="control" onClick={() => setStarted(true)}>Start budgeting</Button>}
           <a {...linkProps({ kind: "report", settings: {} }, () => p.navigate({ kind: "report", settings: {} }))}>In and out</a>
         </div>
       ) : (
