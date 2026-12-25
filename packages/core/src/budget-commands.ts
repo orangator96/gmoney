@@ -283,6 +283,47 @@ function inUse(f: BudgetFacts, w: Walked): Map<string, { left: number; usedFrom:
   return new Map(usedEnvelopes(f).map((id) => [id, { left: envelopeLeft(w, id), usedFrom: f.settings.get(id)!.usedFrom! }]));
 }
 
+/** Write the `adjust` moves that bring each envelope and card to what it is to have. */
+function settleTo(ledger: Ledger, envelopes: Map<string, { left: number }>, cards: Map<string, { left: number; over: number }>) {
+  const today = serverDay(ledger);
+  // One moment for every move written below, so that they make one cut in the day.
+  const now = ledger.now();
+  // Again while anything differs: what an envelope has changes what a card purchase sets aside.
+  for (let round = 0; round < 3; round++) {
+    const after = loadBudget(ledger.db, serverDay(ledger));
+    const w = walkBudget(after);
+    let wrote = false;
+    // Dated no earlier than the last day with something on it (a row can be dated ahead of the server).
+    const day = (last: string | undefined) => (last && last > today ? last : today);
+    for (const [id, t] of envelopes) {
+      if (!inUseSince(after, id)) continue;
+      const delta = t.left - envelopeLeft(w, id);
+      if (!delta) continue;
+      adjust(ledger, { categoryId: id }, delta, now, day(w.envelopes.get(id)?.at(-1)?.date));
+      wrote = true;
+    }
+    for (const a of after.accounts.values()) {
+      if (!a.card) continue;
+      const want = cards.get(a.id) ?? { left: 0, over: 0 };
+      const is = cardAt(w, a.id);
+      if (want.left === is.left && want.over === is.over) continue;
+      const date = day(w.cards.get(a.id)?.at(-1)?.date);
+      const card = { accountId: a.id };
+      let left = is.left;
+      // A move from a card to itself pays what it is over.
+      if (is.over > want.over) writeMove(ledger, card, card, is.over - want.over, date, "adjust", now);
+      else if (want.over > is.over) {
+        // Money out takes what is left first, and only then puts the card over.
+        adjust(ledger, card, -(left + want.over - is.over), now, date);
+        left = 0;
+      }
+      adjust(ledger, card, want.left - left, now, date);
+      wrote = true;
+    }
+    if (!wrote) break;
+  }
+}
+
 /**
  * Make a change to categories or accounts, then put back what it shouldn't have moved. What two envelopes had comes
  * together where they now are one; a deleted or newly hidden envelope's money is in To distribute; every other envelope,
@@ -324,44 +365,49 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
     if (t.from.some((x) => x !== id)) setCategory(ledger, id, { used_from: month > after.startDate! ? month : after.startDate!, used_on: addDays(today, -1), level_since: null });
   }
 
-  // One moment for every move written below, so that they make one cut in the day.
-  const now = ledger.now();
-  // Again while anything differs: what an envelope has changes what a card purchase sets aside.
-  for (let round = 0; round < 3; round++) {
-    after = loadBudget(ledger.db, serverDay(ledger));
-    const w = walkBudget(after);
-    let wrote = false;
-    // Dated no earlier than the last day with something on it (a row can be dated ahead of the server).
-    const day = (last: string | undefined) => (last && last > today ? last : today);
-    for (const [id, t] of target) {
-      if (!inUseSince(after, id)) continue;
-      const delta = t.left - envelopeLeft(w, id);
-      if (!delta) continue;
-      adjust(ledger, { categoryId: id }, delta, now, day(w.envelopes.get(id)?.at(-1)?.date));
-      wrote = true;
-    }
-    for (const a of after.accounts.values()) {
-      if (!a.card) continue;
-      const was = cards.get(a.id) ?? { left: 0, over: 0 };
-      const is = cardAt(w, a.id);
-      const want = { left: was.left, over: opts.stopping ? 0 : was.over };
-      if (want.left === is.left && want.over === is.over) continue;
-      const date = day(w.cards.get(a.id)?.at(-1)?.date);
-      const card = { accountId: a.id };
-      let left = is.left;
-      // A move from a card to itself pays what it is over.
-      if (is.over > want.over) writeMove(ledger, card, card, is.over - want.over, date, "adjust", now);
-      else if (want.over > is.over) {
-        // Money out takes what is left first, and only then puts the card over.
-        adjust(ledger, card, -(left + want.over - is.over), now, date);
-        left = 0;
-      }
-      adjust(ledger, card, want.left - left, now, date);
-      wrote = true;
-    }
-    if (!wrote) break;
-  }
+  if (opts.stopping) for (const c of cards.values()) c.over = 0;
+  settleTo(ledger, target, cards);
   return result;
+}
+
+/**
+ * A row moved to a card that joined later stops counting, like anything older than the join, so its envelope would get
+ * the money back and the card would hold nothing for it. The move writes `adjust` moves in its own action for the
+ * difference: every envelope and card ends where it would be had the new card been on the budget all along. The
+ * difference, and not where it would be: a row carried by an earlier move already has its `adjust`.
+ */
+export function keepingMoved(
+  ledger: Ledger,
+  opts: { rows: string[]; carried: (f: BudgetFacts) => Set<string>; leaveOut: (f: BudgetFacts) => Set<string>; accountId: string },
+  change: () => void,
+) {
+  if (!running(ledger)) return change();
+  const today = serverDay(ledger);
+  const f = loadBudget(ledger.db, today);
+  const carried = opts.carried(f);
+  if (!f.accounts.get(opts.accountId)?.joined && !carried.size) return change();
+  const without = opts.leaveOut(f);
+  const ids = new Set(opts.rows.filter((id) => (f.counted.has(id) || carried.has(id)) && !without.has(id)));
+  if (!ids.size) return change();
+  const had = walkBudget(f);
+  const simBefore = walkBudget(loadBudget(ledger.db, today, ids));
+  change();
+  const after = loadBudget(ledger.db, today);
+  const simAfter = walkBudget(loadBudget(ledger.db, today, ids));
+  const now = walkBudget(after);
+  const envelopes = new Map(usedEnvelopes(after).map((id) => [id, { left: envelopeLeft(had, id) + envelopeLeft(simAfter, id) - envelopeLeft(simBefore, id) }]));
+  const cards = new Map(
+    [...after.accounts.values()]
+      .filter((a) => a.card)
+      .map((a) => {
+        const [was, then, would] = [cardAt(had, a.id), cardAt(simBefore, a.id), cardAt(simAfter, a.id)];
+        const left = Math.max(was.left + would.left - then.left, 0);
+        // What is set aside is never more than is owed, unless it was already.
+        const most = Math.max(after.owed.get(a.id) ?? 0, cardAt(now, a.id).left, 0);
+        return [a.id, { left: Math.min(left, most), over: Math.max(was.over + would.over - then.over, 0) }] as const;
+      }),
+  );
+  settleTo(ledger, envelopes, cards);
 }
 
 /**

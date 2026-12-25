@@ -86,3 +86,36 @@ export function stillFundedCheck(ledger: Ledger, actionId: string, events: Undon
     }
   };
 }
+
+/** Whether an action corrected the budget for rows it moved (budget-commands.ts `keepingMoved`). */
+const wroteAdjust = (db: Ledger["db"], actionId: string) =>
+  !!q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND type = 'budget.money_moved' AND json_extract(data, '$.undo.row.kind') = 'adjust' LIMIT 1", actionId);
+
+/**
+ * A move that wrote `adjust` moves can only be undone while the rows would count again where they came from, and a card
+ * can't leave or rejoin the budget's history under rows carried onto it: either way a purchase would be charged twice or
+ * not at all.
+ */
+export function checkUndoCarried(ledger: Ledger, actionId: string, events: UndoneEvent[], standingEvents: (db: Ledger["db"], id: string, types: string[]) => Row[]) {
+  const db = ledger.db;
+  const moved = events.filter((e) => e.type === "transaction.moved");
+  if (moved.length && wroteAdjust(db, actionId)) {
+    for (const e of moved) {
+      const from = q.get(db, "SELECT on_budget, budget_joined_at FROM accounts WHERE id = ?", e.data.from);
+      const at = q.get(db, "SELECT ts FROM events WHERE seq = ?", e.seq)!.ts as string;
+      if (from && (!from.on_budget || (from.budget_joined_at && (from.budget_joined_at as string) > at))) {
+        throw cantUndo("The card these came from has left the budget since. Move them back instead.");
+      }
+    }
+  }
+  for (const e of events) {
+    const u = e.data?.undo;
+    if (u?.table !== "accounts" || u.op !== "update" || !u.before || !("budget_joined_at" in u.before)) continue;
+    for (const row of q.all(db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0", u.id)) {
+      const carried = standingEvents(db, row.id as string, ["transaction.moved"]).some(
+        (m) => (m.seq as number) > e.seq && JSON.parse(m.data as string).to === u.id && wroteAdjust(db, m.action_id as string),
+      );
+      if (carried) throw cantUndo("Transactions have been moved to this card since. Move those first.");
+    }
+  }
+}

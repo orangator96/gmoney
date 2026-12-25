@@ -59,8 +59,11 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - Cards are taken in the order of their account ids, so which of two cards takes a day's debt depends on their ids. A
   test comparing two ledgers needs the same ids in both.
 - Commands that have no date of their own date their `adjust` moves by the server's day (UTC).
-- Known gap, not intended (BACKLOG.md): a row moved to a card that joined later stops counting, so its envelope gets that
-  money back. To distribute stays right.
+- A row moved to a card that joined later stops counting. So that its envelope doesn't get the money back, the move
+  writes `adjust` moves for the difference between the ledger with and without the row counting (`keepingMoved`, which
+  reads it with `loadBudget(..., asJoined)`). The row stays uncounted, so later edits to it don't reach its envelope. Such
+  a move can't be undone once the old card left the budget, and the new card's join can't be undone under it.
+  Not the new card taking over the old one's join day: that brings back the new card's own ignored rows and moves too.
 - Redoing a join, a split or money out of To distribute can give out money twice. It isn't refused: To distribute goes
   below zero, which is how the budget says so.
 

@@ -4,7 +4,7 @@ import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
 import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
-import { checkRedoneMoves, stillFundedCheck } from "./budget-undo.ts";
+import { checkRedoneMoves, checkUndoCarried, stillFundedCheck } from "./budget-undo.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
 
 /**
@@ -115,6 +115,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
 
   checkRedo(db, events);
   checkRedoneMoves(ledger, events);
+  checkUndoCarried(ledger, actionId, events, standingEvents);
   const checkStillFunded = stillFundedCheck(ledger, actionId, events);
   const moves = events.filter((e) => e.type === "transaction.moved");
   if (moves.length) checkUndoMove(db, actionId, moves);
