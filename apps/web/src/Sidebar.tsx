@@ -9,12 +9,13 @@ import { Button } from "./ui/button.tsx";
 import { cn } from "./ui/cn.ts";
 import { linkProps, type Route } from "./route.ts";
 
-export type Place = "today" | "transactions" | "reports" | "orders" | "settings" | { account: string };
+export type Place = "today" | "transactions" | "budget" | "reports" | "orders" | "settings" | { account: string };
 
 /** The page a sidebar place opens. */
 export const placeRoute = (place: Place, report: ReportSettings = {}): Route =>
   place === "today" ? { kind: "today" }
   : place === "settings" ? { kind: "settings", section: "banks" }
+  : place === "budget" ? { kind: "budget" }
   : place === "reports" ? { kind: "report", settings: report }
   : place === "orders" ? { kind: "orders", tab: "all" }
   : place === "transactions" ? { kind: "transactions", tab: "review" }
@@ -34,7 +35,7 @@ const loadRail = () => {
 /**
  * The app's sidebar, as in docs/mockups (Main and TransactionsRail): the main places at the top, accounts grouped
  * into on budget and tracking only, and Import a file, Store orders and Settings at the bottom. It collapses to a rail of icons.
- * Budget joins the top list when it's built. The rail leaves out the live-updates dot. The household
+ * The rail leaves out the live-updates dot. The household
  * switcher lives in the top bar (TopBar.tsx), and on a phone at the end of this list, which is then the menu.
  */
 export function Sidebar(p: {
@@ -68,6 +69,7 @@ export function Sidebar(p: {
   const top: { place: Place; icon: IconName; label: string; badge?: number; aria?: string }[] = [
     { place: "today", icon: "today", label: "Today" },
     { place: "transactions", icon: "transactions", label: "Transactions", badge: p.reviewCount, aria: p.reviewCount > 0 ? `Transactions, ${p.reviewCount} to review` : undefined },
+    { place: "budget", icon: "budget", label: "Budget" },
     { place: "reports", icon: "reports", label: "Reports" },
   ];
   const bottom = (

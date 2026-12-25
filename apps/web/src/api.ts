@@ -1176,6 +1176,31 @@ export interface TransferCandidate {
   reasons: string[];
 }
 
+/** One line of the budget's category tree (core's BudgetLine, as far as the screen reads it). */
+export interface BudgetLine {
+  categoryId: string;
+  name: string;
+  depth: number;
+  kind: "envelope" | "group" | "part";
+  other: boolean;
+  inUse: boolean;
+  allocated: number | null;
+  spent: number;
+  available: number | null;
+  version: number;
+}
+
+export interface BudgetView {
+  from: string;
+  budgeting: boolean;
+  toDistribute: { amount: number };
+  cardDebt: number;
+  negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
+  lines: BudgetLine[];
+  cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
+  lastMoveId: string | null;
+}
+
 export const api = {
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
   statementCheck: (accountId: string, date: string, balance: number) => call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}`),
@@ -1223,6 +1248,7 @@ export const api = {
     if (detail) qs.set("detail", "1");
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
+  budget: (today: string) => call<BudgetView>(`/budget?today=${today}`),
   reportSettings: () => call<SavedReports>("/reports/settings"),
   /** Writes only what is sent. */
   saveReportSettings: (patch: { for: string; last?: ReportSettings; tiles?: ReportTile[] }) => call<unknown>("/reports/settings", { method: "PUT", body: JSON.stringify(patch) }),

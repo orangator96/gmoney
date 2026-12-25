@@ -29,6 +29,7 @@ import { AddAccountDialog } from "./AddAccountDialog.tsx";
 import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
+import { BudgetPage } from "./budget/BudgetPage.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
 import { MoneyFlow } from "./reports/MoneyFlow.tsx";
 import { REPORTS } from "./reports/registry.ts";
@@ -53,6 +54,7 @@ function pageTitle(view: Route, state: State | null) {
     view.kind === "today" ? "Today"
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
     : view.kind === "orders" ? "Store orders"
+    : view.kind === "budget" ? "Budget"
     : view.kind === "report" ? REPORTS[view.report ?? "in-and-out"].name
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
@@ -746,7 +748,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     navigate({ kind: "transactions", tab: "all" });
   };
 
-  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.accountId ? { account: view.accountId } : "transactions";
+  const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.kind === "budget" ? "budget" : view.accountId ? { account: view.accountId } : "transactions";
   const openSignIn = () => {
     setMenuOpen(false);
     navigate({ kind: "settings", section: "access" });
@@ -780,7 +782,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : view.kind === "budget" ? "Budget" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
         addFiles(e.target.files);
@@ -935,6 +937,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             }
           />
         )}
+        {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} />}
         {view.kind === "report" && view.report === "money-flow" && (
           <MoneyFlow
             settings={view.settings}

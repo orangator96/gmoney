@@ -12,7 +12,7 @@ Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b 
   - then `packages/core/design/budgeting.md`, which describes the first version until this is merged
 - [ ] **2. Goals, the suggested split and filling automatically** (Opus review): the usual, everyday, payday, `suggestSplit`, the daily run. Test 9. The fill can be a pull request of its own.
   A draft on the first version, unreviewed and never merged, is on the branch `claude/project-thread-ls2aq8` (`budget-goals.ts`, `budget-fill.ts` and their tests). Start from it after 1b. What to change in it: a goal no longer puts a category in use, negative ones come first in the suggestion, and whatever read "over"
-- [ ] **3. The Budget screen:** the columns on `report_settings` (users database), not budgeting, first time, the tree, typing amounts, Show by, details with goals and levels, move money, negatives with their banner, the notice for cards, settings; a phone board first
+- [ ] **3. The Budget screen** (a first version is built, ahead of step 2: To distribute, card debt, the tree with typing amounts, cards, negatives, not budgeting): the columns on `report_settings` (users database), not budgeting, first time, the tree, typing amounts, Show by, details with goals and levels, move money, negatives with their banner, the notice for cards, settings; a phone board first
 - [ ] **4. Above the envelopes:** the flag and its three choices
 - [ ] **5. Distribute**
 - [ ] **6. Cards in the list and details,** on the way

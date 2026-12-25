@@ -21,7 +21,8 @@ matches pending to posted rows, removes duplicates,
 pairs transfers between your accounts, cleans up payee names, guesses categories, and keeps every
 account's balance equal to the bank's. A mock-data corpus and a scorecard measure how well it does that.
 
-Budgeting screens are not built yet. See [Roadmap](#roadmap).
+**Budget** is a first version: type an amount beside a category or card under Allocated. Goals and moving money between
+categories are not built yet. See [Roadmap](#roadmap).
 
 ## Run it from source (development)
 
@@ -1021,7 +1022,7 @@ Key design points (see the design doc for the full reasoning):
 - Payee cleanup is pattern-based. Multi-word cities can stick ("Sushi Roll San"). Renaming a payee once is learned for next time.
 - Categorization uses your rules and each payee's history only. There's no model yet.
 - No per-device list of sign-ins yet. Put it behind HTTPS (Tailscale Serve is the easy way) before it's reachable from outside your network.
-- No budgeting screens yet.
+- Budgeting has no goals, no moving money between categories and only shows this month.
 
 ## Roadmap
 

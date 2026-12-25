@@ -26,6 +26,8 @@ describe("web types match the core's", () => {
     fits<web.FacetOption, core.FacetOption>();
     fits<web.SelectionRow, core.SelectionRow>();
     fits<web.BulkResult, core.BulkResult>();
+    fits<web.BudgetLine, core.BudgetLine>();
+    fits<web.BudgetView, core.BudgetView>();
     fits<web.SchemeNode, core.SchemeNode>();
     fits<web.CategoryScheme, core.CategoryScheme>();
     fits<web.PayeeInfo, core.Payee>();
