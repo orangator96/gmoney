@@ -13,6 +13,7 @@ const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 
 export type Route =
   | { kind: "today" }
+  | { kind: "budget" }
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
   /** `id`: the payee or category to show, on those two sections. */
@@ -75,6 +76,7 @@ const defaultTab = (accountId?: string): TxList => (accountId ? "all" : "review"
 
 export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
+  if (r.kind === "budget") return "/budget";
   if (r.kind === "report") {
     // Commas and dots stay readable.
     const params = reportParams(r.settings);
@@ -96,6 +98,7 @@ export function formatRoute(r: Route): string {
 export function parseRoute(address: string): Route {
   const [pathname = "", search = ""] = address.split("?");
   const [first, second, third] = pathname.split("/").filter(Boolean);
+  if (first === "budget") return { kind: "budget" };
   if (first === "reports") {
     const settings = parseReport(search);
     if (second === "money-flow") return { kind: "report", report: "money-flow", settings };

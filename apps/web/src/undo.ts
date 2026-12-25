@@ -135,6 +135,8 @@ const LABELS: Record<string, string> = {
   approve: "Approved",
   categorize: "Categorized",
   setPayee: "Renamed the payee",
+  setAllocated: "Changed an allocation",
+  setEnvelopeLevel: "Changed how a category is budgeted",
   setMemo: "Changed the memo",
   split: "Split",
   acceptSuggestion: "Accepted a suggestion",

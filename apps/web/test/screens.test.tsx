@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, InvestmentNews, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -62,6 +62,11 @@ const REPORT: MoneyReport = {
 
 let report: MoneyReport;
 let savedReports: SavedReports;
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 200, version: 0 } as const;
+const budget: BudgetView = {
+  from: "2026-03-01", budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
+};
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
 const hardware: AiHardware = {
   memoryBytes: 16e9, cores: 4, cpuModel: null, gpu: null, class: "small", tooSlow: false, advice: "", suggested: null,
@@ -107,6 +112,7 @@ function answer(path: string): unknown {
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
   if (path === "/reports/settings") return savedReports;
+  if (path === "/budget") return budget;
   if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
@@ -433,6 +439,39 @@ describe("main screens", () => {
     expect(sidebar().queryByText("Retirement Fund")).toBeNull();
     fireEvent.click(sidebar().getByRole("button", { name: /Investments/ }));
     expect(sidebar().getByText("Retirement Fund")).toBeTruthy();
+  });
+
+  it("opens Budget from the sidebar, with its amounts to type in", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    await waitFor(() => expect(screen.getByText("$123.45")).toBeTruthy());
+    expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
+    expect(screen.getByRole("alert").textContent).toContain("Groceries");
+    expect(screen.getByText("$25.00 debt")).toBeTruthy();
+    expect(screen.getByText("Went $2.00 over, on card debt")).toBeTruthy();
+  });
+
+  it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    const field = (await screen.findByLabelText("Allocated to Groceries")) as HTMLInputElement;
+    const leave = (value: string) => {
+      field.focus();
+      fireEvent.change(field, { target: { value } });
+      act(() => field.blur());
+    };
+    leave("50");
+    leave("lots");
+    field.focus();
+    fireEvent.change(field, { target: { value: "90" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    act(() => field.blur());
+    expect(field.value).toBe("50.00");
+    expect(commands).toEqual([]);
+    field.focus();
+    fireEvent.change(field, { target: { value: "75.50" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(commands).toEqual([{ type: "setAllocated", to: { categoryId: "food" }, windowFrom: "2026-03-01", allocated: 7550, date: expect.any(String), lastMoveId: null }]));
   });
 
   it("lists what's new in investment accounts, and tags those rows in the account", async () => {

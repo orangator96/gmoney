@@ -95,6 +95,14 @@ export const HELP_TOPICS = {
       "**Settings** → **Payees** lists them all with their bank descriptions. Click one to rename it, see its transactions, **Merge…** it or **Hide** it; tick several to merge or hide them together. **Look-alikes** asks about names that seem to be one place, and **Hidden** holds those you put away. **Manage payees** at the end of a row's payee list goes there.",
     ],
   },
+  "budget": {
+    title: "Budget with envelopes",
+    text: [
+      "**Budget** in the sidebar shows what each category has this month. Nothing is budgeted until you press **Start budgeting** and type an amount under **Allocated** next to a category or a card; it saves when you press Enter or leave the box, and Undo takes it back.",
+      "**To distribute** is the money you haven't given to anything. **Spent** counts this month and **Available** is what is left, red when a category you budget has gone below zero. A card's Available is what is set aside to pay it. The arrow beside a category shows what is under it; there, **By subcategory** budgets each subcategory on its own, and **One envelope** puts them back together.",
+      "Not built yet: goals, filling automatically, moving money between categories and looking at other periods.",
+    ],
+  },
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
@@ -179,7 +187,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budgets, reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: budget goals, reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

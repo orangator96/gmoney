@@ -13,6 +13,12 @@ const PATHS = {
       <path d="M20 16H5l4 4" />
     </>
   ),
+  budget: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3 7l9 7 9-7" />
+    </>
+  ),
   reports: (
     <>
       <path d="M4 4v16h16" />

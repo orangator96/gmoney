@@ -10,6 +10,7 @@ const PLACES = new Map<string, Route>([
   ["Transactions", { kind: "transactions", tab: "review" }],
   ["To review", { kind: "transactions", tab: "review" }],
   ["Uncategorized", { kind: "transactions", tab: "uncategorized" }],
+  ["Budget", { kind: "budget" }],
   ["Reports", { kind: "report", settings: {} }],
   ["In and out", { kind: "report", settings: {} }],
   ["Store orders", { kind: "orders", tab: "all" }],
