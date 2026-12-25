@@ -378,6 +378,7 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
  */
 export function keepingMoved(
   ledger: Ledger,
+  /** `carried` gives the rows an earlier move brought where they are, of those moving and of all the others. */
   opts: { rows: string[]; carried: (f: BudgetFacts) => Set<string>; leaveOut: (f: BudgetFacts) => Set<string>; accountId: string },
   change: () => void,
 ) {
@@ -385,15 +386,26 @@ export function keepingMoved(
   const today = serverDay(ledger);
   const f = loadBudget(ledger.db, today);
   const carried = opts.carried(f);
-  if (!f.accounts.get(opts.accountId)?.joined && !carried.size) return change();
-  const without = opts.leaveOut(f);
-  const ids = new Set(opts.rows.filter((id) => (f.counted.has(id) || carried.has(id)) && !without.has(id)));
-  if (!ids.size) return change();
+  if (!f.accounts.get(opts.accountId)?.joined && !opts.rows.some((id) => carried.has(id))) return change();
+  const leftOut = opts.leaveOut(f);
+  const moving = opts.rows.filter((id) => (f.counted.has(id) || carried.has(id)) && !leftOut.has(id));
+  if (!moving.length) return change();
   const had = walkBudget(f);
-  const simBefore = walkBudget(loadBudget(ledger.db, today, ids));
+  // The ledger as if every card had always been on the budget: rows carried by any move count on their own days, and
+  // the corrections those moves wrote are left out, or they would count twice.
+  const corrections = new Set(
+    q.all(
+      ledger.db,
+      `SELECT m.id FROM envelope_moves m JOIN events e ON e.entity_id = m.id AND e.type = 'budget.money_moved'
+       WHERE m.kind = 'adjust' AND EXISTS (SELECT 1 FROM events x WHERE x.action_id = e.action_id AND x.type = 'transaction.moved')`,
+    ).map((r) => r.id as string),
+  );
+  const read = { asJoined: new Set([...carried, ...moving]), without: corrections };
+  const simBefore = walkBudget(loadBudget(ledger.db, today, read));
   change();
   const after = loadBudget(ledger.db, today);
-  const simAfter = walkBudget(loadBudget(ledger.db, today, ids));
+  // This move has written nothing yet, so the same moves are left out.
+  const simAfter = walkBudget(loadBudget(ledger.db, today, read));
   const now = walkBudget(after);
   const envelopes = new Map(usedEnvelopes(after).map((id) => [id, { left: envelopeLeft(had, id) + envelopeLeft(simAfter, id) - envelopeLeft(simBefore, id) }]));
   const cards = new Map(

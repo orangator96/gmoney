@@ -1224,6 +1224,24 @@ describe("a card that joins the budget", () => {
       expect(now(s)).toEqual(moved);
       moveTo(s.bought, s.old);
       expect(now(s)).toEqual(before);
+      moveTo(s.bought, s.next);
+      expect(now(s)).toEqual(moved);
+    });
+
+    it.each([[1000, 4000], [5000, 4000], [1000, 500]])("counts once when a history is moved in two goes, %i allocated", (given, first) => {
+      /** Two purchases, moved to the new card together or one at a time. */
+      const figuresAfter = (separately: boolean) => {
+        goTo("2026-12-01");
+        L = new Ledger(openDb(":memory:"));
+        const s = setUp(given);
+        goTo(later(day, -4));
+        const more = [add(s.old, -first, s.food), (nextDay(), add(s.old, -3500, s.food))];
+        goTo(later(day, 5));
+        const rows = [s.bought, ...more].map((id) => ({ id, version: version(id) }));
+        for (const batch of separately ? rows.map((r) => [r]) : [rows]) run({ type: "moveTransactions", rows: batch, accountId: s.next });
+        return now(s);
+      };
+      expect(figuresAfter(true)).toEqual(figuresAfter(false));
     });
 
     it("is paid from the new card's envelope", () => {

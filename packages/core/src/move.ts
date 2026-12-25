@@ -55,7 +55,7 @@ export function moveTransactions(ledger: Ledger, cmd: Cmd) {
     {
       accountId: cmd.accountId,
       rows: planned.map((p) => p.row.id as string),
-      carried: (f) => new Set(planned.filter((p) => !f.counted.has(p.row.id) && carriedByMove(ledger.db, p.row)).map((p) => p.row.id as string)),
+      carried: (f) => new Set(carriedRows(ledger.db).filter((id) => !f.counted.has(id))),
       // The row already on the new card pays for it: carrying both would charge twice for good.
       leaveOut: (f: BudgetFacts) => new Set(planned.filter((p) => p.question?.drop === p.row.id && f.counted.has(p.question!.keep)).map((p) => p.row.id as string)),
     },
@@ -85,11 +85,19 @@ export function previewMove(ledger: Ledger, ids: string[], accountId: string | n
   };
 }
 
-/** Whether an earlier move brought this row where it is and charged its envelope with an `adjust`. */
-function carriedByMove(db: Db, row: Row): boolean {
-  const last = standingEvents(db, row.id, ["transaction.moved"]).at(-1);
-  if (!last || JSON.parse(last.data as string).to !== row.account_id) return false;
-  return !!q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND type = 'budget.money_moved' AND json_extract(data, '$.undo.row.kind') = 'adjust' LIMIT 1", last.action_id);
+/** The rows an earlier move brought where they are and charged to their envelope with an `adjust`. */
+function carriedRows(db: Db): string[] {
+  const moved = q.all(
+    db,
+    `SELECT DISTINCT t.id, t.account_id FROM events e JOIN transactions t ON t.id = e.entity_id AND t.deleted = 0
+     WHERE e.type = 'transaction.moved' AND EXISTS (SELECT 1 FROM events x WHERE x.action_id = e.action_id AND x.type = 'budget.money_moved')`,
+  );
+  return moved
+    .filter((t) => {
+      const last = standingEvents(db, t.id as string, ["transaction.moved"]).at(-1);
+      return !!last && JSON.parse(last.data as string).to === t.account_id;
+    })
+    .map((t) => t.id as string);
 }
 
 function read(ledger: Ledger, ids: unknown[]): Row[] {

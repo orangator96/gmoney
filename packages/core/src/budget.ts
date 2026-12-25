@@ -164,8 +164,11 @@ export function categoryBudgets(db: Db): Map<string, CategoryBudget> {
   );
 }
 
-/** `asJoined`: rows to read as if their card had been on the budget all along (budget-commands.ts `keepingMoved`). */
-export function loadBudget(db: Db, today: string, asJoined?: ReadonlySet<string>): BudgetFacts {
+/**
+ * `asJoined`: rows to read as if their card had been on the budget all along. `without`: moves to leave out. Both are for
+ * budget-commands.ts `keepingMoved`.
+ */
+export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoined?: ReadonlySet<string>; without?: ReadonlySet<string> } = {}): BudgetFacts {
   const budget = budgetRow(db);
   const running = budget?.style === "envelopes";
   const budgetingOn = running ? ((budget!.budgeting_on as string | null) ?? null) : null;
@@ -303,7 +306,7 @@ export function loadBudget(db: Db, today: string, asJoined?: ReadonlySet<string>
   for (const [id, r] of onCard) if (!seen.has(id)) flow(r, (r.amount as number) > 0 ? "payment" : "brought", Math.abs(r.amount as number));
 
   const moves = running
-    ? q.all(db, "SELECT * FROM envelope_moves WHERE created_at >= ? ORDER BY date, created_at, rowid", startedAt).map((m) => ({
+    ? q.all(db, "SELECT * FROM envelope_moves WHERE created_at >= ? ORDER BY date, created_at, rowid", startedAt).filter((m) => !without?.has(m.id as string)).map((m) => ({
         id: m.id as string,
         date: m.date as string,
         amount: m.amount as number,
