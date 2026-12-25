@@ -62,7 +62,7 @@ const REPORT: MoneyReport = {
 
 let report: MoneyReport;
 let savedReports: SavedReports;
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 0, version: 0 } as const;
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 200, version: 0 } as const;
 const budget: BudgetView = {
   from: "2026-03-01", budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
@@ -448,6 +448,7 @@ describe("main screens", () => {
     expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
     expect(screen.getByRole("alert").textContent).toContain("Groceries");
     expect(screen.getByText("$25.00 debt")).toBeTruthy();
+    expect(screen.getByText("Went $2.00 over, on card debt")).toBeTruthy();
   });
 
   it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
@@ -464,6 +465,8 @@ describe("main screens", () => {
     field.focus();
     fireEvent.change(field, { target: { value: "90" } });
     fireEvent.keyDown(field, { key: "Escape" });
+    act(() => field.blur());
+    expect(field.value).toBe("50.00");
     expect(commands).toEqual([]);
     field.focus();
     fireEvent.change(field, { target: { value: "75.50" } });
