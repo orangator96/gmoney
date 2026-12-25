@@ -1,10 +1,12 @@
 /**
  * Envelope budgeting, the calculation (docs/specs/2026-12-24-envelopes, design/budgeting.md). Accounts say where money
  * is and envelopes what it's for; both are sums over the same rows, so nothing here is stored as a balance. Envelopes are
- * the category tree. To distribute is what the others leave: cash less what's available in every envelope. Read only.
+ * the category tree. To distribute is what the others leave: cash less what every envelope and card has. The day-by-day
+ * arithmetic is budget-walk.ts; this file reads the rows for it and puts the answer together. Read only.
  */
 import { listCategories, READY_TO_ASSIGN, type CategoryNode } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
+import { walk, type CardFlow, type CardStep, type EnvelopeStep, type Spending, type Walked, type WalkMove } from "./budget-walk.ts";
 import { walkRows } from "./report.ts";
 import { addDays, monthEnd, monthStart } from "./report-dates.ts";
 import { CommandError } from "./types.ts";
@@ -14,7 +16,7 @@ import { POSSIBLE_TRANSFER, SETTLED_TRANSFER } from "./txquery.ts";
 export const HELD_DAYS = 14;
 const ALWAYS = "9999-12-31";
 
-export type MoveKind = "distribute" | "move" | "auto" | "cover" | "adjust";
+export type MoveKind = "distribute" | "move" | "auto" | "adjust";
 
 /** One end of a move: an envelope (its category), a card's payment envelope (its account), or To distribute. */
 export type MoveEnd = { categoryId: string } | { accountId: string } | null;
@@ -37,6 +39,7 @@ export interface Touch {
 export interface CategoryBudget {
   split: boolean;
   usedFrom: string | null;
+  usedOn: string | null;
   levelSince: string | null;
   goal: boolean;
   version: number;
@@ -44,20 +47,14 @@ export interface CategoryBudget {
 
 interface Spend {
   date: string;
+  createdAt: string;
   /** Positive takes from the envelope; a refund is negative. */
   amount: number;
   categoryId: string;
   accountId: string;
   id: string;
-  /** Dated and added after the budget started, so it can count in an envelope. */
+  /** Dated and added after the budget started and not on the way, so it is in the budget. */
   counts: boolean;
-}
-
-interface CardRow {
-  id: string;
-  accountId: string;
-  date: string;
-  amount: number;
 }
 
 export interface Held {
@@ -80,13 +77,11 @@ interface Account {
   joined: { at: string; day: string } | null;
 }
 
-interface CardDay {
+interface CardRow {
+  id: string;
+  accountId: string;
   date: string;
-  left: number;
-  over: number;
-  /** That day alone: what purchases filled it with, and what payments and refunds took. */
-  filled: number;
-  paid: number;
+  amount: number;
 }
 
 /** Everything the budget is worked out from, read once. */
@@ -94,6 +89,8 @@ export interface BudgetFacts {
   today: string;
   running: boolean;
   startDate: string | null;
+  /** The day money was first allocated; null while nobody budgets. */
+  budgetingOn: string | null;
   categories: CategoryNode[];
   byId: Map<string, CategoryNode>;
   children: Map<string | null, CategoryNode[]>;
@@ -105,9 +102,13 @@ export interface BudgetFacts {
   /** The moves that touch each envelope and each card, +1 into it and -1 out of it. */
   envelopeMoves: Map<string, Touch[]>;
   cardMoves: Map<string, Touch[]>;
+  /** What the walk reads: see budget-walk.ts. */
+  spending: Spending[];
+  flows: CardFlow[];
+  cardTransfers: { id: string; date: string; createdAt: string; from: string; to: string; amount: number }[];
+  owedRows: { card: string; date: string; createdAt: string; amount: number }[];
+  /** The card rows of the walk, for the details. */
   cardRows: CardRow[];
-  /** Card to card, both linked and counting. */
-  cardTransfers: { id: string; date: string; from: string; to: string; amount: number }[];
   held: Held[];
   /** Money in the accounts that hold money, held rows left where they were. */
   cash: number;
@@ -156,7 +157,7 @@ export function categoryBudgets(db: Db): Map<string, CategoryBudget> {
   return new Map(
     q.all(db, "SELECT * FROM category_budgets").map((r) => [
       r.category_id as string,
-      { split: !!r.split, usedFrom: r.used_from as string | null, levelSince: r.level_since as string | null, goal: !!r.goal_kind, version: r.version as number },
+      { split: !!r.split, usedFrom: r.used_from as string | null, usedOn: r.used_on as string | null, levelSince: r.level_since as string | null, goal: !!r.goal_kind, version: r.version as number },
     ]),
   );
 }
@@ -164,6 +165,7 @@ export function categoryBudgets(db: Db): Map<string, CategoryBudget> {
 export function loadBudget(db: Db, today: string): BudgetFacts {
   const budget = budgetRow(db);
   const running = budget?.style === "envelopes";
+  const budgetingOn = running ? ((budget!.budgeting_on as string | null) ?? null) : null;
   const startDate = running ? (budget!.start_date as string) : null;
   const startedAt = running ? (budget!.started_at as string) : null;
 
@@ -201,9 +203,11 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
   const heldFrom = addDays(today, -HELD_DAYS);
   const held: Held[] = [];
   const heldIds = new Set<string>();
-  const cardRows: CardRow[] = [];
   const cardTransfers: BudgetFacts["cardTransfers"] = [];
+  const owedRows: BudgetFacts["owedRows"] = [];
   const owed = new Map<string, number>();
+  /** The card rows that fill or empty a card: its own, from the start and since it joined, and not between cards. */
+  const onCard = new Map<string, Row>();
   let cash = 0;
   for (const r of meta) {
     const a = accounts.get(r.account_id as string)!;
@@ -215,7 +219,10 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       continue;
     }
     if (a.cash) cash += amount;
-    else owed.set(a.id, (owed.get(a.id) ?? 0) - amount);
+    else {
+      owed.set(a.id, (owed.get(a.id) ?? 0) - amount);
+      owedRows.push({ card: a.id, date: r.date as string, createdAt: r.created_at as string, amount: -amount });
+    }
     if (!a.card || !started(r)) continue;
     const peer = peerOf(r);
     const other = peer ? accounts.get(peer.account_id as string) : undefined;
@@ -225,11 +232,18 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
       const joined = [a.joined?.at, other.joined?.at].filter(Boolean).sort().at(-1);
       if (!joined || (r.created_at as string) > joined || (peer.created_at as string) > joined) {
         // Once, from the side that is paid.
-        if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, from: other.id, to: a.id, amount });
+        if (amount > 0) cardTransfers.push({ id: r.id as string, date: r.date as string, createdAt: r.created_at as string, from: other.id, to: a.id, amount });
+        else {
+          // The sides can post days apart. What is owed moves over on the day the envelope does, the paid side's, or
+          // "never more than is owed" would take the money from a card that doesn't owe it yet.
+          const owedRow = owedRows[owedRows.length - 1]!;
+          owedRow.date = peer.date as string;
+          owedRow.createdAt = peer.created_at as string;
+        }
         continue;
       }
     }
-    if (sinceJoin(r)) cardRows.push({ id: r.id as string, accountId: a.id, date: r.date as string, amount });
+    if (sinceJoin(r)) onCard.set(r.id as string, r);
   }
   if (held.length) {
     for (const h of held) {
@@ -241,20 +255,47 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
 
   const facts = { byId, settings };
   const spends = new Map<string, Spend[]>();
+  const spending: Spending[] = [];
+  const flows: CardFlow[] = [];
+  const cardRows: CardRow[] = [...onCard.values()].map((r) => ({ id: r.id as string, accountId: r.account_id as string, date: r.date as string, amount: r.amount as number }));
   const envelopes = new Map<string, string | null>();
+  const flow = (row: Row, kind: CardFlow["kind"], amount: number, envelope?: string) => flows.push({ card: row.account_id as string, date: row.date as string, createdAt: row.created_at as string, kind, amount, envelope });
+  /** What a card's money does when no envelope in use takes it: To distribute paid, or gets it back. */
+  const unfiled = (row: Row, amount: number, envelope?: string) => flow(row, amount < 0 ? "brought" : "refund", Math.abs(amount), envelope);
+  const seen = new Set<string>();
   for (const r of walkRows(db, {})) {
     const a = accounts.get(r.accountId)!;
-    if (r.kind !== "counted" || (!a.card && !a.cash)) continue;
+    if (!a.card && !a.cash) continue;
     const row = rowById.get(r.id)!;
+    const card = onCard.get(r.id);
+    seen.add(r.id);
+    if (r.kind !== "counted") {
+      // A transfer, or half of one: on a card, money in is a payment and money out fills it.
+      if (card) flow(card, r.amount > 0 ? "payment" : "brought", Math.abs(r.amount));
+      continue;
+    }
+    const inBudget = !heldIds.has(r.id) && counts(row);
     for (const p of r.parts) {
-      if (!p.categoryId) continue;
-      if (!envelopes.has(p.categoryId)) envelopes.set(p.categoryId, envelopeOf(facts, p.categoryId));
-      const e = envelopes.get(p.categoryId);
-      if (!e) continue;
-      const list = spends.get(e) ?? spends.set(e, []).get(e)!;
-      list.push({ date: r.date, amount: -p.amount, categoryId: p.categoryId, accountId: r.accountId, id: r.id, counts: !heldIds.has(r.id) && counts(row) });
+      let e: string | null = null;
+      if (p.categoryId) {
+        if (!envelopes.has(p.categoryId)) envelopes.set(p.categoryId, envelopeOf(facts, p.categoryId));
+        e = envelopes.get(p.categoryId)!;
+      }
+      if (!e) {
+        // Money in that nothing says is a payment counts as a refund, which never puts a card over.
+        if (card) unfiled(card, p.amount);
+        continue;
+      }
+      const s = { date: r.date, createdAt: row.created_at as string, amount: -p.amount, categoryId: p.categoryId!, accountId: r.accountId, id: r.id, counts: inBudget };
+      (spends.get(e) ?? spends.set(e, []).get(e)!).push(s);
+      if (!inBudget) continue;
+      const set = settings.get(e);
+      if (running && set?.usedFrom && s.date >= set.usedFrom && madeItsOwn(set.levelSince, s)) spending.push({ envelope: e, account: r.accountId, date: s.date, createdAt: s.createdAt, amount: s.amount });
+      else if (card) unfiled(card, p.amount, e);
     }
   }
+  // Card rows the reports leave out.
+  for (const [id, r] of onCard) if (!seen.has(id)) flow(r, (r.amount as number) > 0 ? "payment" : "brought", Math.abs(r.amount as number));
 
   const moves = running
     ? q.all(db, "SELECT * FROM envelope_moves WHERE created_at >= ? ORDER BY date, created_at, rowid", startedAt).map((m) => ({
@@ -283,8 +324,15 @@ export function loadBudget(db: Db, today: string): BudgetFacts {
     }
   }
 
-  return { today, running, startDate, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, cardRows, cardTransfers, held, cash, owed };
+  return { today, running, startDate, budgetingOn, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, spending, flows, cardTransfers, owedRows, cardRows, held, cash, owed };
 }
+
+/**
+ * A category that became a line of its own when its group was made counts only from that moment: rows dated later, and
+ * rows of that day added after it.
+ */
+const madeItsOwn = (since: string | null, row: { date: string; createdAt: string }) =>
+  !since || row.date > since.slice(0, 10) || (row.date === since.slice(0, 10) && row.createdAt > since);
 
 /**
  * The envelope or card an end of a move counts in now; null is To distribute. A card's end counts only for a move made
@@ -302,108 +350,94 @@ export function endKey(f: Pick<BudgetFacts, "byId" | "settings" | "accounts">, e
 
 export const inUseSince = (f: BudgetFacts, envelope: string) => (f.running ? (f.settings.get(envelope)?.usedFrom ?? null) : null);
 
-/** What moves put into an envelope, less what they took out. */
-export function netMoves(f: BudgetFacts, envelope: string): number {
-  return (f.envelopeMoves.get(envelope) ?? []).reduce((sum, t) => sum + t.sign * t.move.amount, 0);
+/** The envelopes in use. */
+export function usedEnvelopes(f: BudgetFacts): string[] {
+  return [...f.settings.keys()].filter((id) => inUseSince(f, id) && atLevel(f, id) && envelopeOf(f, id) === id);
 }
 
-/** Put in less spent, since the budget started. Below zero it is over. Zero for an envelope not in use. */
-export function envelopeRaw(f: BudgetFacts, envelope: string): number {
-  const since = inUseSince(f, envelope);
-  if (!since) return 0;
-  return netMoves(f, envelope) - (f.spends.get(envelope) ?? []).reduce((sum, s) => sum + (s.counts && s.date >= since ? s.amount : 0), 0);
+/** The moves as the walk reads them. */
+function walkMoves(f: BudgetFacts, extra: BudgetMove[]): WalkMove[] {
+  return [...f.moves, ...extra].map((m) => {
+    // An envelope starts with nothing on the day it counts from, so what named it before that isn't its own.
+    const counted = (e: MoveEnd) => {
+      const key = endKey(f, e, m.createdAt);
+      return key && "envelope" in key && m.date < (inUseSince(f, key.envelope) ?? ALWAYS) ? null : key;
+    };
+    return { date: m.date, createdAt: m.createdAt, amount: m.amount, from: counted(m.from), to: counted(m.to), adjust: m.kind === "adjust" };
+  });
 }
 
-/**
- * Each card's payment envelope, day by day. Purchases fill it, then money put in pays what it is over and fills it,
- * then payments, refunds and money moved out empty it; what it can't pay is over. A transfer between cards hands what
- * is left of the paid card's envelope to the other card's.
- */
-export function walkCards(f: BudgetFacts, extra: BudgetMove[] = []): Map<string, CardDay[]> {
-  interface Day {
-    buy: number;
-    put: number;
-    take: number;
-    paid: number;
-    /** Restoring moves (`adjust`): what a change shouldn't have moved, so they apply once the whole day has happened. */
-    after: { put: number; take: number };
-  }
-  const days = new Map<string, Map<string, Day>>();
-  const day = (date: string, card: string) => {
-    const cards = days.get(date) ?? days.set(date, new Map()).get(date)!;
-    return cards.get(card) ?? cards.set(card, { buy: 0, put: 0, take: 0, paid: 0, after: { put: 0, take: 0 } }).get(card)!;
-  };
-  for (const r of f.cardRows) {
-    if (r.amount < 0) day(r.date, r.accountId).buy -= r.amount;
-    else {
-      const d = day(r.date, r.accountId);
-      d.take += r.amount;
-      d.paid += r.amount;
-    }
-  }
-  for (const m of [...f.moves, ...extra]) {
-    const to = endKey(f, m.to, m.createdAt);
-    const from = endKey(f, m.from, m.createdAt);
-    const at = (card: string) => (m.kind === "adjust" ? day(m.date, card).after : day(m.date, card));
-    if (to && "card" in to) at(to.card).put += m.amount;
-    if (from && "card" in from) at(from.card).take += m.amount;
-  }
-  const transfers = new Map<string, BudgetFacts["cardTransfers"]>();
-  for (const t of f.cardTransfers) {
-    (transfers.get(t.date) ?? transfers.set(t.date, []).get(t.date)!).push(t);
-    day(t.date, t.from);
-    day(t.date, t.to);
-  }
+/** Walk every day, with `extra` moves as if they had been made. */
+export function walkBudget(f: BudgetFacts, extra: BudgetMove[] = []): Walked {
+  const envelopes = new Map(usedEnvelopes(f).map((id) => [id, { usedFrom: f.settings.get(id)!.usedFrom!, usedOn: f.settings.get(id)!.usedOn }]));
+  const cards = [...f.accounts.values()].filter((a) => a.card).map((a) => a.id);
+  return walk({ envelopes, spending: f.spending, cards, flows: f.flows, transfers: f.cardTransfers, moves: walkMoves(f, extra), owed: f.owedRows, budgetingOn: f.budgetingOn });
+}
 
-  const state = new Map<string, { left: number; over: number }>();
-  const out = new Map<string, CardDay[]>();
-  /** Money put in repays what the card is over first; money taken out past what's left puts it over. */
-  const apply = (s: { left: number; over: number }, put: number, take: number) => {
-    const repaid = Math.min(put, s.over);
-    s.over -= repaid;
-    s.left += put - repaid;
-    const taken = Math.min(take, s.left);
-    s.left -= taken;
-    s.over += take - taken;
-  };
-  for (const date of [...days.keys()].sort()) {
-    const cards = days.get(date)!;
-    for (const [card, d] of cards) {
-      const s = state.get(card) ?? state.set(card, { left: 0, over: 0 }).get(card)!;
-      s.left += d.buy;
-      apply(s, d.put, d.take);
-    }
-    const today = (transfers.get(date) ?? []).sort((a, b) => a.to.localeCompare(b.to) || a.id.localeCompare(b.id));
-    for (const t of today) {
-      const paid = state.get(t.to)!;
-      const moved = Math.min(paid.left, t.amount);
-      paid.left -= moved;
-      state.get(t.from)!.left += moved;
-    }
-    for (const [card, d] of cards) {
-      const s = state.get(card)!;
-      apply(s, d.after.put, d.after.take);
-      (out.get(card) ?? out.set(card, []).get(card)!).push({ date, left: s.left, over: s.over, filled: d.buy, paid: d.paid });
-    }
+/** The last step on or before a day (every day by default). */
+function at<T extends { date: string }>(series: T[] | undefined, through: string): T | undefined {
+  let out: T | undefined;
+  for (const d of series ?? []) {
+    if (d.date > through) break;
+    out = d;
   }
   return out;
 }
 
-/** A card's payment envelope at the end of a day (every day by default). */
-export function cardAt(series: CardDay[] | undefined, through = ALWAYS): { left: number; over: number } {
-  let at = { left: 0, over: 0 };
-  for (const d of series ?? []) {
-    if (d.date > through) break;
-    at = d;
-  }
-  return { left: at.left, over: at.over };
+/** What an envelope in use has at the end of a day: below zero is negative. */
+export const envelopeLeft = (w: Walked, envelope: string, through = ALWAYS) => at<EnvelopeStep>(w.envelopes.get(envelope), through)?.left ?? 0;
+
+/** A card's envelope at the end of a day: what is set aside on it, and what it is over by. */
+export function cardAt(w: Walked, accountId: string, through = ALWAYS): { left: number; over: number } {
+  const step = at<CardStep>(w.cards.get(accountId), through);
+  return { left: step?.left ?? 0, over: step?.over ?? 0 };
 }
 
-/** Cash less what's available in every envelope and every card's payment envelope. */
-export function toDistribute(f: BudgetFacts, cards = walkCards(f)): number {
+/** What a card can give or shows: negative while it is over, otherwise what is set aside. */
+export function cardAvailable(w: Walked, accountId: string, through = ALWAYS): number {
+  const { left, over } = cardAt(w, accountId, through);
+  return over > 0 ? -over : left;
+}
+
+/** How much money a card can still use: what it is over, and what it owes beyond what is set aside. */
+export function cardCanUse(f: BudgetFacts, w: Walked, accountId: string): number {
+  const { left, over } = cardAt(w, accountId);
+  return over + Math.max((f.owed.get(accountId) ?? 0) - left, 0);
+}
+
+const trials = new WeakMap<BudgetFacts, Map<string, Walked>>();
+
+/**
+ * The walk as if every envelope not in use had been in use since `since` with nothing put in: what a gray line shows, so
+ * that putting in exactly that much brings it to zero. It knows what a refund to a card can't give back.
+ */
+function walkAsIfUsed(f: BudgetFacts, since: string): Walked {
+  const cached = trials.get(f) ?? trials.set(f, new Map()).get(f)!;
+  const known = cached.get(since);
+  if (known) return known;
+  const used = new Set(usedEnvelopes(f));
+  const envelopes = new Map([...used].map((id) => [id, { usedFrom: f.settings.get(id)!.usedFrom!, usedOn: f.settings.get(id)!.usedOn }]));
+  const spending = [...f.spending];
+  const moved = new Set<string>();
+  for (const [id, rows] of f.spends) {
+    if (used.has(id)) continue;
+    envelopes.set(id, { usedFrom: since, usedOn: ALWAYS });
+    moved.add(id);
+    const made = f.settings.get(id)?.levelSince ?? null;
+    for (const s of rows) if (s.counts && s.date >= since && madeItsOwn(made, s)) spending.push({ envelope: id, account: s.accountId, date: s.date, createdAt: s.createdAt, amount: s.amount });
+  }
+  const flows = f.flows.filter((x) => !(x.envelope && moved.has(x.envelope) && x.date >= since && madeItsOwn(f.settings.get(x.envelope)?.levelSince ?? null, x)));
+  const cards = [...f.accounts.values()].filter((a) => a.card).map((a) => a.id);
+  const w = walk({ envelopes, spending, cards, flows, transfers: f.cardTransfers, moves: walkMoves(f, []), owed: f.owedRows, budgetingOn: f.budgetingOn });
+  cached.set(since, w);
+  return w;
+}
+
+/** Cash less what every envelope in use and every card has set aside; a negative one counts as nothing. */
+export function toDistribute(f: BudgetFacts, w = walkBudget(f)): number {
   let out = f.cash;
-  for (const [id, s] of f.settings) if (s.usedFrom && atLevel(f, id) && envelopeOf(f, id) === id) out -= Math.max(envelopeRaw(f, id), 0);
-  for (const a of f.accounts.values()) if (a.card) out -= cardAt(cards.get(a.id)).left;
+  for (const id of usedEnvelopes(f)) out -= Math.max(envelopeLeft(w, id), 0);
+  for (const a of f.accounts.values()) if (a.card) out -= cardAt(w, a.id).left;
   return out;
 }
 
@@ -421,15 +455,21 @@ export function usualMonth(f: BudgetFacts, envelope: string, categories: Set<str
 // ---------- the view ----------
 
 export interface BudgetAmounts {
-  /** Null on an envelope that isn't in use, or before it was: only `spent` says anything then. */
+  /** Null only for a period before an envelope was put in use: then only `spent` says anything. */
   had: number | null;
   putIn: number | null;
-  /** Written by Distribute for what went over, and by a change of categories. Both belong in the sum. */
-  covered: number;
+  /** What it had when the period began and what was put in since: the number the person types. */
+  allocated: number | null;
+  /** Written by a change of categories or accounts. It belongs in the sum. */
   changed: number;
   spent: number;
+  /** How much of `spent` To distribute paid before the sum starts, on a category that isn't in use. */
+  earlier: number;
+  /** What became card debt, and what was refunded to a card that had already been paid. */
+  onDebt: number;
+  toCard: number;
+  /** allocated + changed - (spent - earlier) + onDebt - toCard. */
   available: number | null;
-  over: number;
 }
 
 export interface BudgetLine extends BudgetAmounts {
@@ -438,8 +478,14 @@ export interface BudgetLine extends BudgetAmounts {
   depth: number;
   /** A group only adds up the envelopes under it; a part only says what was spent in it. */
   kind: "envelope" | "group" | "part";
-  /** A split category's own envelope, for what is filed on it. */
+  /** A group's own envelope, for what is filed on it. */
   other: boolean;
+  /** Given money, or in a group, holding one that was. A negative one in use stands out; one not in use is gray. */
+  inUse: boolean;
+  /** The cards that took debt in the period. */
+  debtCards: string[];
+  /** On a group's "other" that isn't in use: the transactions that are above the envelopes. */
+  aboveEnvelopes: string[];
   /** Spent filed on this category itself, when others are under it. */
   ownSpent: number;
   hidden: boolean;
@@ -455,15 +501,17 @@ export interface BudgetCard {
   name: string;
   had: number;
   putIn: number;
-  covered: number;
   changed: number;
   /** Purchases that filled it, and payments and refunds that emptied it. */
   filled: number;
   paid: number;
+  /** What is available and what was paid in the period. */
+  allocated: number;
   available: number;
-  over: number;
-  owed: number;
-  notCovered: number;
+  /** What purchases have set aside, also while the card is over. */
+  setAside: number;
+  balance: number;
+  debt: number;
 }
 
 export interface BudgetView {
@@ -471,11 +519,16 @@ export interface BudgetView {
   startDate: string | null;
   from: string;
   to: string;
+  /** Whether money was ever allocated. Until then there is one envelope, and its number is `toDistribute.amount`. */
+  budgeting: boolean;
   toDistribute: {
     amount: number;
-    over: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
     onTheWay: Held[];
   };
+  /** What all cards owe beyond what is set aside for them. */
+  cardDebt: number;
+  /** What is below zero today, whatever the period. */
+  negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
   lines: BudgetLine[];
   cards: BudgetCard[];
   lastMoveId: string | null;
@@ -493,66 +546,99 @@ const subtree = (f: BudgetFacts, id: string): CategoryNode[] => {
   return [c, ...(f.children.get(id) ?? []).flatMap((k) => subtree(f, k.id))];
 };
 
+const sum = (rows: Spend[]) => rows.reduce((n, s) => n + s.amount, 0);
+const total = <T>(list: T[], value: (x: T) => number) => list.reduce((n, x) => n + value(x), 0);
+
 /** One envelope over a window, with which of its rows the window counts. */
-function envelopeWindow(f: BudgetFacts, envelope: string, from: string, to: string) {
+export function envelopeWindow(f: BudgetFacts, w: Walked, envelope: string, from: string, to: string) {
   const through = to >= f.today ? ALWAYS : to;
   const spends = f.spends.get(envelope) ?? [];
   const usedFrom = inUseSince(f, envelope);
   const levelSince = f.settings.get(envelope)?.levelSince ?? null;
-  const levelDay = levelSince?.slice(0, 10) ?? null;
-  const since = usedFrom ? [from, usedFrom, ...(levelDay ? [levelDay] : [])].sort().at(-1)! : null;
-  if (!usedFrom || through < since!) {
-    const rows = spends.filter((s) => s.date >= from && s.date <= through);
-    const amounts: BudgetAmounts = { had: null, putIn: null, covered: 0, changed: 0, spent: sum(rows), available: null, over: 0 };
-    return { amounts, rows, usedFrom, since: null };
+  const levelDay = levelSince?.slice(0, 10) ?? "";
+  const none = { had: null, putIn: null, allocated: null, changed: 0, spent: 0, earlier: 0, onDebt: 0, toCard: 0, available: null };
+  if (usedFrom) {
+    const since = [from, usedFrom].sort().at(-1)!;
+    if (through < since) {
+      const rows = spends.filter((s) => s.date >= from && s.date <= through);
+      return { amounts: { ...none, spent: sum(rows) } as BudgetAmounts, rows, usedFrom, since: null, debtCards: [] as string[], above: [] as string[] };
+    }
+    const steps = (w.envelopes.get(envelope) ?? []).filter((s) => s.date >= since && s.date <= through);
+    const had = envelopeLeft(w, envelope, addDays(since, -1));
+    const putIn = total(steps, (s) => s.put);
+    const amounts: BudgetAmounts = {
+      had,
+      putIn,
+      allocated: had + putIn,
+      changed: total(steps, (s) => s.changed),
+      spent: total(steps, (s) => s.spent),
+      earlier: 0,
+      onDebt: total(steps, (s) => s.onDebt),
+      toCard: total(steps, (s) => s.toCard),
+      available: envelopeLeft(w, envelope, through),
+    };
+    const rows = spends.filter((s) => s.counts && s.date >= since && s.date <= through && madeItsOwn(levelSince, s));
+    return { amounts, rows, usedFrom, since: since > from ? since : null, debtCards: [...new Set(steps.flatMap((s) => s.debtCards))], above: [] as string[] };
   }
-  let had = 0;
-  let putIn = 0;
-  let covered = 0;
-  let changed = 0;
-  for (const { move: m, sign } of f.envelopeMoves.get(envelope) ?? []) {
-    const signed = sign * m.amount;
-    // From the day of a split, what was made up to it is what each envelope started with. A move's date is the person's
-    // own day and `level_since` a time, so only the time can say which came first.
-    if (since === levelDay ? m.createdAt <= levelSince! : m.date < since!) had += signed;
-    else if (m.date > through) continue;
-    else if (m.kind === "cover") covered += signed;
-    else if (m.kind === "adjust") changed += signed;
-    else putIn += signed;
-  }
-  had -= sum(spends.filter((s) => s.counts && s.date >= usedFrom && s.date < since!));
-  const rows = spends.filter((s) => s.counts && s.date >= since! && s.date <= through);
-  const spent = sum(rows);
-  const raw = had + putIn + covered + changed - spent;
-  const amounts: BudgetAmounts = { had, putIn, covered, changed, spent, available: Math.max(raw, 0), over: Math.max(-raw, 0) };
-  return { amounts, rows, usedFrom, since: since! > from ? since : null };
+  // Not in use, its spending comes straight out of To distribute. It shows what it would have if it were in use from
+  // the first of the month with nothing put in.
+  const sumStart = [monthStart(through === ALWAYS ? f.today : to), through < levelDay ? "" : levelDay].sort().at(-1)!;
+  const made = through < levelDay ? null : levelSince;
+  const rows = spends.filter((s) => s.date >= from && s.date <= through && madeItsOwn(made, s));
+  const paid = f.running ? spends.filter((s) => s.counts && s.date >= sumStart && s.date <= through && madeItsOwn(levelSince, s)) : [];
+  const trial = paid.length ? walkAsIfUsed(f, sumStart) : null;
+  const start = from > sumStart ? from : sumStart;
+  const steps = (trial?.envelopes.get(envelope) ?? []).filter((s) => s.date >= start && s.date <= through);
+  const had = trial ? envelopeLeft(trial, envelope, addDays(start, -1)) : 0;
+  const amounts: BudgetAmounts = {
+    ...none,
+    had,
+    putIn: 0,
+    allocated: had,
+    spent: sum(rows),
+    earlier: sum(rows) - sum(paid.filter((s) => s.date >= from)),
+    onDebt: total(steps, (s) => s.onDebt),
+    toCard: total(steps, (s) => s.toCard),
+    available: trial ? envelopeLeft(trial, envelope, through) : 0,
+  };
+  return { amounts, rows, usedFrom, since: sumStart > from ? sumStart : null, debtCards: [] as string[], above: [...new Set(paid.map((s) => s.id))] };
 }
 
-const sum = (rows: Spend[]) => rows.reduce((n, s) => n + s.amount, 0);
-
 const addAmounts = (list: BudgetAmounts[]): BudgetAmounts => {
-  const known = (key: "had" | "putIn" | "available") => (list.some((a) => a[key] !== null) ? list.reduce((n, a) => n + (a[key] ?? 0), 0) : null);
-  const total = (key: "covered" | "changed" | "spent" | "over") => list.reduce((n, a) => n + a[key], 0);
-  return { had: known("had"), putIn: known("putIn"), covered: total("covered"), changed: total("changed"), spent: total("spent"), available: known("available"), over: total("over") };
+  const known = (key: "had" | "putIn" | "allocated" | "available") => (list.some((a) => a[key] !== null) ? total(list, (a) => a[key] ?? 0) : null);
+  const all = (key: "changed" | "spent" | "earlier" | "onDebt" | "toCard") => total(list, (a) => a[key]);
+  return { had: known("had"), putIn: known("putIn"), allocated: known("allocated"), changed: all("changed"), spent: all("spent"), earlier: all("earlier"), onDebt: all("onDebt"), toCard: all("toCard"), available: known("available") };
 };
 
-function lines(f: BudgetFacts, from: string, to: string): BudgetLine[] {
+function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[] {
   const out: BudgetLine[] = [];
   const base = (c: CategoryNode, depth: number) => ({ categoryId: c.id, name: c.name, depth, hidden: !c.visible, version: f.settings.get(c.id)?.version ?? 0 });
   const kids = (id: string | null) => (f.children.get(id) ?? []).filter((c) => c.role !== READY_TO_ASSIGN);
   const isSplit = (id: string) => !!f.settings.get(id)?.split && kids(id).length > 0;
   /** A hidden category is listed while money or a shortfall is left in it. */
-  const hasBalance = (id: string): boolean => (inUseSince(f, id) !== null && envelopeRaw(f, id) !== 0) || (isSplit(id) && kids(id).some((c) => hasBalance(c.id)));
+  const hasBalance = (id: string): boolean => (inUseSince(f, id) !== null && envelopeLeft(w, id) !== 0) || (isSplit(id) && kids(id).some((c) => hasBalance(c.id)));
   /** Ready to Assign is money to distribute, so what only holds it isn't listed. */
   const onlyIncome = (c: CategoryNode) => (f.children.get(c.id) ?? []).length > 0 && kids(c.id).length === 0 && !f.spends.has(c.id) && !inUseSince(f, c.id);
+  const envelope = (c: CategoryNode, depth: number, win: ReturnType<typeof envelopeWindow>, other: boolean): BudgetLine => ({
+    ...base(c, depth),
+    kind: "envelope",
+    other,
+    inUse: win.usedFrom !== null,
+    debtCards: win.debtCards,
+    aboveEnvelopes: other ? win.above : [],
+    usedFrom: win.usedFrom,
+    since: win.since,
+    ownSpent: !other && kids(c.id).length ? sum(win.rows.filter((s) => s.categoryId === c.id)) : 0,
+    ...win.amounts,
+  });
 
   const parts = (c: CategoryNode, depth: number, rows: Spend[]) => {
     for (const k of kids(c.id)) {
       if (!k.visible) continue;
       const ids = new Set(subtree(f, k.id).map((x) => x.id));
       out.push({
-        ...base(k, depth), kind: "part", other: false, usedFrom: null, since: null,
-        had: null, putIn: null, covered: 0, changed: 0, available: null, over: 0,
+        ...base(k, depth), kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
+        had: null, putIn: null, allocated: null, changed: 0, earlier: 0, onDebt: 0, toCard: 0, available: null,
         spent: sum(rows.filter((s) => ids.has(s.categoryId))),
         ownSpent: kids(k.id).length ? sum(rows.filter((s) => s.categoryId === k.id)) : 0,
       });
@@ -560,65 +646,60 @@ function lines(f: BudgetFacts, from: string, to: string): BudgetLine[] {
     }
   };
 
-  /** Lists a category and what is under it, and gives back what its envelopes add up to. */
-  const list = (c: CategoryNode, depth: number): BudgetAmounts[] => {
+  /** Lists a category and what is under it, and gives back the lines of its envelopes. */
+  const list = (c: CategoryNode, depth: number): BudgetLine[] => {
     if (c.role === READY_TO_ASSIGN || onlyIncome(c) || (!c.visible && !hasBalance(c.id))) return [];
     if (!isSplit(c.id)) {
-      const w = envelopeWindow(f, c.id, from, to);
-      out.push({ ...base(c, depth), kind: "envelope", other: false, usedFrom: w.usedFrom, since: w.since, ownSpent: kids(c.id).length ? sum(w.rows.filter((s) => s.categoryId === c.id)) : 0, ...w.amounts });
-      parts(c, depth + 1, w.rows);
-      return [w.amounts];
+      const win = envelopeWindow(f, w, c.id, from, to);
+      const line = envelope(c, depth, win, false);
+      out.push(line);
+      parts(c, depth + 1, win.rows);
+      return [line];
     }
-    const at = out.length;
-    const under: BudgetAmounts[] = [];
-    const own = envelopeWindow(f, c.id, from, to);
-    const listOwn = f.spends.has(c.id) || f.settings.get(c.id)?.goal || f.envelopeMoves.has(c.id);
-    if (listOwn) {
-      out.push({ ...base(c, depth + 1), kind: "envelope", other: true, usedFrom: own.usedFrom, since: own.since, ownSpent: 0, ...own.amounts });
-      under.push(own.amounts);
+    const start = out.length;
+    const under: BudgetLine[] = [];
+    const own = envelopeWindow(f, w, c.id, from, to);
+    const a = own.amounts;
+    if (own.rows.length || f.settings.get(c.id)?.goal || (own.usedFrom && (a.had || a.putIn || a.changed || a.available))) {
+      const line = envelope(c, depth + 1, own, true);
+      out.push(line);
+      under.push(line);
     }
     for (const k of kids(c.id)) under.push(...list(k, depth + 1));
-    out.splice(at, 0, { ...base(c, depth), kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, ...addAmounts(under) });
+    out.splice(start, 0, {
+      ...base(c, depth), kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
+      inUse: under.some((l) => l.inUse), debtCards: [...new Set(under.flatMap((l) => l.debtCards))], ...addAmounts(under),
+    });
     return under;
   };
   for (const c of kids(null)) list(c, 1);
   return out;
 }
 
-function cardViews(f: BudgetFacts, series: Map<string, CardDay[]>, from: string, to: string): BudgetCard[] {
+export function cardViews(f: BudgetFacts, w: Walked, from: string, to: string): BudgetCard[] {
   const through = to >= f.today ? ALWAYS : to;
   const out: BudgetCard[] = [];
   for (const a of f.accounts.values()) {
     if (!a.card) continue;
-    const days = series.get(a.id) ?? [];
-    const inWindow = days.filter((d) => d.date >= from && d.date <= through);
-    let putIn = 0;
-    let covered = 0;
-    let changed = 0;
-    for (const { move: m, sign } of f.cardMoves.get(a.id) ?? []) {
-      if (m.date < from || m.date > through) continue;
-      const signed = sign * m.amount;
-      if (m.kind === "cover") covered += signed;
-      else if (m.kind === "adjust") changed += signed;
-      else putIn += signed;
-    }
-    const at = cardAt(days, through);
-    const owed = f.owed.get(a.id) ?? 0;
-    const now = cardAt(days);
-    if (a.closed && !owed && !at.left && !at.over) continue;
+    const steps = (w.cards.get(a.id) ?? []).filter((d) => d.date >= from && d.date <= through);
+    const available = cardAvailable(w, a.id, through);
+    const balance = f.owed.get(a.id) ?? 0;
+    const now = cardAt(w, a.id);
+    if (a.closed && !balance && !now.left && !now.over) continue;
+    const paid = total(steps, (d) => d.paid);
     out.push({
       accountId: a.id,
       name: a.name,
-      had: cardAt(days, addDays(from, -1)).left,
-      putIn,
-      covered,
-      changed,
-      filled: inWindow.reduce((n, d) => n + d.filled, 0),
-      paid: inWindow.reduce((n, d) => n + d.paid, 0),
-      available: at.left,
-      over: at.over,
-      owed,
-      notCovered: Math.max(owed - now.left, 0),
+      had: cardAvailable(w, a.id, addDays(from, -1)),
+      putIn: total(steps, (d) => d.put),
+      changed: total(steps, (d) => d.changed),
+      filled: total(steps, (d) => d.filled),
+      paid,
+      allocated: available + paid,
+      available,
+      setAside: cardAt(w, a.id, through).left,
+      balance,
+      debt: Math.max(balance - now.left, 0),
     });
   }
   return out;
@@ -635,29 +716,31 @@ function window(opts: BudgetWindow) {
 export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
-  const series = walkCards(f);
-  const all = lines(f, from, to);
-  const over: BudgetView["toDistribute"]["over"] = [];
+  const w = walkBudget(f);
+  const negative: BudgetView["negative"] = [];
   // Today's, whatever the window: To distribute is always today's.
-  for (const [id] of f.settings) {
-    if (!inUseSince(f, id) || !atLevel(f, id) || envelopeOf(f, id) !== id) continue;
-    const raw = envelopeRaw(f, id);
-    if (raw < 0) over.push({ categoryId: id, accountId: null, name: f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name, amount: -raw });
-  }
-  for (const a of f.accounts.values()) {
-    const at = a.card ? cardAt(series.get(a.id)) : null;
-    if (at && at.over > 0) over.push({ categoryId: null, accountId: a.id, name: a.name, amount: at.over });
+  for (const id of usedEnvelopes(f)) {
+    const left = envelopeLeft(w, id);
+    if (left < 0) negative.push({ categoryId: id, accountId: null, name: f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name, amount: -left });
   }
   const order = new Map(f.categories.map((c, i) => [c.id, i]));
-  over.sort((a, b) => (order.get(a.categoryId ?? "") ?? order.size) - (order.get(b.categoryId ?? "") ?? order.size));
+  negative.sort((a, b) => order.get(a.categoryId!)! - order.get(b.categoryId!)!);
+  for (const a of f.accounts.values()) {
+    const over = a.card ? cardAt(w, a.id).over : 0;
+    if (over > 0) negative.push({ categoryId: null, accountId: a.id, name: a.name, amount: over });
+  }
+  const cards = cardViews(f, w, from, to);
   return {
     style: f.running ? "envelopes" : "none",
     startDate: f.startDate,
     from,
     to,
-    toDistribute: { amount: toDistribute(f, series), over, onTheWay: f.held },
-    lines: all,
-    cards: cardViews(f, series, from, to),
+    budgeting: f.budgetingOn !== null,
+    toDistribute: { amount: toDistribute(f, w), onTheWay: f.held },
+    cardDebt: total(cards, (c) => c.debt),
+    negative,
+    lines: lines(f, w, from, to),
+    cards,
     lastMoveId: lastMoveId(db),
   };
 }
@@ -708,10 +791,12 @@ export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): 
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
   const envelope = envelopeOf(f, categoryId);
+  const walked = walkBudget(f);
+  const all_lines = lines(f, walked, from, to);
   // A category grouped below an envelope shows that envelope.
-  const line = lines(f, from, to).find((l) => l.kind === "envelope" && l.categoryId === envelope) ?? lines(f, from, to).find((l) => l.categoryId === categoryId);
+  const line = all_lines.find((l) => l.kind === "envelope" && l.categoryId === envelope) ?? all_lines.find((l) => l.categoryId === categoryId);
   if (!envelope || !line) throw new CommandError("There's no envelope for that category", "not_found");
-  const w = envelopeWindow(f, envelope, from, to);
+  const w = envelopeWindow(f, walked, envelope, from, to);
   const all = f.spends.get(envelope) ?? [];
   return {
     line,
@@ -735,7 +820,7 @@ export interface CardDetail {
 export function cardDetail(db: Db, accountId: string, opts: BudgetWindow): CardDetail {
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
-  const card = cardViews(f, walkCards(f), from, to).find((c) => c.accountId === accountId);
+  const card = cardViews(f, walkBudget(f), from, to).find((c) => c.accountId === accountId);
   if (!card) throw new CommandError("There's no card with that id", "not_found");
   const rows = [...f.cardRows.filter((r) => r.accountId === accountId), ...f.cardTransfers.filter((t) => t.to === accountId).map((t) => ({ ...t, accountId })), ...f.cardTransfers.filter((t) => t.from === accountId).map((t) => ({ ...t, accountId, amount: -t.amount }))];
   return { card, entries: entries(db, f, rows.filter((r) => r.date >= from && r.date <= to)), moves: newestMoves(f.cardMoves.get(accountId)) };

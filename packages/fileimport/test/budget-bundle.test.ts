@@ -13,7 +13,6 @@ it("scrubs the budget: names and amounts gone, what it holds still linked", () =
   const day = new Date().toISOString().slice(0, 10);
   const chk = run({ type: "createAccount", name: "Margaret's Checking", accountType: "checking", startingBalance: 5_000_000, startingDate: day });
   const food = run({ type: "createCategory", parentId: null, name: "Margaret's Treats" });
-  run({ type: "startBudget", date: day });
   run({ type: "moveMoney", from: null, to: { categoryId: food.id }, amount: 1_234_567, date: day, lastMoveId: null });
   expect(chk.id).toBeTruthy();
 

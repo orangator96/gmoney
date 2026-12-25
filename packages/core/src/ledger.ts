@@ -9,7 +9,7 @@ import { hasPossibleOrder, rowOrder, transactionOrder, type TransactionOrder } f
 import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
-import { cardJoin } from "./budget-commands.ts";
+import { cardJoin, ensureBudget } from "./budget-commands.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { previewMove } from "./move.ts";
@@ -75,6 +75,7 @@ export class Ledger {
   constructor(readonly db: Db) {
     this.bus.setMaxListeners(100);
     seedCategories(this);
+    ensureBudget(this);
     this.subscribe("transfer-patterns", learnTransferPatterns, ["transfer.linked"]);
     subscribeRetailMatch(this);
   }

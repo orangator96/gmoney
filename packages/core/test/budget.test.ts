@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureBudget } from "../src/budget-commands.ts";
 import { cleanOutsideDatabase } from "../src/export.ts";
 import { ConflictError, jsonExport, writeGmoneyFile, Ledger, openDb, q, type BudgetView, type Command, type ImportTx, type MoveEnd } from "../src/index.ts";
 
@@ -33,7 +34,14 @@ const card = (accountId: string): MoveEnd => ({ accountId });
 
 const view = (opts: { from?: string; to?: string } = {}) => L.budgetView({ today: day, ...opts });
 const last = () => view().lastMoveId;
-const start = () => run({ type: "startBudget", date: day });
+/** gmoney writes the start when a household is made; this writes it again, so rows added so far are from before it. */
+/** A category given money today takes card purchases in full, so spending that should become debt is a day later. */
+const nextDay = () => goTo(new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
+const start = () => {
+  q.run(L.db, "DELETE FROM budget");
+  tick();
+  ensureBudget(L);
+};
 const move = (from: MoveEnd, to: MoveEnd, amount: number) => run({ type: "moveMoney", from, to, amount, date: day, lastMoveId: last() });
 const distribute = (amounts: [MoveEnd, number][]) => run({ type: "distribute", amounts: amounts.map(([to, amount]) => ({ to, amount })), date: day, lastMoveId: last() });
 const level = (categoryId: string, split: boolean) => {
@@ -60,8 +68,8 @@ function expectEquation(cashAccounts: string[]) {
   const v = view();
   const onTheWay = v.toDistribute.onTheWay.filter((h) => cashAccounts.includes(h.accountId)).reduce((n, h) => n + h.amount, 0);
   const cash = cashAccounts.reduce((n, id) => n + balance(id), 0) - onTheWay;
-  const envelopes = v.lines.filter((l) => l.kind === "envelope").reduce((n, l) => n + (l.available ?? 0), 0);
-  expect(td(v) + envelopes + v.cards.reduce((n, c) => n + c.available, 0)).toBe(cash);
+  const envelopes = v.lines.filter((l) => l.kind === "envelope" && l.inUse).reduce((n, l) => n + Math.max(l.available ?? 0, 0), 0);
+  expect(td(v) + envelopes + v.cards.reduce((n, c) => n + c.setAside, 0)).toBe(cash);
 }
 
 /** To distribute and each envelope's figures, for comparing before and after. */
@@ -69,9 +77,8 @@ const figures = () => {
   const v = view();
   return {
     toDistribute: td(v),
-    envelopes: Object.fromEntries(v.lines.filter((l) => l.kind === "envelope" && l.available !== null).map((l) => [l.categoryId, l.available! - l.over])),
-    cards: Object.fromEntries(v.cards.map((c) => [c.accountId, c.available])),
-    cardsOver: v.toDistribute.over.filter((o) => o.accountId),
+    envelopes: Object.fromEntries(v.lines.filter((l) => l.kind === "envelope" && l.inUse).map((l) => [l.categoryId, l.available])),
+    cards: Object.fromEntries(v.cards.map((c) => [c.accountId, [c.available, c.setAside, c.debt]])),
   };
 };
 
@@ -90,13 +97,14 @@ describe("the example in the spec", () => {
     start();
     add(chk, 300000, rta());
     distribute([[env(rent!), 150000], [env(groceries!), 60000], [env(utilities!), 30000], [env(fun!), 30000], [env(dining!), 20000], [env(insurance!), 10000]]);
+    nextDay();
     return { chk, visa, rent: rent!, groceries: groceries!, utilities: utilities!, fun: fun!, dining: dining!, interest: interest!, ids: [rent!, groceries!, utilities!, fun!, dining!, insurance!] };
   }
 
   const row = (s: ReturnType<typeof setUp>) => {
     const v = view();
     const envelopes = s.ids.reduce((n, id) => n + (line(id, v).available ?? 0), 0);
-    return [balance(s.chk), td(v), envelopes, cardLine(s.visa, v)?.available ?? 0, cardLine(s.visa, v)?.owed ?? 0];
+    return [balance(s.chk), td(v), envelopes, cardLine(s.visa, v)?.setAside ?? 0, cardLine(s.visa, v)?.balance ?? 0];
   };
 
   function upToTheFirstPayment(s: ReturnType<typeof setUp>) {
@@ -107,19 +115,17 @@ describe("the example in the spec", () => {
     add(s.visa, -20000, s.utilities);
     expect(row(s)).toEqual([150000, 0, 70000, 80000, 80000]);
     add(s.visa, -30200, s.dining);
-    expect(row(s)).toEqual([150000, -10200, 50000, 110200, 110200]);
-    expect(line(s.dining)).toMatchObject({ available: 0, over: 10200, spent: 30200 });
-    expect(view().toDistribute.over).toEqual([{ categoryId: s.dining, accountId: null, name: "Test Dining", amount: 10200 }]);
+    expect(row(s)).toEqual([150000, 0, 50000, 100000, 110200]);
+    expect(line(s.dining)).toMatchObject({ available: 0, onDebt: 10200, spent: 30200, debtCards: [s.visa] });
+    expect(view()).toMatchObject({ cardDebt: 10200, negative: [] });
   }
 
   it("goes row by row", () => {
     const s = setUp();
     upToTheFirstPayment(s);
     transfer(s.chk, s.visa, 80000);
-    expect(row(s)).toEqual([70000, -10200, 50000, 30200, 30200]);
-    move(card(s.visa), null, 10200);
     expect(row(s)).toEqual([70000, 0, 50000, 20000, 30200]);
-    expect(cardLine(s.visa)).toMatchObject({ notCovered: 10200 });
+    expect(cardLine(s.visa)).toMatchObject({ available: 20000, debt: 10200 });
     add(s.chk, 300000, rta());
     expect(row(s)).toEqual([370000, 300000, 50000, 20000, 30200]);
     move(null, card(s.visa), 5200);
@@ -128,6 +134,7 @@ describe("the example in the spec", () => {
     expect(row(s)).toEqual([370000, 294600, 50000, 25400, 30400]);
     transfer(s.chk, s.visa, 25400);
     expect(row(s)).toEqual([344600, 294600, 50000, 0, 5000]);
+    expect(view().cardDebt).toBe(5000);
     expectEquation([s.chk]);
   });
 
@@ -136,26 +143,47 @@ describe("the example in the spec", () => {
     upToTheFirstPayment(s);
     transfer(s.chk, s.visa, 110200);
     expect(row(s)).toEqual([39800, -10200, 50000, 0, 0]);
+    expect(cardLine(s.visa)).toMatchObject({ available: -10200, balance: 0, debt: 0 });
+    nextDay();
     add(s.chk, 300000, rta());
     expect(td()).toBe(289800);
+    move(null, card(s.visa), 10200);
+    expect([td(), cardLine(s.visa).available]).toEqual([289800, 0]);
   });
 
-  it("moving money into what went over instead puts To distribute back at zero", () => {
+  it("covering the debt from another category moves the money to the card", () => {
     const s = setUp();
     upToTheFirstPayment(s);
-    move(env(s.fun), env(s.dining), 10200);
-    expect(td()).toBe(0);
-    expect(line(s.dining)).toMatchObject({ available: 0, over: 0, putIn: 30200 });
+    move(env(s.fun), card(s.visa), 10200);
+    expect([td(), left(s.fun), cardLine(s.visa).available, view().cardDebt]).toEqual([0, 19800, 110200, 0]);
+    expect(line(s.dining)).toMatchObject({ available: 0, onDebt: 10200 });
   });
 
-  it("Distribute writes what went over, so over ends and no balance changes", () => {
+  it("leaves the category negative when the same is paid from the bank", () => {
     const s = setUp();
-    upToTheFirstPayment(s);
-    add(s.chk, 300000, rta());
-    const before = td();
-    distribute([]);
-    expect(td()).toBe(before);
-    expect(line(s.dining)).toMatchObject({ over: 0, covered: 10200, putIn: 20000, spent: 30200, available: 0 });
+    add(s.chk, -150000, s.rent);
+    add(s.visa, -60000, s.groceries);
+    add(s.visa, -20000, s.utilities);
+    add(s.chk, -30200, s.dining);
+    expect(row(s)).toEqual([119800, -10200, 39800, 80000, 80000]);
+    expect(line(s.dining)).toMatchObject({ available: -10200, onDebt: 0 });
+    expect(view().negative).toEqual([{ categoryId: s.dining, accountId: null, name: "Test Dining", amount: 10200 }]);
+  });
+
+  it("gives out more than there is, and says so with a To distribute below zero", () => {
+    const chk = account("Everyday Checking");
+    const dining = cat("Test Dining");
+    const others = cat("Test Others");
+    add(chk, -30000, dining);
+    move(null, env(dining), 1);
+    add(chk, 100000, rta());
+    expect([line(dining).available, td()]).toEqual([-29999, 70000]);
+    move(null, env(dining), 9999);
+    expect([line(dining).available, td()]).toEqual([-20000, 70000]);
+    move(null, env(others), 90000);
+    expect([line(dining).available, td()]).toEqual([-20000, -20000]);
+    add(chk, 100000, rta());
+    expect(td()).toBe(80000);
   });
 });
 
@@ -169,15 +197,17 @@ describe("overpaying a card", () => {
     add(visa, -10000, food);
     goTo("2026-12-05");
     transfer(chk, visa, 15000);
-    expect(cardLine(visa)).toMatchObject({ available: 0, over: 5000 });
+    expect(cardLine(visa)).toMatchObject({ available: -5000, setAside: 0 });
     goTo("2026-12-06");
     add(visa, -2000, food);
-    expect(cardLine(visa)).toMatchObject({ available: 2000, over: 5000 });
+    expect(cardLine(visa)).toMatchObject({ available: -3000, setAside: 0 });
+    // The purchase used up part of the credit first.
     // One that arrives late but is dated before the payment corrects the shortfall, and To distribute gets it back.
     const before = td();
     add(visa, -5000, food, "2026-12-04");
-    expect(cardLine(visa)).toMatchObject({ available: 2000, over: 0 });
-    expect(td()).toBe(before + 5000);
+    expect(cardLine(visa)).toMatchObject({ available: 2000, setAside: 2000 });
+    // 3000 was still over; the rest of the late purchase came from the envelope anyway.
+    expect(td()).toBe(before + 3000);
     expectEquation([chk]);
   });
 
@@ -192,8 +222,8 @@ describe("overpaying a card", () => {
     goTo("2026-12-02");
     transfer(other, visa, 12000);
     expect(td()).toBe(before);
-    expect(cardLine(visa)).toMatchObject({ available: 0, over: 0 });
-    expect(cardLine(other)).toMatchObject({ available: 10000, owed: 12000, notCovered: 2000 });
+    expect(cardLine(visa)).toMatchObject({ available: 0, setAside: 0 });
+    expect(cardLine(other)).toMatchObject({ available: 10000, balance: 12000, debt: 2000 });
     expectEquation([chk]);
   });
 });
@@ -204,7 +234,13 @@ describe("any arrival order", () => {
 
   function play(seed: number, shuffle: boolean) {
     goTo("2026-12-01");
-    L = new Ledger(openDb(":memory:"));
+    let ids = 0;
+    class Counted extends Ledger {
+      override id(): ReturnType<Ledger["id"]> {
+        return `00000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`;
+      }
+    }
+    L = new Counted(openDb(":memory:"));
     const r = random(seed);
     const pick = <T>(list: T[]) => list[Math.floor(r() * list.length)]!;
     const chk = account("Everyday Checking", "checking", 500000);
@@ -235,14 +271,14 @@ describe("any arrival order", () => {
       expectEquation([chk]);
     }
     const v = view();
-    return { toDistribute: td(v), lines: v.lines.map((l) => [l.name, l.available, l.over]), cards: v.cards.map((c) => [c.name, c.available, c.over, c.owed]) };
+    return { toDistribute: td(v), lines: v.lines.map((l) => [l.name, l.available, l.onDebt]), cards: v.cards.map((c) => [c.name, c.available, c.setAside, c.balance]) };
   }
 
   it.each([1, 7, 42, 99, 2026])("gives the same answer and keeps cash equal to the envelopes (seed %i)", (seed) => {
     expect(play(seed, true)).toEqual(play(seed, false));
   });
 
-  it("never changes To distribute by a transfer between cards, and by a purchase only by what newly went over", () => {
+  it("never changes To distribute by a card purchase or a transfer between cards, and every purchase is set aside or debt", () => {
     const chk = account("Everyday Checking", "checking", 500000);
     const visa = account("Summit Card", "credit");
     const other = account("Harbor Card", "credit");
@@ -254,16 +290,15 @@ describe("any arrival order", () => {
       goTo(`2026-12-${String(2 + Math.floor(i / 2)).padStart(2, "0")}`);
       const amount = 100 * (1 + Math.floor(r() * 60));
       const before = td();
-      const over = line(food).over;
-      const uncovered = view().cards.map((c) => c.owed - c.available);
-      if (i % 3 === 2) {
-        transfer(visa, other, amount);
-        expect(td()).toBe(before);
-      } else {
+      const available = line(food).available!;
+      const onDebt = line(food).onDebt;
+      if (i % 3 === 2) transfer(visa, other, amount);
+      else {
         add(visa, -amount, food);
-        expect(before - td()).toBe(line(food).over - over);
-        expect(view().cards.map((c) => c.owed - c.available)).toEqual(uncovered);
+        expect(line(food).available).toBe(available - amount + line(food).onDebt - onDebt);
       }
+      // Only what a card in credit can't keep comes back.
+      expect(td()).toBeGreaterThanOrEqual(before);
       expectEquation([chk]);
     }
   });
@@ -286,6 +321,7 @@ describe("money on the way", () => {
     const food = cat("Test Food");
     start();
     move(null, env(food), 30000);
+    nextDay();
     add(visa, -20000, food);
     return { chk, visa, food };
   }
@@ -310,7 +346,7 @@ describe("money on the way", () => {
     link();
     expect(td()).toBe(before);
     expect(view().toDistribute.onTheWay).toEqual([]);
-    expect(cardLine(visa)).toMatchObject({ available: 0, over: 0, owed: 0 });
+    expect(cardLine(visa)).toMatchObject({ available: 0, setAside: 0, balance: 0 });
     expectEquation([chk]);
   });
 
@@ -348,7 +384,7 @@ describe("money on the way", () => {
     sync(visa, [cardSide]);
     link();
     expect(td()).toBe(before);
-    expect(cardLine(visa)).toMatchObject({ available: 0, over: 0, owed: 0 });
+    expect(cardLine(visa)).toMatchObject({ available: 0, setAside: 0, balance: 0 });
   });
 
   it.each(["the card", "the bank account"])("doesn't put money back on the way when %s is deleted the day after a payment", (which) => {
@@ -392,23 +428,37 @@ describe("starting and stopping", () => {
     // A card with a balance starts with an empty payment envelope, also when added later.
     const late = account("Harbor Card", "credit", -7000);
     expect(td()).toBe(87000);
-    expect(cardLine(visa)).toMatchObject({ available: 0, notCovered: 5000 });
-    expect(cardLine(late)).toMatchObject({ available: 0, notCovered: 7000 });
+    expect(cardLine(visa)).toMatchObject({ available: 0, debt: 5000 });
+    expect(cardLine(late)).toMatchObject({ available: 0, debt: 7000 });
   });
 
-  it("renames Ready to Assign to To distribute, and starts over from a new day", () => {
+  it("is written when the household is opened, keeping the categories' names", () => {
+    expect(view()).toMatchObject({ style: "envelopes", startDate: "2026-11-30", budgeting: false, cardDebt: 0 });
+    expect(L.listCategories().find((c) => c.role === "ready_to_assign")!.name).toBe("Ready to Assign");
+    expect(() => run({ type: "stopBudget" })).toThrow(/Nothing is allocated/);
+  });
+
+  it("empties the envelopes on stopping, and keeps what cards have and owe", () => {
     const chk = account("Everyday Checking", "checking", 100000);
+    const visa = account("Summit Card", "credit", -5000);
     const food = cat("Test Food");
+    const fun = cat("Test Fun");
     start();
-    expect(L.listCategories().find((c) => c.role === "ready_to_assign")!.name).toBe("To distribute");
     move(null, env(food), 10000);
-    add(chk, -3000, food);
-    run({ type: "stopBudget" });
-    expect(view()).toMatchObject({ style: "none", toDistribute: { amount: 97000 } });
-    expect(line(food)).toMatchObject({ available: null, spent: 3000 });
-    start();
-    expect(line(food)).toMatchObject({ available: null });
-    expect(td()).toBe(97000);
+    move(null, card(visa), 2000);
+    nextDay();
+    add(chk, -3000, fun);
+    add(visa, -12000, food);
+    const before = cardLine(visa);
+    expect(before).toMatchObject({ available: 12000, debt: 5000 });
+    const { actionId } = run({ type: "stopBudget" });
+    expect(view()).toMatchObject({ budgeting: false, cardDebt: 5000, negative: [] });
+    expect(cardLine(visa)).toMatchObject({ available: 12000, setAside: 12000, debt: 5000 });
+    expect(td()).toBe(97000 - 12000);
+    expect(line(food)).toMatchObject({ inUse: false });
+    undo(actionId);
+    expect(view().budgeting).toBe(true);
+    expect(cardLine(visa)).toEqual(before);
   });
 
   it("keeps spending from before an envelope's month out of new money", () => {
@@ -416,7 +466,7 @@ describe("starting and stopping", () => {
     const food = cat("Test Food");
     start();
     add(chk, -4000, food);
-    expect(line(food)).toMatchObject({ available: null, over: 0, spent: 4000 });
+    expect(line(food)).toMatchObject({ inUse: false, available: -4000, spent: 4000 });
     goTo("2027-01-10");
     add(chk, -1500, food);
     move(null, env(food), 10000);
@@ -426,33 +476,30 @@ describe("starting and stopping", () => {
     expectEquation([chk]);
   });
 
-  it("refuses more than there is, a double click, and another day", () => {
+  it("refuses more than an envelope has, a double click, and another day", () => {
     account("Everyday Checking", "checking", 10000);
     const food = cat("Test Food");
-    expect(() => move(null, env(food), 100)).toThrow(/hasn't started/);
-    start();
-    expect(() => move(null, env(food), 10001)).toThrow(/that much/);
     const seen = last();
     move(null, env(food), 6000);
     expect(() => run({ type: "moveMoney", from: null, to: env(food), amount: 100, date: day, lastMoveId: seen })).toThrow(ConflictError);
-    expect(() => distribute([[env(food), 4001]])).toThrow(/that much/);
     expect(() => move(env(food), null, 6001)).toThrow(/doesn't have/);
     expect(() => run({ type: "moveMoney", from: null, to: env(food), amount: 100, date: "2026-11-01", lastMoveId: last() })).toThrow(/today/);
     expect(() => move(null, env(rta()), 100)).toThrow(/Unknown envelope/);
     expect(() => move(env(food), env(food), 100)).toThrow(/different/);
+    distribute([[env(food), 5000]]);
+    expect(td()).toBe(-1000);
   });
 
-  it("starts, funds and undoes as one action", () => {
+  it("starts budgeting with the first money and undoes it as one action", () => {
     account("Everyday Checking", "checking", 10000);
     const food = cat("Test Food");
-    const id = "00000000-0000-4000-8000-000000000001";
-    run({ type: "startBudget", date: day }, id);
-    run({ type: "moveMoney", from: null, to: env(food), amount: 2500, date: day, lastMoveId: null }, id);
-    expect(left(food)).toBe(2500);
-    const redo = undo(id);
-    expect(view().style).toBe("none");
+    const { actionId } = move(null, env(food), 2500);
+    expect(view().budgeting).toBe(true);
+    const redo = undo(actionId);
+    expect(view().budgeting).toBe(false);
+    expect(td()).toBe(10000);
     undo(redo);
-    expect(left(food)).toBe(2500);
+    expect([view().budgeting, left(food)]).toEqual([true, 2500]);
   });
 });
 
@@ -473,23 +520,23 @@ describe("undo and redo", () => {
     expect(left(food)).toBe(3000);
     undo(second);
     undo(first);
-    expect(line(food).available).toBeNull();
+    expect(line(food)).toMatchObject({ inUse: false, available: 0 });
     expect(td()).toBe(10000);
   });
 
-  it("refuses a redo when the money is no longer there", () => {
+  it("refuses a redo when the envelope no longer has the money", () => {
     const { food, fun } = setUp();
-    move(null, env(fun), 100);
-    const put = move(null, env(food), 8000).actionId;
-    const redo = undo(put);
-    move(null, env(fun), 5000);
+    move(null, env(food), 8000);
+    const over = move(env(food), env(fun), 8000).actionId;
+    const redo = undo(over);
+    move(env(food), null, 5000);
     expect(() => undo(redo)).toThrow(/isn't there/);
-    expect(td()).toBe(4900);
+    expect([left(food), td()]).toEqual([3000, 7000]);
   });
 });
 
 describe("typing what was put in", () => {
-  const set = (to: MoveEnd, windowFrom: string, putIn: number) => run({ type: "setPutIn", to, windowFrom, putIn, date: day, lastMoveId: last() });
+  const set = (to: MoveEnd, windowFrom: string, putIn: number) => run({ type: "setAllocated", to, windowFrom, allocated: putIn, date: day, lastMoveId: last() });
 
   it("moves the difference from and back to To distribute", () => {
     const chk = account("Everyday Checking", "checking", 10000);
@@ -518,7 +565,7 @@ describe("typing what was put in", () => {
     add(chk, -1000, out);
     level(food, true);
     goTo("2027-01-05");
-    set(env(food), "2027-01-01", 100);
+    set(env(food), "2027-01-01", 30000);
     add(chk, -300, out);
     add(chk, -700, out, "2026-12-28");
     for (const to of ["2026-12-19", "2026-12-20", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-05"]) {
@@ -526,12 +573,12 @@ describe("typing what was put in", () => {
         if (from > to) continue;
         for (const l of view({ from, to }).lines) {
           if (l.kind !== "envelope" || l.had === null) continue;
-          expect([from, to, l.name, l.had + l.putIn! + l.covered + l.changed - l.spent]).toEqual([from, to, l.name, l.available! - l.over]);
+          expect([from, to, l.name, l.had + l.putIn! + l.changed - (l.spent - l.earlier) + l.onDebt - l.toCard]).toEqual([from, to, l.name, l.available]);
         }
       }
     }
-    // Before the split there is no balance to show, only what was spent.
-    expect(line(out, view({ from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ available: null, spent: 25700 });
+    // Before the split an earlier window still shows what was spent in it.
+    expect(line(out, view({ from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ inUse: false, spent: 25700 });
   });
 });
 
@@ -581,39 +628,22 @@ describe("levels", () => {
     expect(() => run({ type: "setEnvelopeLevel", categoryId: t.home, split: false, version: 0 })).toThrow(ConflictError);
   });
 
-  it("shares what was available by the usual month on a split, to the cent", () => {
-    const t = tree();
-    for (const month of ["06", "07", "08", "09", "10", "11"]) {
-      add(t.chk, -2000, t.kitchen, `2026-${month}-10`);
-      add(t.chk, -1000, t.garden, `2026-${month}-10`);
-    }
-    start();
-    move(null, env(t.home), 10000);
-    add(t.chk, -100, t.garden);
-    const before = td();
-    const { actionId } = level(t.home, true);
-    expect([left(t.kitchen), left(t.garden)]).toEqual([6600, 3300]);
-    expect(line(t.kitchen)).toMatchObject({ usedFrom: "2026-12-01" });
-    expect(td()).toBe(before);
-    // A purchase that arrives late still comes out of its envelope.
-    add(t.chk, -50, t.garden);
-    expect(left(t.garden)).toBe(3250);
-    expectEquation([t.chk]);
-    undo(actionId);
-    expect(left(t.home)).toBe(9850);
-    expect(view().lines.some((l) => l.categoryId === t.kitchen && l.kind === "envelope")).toBe(false);
-  });
-
-  it("leaves it all with other when there is no history or it was over", () => {
+  it("leaves a group's money on its other line, and the categories under it owe nothing for before", () => {
     const t = tree();
     start();
     move(null, env(t.home), 1000);
     add(t.chk, -1500, t.kitchen);
     const before = td();
-    level(t.home, true);
-    expect(line(t.home)).toMatchObject({ available: 0, over: 500, other: true });
-    expect(line(t.kitchen)).toMatchObject({ available: 0, over: 0, usedFrom: "2026-12-01" });
+    const { actionId } = level(t.home, true);
+    expect(line(t.home)).toMatchObject({ available: -500, other: true });
+    expect(line(t.kitchen)).toMatchObject({ inUse: false, available: 0, spent: 0 });
     expect(td()).toBe(before);
+    nextDay();
+    add(t.chk, -200, t.kitchen);
+    expect(line(t.kitchen)).toMatchObject({ available: -200, spent: 200 });
+    move(null, env(t.kitchen), 1000);
+    expect(left(t.kitchen)).toBe(800);
+    expect(() => undo(actionId)).toThrow(/changed since/);
   });
 
   /** Two groups and envelopes under them, some in use, with spending, one over. */
@@ -728,10 +758,11 @@ describe("accounts", () => {
   function setUp() {
     const chk = account("Everyday Checking", "checking", 100000);
     const second = account("Riverstone Savings", "savings", 50000);
-    const visa = account("Summit Card", "credit");
+    const visa = account("Summit Card", "credit", -1000);
     const food = cat("Test Food");
     start();
     move(null, env(food), 30000);
+    nextDay();
     add(visa, -5000, food);
     add(second, -1000, food);
     transfer(chk, visa, 2000);
@@ -748,9 +779,10 @@ describe("accounts", () => {
     expect(left(s.food)).toBe(before.envelopes[s.food]);
     expectEquation(which === "visa" ? [s.chk, s.second] : [s.chk]);
     update(s[which], { onBudget: true });
-    // A card's payment envelope comes back empty: what it had stays in To distribute, and the card shows as not covered.
-    const held = which === "visa" ? before.cards[s.visa]! : 0;
-    expect(figures()).toEqual({ ...before, toDistribute: before.toDistribute + held, cards: { [s.visa]: before.cards[s.visa]! - held } });
+    // A card comes back empty: what it had stays in To distribute, and all it owes shows as debt.
+    const held = which === "visa" ? before.cards[s.visa]![1]! : 0;
+    const owes = cardLine(s.visa).balance;
+    expect(figures()).toEqual({ ...before, toDistribute: before.toDistribute + held, cards: { [s.visa]: which === "visa" ? [0, 0, owes] : before.cards[s.visa] } });
   });
 
   it("gives a tracking-only card switched on budget an empty payment envelope", () => {
@@ -760,7 +792,7 @@ describe("accounts", () => {
     add(other, -30000);
     update(other, { onBudget: true });
     expect(td()).toBe(50000);
-    expect(cardLine(other)).toMatchObject({ available: 0, over: 0, owed: 30000, notCovered: 30000 });
+    expect(cardLine(other)).toMatchObject({ available: 0, balance: 30000, debt: 30000 });
     expectEquation([chk]);
   });
 
@@ -772,22 +804,21 @@ describe("accounts", () => {
     add(other, -3000, null, ahead);
     update(other, { onBudget: true });
     expect(td()).toBe(50000);
-    expect(cardLine(other)).toMatchObject({ available: 0, over: 0, notCovered: 3000 });
+    expect(cardLine(other)).toMatchObject({ available: 0, debt: 3000 });
     expectEquation([chk]);
   });
 
   it("starts a card with an empty envelope on the day it pays another card", () => {
     const chk = account("Everyday Checking", "checking", 50000);
-    const onCard = account("Test Card", "credit");
+    const onCard = account("Test Card", "credit", -3000);
     const other = result({ type: "createAccount", name: "Harbor Card", accountType: "credit", onBudget: false } as Command).id as string;
     start();
-    add(onCard, -3000);
     move(null, card(onCard), 1000);
     transfer(other, onCard, 2000);
     const before = td();
     update(other, { onBudget: true });
     expect(td()).toBe(before);
-    expect(cardLine(other)).toMatchObject({ available: 0, over: 0 });
+    expect(cardLine(other)).toMatchObject({ available: 0, setAside: 0 });
     expectEquation([chk]);
   });
 
@@ -795,7 +826,7 @@ describe("accounts", () => {
     const s = setUp();
     const before = figures();
     const lost = which === "visa" ? 0 : balance(s.second);
-    const freed = which === "visa" ? before.cards[s.visa]! : 0;
+    const freed = which === "visa" ? before.cards[s.visa]![1]! : 0;
     const { actionId } = remove(s[which]);
     expect(left(s.food)).toBe(before.envelopes[s.food]);
     expect(td()).toBe(before.toDistribute + freed - lost);
@@ -860,29 +891,22 @@ it("puts the budget in the JSON download", () => {
   start();
   move(null, env(food), 2000);
   const out = JSON.parse([...jsonExport(L.db, { household: "Home", exportedAt: "2026-12-01T00:00:00.000Z" })].join(""));
-  expect(out.budget).toMatchObject({ style: "envelopes", startDate: "2026-12-01" });
+  expect(out.budget).toMatchObject({ style: "envelopes", startDate: "2026-11-30", budgetingOn: "2026-12-01" });
   expect(out.categoryBudgets).toEqual([expect.objectContaining({ categoryId: food, usedFrom: "2026-12-01" })]);
   expect(out.envelopeMoves).toEqual([expect.objectContaining({ amount: 2000, toCategoryId: food, fromCategoryId: null })]);
 });
 
-describe("undoing the start", () => {
-  function setUp() {
+describe("undoing the first allocation", () => {
+  it.each(["food", "fun"] as const)("is refused while money moved into %s since still stands", (into) => {
     account("Everyday Checking", "checking", 10000);
     const food = cat("Test Food");
     const fun = cat("Test Fun");
-    const first = "00000000-0000-4000-8000-000000000002";
-    run({ type: "startBudget", date: day }, first);
-    run({ type: "moveMoney", from: null, to: env(food), amount: 2500, date: day, lastMoveId: null }, first);
-    return { food, fun, first };
-  }
-
-  it.each(["food", "fun"] as const)("is refused while money moved into %s since still stands", (into) => {
-    const s = setUp();
-    const second = move(null, env(s[into]), 2000).actionId;
-    expect(() => undo(s.first)).toThrow(/Undo that first/);
+    const first = move(null, env(food), 2500).actionId;
+    const second = move(null, env(into === "food" ? food : fun), 2000).actionId;
+    expect(() => undo(first)).toThrow(/Undo that first/);
     undo(second);
-    undo(s.first);
-    expect(view().style).toBe("none");
+    undo(first);
+    expect(view().budgeting).toBe(false);
   });
 
   it("is refused when the other money was undone and redone since", () => {
@@ -901,18 +925,6 @@ describe("undoing the start", () => {
 });
 
 describe("redo keeps the command's limits", () => {
-  it("counts the part of a redone cover that nothing is over for any more", () => {
-    const chk = account("Everyday Checking", "checking", 10000);
-    const d = cat("Test D");
-    const f = cat("Test F");
-    start();
-    move(null, env(d), 1000);
-    add(chk, -6000, d);
-    const redo = undo(distribute([[env(f), 4000]]).actionId);
-    move(null, env(d), 4000);
-    expect(() => undo(redo)).toThrow(/isn't there/);
-  });
-
   it("doesn't let a redone move take a card further over", () => {
     const chk = account("Everyday Checking", "checking", 100000);
     const visa = account("Summit Card", "credit");
@@ -928,7 +940,7 @@ describe("redo keeps the command's limits", () => {
     add(visa, -10000, food);
     goTo("2026-12-15");
     expect(() => undo(redo)).toThrow(/isn't there/);
-    expect(cardLine(visa)).toMatchObject({ available: 10000, over: 0 });
+    expect(cardLine(visa)).toMatchObject({ available: 10000 });
   });
 });
 
@@ -942,7 +954,7 @@ it("counts a move made after a split as put in, also when the person's day is be
   // Evening west of UTC: the server is already on the 10th.
   vi.setSystemTime((clock = Date.parse("2026-12-10T01:00:00.000Z")));
   level(home, true);
-  const set = () => run({ type: "setPutIn", to: env(kitchen), windowFrom: "2026-12-01", putIn: 5000, date: day, lastMoveId: last() });
+  const set = () => run({ type: "setAllocated", to: env(kitchen), windowFrom: "2026-12-01", allocated: 5000, date: day, lastMoveId: last() });
   set();
   expect(line(kitchen)).toMatchObject({ putIn: 5000, available: 5000 });
   set();
@@ -963,7 +975,7 @@ describe("an undone split", () => {
     if (how === "splitting again") level(home, true);
     else catCommand("moveCategory", kitchen, { parentId: null, index: 0 });
     expect(td()).toBe(0);
-    expect(line(kitchen).available).toBeNull();
+    expect(line(kitchen)).toMatchObject({ inUse: false, available: 0 });
   });
 });
 
@@ -987,11 +999,11 @@ describe("redoing an undone split", () => {
     expect(td()).toBe(8000);
   });
 
-  it("is refused once that money was put elsewhere", () => {
+  it("shows that money given out again as To distribute below zero", () => {
     const s = undone();
     move(null, env(s.z), 10000);
-    expect(() => undo(s.undone)).toThrow(/isn't there/);
-    expect(td()).toBe(0);
+    undo(s.undone);
+    expect([left(s.kitchen), td()]).toEqual([2000, -2000]);
   });
 });
 
@@ -1021,7 +1033,7 @@ describe("a card that joins the budget", () => {
     delete cards[s.x];
     return { ...f, cards };
   };
-  const nothingOnIt = (x: string) => expect(cardLine(x)).toMatchObject({ available: 0, over: 0 });
+  const nothingOnIt = (x: string) => expect(cardLine(x)).toMatchObject({ available: 0, setAside: 0 });
 
   it("changes no envelope, no other card and not To distribute, and writes no adjust move", () => {
     const s = setUp();
@@ -1047,7 +1059,7 @@ describe("a card that joins the budget", () => {
       link(s, when === "dated before the switch" ? joinDay : when === "before a row dated ahead" ? later(day, 2) : day);
       expect(td()).toBe(before.toDistribute);
       expect(figures().envelopes).toEqual(before.envelopes);
-      expect(view().toDistribute.over).toEqual([]);
+      expect(view().negative).toEqual([]);
       expectEquation([s.chk]);
     });
   });
@@ -1117,12 +1129,12 @@ describe("a card that joins the budget", () => {
       nothingOnIt(s.x);
     });
 
-    it("is not redone once that money went elsewhere, whatever the card's envelope holds now", () => {
+    it("is redone below zero once that money went elsewhere", () => {
       const s = undone();
-      move(null, card(s.x), 5000);
+      move(null, card(s.x), 3000);
       move(null, env(s.fun), td());
-      expect(() => undo(s.redo)).toThrow(/isn't there/);
-      expect(td()).toBe(0);
+      undo(s.redo);
+      expect(td()).toBe(-5000);
     });
   });
 
@@ -1199,7 +1211,7 @@ describe("a card that joins the budget", () => {
 
   it.each(["leaves", "is deleted", "leaves and comes back"])("leaves the card it had paid as it was when the paying card %s", (how) => {
     const chk = account("Everyday Checking", "checking", 50000);
-    const owing = account("Test Card", "credit");
+    const owing = account("Test Card", "credit", -5000);
     const paying = account("Summit Card", "credit");
     start();
     transfer(paying, owing, 1000);
@@ -1209,10 +1221,11 @@ describe("a card that joins the budget", () => {
       onBudget(paying, false);
       if (how === "leaves and comes back") onBudget(paying, true);
     }
-    expect(view().toDistribute.over).toEqual([]);
+    expect(view().negative).toEqual([]);
     expect({ td: td(), available: cardLine(owing).available }).toEqual(before);
+    nextDay();
     move(null, card(owing), 500);
-    expect(cardLine(owing)).toMatchObject({ available: 500, over: 0 });
+    expect(cardLine(owing)).toMatchObject({ available: 500 });
     expectEquation([chk]);
   });
 
@@ -1287,7 +1300,7 @@ describe("more of what the spec lists", () => {
     const fourth = cat("Test Fourth");
     const before = td();
     catCommand("moveCategory", third, { parentId: fourth, index: 0 });
-    expect(line(fourth).available).toBeNull();
+    expect(line(fourth).inUse).toBe(false);
     expect(td()).toBe(before);
   });
 
@@ -1300,7 +1313,7 @@ describe("more of what the spec lists", () => {
     goTo("2026-12-03");
     imported(t.chk, "2026-11-30", -1200, false);
     expectEquation([t.chk]);
-    expect(td()).toBe(95000);
+    expect(td()).toBe(96000);
   });
 
   it("keeps what was put in on the day of a split with what each envelope started with", () => {
@@ -1308,8 +1321,7 @@ describe("more of what the spec lists", () => {
     add(t.chk, -600, t.kitchen, "2026-11-10");
     move(null, env(t.home), 5000);
     level(t.home, true);
-    expect(line(t.home).had! + line(t.home).putIn!).toBe(left(t.home));
-    expect(line(t.home).putIn).toBe(0);
+    expect(line(t.home)).toMatchObject({ putIn: 5000, changed: 0, available: 5000, other: true });
   });
 
   it("counts a split that no longer adds up: the rest has no envelope", () => {
@@ -1334,7 +1346,6 @@ describe("more of what the spec lists", () => {
     const t = tree();
     move(null, env(t.home), 5000);
     run({ type: "stopBudget" });
-    start();
     expect(td()).toBe(100000);
     move(null, env(t.home), 300);
     expect(left(t.home)).toBe(300);

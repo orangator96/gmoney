@@ -129,9 +129,9 @@ export function* jsonExport(db: Db, opts: { household: string; exportedAt: strin
       id: r.id, matchType: r.match_type, pattern: r.pattern, payee: r.set_payee, categoryId: r.set_category_id, priority: r.priority,
     })),
     // Budgeting: what was set, and every move of money between envelopes. An end with neither id is To distribute.
-    budget: q.all(db, "SELECT style, start_date AS startDate, started_at AS startedAt FROM budget")[0] ?? null,
+    budget: q.all(db, "SELECT style, start_date AS startDate, started_at AS startedAt, budgeting_on AS budgetingOn FROM budget")[0] ?? null,
     categoryBudgets: q.all(db, "SELECT * FROM category_budgets ORDER BY category_id").map((r) => ({
-      categoryId: r.category_id, split: !!r.split, usedFrom: r.used_from, levelSince: r.level_since,
+      categoryId: r.category_id, split: !!r.split, usedFrom: r.used_from, usedOn: r.used_on, levelSince: r.level_since,
       goal: r.goal_kind
         ? { kind: r.goal_kind, amount: r.goal_amount, n: r.goal_n, unit: r.goal_unit, month: r.goal_month, after: r.goal_after, since: r.goal_since, doneOn: r.goal_done_on }
         : null,

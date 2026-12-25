@@ -41,9 +41,9 @@ const RULES: Record<string, Record<string, Rule>> = {
   bank_balances: {
     id: "keep", account_id: "keep", date: "date", balance: "amount", reported_at: "stamp", batch_id: "keep",
   },
-  budget: { id: "keep", style: "keep", start_date: "date", started_at: "stamp", version: "keep", created_at: "stamp", updated_at: "stamp" },
+  budget: { id: "keep", style: "keep", start_date: "date", started_at: "stamp", budgeting_on: "date", version: "keep", created_at: "stamp", updated_at: "stamp" },
   category_budgets: {
-    category_id: "keep", split: "keep", used_from: "date", level_since: "stamp", goal_kind: "keep", goal_amount: "amount", goal_n: "keep",
+    category_id: "keep", split: "keep", used_from: "date", used_on: "date", level_since: "stamp", goal_kind: "keep", goal_amount: "amount", goal_n: "keep",
     goal_unit: "keep", goal_month: "date", goal_after: "keep", goal_since: "date", goal_done_on: "date", auto: "keep", auto_next_on: "date",
     auto_payday: "date", auto_owed: "amount", auto_move_id: "keep", version: "keep", created_at: "stamp", updated_at: "stamp",
   },
