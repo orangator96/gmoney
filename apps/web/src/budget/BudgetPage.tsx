@@ -82,7 +82,8 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate }) {
         onFocus={(e) => e.currentTarget.select()}
         onBlur={(e) => void allocate(to, value)(e.currentTarget)}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") e.currentTarget.value = plain(value);
+          if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
         }}
       />
     );
@@ -157,6 +158,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate }) {
                   {line.kind === "envelope" ? field(name, { categoryId: line.categoryId }, line.allocated ?? 0) : <span className={NUM}>{group && line.allocated !== null ? money(line.allocated) : ""}</span>}
                   <span className={NUM}>{money(line.spent)}</span>
                   <span className={cn(NUM, "tw:font-bold", (line.available ?? 0) < 0 && (line.inUse ? "tw:text-destructive" : "tw:text-muted-foreground"))}>{line.available === null ? "" : money(line.available)}</span>
+                  {line.kind === "envelope" && line.onDebt > 0 && <span className="tw:col-span-full tw:text-right tw:text-xs tw:text-muted-foreground">Went {money(line.onDebt)} over, on card debt</span>}
                 </div>
               );
             })}

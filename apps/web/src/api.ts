@@ -1186,6 +1186,7 @@ export interface BudgetLine {
   inUse: boolean;
   allocated: number | null;
   spent: number;
+  onDebt: number;
   available: number | null;
   version: number;
 }

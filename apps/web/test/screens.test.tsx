@@ -62,7 +62,7 @@ const REPORT: MoneyReport = {
 
 let report: MoneyReport;
 let savedReports: SavedReports;
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, version: 0 } as const;
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 0, version: 0 } as const;
 const budget: BudgetView = {
   from: "2026-03-01", budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
@@ -448,6 +448,27 @@ describe("main screens", () => {
     expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
     expect(screen.getByRole("alert").textContent).toContain("Groceries");
     expect(screen.getByText("$25.00 debt")).toBeTruthy();
+  });
+
+  it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    const field = (await screen.findByLabelText("Allocated to Groceries")) as HTMLInputElement;
+    const leave = (value: string) => {
+      field.focus();
+      fireEvent.change(field, { target: { value } });
+      act(() => field.blur());
+    };
+    leave("50");
+    leave("lots");
+    field.focus();
+    fireEvent.change(field, { target: { value: "90" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(commands).toEqual([]);
+    field.focus();
+    fireEvent.change(field, { target: { value: "75.50" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(commands).toEqual([{ type: "setAllocated", to: { categoryId: "food" }, windowFrom: "2026-03-01", allocated: 7550, date: expect.any(String), lastMoveId: null }]));
   });
 
   it("lists what's new in investment accounts, and tags those rows in the account", async () => {
