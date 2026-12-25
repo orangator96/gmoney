@@ -446,3 +446,33 @@ it("leaves no card red after stopping, also one an earlier change had put right"
   expect(cardLine(visa).available).toBe(0);
   expect(view().negative).toEqual([]);
 });
+
+it("leaves no card red on stopping, when a change since had written what the card is over", () => {
+  const chk = account("Everyday Checking", "checking", 100000);
+  const visa = account("Summit Card", "credit");
+  const food = cat("Test Food");
+  const fun = cat("Test Fun");
+  move(null, env(food), 1000);
+  move(null, env(fun), 20000);
+  nextDay();
+  add(visa, -9000, food);
+  nextDay();
+  transfer(chk, visa, 8000);
+  run({ type: "deleteCategory", id: fun, version: L.listCategories().find((c) => c.id === fun)!.version, mergeInto: food });
+  expect(cardLine(visa).available).toBeLessThan(0);
+  run({ type: "stopBudget" });
+  expect(view().negative).toEqual([]);
+});
+
+it("counts the person's last evening of a month after a merge the server dated in the next one", () => {
+  const chk = account("Everyday Checking", "checking", 100000);
+  const food = cat("Test Food");
+  const fun = cat("Test Fun");
+  move(null, env(food), 1000);
+  move(null, env(fun), 20000);
+  goTo("2027-01-01");
+  run({ type: "deleteCategory", id: fun, version: L.listCategories().find((c) => c.id === fun)!.version, mergeInto: food });
+  day = "2026-12-31";
+  add(chk, -3000, food);
+  expect(line(food).available).toBe(18000);
+});
