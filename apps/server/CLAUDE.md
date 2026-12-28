@@ -78,6 +78,8 @@ an API token may not. `POST /api/ai/ask` takes the person's local `today` too, s
 report tile under it are the same month.
 
 **Budget:** `GET /api/budget`, `/api/budget/categories/:id` and `/api/budget/cards/:accountId` take `today`, `from` and `to`.
+`/api/budget/suggestion` takes `today` and `until`. The budget's daily run (`fillBudget`) goes hourly after `SYNC_HOUR`,
+synced or not, and after a sync or an import.
 Changes are commands.
 
 **Payees:** `GET /api/payees`, `/api/payees/:id` and `/api/payees/lookalikes` (registered before `:id`). Changes are

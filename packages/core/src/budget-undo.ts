@@ -2,7 +2,7 @@
  * What `undoAction` checks for the budget (undo.ts). An undo works nothing out: it reverses the recorded changes, the
  * `adjust` moves included. A redo of money and the undo of what put a category in use are checked.
  */
-import { cardAt, cardAvailable, cardCanUse, endKey, envelopeLeft, envelopeOf, loadBudget, walkBudget, type BudgetMove, type MoveEnd } from "./budget.ts";
+import { cardAt, cardAvailable, cardCanUse, endKey, envelopeLeft, envelopeOf, loadBudget, toDistribute, walkBudget, type BudgetMove, type MoveEnd } from "./budget.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { CommandError } from "./types.ts";
@@ -14,7 +14,7 @@ const cantUndo = (message: string) => new CommandError(message, "cant_undo");
 /**
  * A redo of money a person moved checks the same limits as the command did: an envelope or card still has to have what
  * it gives, a card must not go further over on any day, and it can't get more than it can use. To distribute can give
- * more than it has. Read before anything is written.
+ * more than it has, except for what was filled automatically, which never takes more. Read before anything is written.
  */
 export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
   // What the undo deleted and this brings back.
@@ -38,6 +38,8 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
     add(endKey(f, end(m.to_category_id, m.to_account_id), m.created_at as string), m.amount as number);
   }
   const gone = () => cantUndo("The money this moved isn't there any more.");
+  const filled = moves.reduce((n, m) => n + (m.kind === "auto" ? (m.amount as number) : 0), 0);
+  if (filled && filled > Math.max(toDistribute(f, w), 0)) throw gone();
   for (const { key, amount } of net.values()) {
     if (!key) continue;
     if ("envelope" in key) {

@@ -7,8 +7,9 @@ import {
   atLevel, budgetRow, cardAt, cardAvailable, cardCanUse, endKey, envelopeLeft, envelopeOf, envelopeWindow, inUseSince, lastMoveId, loadBudget, toDistribute, usedEnvelopes, walkBudget,
   type BudgetFacts, type BudgetMove, type MoveEnd, type MoveKind,
 } from "./budget.ts";
+import { paydays, type Goal } from "./budget-goals.ts";
 import type { Walked } from "./budget-walk.ts";
-import { createCategory, listCategories, READY_TO_ASSIGN } from "./categories.ts";
+import { createCategory, listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { reportDay } from "./report.ts";
@@ -47,7 +48,7 @@ function requireCents(v: unknown) {
 const COLUMNS = { split: 0, used_from: null, used_on: null, level_since: null, goal_kind: null, goal_amount: null, goal_n: null, goal_unit: null, goal_month: null, goal_after: null, goal_since: null, goal_done_on: null, auto: 0, auto_next_on: null, auto_payday: null, auto_owed: 0, auto_move_id: null };
 
 /** Change what is kept about a category, adding its row if it has none. */
-function setCategory(ledger: Ledger, categoryId: string, patch: Partial<Record<keyof typeof COLUMNS, string | number | null>>) {
+export function setCategory(ledger: Ledger, categoryId: string, patch: Partial<Record<keyof typeof COLUMNS, string | number | null>>) {
   const row = q.get(ledger.db, "SELECT * FROM category_budgets WHERE category_id = ?", categoryId);
   if (!row) {
     const now = ledger.now();
@@ -58,16 +59,16 @@ function setCategory(ledger: Ledger, categoryId: string, patch: Partial<Record<k
   if (Object.keys(changed).length) ledger.updateRow("category_budgets", categoryId, changed, "budget.envelope_updated", { pk: "category_id" });
 }
 
-function writeMove(ledger: Ledger, from: MoveEnd, to: MoveEnd, amount: number, date: string, kind: MoveKind, createdAt = ledger.now()) {
+function writeMove(ledger: Ledger, from: MoveEnd, to: MoveEnd, amount: number, date: string, kind: MoveKind, createdAt = ledger.now(), id = ledger.id()) {
   const ends = (e: MoveEnd, side: "from" | "to") => ({
     [`${side}_category_id`]: e && "categoryId" in e ? e.categoryId : null,
     [`${side}_account_id`]: e && "accountId" in e ? e.accountId : null,
   });
-  ledger.insertRow("envelope_moves", { id: ledger.id(), date, amount, ...ends(from, "from"), ...ends(to, "to"), kind, created_at: createdAt }, "budget.money_moved");
+  ledger.insertRow("envelope_moves", { id, date, amount, ...ends(from, "from"), ...ends(to, "to"), kind, created_at: createdAt }, "budget.money_moved");
 }
 
 /** Write the move that changes what an envelope or card has by `delta`, against To distribute. */
-function adjust(ledger: Ledger, end: MoveEnd, delta: number, createdAt?: string, date = serverDay(ledger)) {
+export function adjust(ledger: Ledger, end: MoveEnd, delta: number, createdAt?: string, date = serverDay(ledger)) {
   if (delta > 0) writeMove(ledger, null, end, delta, date, "adjust", createdAt);
   else if (delta < 0) writeMove(ledger, end, null, -delta, date, "adjust", createdAt);
 }
@@ -156,10 +157,10 @@ function putInUse(ledger: Ledger, envelope: string, date: string) {
   adjust(ledger, { categoryId: envelope }, -counted, undefined, date);
 }
 
-function put(ledger: Ledger, from: MoveEnd, to: MoveEnd, amount: number, date: string, kind: MoveKind) {
+export function put(ledger: Ledger, from: MoveEnd, to: MoveEnd, amount: number, date: string, kind: MoveKind, id?: ReturnType<Ledger["id"]>) {
   if (to && "categoryId" in to) putInUse(ledger, to.categoryId, date);
   if (to && !budgetRow(ledger.db)!.budgeting_on) ledger.updateRow("budget", "budget", { budgeting_on: date }, "budget.budgeting");
-  writeMove(ledger, from, to, amount, date, kind);
+  writeMove(ledger, from, to, amount, date, kind, ledger.now(), id);
 }
 
 function requireShown(f: BudgetFacts, to: MoveEnd) {
@@ -255,6 +256,62 @@ export function settleRows(ledger: Ledger, cmd: Cmd<"settleRows">, recategorize:
     put(ledger, null, to, cmd.amount, date, "move");
   }
   return { categoryId: target, lastMoveId: lastMoveId(ledger.db) };
+}
+
+// ---------- goals ----------
+
+const lastPayday = (db: Ledger["db"], today: string) => paydays(db, today).payers.map((p) => p.last).sort().at(-1) ?? null;
+
+const UNITS = ["day", "week", "month", "payday"];
+
+/** The goal as its columns, checked. */
+function goalColumns(goal: Goal, today: string) {
+  requireCents(goal.amount);
+  const empty = { goal_n: null, goal_unit: null, goal_month: null, goal_after: null };
+  if (goal.kind === "every") {
+    if (!UNITS.includes(goal.unit)) throw new CommandError("Choose how often");
+    const n = goal.unit === "payday" ? null : goal.n;
+    if (goal.unit !== "payday" && !(Number.isInteger(n) && n! >= 1 && n! <= 365)) throw new CommandError("Choose how often");
+    return { ...empty, goal_kind: "every", goal_amount: goal.amount, goal_n: n, goal_unit: goal.unit };
+  }
+  if (goal.kind !== "by_date") throw new CommandError("Unknown goal");
+  const month = reportDay(goal.month, "month");
+  if (month !== monthStart(month) || month < monthStart(today)) throw new CommandError("Choose this month or a later one");
+  if (goal.after !== "hide" && goal.after !== "again") throw new CommandError("Choose what happens once it is spent");
+  return { ...empty, goal_kind: "by_date", goal_amount: goal.amount, goal_month: month, goal_after: goal.after };
+}
+
+/** Set, change or remove the goal of an envelope, and whether it is filled automatically. */
+export function setGoal(ledger: Ledger, cmd: Cmd<"setGoal">) {
+  requireRunning(ledger);
+  const date = moveDay(ledger, cmd.date);
+  const db = ledger.db;
+  const f = loadBudget(db, date);
+  const id = cmd.categoryId;
+  const category = f.byId.get(id);
+  if (!category || category.role === READY_TO_ASSIGN) throw new CommandError("Category not found", "not_found");
+  const row = q.get(db, "SELECT * FROM category_budgets WHERE category_id = ?", id);
+  const version = (row?.version as number | undefined) ?? 0;
+  if (version !== cmd.version) throw new ConflictError({ categoryId: id, version });
+  if (!atLevel(f, id) || envelopeOf(f, id) !== id) throw new CommandError("A goal goes on an envelope");
+  if (!cmd.goal) {
+    if (cmd.auto) throw new CommandError("Set a goal to fill it automatically");
+    if (row?.goal_kind) setCategory(ledger, id, { goal_kind: null, goal_amount: null, goal_n: null, goal_unit: null, goal_month: null, goal_after: null, goal_since: null, auto: 0, auto_next_on: null, auto_payday: null, auto_owed: 0, auto_move_id: null });
+    return { categoryId: id };
+  }
+  const goal = goalColumns(cmd.goal, date);
+  if (cmd.auto && !category.visible) throw new CommandError("Show the category before filling it automatically");
+  // A change of kind counts as a new goal: what was bought before doesn't spend it.
+  const fresh = row?.goal_kind !== goal.goal_kind;
+  const rhythm = fresh || row?.goal_unit !== goal.goal_unit || row?.goal_n !== goal.goal_n;
+  let auto: Record<string, string | number | null> = { auto: 0, auto_next_on: null, auto_payday: null, auto_owed: 0, auto_move_id: null };
+  if (cmd.auto) {
+    // Without a payday, a goal with a date fills on the first of the month.
+    const next = goal.goal_kind === "by_date" && date !== monthStart(date) ? monthStart(date, 1) : date;
+    auto = !row?.auto || rhythm ? { auto: 1, auto_next_on: next, auto_payday: lastPayday(db, date), auto_owed: 0, auto_move_id: null } : { auto: 1 };
+  }
+  setCategory(ledger, id, { ...goal, ...auto, ...(fresh ? { goal_since: date, goal_done_on: null } : {}) });
+  return { categoryId: id };
 }
 
 // ---------- when envelopes change ----------

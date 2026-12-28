@@ -212,7 +212,7 @@ A switch on a goal, off to begin with. The amount and the rhythm are the goal's:
 - **It is an action of its own,** run by the server once a day, and after a sync or an import has finished. An import itself still writes no budget rows. It writes `auto` moves dated that day and shows in the history as done automatically.
 - **Money first.** It goes down the list in its order and stops when To distribute is at zero, so it never makes To distribute negative. The last one can get part of its amount.
 - **When there wasn't enough** (*Proposal*), an amount every so often keeps the missing part of its latest fill in `auto_owed` and gets it at the next run that finds money. Older missing parts are dropped, so they never pile up. A goal by a date
-  keeps nothing: its later amounts rise.
+  is paid nothing later: its later amounts rise. It remembers what it was short by only to say so.
 - **Only while the budget runs:** `style` is `envelopes`, the category isn't hidden, and a goal by a date isn't reached. When it is switched on again after Stop budgeting, the next day is worked out from today and nothing is owed.
 - **Never twice.** The next day is stored on the category (`auto_next_on`). Several missed days, such as a server that was off, fill once. For paydays the date of the income row that set it off is stored (`auto_payday`), and the next payday must be
   at least half the usual gap later, whoever it is from, so that a new employer doesn't stop it. So a paycheck that posts a day later, is changed or is imported again fills once.
