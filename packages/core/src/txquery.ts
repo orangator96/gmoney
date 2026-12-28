@@ -70,18 +70,20 @@ const moneyIn = (category: string, amount: string) =>
 
 /**
  * Whether some part of a row passes `test`. The parts are the ones report.ts adds up: the row itself, or its splits
- * plus what they don't cover. A tracking row is always whole and has no category.
+ * plus what they don't cover. A tracking row is always whole and has no category, and so is a row not yet approved
+ * (docs/specs/2026-12-28-unapproved-uncategorized), unless `stored` asks for the parts as saved.
  */
-function somePart(test: (category: string, amount: string) => { sql: string; params: unknown[] }): { sql: string; params: unknown[] } {
+function somePart(test: (category: string, amount: string) => { sql: string; params: unknown[] }, stored = false): { sql: string; params: unknown[] } {
   const hasSplits = `EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)`;
   const rest = `(t.amount - (SELECT COALESCE(SUM(s.amount), 0) FROM splits s WHERE s.transaction_id = t.id))`;
-  const whole = test(`(CASE WHEN ${TRACKING} THEN NULL ELSE t.category_id END)`, `t.amount`);
+  const waiting = stored ? "0" : "t.approved = 0";
+  const whole = test(`(CASE WHEN ${TRACKING} OR ${waiting} THEN NULL ELSE t.category_id END)`, `t.amount`);
   const split = test(`s.category_id`, `s.amount`);
   const left = test("NULL", rest);
   return {
-    sql: `(((${TRACKING} OR NOT ${hasSplits}) AND ${whole.sql})
-      OR (NOT ${TRACKING} AND EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND ${split.sql}))
-      OR (NOT ${TRACKING} AND ${hasSplits} AND ${rest} <> 0 AND ${left.sql}))`,
+    sql: `(((${TRACKING} OR ${waiting} OR NOT ${hasSplits}) AND ${whole.sql})
+      OR (NOT ${TRACKING} AND NOT ${waiting} AND EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id AND ${split.sql}))
+      OR (NOT ${TRACKING} AND NOT ${waiting} AND ${hasSplits} AND ${rest} <> 0 AND ${left.sql}))`,
     params: [...whole.params, ...split.params, ...left.params],
   };
 }
@@ -112,8 +114,11 @@ export function parseAmountSearch(text: string): { lo: number; hi: number; sign:
 
 const like = (word: string) => "%" + word.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
 
-/** The only place a transactions WHERE clause is built; list, page, count and resolve all use it. */
-export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): { sql: string; params: unknown[] } {
+/**
+ * The only place a transactions WHERE clause is built; list, page, count and resolve all use it. `asCounted` picks a
+ * category the way totals count one (none until approved), which a `counted` list and `walkRows` do.
+ */
+export function transactionWhere(query: TransactionQuery, omit?: FacetColumn, asCounted = !!query.counted): { sql: string; params: unknown[] } {
   const where: string[] = [];
   const params: unknown[] = [];
   if (!query.includeDeleted) where.push("t.deleted = 0");
@@ -155,15 +160,17 @@ export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): {
     const sub = query.exactCategory
       ? `(${marks(ids.length)})`
       : `(WITH RECURSIVE sub(id) AS (SELECT id FROM categories WHERE id IN (${marks(ids.length)}) UNION SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id) SELECT id FROM sub)`;
-    if (query.counted) {
+    if (asCounted) {
       // A report's number: one part has to be in the picked category and on the asked side, not one part each.
       if (ids.length || uncategorized) {
         const side = query.counted === "in" || query.counted === "out" ? query.counted : null;
         const part = somePart((category, amount) => {
-          const any = [...(ids.length ? [`${category} IN ${sub}`] : []), ...(uncategorized ? [`${category} IS NULL`] : [])].join(" OR ");
+          // A settled transfer has no category either, but it isn't uncategorized money, which totals with transfers must not take in.
+          const any = [...(ids.length ? [`${category} IN ${sub}`] : []), ...(uncategorized ? [`(${category} IS NULL AND NOT ${SETTLED_TRANSFER})`] : [])].join(" OR ");
           const sided = side ? ` AND ${side === "in" ? "" : "NOT "}${moneyIn(category, amount)}` : "";
           return { sql: `((${any})${sided})`, params: ids };
-        });
+          // The list of what waits for a category is by the category saved on each row.
+        }, query.counted === "unapproved");
         ors.push(`(NOT ${TRACKING} AND ${part.sql})`);
         params.push(...part.params);
       }

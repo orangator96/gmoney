@@ -57,14 +57,14 @@ const REPORT: MoneyReport = {
   periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }],
   columns: [{ from: "2026-03-01", to: "2026-03-31" }],
   in: side(100000, []), out: side(5162, [line("food", "Groceries", 5162)]),
-  counted: 3, unapproved: 2, leftOut: { count: 0, amount: 0 },
+  counted: 3, unapproved: { count: 2, amount: 4500 }, leftOut: { count: 0, amount: 0 },
 };
 
 let report: MoneyReport;
 let savedReports: SavedReports;
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 200, version: 0 } as const;
 const budget: BudgetView = {
-  from: "2026-03-01", budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -449,6 +449,15 @@ describe("main screens", () => {
     expect(screen.getByRole("alert").textContent).toContain("Groceries");
     expect(screen.getByText("$25.00 debt")).toBeTruthy();
     expect(screen.getByText("Went $2.00 over, on card debt")).toBeTruthy();
+  });
+
+  it("says how much waits for approval on Budget, and lists it from the budget's start", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    const list = new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-01-15", to: "2026-03-31", counted: "unapproved" });
   });
 
   it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
@@ -2097,6 +2106,7 @@ describe("report tiles on Today", () => {
     const card = within(await screen.findByRole("group", { name: /^Spending, / }));
     expect(await card.findByRole("img", { name: /: out \$51.62/ })).toBeTruthy();
     card.getByText("Food");
+    card.getByText("2 not approved, $45");
     // A quarter is drawn as a half.
     expect(screen.getByRole("group", { name: /^Spending, / }).className).toContain("tw:@min-[640px]:col-span-2");
     // The bars are a picture: a click on one goes to the link that covers the tile.
@@ -2457,7 +2467,7 @@ describe("the In and out report", () => {
     expect(location.pathname).toBe("/reports/in-and-out");
     const table = within(await screen.findByRole("table", { name: "By category" }));
     expect(table.getByRole("rowheader", { name: "Groceries" })).toBeTruthy();
-    screen.getByRole("button", { name: "2 of 3 not approved" });
+    screen.getByRole("button", { name: "2 not approved, $45" });
     fireEvent.click(table.getByRole("button", { name: "Groceries: $51.62" }));
     await screen.findByText("In this report");
     expect(location.pathname).toBe("/transactions/all");
@@ -2490,7 +2500,7 @@ describe("the In and out report", () => {
     ["In: $1,000.00", { counted: "in" }],
     ["Out: $51.62", { counted: "out" }],
     ["Difference: $948.38", { counted: "all" }],
-    ["2 of 3 not approved", { counted: "unapproved" }],
+    ["2 not approved, $45", { counted: "unapproved" }],
     ["1 possible transfer left out, $5", { counted: "leftOut" }],
     ["Food, other: $11.00", { counted: "out", category: "food", exact: "1" }],
     ["Retirement Fund: $7.00", { counted: "out", account: "ira" }],

@@ -82,6 +82,8 @@ interface change.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
 **Money in and out**
+- A row not yet approved has no category in totals (reports, summary, budget). Lists use the saved one; `counted:
+  "unapproved"` too. `walkRows` and `somePart` (txquery.ts) must agree.
 - One calculation: `walkRows` gives each part of a row its category, amount and side; `moneyReport` and `summarize` both add
   up what it gives. Don't total money in or out anywhere else.
 

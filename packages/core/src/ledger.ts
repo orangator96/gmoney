@@ -607,19 +607,25 @@ export class Ledger {
     }
     // Starting balances match no category filter (Dec 2026), so they count under none.
     const and = (cond: string) => (w.sql ? `${w.sql} AND ${cond}` : `WHERE ${cond}`);
+    // A list behind a total counts a row's category only once it is approved; what waits for one is listed by the saved one.
+    const totals = !!query.counted && query.counted !== "unapproved";
+    const approved = totals ? " AND t.approved = 1" : "";
     const cats = q.all(
       this.db,
       `SELECT cat AS id, COUNT(DISTINCT tid) AS n FROM (
-         SELECT t.id AS tid, t.category_id AS cat ${from} ${and(`t.is_starting_balance = 0 AND NOT ${TRACKING}`)}
+         SELECT t.id AS tid, t.category_id AS cat ${from} ${and(`t.is_starting_balance = 0 AND NOT ${TRACKING}${approved}`)}
          UNION ALL
-         SELECT t.id AS tid, s.category_id AS cat ${from} JOIN splits s ON s.transaction_id = t.id ${and(`t.is_starting_balance = 0 AND NOT ${TRACKING}`)}
+         SELECT t.id AS tid, s.category_id AS cat ${from} JOIN splits s ON s.transaction_id = t.id ${and(`t.is_starting_balance = 0 AND NOT ${TRACKING}${approved}`)}
        ) WHERE cat IS NOT NULL GROUP BY cat`,
       ...w.params,
       ...w.params,
     );
     const out: FacetOption[] = cats.map((r) => ({ id: r.id as string, n: r.n as number }));
-    const un = (q.get(this.db, `SELECT COUNT(*) AS n ${from} ${and(UNCATEGORIZED)}`, ...w.params) as Row).n as number;
-    if (un > 0) out.push({ id: "uncategorized", n: un });
+    const none = totals ? transactionWhere({ ...query, categoryIds: ["uncategorized"] }) : null;
+    const un = (
+      none ? q.get(this.db, `SELECT COUNT(*) AS n ${from} ${none.sql}`, ...none.params) : q.get(this.db, `SELECT COUNT(*) AS n ${from} ${and(UNCATEGORIZED)}`, ...w.params)
+    ) as Row;
+    if ((un.n as number) > 0) out.push({ id: "uncategorized", n: un.n as number });
     const transfers = q.all(
       this.db,
       `SELECT o.account_id AS id, COUNT(*) AS n ${from} JOIN transactions o ON o.id = t.transfer_peer_id ${and("t.is_starting_balance = 0")} GROUP BY o.account_id`,

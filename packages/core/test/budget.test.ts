@@ -1394,6 +1394,7 @@ describe("more of what the spec lists", () => {
     move(null, env(t.home), 5000);
     const row = imported(t.chk, "2026-12-01", -1000, true);
     run({ type: "categorize", id: row.id, version: row.version, categoryId: t.kitchen });
+    run({ type: "approve", id: row.id, version: L.getTransaction(row.id)!.version });
     level(t.home, true);
     goTo("2026-12-03");
     imported(t.chk, "2026-11-30", -1200, false);
@@ -1409,15 +1410,49 @@ describe("more of what the spec lists", () => {
     expect(line(t.home)).toMatchObject({ putIn: 5000, changed: 0, available: 5000, other: true });
   });
 
-  it("counts a split that no longer adds up: the rest has no envelope", () => {
+  it("takes nothing from an envelope while a split that no longer adds up waits", () => {
     const t = tree();
     move(null, env(t.home), 5000);
     const row = imported(t.chk, "2026-12-01", -1000, true);
     run({ type: "split", id: row.id, version: row.version, splits: [{ categoryId: t.kitchen, amount: -600 }, { categoryId: t.home, amount: -400 }] });
+    run({ type: "approve", id: row.id, version: L.getTransaction(row.id)!.version });
     const posted = imported(t.chk, "2026-12-01", -1500, false);
     expect(posted.amount).toBe(-1500);
     expectEquation([t.chk]);
-    expect(left(t.home)).toBe(4000);
+    // The bank's change took the approval back, so the whole row is uncategorized until it is fixed.
+    expect(left(t.home)).toBe(5000);
+    expect(td()).toBe(95000);
+    const now = L.getTransaction(row.id)!;
+    run({ type: "split", id: row.id, version: now.version, splits: [{ categoryId: t.kitchen, amount: -900 }, { categoryId: t.home, amount: -600 }] });
+    run({ type: "approve", id: row.id, version: L.getTransaction(row.id)!.version });
+    expectEquation([t.chk]);
+    expect(left(t.home)).toBe(3500);
+  });
+
+  it("leaves a row out of its envelope until it is approved, from a bank account and on a card", () => {
+    const t = tree();
+    const visa = account("Visa", "credit");
+    move(null, env(t.home), 5000);
+    const bank = imported(t.chk, "2026-12-01", -1000, false);
+    run({ type: "categorize", id: bank.id, version: bank.version, categoryId: t.kitchen });
+    tick();
+    L.importBatch({ source: "test:visa", accounts: [{ accountId: visa, transactions: [{ externalId: "v1", date: "2026-12-01", amount: -700, description: "DINER", pending: false }] }] });
+    const onCard = L.listTransactions({ accountId: visa }).find((x) => x.bank_description === "DINER")!;
+    run({ type: "categorize", id: onCard.id, version: onCard.version, categoryId: t.kitchen });
+    expect(left(t.home)).toBe(5000);
+    expect(td()).toBe(balance(t.chk) - 5000 - 700);
+    expect(cardLine(visa).available).toBe(700);
+    expect(view().unapproved).toMatchObject({ count: 2, amount: 1700 });
+    const approve = (id: string) => run({ type: "approve", id, version: L.getTransaction(id)!.version }).actionId;
+    approve(onCard.id);
+    const last = approve(bank.id);
+    expect(left(t.home)).toBe(3300);
+    expect(td()).toBe(balance(t.chk) - 3300 - 700);
+    expect(view().unapproved).toMatchObject({ count: 0, amount: 0 });
+    expectEquation([t.chk]);
+    undo(last);
+    expect(left(t.home)).toBe(4300);
+    expect(td()).toBe(balance(t.chk) - 4300 - 700);
   });
 
   it("lets only the first of two people distributing at once through", () => {

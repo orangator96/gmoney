@@ -19,7 +19,8 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
   - *A month:* the total divided by the months counted, from the range's first day to its last or today, whichever is earlier. A month counts by its days in that span
     (23 days of December are 23/31), so $5,950 over 07/01 to 12/23 is 5,950 / 5.74 = $1,036. Shown when that is over one.
   - *Of money out:* the whole report's money out is the other number. Not shown when that isn't above zero, or the category's own total isn't.
-  - The counts of unapproved and left-out rows are the category's own; none left out shows nothing.
+  - The counts of unapproved and left-out rows are the category's own (unapproved ones by
+    [the saved category](../2026-12-28-unapproved-uncategorized/spec.md)); none left out shows nothing.
 - **Payees at the deepest level.** A category with none under it shows its payees, in the ring and in the table, by the same rules; no payee is "No payee". A payee opens
   its transactions. So do Uncategorized, a tracking account and "Food, other" (`exactCategory`). "Other" opens a list of its members in place; the setting doesn't change.
 - **The way back out** is the same on every report. While a category is open, a row between the settings and the figures has a button, "← All categories", and the category's name as a heading. One level further in, the button names the level above ("← Food"). The row

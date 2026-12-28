@@ -21,10 +21,16 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   total), `periods` (an amount per interval drawn) on every line, and `whole` beside a chosen category. The rows without a
   payee are `payeeIds: ["none"]` in a query.
 
+- A row not yet approved has no category in totals (`docs/specs/2026-12-28-unapproved-uncategorized`): `walkRows` gives it
+  one empty part and keeps the saved ones in `stored`. `somePart` (txquery.ts) is its SQL twin; change both. The Transactions
+  list, its category filter and tabs, learning and exports use the saved category. A `counted` list uses the counted one,
+  except `counted: "unapproved"`, which lists what waits for a category and so uses the saved one (`waitingFor`).
+
 ## Why it's built this way
 
 | Choice | Why |
 |---|---|
+| A category's total holds only approved money, with the amount waiting said beside it | Guesses counted as if they were right. Approving is the one step that confirms a category. |
 | Every report has a full page and a small summary tile, and each person pins the tiles they want to Today | Which numbers matter at a glance differs by person. A tile carries its own dates and accounts, so one report can be pinned twice, and opening it shows the same numbers (`docs/specs/2026-12-23-reports/`). |
 | Money in and out is one calculation, read by the report, its tiles, Ask Glen and later the budget | Two would disagree. Possible transfers wait outside it, because a card payment would count on top of the card's purchases; refunds lower their category instead of looking like income. |
 | Glen answers with the report's own tile, drawn from the days asked about | The number in the words and the number in the tile come from one calculation, and the model never writes a link or a chart. An old answer keeps its meaning after the month turns; pinning keeps the preset, so the pinned tile moves on. |
@@ -37,6 +43,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 | Idea | Why not |
 |---|---|
+| Counting guesses in their category with a note beside it | The total would mix confirmed and unconfirmed money. |
+| Counting a category the person chose before approval | Two rules for what counts. |
 | A report's settings kept in the browser, or a tile that follows the report's last settings | A computer and a phone would show different tiles, and trying other dates on the report would change Today. Tiles are stored per person and household on the server. |
 | Several categories open at once in a report | The figures, ring and bars all describe what is open, so with two there is no clear total or way back. The stacked bars already show categories side by side. |
 | Accounts as streams in Money flow | Most people pay for the same categories from two or three accounts, so every category would split into thin streams with repeated names, in place of its subcategories. The Accounts setting shows one account's flow. |
