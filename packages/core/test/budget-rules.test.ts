@@ -239,6 +239,28 @@ describe("rows above the envelopes", () => {
     expect(line(s.home)).toMatchObject({ inUse: true, available: 0, aboveEnvelopes: [] });
   });
 
+  it("lists them in the line's details with their versions, a split as what is on the group", () => {
+    const s = setUp();
+    const detail = L.envelopeDetail(s.home, { today: day });
+    expect(Object.fromEntries(detail.above.map((r) => [r.transactionId, [r.amount, r.version]]))).toEqual({
+      [s.a]: [-1000, L.getTransaction(s.a)!.version],
+      [s.b]: [-2000, L.getTransaction(s.b)!.version],
+      [s.c]: [-300, L.getTransaction(s.c)!.version],
+    });
+    move(null, env(s.home), 3300);
+    expect(L.envelopeDetail(s.home, { today: day }).above).toEqual([]);
+  });
+
+  it("lists every flagged row in a period that starts after some of them", () => {
+    const s = setUp();
+    const later = new Date(Date.parse(`${day}T12:00:00Z`) + 9 * 86_400_000).toISOString().slice(0, 10);
+    expect(later.slice(0, 7)).toBe(day.slice(0, 7));
+    const d = add(s.chk, -500, s.home, later);
+    const detail = L.envelopeDetail(s.home, { today: later, from: later, to: later });
+    expect(detail.above.map((r) => r.transactionId).sort()).toEqual([s.a, s.b, s.c, d].sort());
+    expect([...detail.line.aboveEnvelopes].sort()).toEqual([s.a, s.b, s.c, d].sort());
+  });
+
   it("reassigns only the checked rows, a split part among them", () => {
     const s = setUp();
     settle(s, { rows: rows(s.b, s.c), categoryId: s.kitchen });
