@@ -17,6 +17,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   learning, reports' possible transfers) follows by itself. Refused for starting balances and tracking accounts.
 - What approving settled stays settled: proposals, `changed_by_bank` and `needs_review` don't come back. Undo of the approve
   is what restores them.
+- Undo or redo that puts an approval back is refused when the row has something to fix first, or the bank changed its
+  amount or date since (`checkApproved`): an unapproved row gets no mark for such a change.
 - It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess, so the row
   doesn't change under the person. Assistants can't do it.
 

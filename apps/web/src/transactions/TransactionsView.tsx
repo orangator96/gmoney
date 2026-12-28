@@ -443,10 +443,7 @@ export function TransactionsView(p: {
     cursor: (id) => setCursor(id),
     check: toggleCheck,
     picking: (id, on) => setPicking(on ? id : null),
-    split: (id) => {
-      if (p.sort) keep([id]);
-      setSplitting(splitting === id ? null : id);
-    },
+    split: (id) => setSplitting(splitting === id ? null : id),
     find: (t) => setFinding(t),
     details: (id) => {
       if (detailOpen && cursor === id) setDetailOpen(false);
@@ -596,6 +593,14 @@ export function TransactionsView(p: {
   const runRef = useRef(runHeld);
   runRef.current = runHeld;
   const rowRun = useMemo<Run>(() => (command, done) => runRef.current(command, done), []);
+  const detailsBatch: Batch = (work, done) => {
+    if (p.sort && cursorRow) keep([cursorRow.id]);
+    return p.batch(work, done);
+  };
+  // Held from the moment its split editor opens, however it was opened.
+  useEffect(() => {
+    if (p.sort && splitting) keep([splitting]);
+  }, [splitting]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowProps = (t: Tx) => ({
     t,
     categories: p.categories,
@@ -639,7 +644,7 @@ export function TransactionsView(p: {
       categories={p.categories}
       accounts={p.accounts}
       run={rowRun}
-      batch={p.batch}
+      batch={detailsBatch}
       onClose={() => setDetailOpen(false)}
       onMove={() => setMoving({ ids: [cursorRow.id], fromSelection: false })}
       onApprove={() => approveOne(cursorRow)}

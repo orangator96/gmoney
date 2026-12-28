@@ -89,8 +89,8 @@ The category picker and the column filters keep their own code and get this page
   (`src/settings/Block.tsx`). No card inside a card, and no paragraph under a heading: that goes in its `title`.
 - **Page header:** title and count at the left; search at the right. Tabs go below, with the list's own tools at the right end and, last,
   the list's main button (Add), so it sits next to what it adds to. A page with no list keeps its main button in the header.
-- **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (once the register has
-  one), row height and shortcuts controls, in the same places. Comfortable and compact rows are switched by one component,
+- **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (the register's
+  headings and chip are in `apps/web/src/transactions/sorting.tsx`), row height and shortcuts controls, in the same places. Comfortable and compact rows are switched by one component,
   the pair of icon buttons at the right above the table. Reuse the register's parts; don't copy them or draw another.
 - **Rows line up.** Every row's cells are vertically centered, and a header sits exactly over its values, on the same side.
 - **Phone:** a 56px bar with the menu, title and icon buttons; details and forms fill the screen with their actions in a bar at the bottom; nothing scrolls sideways

@@ -182,6 +182,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   if (reversible === 0) throw new CommandError("Nothing to undo");
   checkTransfers(db, events);
   checkSplits(db, events);
+  checkApproved(db, actionId, events);
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
@@ -344,6 +345,34 @@ function checkSplits(db: Db, events: { data: any }[]) {
       id,
     );
     if (off) throw cantUndo("This would leave a split that doesn't add up to its transaction.");
+  }
+}
+
+/**
+ * A reversal that puts an approval back (undoing an unapprove, redoing an approve) must not vouch for what the person
+ * hasn't seen: a row with something to fix first, or an amount or date the bank changed since. While the row was not
+ * approved, the bank's change left no mark for review.
+ */
+function checkApproved(db: Db, actionId: string, events: { seq: number; type: string; data: any }[]) {
+  for (const e of events) {
+    // Other reversals (a bank change taken back) restore the whole state the person had approved.
+    const approval = e.type === "transaction.unapproved" || (e.type === "undo.applied" && e.data.of === "transaction.approved");
+    if (!approval) continue;
+    const u = e.data?.undo;
+    if (u?.table !== "transactions" || u.op !== "update" || u.before?.approved !== 1) continue;
+    const row = q.get(db, "SELECT needs_review FROM transactions WHERE id = ? AND deleted = 0", u.id);
+    if (!row) continue;
+    const moved = q.get(
+      db,
+      `SELECT 1 FROM events WHERE entity_id = ? AND seq > ? AND action_id IS NOT ? AND type IN ('transaction.bank_updated', 'transaction.bank_conflict')
+         AND (json_type(data, '$.after.amount') IS NOT NULL OR json_type(data, '$.after.date') IS NOT NULL OR type = 'transaction.bank_conflict') LIMIT 1`,
+      u.id,
+      e.seq,
+      actionId,
+    );
+    if (moved || row.needs_review === "split_mismatch" || row.needs_review === "reconciled_changed") {
+      throw cantUndo("The bank changed this transaction since. Approve it again instead.");
+    }
   }
 }
 
