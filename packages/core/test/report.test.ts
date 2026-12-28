@@ -453,24 +453,43 @@ describe("rows not yet approved", () => {
     expect(report({ dates: "all-time", categoryId: cat("Dining Out") }).from).toBe("2026-11-05");
   });
 
-  it("add up the same in the totals, filtered to a category or to uncategorized", () => {
+  it("add up the same in the totals, filtered to a category or to uncategorized, with transfers too", () => {
     waiting();
+    // One side of a transfer whose other side isn't there, and a linked pair.
+    load(chk, tx("2026-11-08", -900, "ONLINE TRANSFER AWAITING"), tx("2026-11-09", -400, "TO CARD"));
+    load(card, tx("2026-11-09", 400, "FROM CHECKING"));
+    const from = row("TO CARD");
+    if (!from.transfer_peer_id) run({ type: "linkTransfer", id: from.id, otherId: row("FROM CHECKING").id });
     const r = report();
     const query = { dateFrom: r.from, dateTo: r.to };
     expect(L.summary(query).unapproved).toEqual(r.unapproved);
+    expect(L.summary(query, { groupBy: "month" }).groups.map((g) => [g.inflow, g.outflow])).toEqual(r.periods.filter((p) => p.in || p.out).map((p) => [p.in, p.out]));
     expect(L.summary({ ...query, categoryIds: [cat("Groceries")] }).totals.outflow).toBe(1000);
-    for (const includeTransfers of [false, true]) {
-      const none = L.summary({ ...query, categoryIds: ["uncategorized"] }, { includeTransfers });
-      const group = L.summary(query, { groupBy: "category", includeTransfers }).groups.find((g) => g.key === null)!;
-      expect([none.totals.outflow, none.totals.inflow]).toEqual([group.outflow, group.inflow]);
+    const none = L.summary({ ...query, categoryIds: ["uncategorized"] });
+    const group = L.summary(query, { groupBy: "category" }).groups.find((g) => g.key === null)!;
+    expect([none.totals.outflow, none.totals.inflow]).toEqual([group.outflow, group.inflow]);
+    // Guessed rows are in that total, so they are in what it says is waiting.
+    expect(none.unapproved).toEqual(r.unapproved);
+    const all = L.summary({ ...query, categoryIds: ["uncategorized"] }, { includeTransfers: true });
+    // The possible transfer comes in; the linked pair isn't uncategorized money.
+    expect(all.totals.outflow).toBe(none.totals.outflow + 900);
+    expect(all.totals.inflow).toBe(none.totals.inflow);
+  });
+
+  it("counts each category option as the list it leads to, for every kind of list", () => {
+    waiting();
+    const s = row("SETTLED");
+    run({ type: "split", id: s.id, version: s.version, splits: [{ categoryId: rta(), amount: 500 }, { categoryId: cat("Groceries"), amount: -1500 }] });
+    approve("SETTLED");
+    for (const counted of ["all", "in", "out", "leftOut", "unapproved"] as const) {
+      const facets = L.transactionFacets({ counted }, "category");
+      for (const f of facets) expect(L.listTransactions({ counted, categoryIds: [f.id], exactCategory: true }).length, `${counted} ${f.id}`).toBe(f.n);
     }
   });
 
-  it("keeps the list's own filter on the saved category, and counts facets by what each leads to", () => {
+  it("keeps the list's own filter on the saved category", () => {
     waiting();
     expect(L.listTransactions({ categoryIds: [cat("Groceries")] })).toHaveLength(3);
-    for (const f of L.transactionFacets({ counted: "all" }, "category"))
-      expect(L.listTransactions({ counted: "all", categoryIds: [f.id] }).length, f.id).toBeGreaterThanOrEqual(f.n);
     const facets = L.transactionFacets({ counted: "all" }, "category");
     expect(facets.find((f) => f.id === cat("Groceries"))!.n).toBe(1);
     expect(facets.find((f) => f.id === "uncategorized")!.n).toBe(4);

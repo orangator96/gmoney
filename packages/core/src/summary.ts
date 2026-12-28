@@ -109,5 +109,6 @@ export function summarize(db: Db, query: TransactionQuery, opts: { groupBy?: Sum
   if (groupBy && !["category", "payee", "account", "month"].includes(groupBy)) throw new CommandError("Group by category, payee, account or month.", "bad_query");
   const list = [...groups.values()];
   list.sort((a, b) => (groupBy === "month" ? String(a.key).localeCompare(String(b.key)) : Math.abs(b.outflow) + Math.abs(b.inflow) - (Math.abs(a.outflow) + Math.abs(a.inflow)) || a.label.localeCompare(b.label)));
-  return { groups: groupBy ? list : [], totals, unapproved: waitingFor(db, query) };
+  // Every row not approved is in the uncategorized total, whatever category is saved on it.
+  return { groups: groupBy ? list : [], totals, unapproved: waitingFor(db, uncategorized ? { ...query, categoryIds: undefined } : query) };
 }

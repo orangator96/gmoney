@@ -2115,6 +2115,14 @@ describe("report tiles on Today", () => {
     expect(reportAsked()[0]).toContain("detail=1");
   });
 
+  it("leaves the line about approval off a tile that shows no categories", async () => {
+    savedReports = pinned("bars", "half");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^In and out, / }));
+    await card.findAllByTitle("$51.62");
+    expect(card.queryByText(/not approved/)).toBeNull();
+  });
+
   it("opens the drawing a tile shows after its visual was changed, both ways", async () => {
     insideFood();
     savedReports = pinned("bars", "half");
@@ -2301,6 +2309,21 @@ describe("report tiles on Today", () => {
     windowWidth(390);
     await flowTile("full");
     expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
+  });
+
+  it("says what waits for approval on a tile that shows categories, and nothing at zero", async () => {
+    await flowTile("half", { categoryId: "food" });
+    expect(await screen.findByText("2 not approved, $45")).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    expect(await screen.findByText("2 not approved, $45")).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    report.unapproved = { count: 0, amount: 0 };
+    cleanup();
+    render(<App />);
+    await screen.findByRole("img", { name: /Not spent/ });
+    expect(screen.queryByText(/not approved/)).toBeNull();
   });
 
   it("names a tile pinned inside a category for it, with the three largest inside and Other", async () => {
@@ -2514,6 +2537,26 @@ describe("the In and out report", () => {
     fireEvent.click(screen.getAllByRole("button", { name })[0]!);
     await screen.findByText("In this report");
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("lists what waits for a category from inside it, and says nothing at zero", async () => {
+    state = { ...full, categories: [category("food", "Food")] };
+    report = { ...REPORT, categoryId: "food", out: side(5162, [line("food", "Food", 5162)]) };
+    await openReport("?category=food");
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject({ counted: "unapproved", category: "food" });
+    cleanup();
+    report = { ...REPORT, unapproved: { count: 0, amount: 0 } };
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    expect(screen.queryByRole("button", { name: /not approved/ })).toBeNull();
+  });
+
+  it("says what waits on Money flow too", async () => {
+    history.replaceState(null, "", "/reports/money-flow");
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "2 not approved, $45" })).toBeTruthy();
   });
 
   it.each<[string, string[], string[], string, Record<string, string>]>([

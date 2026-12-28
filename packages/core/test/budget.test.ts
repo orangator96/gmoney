@@ -871,7 +871,7 @@ describe("rows", () => {
     const now = new Date(clock).toISOString();
     L.db.exec("BEGIN");
     for (let i = 0; i < 20000; i++) {
-      q.run(L.db, "INSERT INTO transactions (id, account_id, date, amount, category_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", `r${i}`, chk, day, -100 - (i % 50), cats[i % 40]!, now, now);
+      q.run(L.db, "INSERT INTO transactions (id, account_id, date, amount, category_id, created_at, updated_at, approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", `r${i}`, chk, day, -100 - (i % 50), cats[i % 40]!, now, now, i % 5 ? 1 : 0);
     }
     L.db.exec("COMMIT");
     vi.useRealTimers();
@@ -1453,6 +1453,69 @@ describe("more of what the spec lists", () => {
     undo(last);
     expect(left(t.home)).toBe(4300);
     expect(td()).toBe(balance(t.chk) - 4300 - 700);
+  });
+
+  /** A bank row filed in a category and still waiting for approval. */
+  const waitingRow = (chk: string, category: string) => {
+    const row = imported(chk, "2026-12-01", -1000, false);
+    run({ type: "categorize", id: row.id, version: row.version, categoryId: category });
+    return row.id;
+  };
+  const approveRow = (id: string) => run({ type: "approve", id, version: L.getTransaction(id)!.version });
+
+  it("charges a row dated before a new group once, to To distribute, when approved after it", () => {
+    const t = tree();
+    move(null, env(t.home), 5000);
+    const id = waitingRow(t.chk, t.kitchen);
+    goTo("2026-12-03");
+    level(t.home, true);
+    const before = td();
+    approveRow(id);
+    expect(td()).toBe(before);
+    expect(line(t.home).available).toBe(5000);
+    expectEquation([t.chk]);
+  });
+
+  it.each(["merge", "hide", "move", "stop"] as const)("misplaces nothing on %s with a row waiting", (change) => {
+    const t = tree();
+    move(null, env(t.home), 5000);
+    move(null, env(t.other), 700);
+    const id = waitingRow(t.chk, t.other);
+    if (change === "merge") catCommand("deleteCategory", t.other, { mergeInto: t.home });
+    else if (change === "hide") catCommand("setCategoryHidden", t.other, { hidden: true });
+    else if (change === "move") catCommand("moveCategory", t.other, { parentId: t.home, index: 0 });
+    else run({ type: "stopBudget" });
+    if (change !== "stop") expectEquation([t.chk]);
+    // Approving afterwards takes the row from To distribute or from one envelope, never both.
+    const available = () => view().lines.filter((l) => l.kind === "envelope" && l.inUse).reduce((n, l) => n + Math.max(l.available ?? 0, 0), 0);
+    const sum = td() + available();
+    approveRow(id);
+    expect(td() + available()).toBe(sum);
+    if (change !== "stop") expectEquation([t.chk]);
+  });
+
+  it("ends the same whether rows were approved at once or later, in either order", () => {
+    const figuresOf = (order: "at once" | "forward" | "backward") => {
+      L = new Ledger(openDb(":memory:"));
+      goTo("2026-12-01");
+      const t = tree();
+      move(null, env(t.home), 5000);
+      move(null, env(t.other), 700);
+      const rows = [waitingRow(t.chk, t.kitchen)];
+      const second = L.importBatch({ source: "test:bank", accounts: [{ accountId: t.chk, transactions: [{ externalId: "p2", date: "2026-12-01", amount: -900, description: "SECOND SHOP", pending: false }] }] });
+      void second;
+      const other = L.listTransactions({ accountId: t.chk }).find((x) => x.bank_description === "SECOND SHOP")!;
+      run({ type: "categorize", id: other.id, version: other.version, categoryId: t.other });
+      rows.push(other.id);
+      if (order === "at once") rows.forEach(approveRow);
+      goTo("2026-12-05");
+      if (order === "forward") rows.forEach(approveRow);
+      if (order === "backward") [...rows].reverse().forEach(approveRow);
+      return [td(), ...view().lines.filter((l) => l.kind === "envelope").map((l) => `${l.name} ${l.available}`)];
+    };
+    const at = figuresOf("at once");
+    expect(figuresOf("forward")).toEqual(at);
+    expect(figuresOf("backward")).toEqual(at);
   });
 
   it("lets only the first of two people distributing at once through", () => {
