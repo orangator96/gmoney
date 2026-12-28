@@ -1,12 +1,12 @@
 /**
  * The Budget screen (docs/specs/2026-12-24-envelopes, "Screens"): To distribute and card debt, what needs covering, the
  * category tree and the cards for a period, and the details of one of them. Every number is the server's (`GET
- * /budget`); every change is a command. Goals and Distribute come later.
+ * /budget`); every change is a command. Distribute comes later.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useCanEdit } from "../access.ts";
 import { api, money, type BudgetView, type Category } from "../api.ts";
-import { localToday } from "../dates.ts";
+import { localToday, showDate } from "../dates.ts";
 import { PINNABLE, useMedia } from "../layout.ts";
 import { LINK, waitingText } from "../reports/common.tsx";
 import type { ReportList } from "../reports/ReportTable.tsx";
@@ -190,6 +190,11 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
             {figure("Card debt", view.cardDebt, false)}
             {budgeting && editable && (
               <Button variant="outline" size="control" className="tw:ml-auto" onClick={() => setDialog("move")}>Move money</Button>
+            )}
+            {budgeting && view.toDistribute.filled && (
+              <div className="tw:w-full tw:text-sm tw:text-muted-foreground">
+                {view.toDistribute.filled.name ?? `${view.toDistribute.filled.count} categories`} got {money(view.toDistribute.filled.amount)} automatically on {showDate(view.toDistribute.filled.date)}
+              </div>
             )}
             {budgeting && held.length > 0 && (
               <div className="tw:w-full tw:text-sm tw:text-muted-foreground">

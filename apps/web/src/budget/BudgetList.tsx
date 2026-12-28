@@ -4,6 +4,7 @@ import { money, parseMoney, type BudgetLine, type BudgetView } from "../api.ts";
 import { localToday, showDate } from "../dates.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
+import { goalSummary } from "./goals.ts";
 import { availableTone, Bar, INPUT, lineBar, lineName, overNote, type Run } from "./parts.tsx";
 
 /** `other`: a group's own line, which shares the group's category. */
@@ -87,7 +88,7 @@ export function BudgetList(p: {
   /** The depth of the closed group whose rows are being left out. */
   let closed: number | null = null;
   /** What is filed on a parent itself has a line of its own under it. */
-  const own = (line: BudgetLine): BudgetLine => ({ ...line, kind: "part", other: true, depth: line.depth + 1, spent: line.ownSpent, available: null, allocated: null, onDebt: 0, days: null, usual: null, ownSpent: 0 });
+  const own = (line: BudgetLine): BudgetLine => ({ ...line, kind: "part", other: true, depth: line.depth + 1, spent: line.ownSpent, available: null, allocated: null, onDebt: 0, days: null, goal: null, usual: null, ownSpent: 0 });
   view.lines.forEach((line, i) => {
     if (closed !== null && line.depth > closed) return;
     closed = null;
@@ -133,7 +134,8 @@ export function BudgetList(p: {
           const name = lineName(line);
           const group = line.kind === "group";
           const part = line.kind === "part";
-          const sub = p.starting && line.kind === "envelope" && line.usual ? `Usually ${money(line.usual)} a month` : line.days !== null ? `About ${line.days} ${line.days === 1 ? "day" : "days"}` : "";
+          const saving = line.goal?.goal.kind === "by_date" && (line.available ?? 0) >= 0 ? line.goal.goal.amount : null;
+          const sub = line.goal ? goalSummary(line.goal) : p.starting && line.kind === "envelope" && line.usual ? `Usually ${money(line.usual)} a month` : line.days !== null ? `About ${line.days} ${line.days === 1 ? "day" : "days"}` : "";
           const flags = part ? [] : flagged(line, open);
           const outside = flags.reduce((n, l) => n + l.aboveEnvelopes.length, 0);
           // A closed group that is flagged opens the flagged line's details, which list the rows.
@@ -154,7 +156,7 @@ export function BudgetList(p: {
                   )}
                 </span>
               </span>
-              <span className={BAR}>{line.kind === "envelope" && line.inUse && <Bar {...lineBar(line)} />}</span>
+              <span className={BAR}>{line.kind === "envelope" && (saving !== null ? <Bar value={line.available ?? 0} of={saving} tone="card" /> : line.inUse && <Bar {...lineBar(line)} />)}</span>
               {line.kind === "envelope" && line.allocated !== null ? field(name, { categoryId: line.categoryId }, line.allocated) : <span className={NUM}>{group && line.allocated !== null ? money(line.allocated) : ""}</span>}
               <span className={cn(NUM, part && "tw:text-muted-foreground")}>{money(line.spent)}</span>
               <span className={cn(NUM, "tw:font-bold", availableTone(line))}>{line.available === null ? "" : money(line.available)}</span>

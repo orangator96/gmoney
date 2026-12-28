@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { LINK } from "../reports/common.tsx";
 import { AboveRows } from "./AboveRows.tsx";
+import { GoalForm } from "./GoalForm.tsx";
 import { ends, MoveForm } from "./MoveForm.tsx";
 import type { Selected } from "./BudgetList.tsx";
 import { availableTone, Bar, lineName, overNote, type Run } from "./parts.tsx";
@@ -120,12 +121,16 @@ function CategoryDetails(p: DetailsProps) {
     p.openList({ from: view.from, to: view.to, accountIds: [], categoryIds: line.other ? [id] : ids, counted: "all", exactCategory: line.other });
   };
 
+  // A goal by a date shows how much of it is saved.
+  const saving = envelope?.goal?.goal.kind === "by_date" && available >= 0 ? envelope.goal.goal.amount : null;
+
   return (
     <>
-      <Head title={title} big={`${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
+      <Head title={title} big={saving !== null ? `${money(available)} of ${money(saving)}` : `${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
         {flagged && <div className="tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>Not in an envelope</div>}
         {line.onDebt > 0 && <div className="tw:text-muted-foreground">{overNote(line.onDebt, line.debtCards, view.cards)}</div>}
       </Head>
+      {saving !== null && <Bar value={available} of={saving} tone="card" />}
       {p.editable && hasKids && (
         <div className="tw:flex tw:gap-1" role="group" aria-label="Envelope level">
           {[false, true].map((bySub) => (
@@ -200,6 +205,7 @@ function CategoryDetails(p: DetailsProps) {
         </div>
       )}
       {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
+      {envelope && !flagged && <GoalForm key={`${id} ${envelope.other} ${envelope.version}`} line={envelope} run={p.run} editable={p.editable} />}
       {d && !flagged && (
         <>
           <div>
