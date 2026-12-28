@@ -9,6 +9,7 @@ limits and what leaves the machine. Design: [DESIGN.md](DESIGN.md) and its `desi
 
 - **Category guesses** (`categorize.ts`): `guessQuestions` (rows alike are one question), `guessRequest` (categories and
   examples by short number, never an id) and `readGuesses` (anything but a listed number is no guess).
+  `itemRequest` is the same for order items: names and numbered categories only, read back with `readGuesses`.
   `featureModel` (`following.ts`) is the one lookup of the provider and model a feature uses. `RateLimits` waits out a rate
   limit, for tests and jobs alike. `AiRunner.ready` says whether a call would go out, without making or logging one.
 - **In:** `AiRunner.call(feature, request)`, with the data classes the request carries.

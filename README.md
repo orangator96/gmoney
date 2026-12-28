@@ -820,7 +820,7 @@ provider also needs `--allow-cloud`.
 ### Stores that sell everything
 
 A charge from Amazon, Costco or Sam's Club could be for anything, so gmoney doesn't guess its category from what you
-filed that store under before. A rule of yours still applies, and so does the history of charges that are always one
+filed that store under before. A rule of yours still applies until a linked order says what the items were, and so does the history of charges that are always one
 thing (gas, a membership, Prime). With the order linked, each item gets what you filed that product under before, or a
 rule on its name, and is left for you to pick otherwise.
 
@@ -831,6 +831,11 @@ couldn't categorize: the ones already waiting for review, then new ones as they 
 To review like any other. **Test models** compares models on your own approved transactions or on made-up ones, next to what
 similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
 that one row.
+
+It also reads the item names of your linked store orders, for items you haven't categorized before and no rule covers,
+and its answers fill in the order's suggested category or split. For those it is sent the item names, up to 40 item
+names you've categorized as examples, and your category names: no store, order number, price or date. A cloud model you
+allowed before gmoney read items asks to be allowed again, and category guesses wait until you do.
 
 ### Ask Glen
 

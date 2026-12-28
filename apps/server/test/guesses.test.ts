@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
+import { Households, Ledger, ProviderStore, Secrets, Users, importRetailOrders, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -596,5 +596,124 @@ describe("a household that goes away while its guesses are being made", () => {
     expect(droppedFirst).toBe(true);
     expect(model.seen.requests).toBe(1);
     model.close();
+  });
+});
+
+describe("order items", () => {
+  const items = (path: string) => (content: any) => JSON.stringify({ answers: content.questions.map((x: any) => ({ q: x.q, category: number(content, path) })) });
+  const order = () =>
+    importRetailOrders(L, {
+      retailer: "amazon",
+      orders: [{ orderRef: "112-1", date: "2026-11-04", total: 3000, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [{ name: "Lamp", quantity: 1, amount: 3000, total: 3000 }], raw: [{}] }],
+      refunds: [],
+    });
+
+  it("are asked about when an order is imported, and the answer is suggested on its charge", async () => {
+    await useForAsk(local);
+    await switchOn();
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    await settle();
+    expect(asked).toHaveLength(0);
+    answers = items("Dining Out");
+    order();
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].content.questions).toEqual([{ q: 1, item: "Lamp" }]);
+    expect(row("AMAZON MKTPL*AB1").category_id).toBe(cat("Dining Out"));
+  });
+
+  it("send nothing to a cloud model allowed before items were part of it, until it is allowed again", async () => {
+    await useForAsk(cloud);
+    const epoch = store.get(cloud)!.consent_epoch;
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch });
+    await settle();
+    // As it was stored by the version that only sent transactions.
+    q.run(L.db, "UPDATE ai_features SET consent_manifest_version = 1 WHERE feature = 'categorize'");
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    order();
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect((await guessing()).guesses).toMatchObject({ paused: true, waitingItems: 1 });
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch });
+    await settle();
+    expect(asked.flatMap((a) => a.content.questions).map((x: any) => x.item)).toEqual(["Lamp"]);
+  });
+
+  const fill = () => {
+    for (let i = 0; i < 2000; i++) q.run(L.db, "INSERT INTO proposals (id, kind, status, origin_kind, origin_name, dedupe_key, created_at, updated_at, version) VALUES (?, 'category', 'open', 'feature', 'Glen', ?, 't', 't', 1)", `p${i}`, `k${i}`);
+  };
+  /** A waiting charge with its order, and a waiting row that is no store's. */
+  const both = () => {
+    bring(tx("AMAZON MKTPL*AB1", -3000), tx("CORNER CAFE"));
+    order();
+  };
+  const questions = () => asked.map((a) => a.content.questions.map((x: any) => x.item ?? x.description));
+
+  it("are still asked about with no room left for row guesses", async () => {
+    await useForAsk(local);
+    fill();
+    answers = items("Dining Out");
+    await switchOn();
+    both();
+    await settle();
+    expect(questions()).toEqual([["Lamp"]]);
+    expect((await guessing()).guesses.line).toBe("2,000 guesses are waiting for review");
+  });
+
+  it("don't leave the full-room line behind once there is room again", async () => {
+    await useForAsk(local);
+    fill();
+    answers = (c) => {
+      q.run(L.db, "UPDATE proposals SET status = 'dismissed' WHERE id LIKE 'p%'");
+      return items("Dining Out")(c);
+    };
+    await switchOn();
+    both();
+    await settle();
+    expect(questions()).toEqual([["Lamp"], ["CORNER CAFE"]]);
+    expect((await guessing()).guesses.line).toBeNull();
+  });
+
+  it("answered with something unreadable aren't asked again", async () => {
+    await useForAsk(local);
+    await switchOn();
+    answers = () => "not json at all";
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    order();
+    await settle();
+    bring(tx("CORNER CAFE"));
+    await settle();
+    expect(questions()).toEqual([["Lamp"], ["CORNER CAFE"]]);
+    expect(row("AMAZON MKTPL*AB1").category_id).toBeNull();
+  });
+
+  it("are written nowhere when guessing is switched off while the model thinks", async () => {
+    await useForAsk(local);
+    await switchOn();
+    answers = items("Dining Out");
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    order();
+    await new Promise((r) => setTimeout(r, 80));
+    await send("POST", "/ai/features/categorize", { enabled: false });
+    open();
+    await settle();
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM events WHERE type = 'retail_item.guessed'")!.n).toBe(0);
+  });
+
+  it("show in the preview, with the rows waiting or alone", async () => {
+    await useForAsk(local);
+    const preview = async () => (await send("GET", "/ai/features/categorize/preview")).body;
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    order();
+    const alone = await preview();
+    expect(alone.dataClasses).toEqual(["categories", "orderItems"]);
+    expect(JSON.stringify(alone.request)).toContain("Lamp");
+    expect(JSON.stringify(alone.request)).not.toContain("BLUE BOTTLE");
+    bring(tx("CORNER CAFE"));
+    const withRows = await preview();
+    expect(withRows.request.messages).toHaveLength(2);
+    expect(withRows.dataClasses).toEqual(["categories", "descriptions", "payees", "amounts", "orderItems"]);
   });
 });
