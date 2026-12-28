@@ -3,7 +3,7 @@
  * action of its own, run by the server, never part of an import (docs/specs/2026-12-24-envelopes, "Filling
  * automatically").
  */
-import { inUseSince, loadBudget, toDistribute, walkBudget, type BudgetFacts } from "./budget.ts";
+import { envelopeWindow, inUseSince, loadBudget, toDistribute, walkBudget, type BudgetFacts } from "./budget.ts";
 import type { Walked } from "./budget-walk.ts";
 import { adjust, keepingEnvelopes, put, setCategory } from "./budget-commands.ts";
 import { addMonths, daysBetween, envelopes, goals, leftIn, paydays, stillShort, toPutIn, type Paydays, type StoredGoal } from "./budget-goals.ts";
@@ -137,7 +137,9 @@ export function runBudgetFill(ledger: Ledger, today: string): FillResult {
         const d = due(ledger, f, w, pay, id, g);
         if (!d) continue;
         // What only covers a negative envelope takes nothing from To distribute, so it can all go in at once.
-        const missing = Math.max(-leftIn(f, w, id), 0);
+        // For a category not in use that is what was spent in it this month, which counts once money is in.
+        const would = inUseSince(f, id) ? leftIn(f, w, id) : (envelopeWindow(f, w, id, monthStart(today), today).amounts.available ?? 0);
+        const missing = Math.max(-would, 0);
         let amount = money > 0 ? Math.min(d.want, money + missing) : 0;
         let moveId: string | null = null;
         // Putting a category in use can take more than the amount (a refund filed there this month), so look at what

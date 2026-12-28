@@ -433,6 +433,15 @@ describe("filling never gives out more than there is, or twice", () => {
     expect([left(food), left(fun), td()]).toEqual([-30000, 10000, 0]);
   });
 
+  it("fills over what an unused category already spent in one run", () => {
+    const { chk, food } = setUp(41000);
+    add(chk, -40000, food);
+    setGoal(food, every(10000, 7), true);
+    expect(fill().filled).toBe(1);
+    for (let i = 0; i < 3; i++) expect(fill().filled).toBe(0);
+    expect([left(food), td()]).toEqual([-30000, 1000]);
+  });
+
   it("doesn't fill a day again after filling is switched off and on or its rhythm changes", () => {
     const { food } = setUp();
     setGoal(food, every(1000, 7), true);
