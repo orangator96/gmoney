@@ -574,6 +574,15 @@ describe("main screens", () => {
     expect(screen.getByText("Groceries went $30.00 over, on Summit Card debt")).toBeTruthy();
   });
 
+  it("covers the oldest day first", async () => {
+    shownBudget = over([on("visa", ["2026-03-10", 3000], ["2026-03-12", 2000])]);
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
+    fireEvent.change(await screen.findByLabelText("Amount"), { target: { value: "40.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cover" }));
+    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 3000, "2026-03-12": 1000 } } } }));
+  });
+
   it("keeps asking about the other card after one is covered", async () => {
     shownBudget = over([on("visa", ["2026-03-10", 3000]), on("store", ["2026-03-10", 2000])]);
     await openBudget();

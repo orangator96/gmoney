@@ -1621,6 +1621,24 @@ describe("what the screen is told about habits and overages", () => {
     expect(view().wentOver[0]!.cards).toEqual([{ accountId: visa, amount: 3_000, days: [{ date: day, amount: 3_000 }] }]);
   });
 
+  it("gives a day once, when a move of categories cuts it in two", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const [dining, pastimes, hobbies] = [cat("Dining out"), cat("Pastimes"), cat("Hobbies")];
+    const games = cat("Board games", pastimes);
+    start();
+    distribute([[env(dining), 1_000], [env(pastimes), 2_000], [env(hobbies), 2_000]]);
+    nextDay();
+    add(visa, -500, games);
+    add(visa, -6_000, dining);
+    catCommand("moveCategory", games, { parentId: hobbies, index: 0 });
+    add(visa, -3_000, dining);
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM envelope_moves WHERE kind = 'adjust'")!.n).toBeGreaterThan(0);
+    const over = view().wentOver.find((w) => w.categoryId === dining)!;
+    expect(over.cards[0]!.days).toEqual([{ date: day, amount: 8_000 }]);
+  });
+
   it("keeps each day's overage apart, and takes a refund off the latest", () => {
     goTo("2026-03-10");
     account("Checking", "checking", 500_000);

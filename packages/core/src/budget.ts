@@ -776,7 +776,10 @@ function wentOver(f: BudgetFacts, w: Walked): WentOver[] {
       for (const [card, change] of s.debtByCard) {
         const days = by.get(card) ?? [];
         by.set(card, days);
-        if (change > 0) days.push({ date: s.date, amount: change });
+        // A move of categories cuts a day into two steps: still one day, as an answer is kept per day.
+        const sameDay = days.at(-1)?.date === s.date ? days.at(-1)! : null;
+        if (change > 0 && sameDay) sameDay.amount += change;
+        else if (change > 0) days.push({ date: s.date, amount: change });
         for (let back = -change; back > 0 && days.length; ) {
           const last = days.at(-1)!;
           const off = Math.min(back, last.amount);
