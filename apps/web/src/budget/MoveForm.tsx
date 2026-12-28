@@ -42,7 +42,7 @@ export function MoveForm(p: {
   short?: number;
   onDone: () => void;
   /** After the money has moved, not on Cancel. */
-  onMoved?: () => void;
+  onMoved?: (to: EndKey, cents: number) => void;
 }) {
   const all = ends(p.view);
   const [from, setFrom] = useState(p.from);
@@ -62,7 +62,7 @@ export function MoveForm(p: {
     if (!ok) return;
     const done = await p.run({ type: "moveMoney", from: toEnd(from), to: toEnd(to), amount: cents, date: localToday(), lastMoveId: p.view.lastMoveId });
     if (done === undefined) return;
-    p.onMoved?.();
+    p.onMoved?.(to, cents);
     p.onDone();
   };
   const pick = (label: string, value: EndKey, set: (v: EndKey) => void, allowed: (end: End) => boolean) => (

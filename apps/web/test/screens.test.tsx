@@ -73,7 +73,7 @@ const askedPeriod = () => {
 let savedReports: SavedReports;
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, since: null, version: 0, usual: 5500, everyday: true, days: null };
 const budget: BudgetView = {
-  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200 }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, total: 200 }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -124,6 +124,7 @@ function answer(path: string): unknown {
   if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
   if (path === "/budget/cards/visa") return { entries: [], moves: [] };
+  if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [] };
   if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }] };
   if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
@@ -537,7 +538,7 @@ describe("main screens", () => {
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: "OK, Groceries" }));
     await waitFor(() => expect(screen.queryByText(/Groceries went/)).toBeNull());
-    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { date: "2026-03-10", amount: 200 } }));
+    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 200 } } }));
   });
 
   it("covers an overage on a card, and counts that as answered", async () => {
@@ -548,7 +549,85 @@ describe("main screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cover" }));
     await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { accountId: "visa" }, amount: 200, date: expect.any(String), lastMoveId: null }]));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cover Groceries" })).toBeNull());
-    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { date: "2026-03-10", amount: 200 } });
+    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 200 } } });
+  });
+
+  const over = (cards: { accountId: string; amount: number; total: number }[]) => ({
+    ...budget, negative: [], lines: [{ ...envelope, available: 0 }], wentOver: [{ ...budget.wentOver[0]!, amount: cards.reduce((n, c) => n + c.amount, 0), cards }],
+    cards: [budget.cards[0]!, { ...budget.cards[0]!, accountId: "store", name: "Store Card" }],
+  });
+
+  it("asks only for what went over since the last cover", async () => {
+    budgetSettings.settings.seen = { food: { month: "2026-03", cards: { visa: 5200 } } };
+    shownBudget = over([{ accountId: "visa", amount: 6200, total: 6200 }]);
+    await openBudget();
+    expect(screen.getByText("Groceries went $10.00 over, on Summit Card debt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
+    expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("10.00");
+  });
+
+  it("keeps asking about the other card after one is covered", async () => {
+    shownBudget = over([{ accountId: "visa", amount: 3000, total: 3000 }, { accountId: "store", amount: 2000, total: 2000 }]);
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cover" }));
+    await waitFor(() => expect(screen.getByText("Groceries went $20.00 over, on Store Card debt")).toBeTruthy());
+    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 3000 } } });
+  });
+
+  it("opens a group and its own line apart, and lists what is filed on a parent itself", async () => {
+    const line = (patch: Partial<BudgetView["lines"][number]>) => ({ ...envelope, available: 100, onDebt: 0, debtCards: [], ...patch });
+    shownBudget = {
+      ...budget, negative: [], wentOver: [],
+      lines: [
+        line({ categoryId: "home", name: "Home", kind: "group" }),
+        line({ categoryId: "home", name: "Home", other: true, depth: 2 }),
+        line({ ownSpent: 1500 }),
+        line({ categoryId: "out", name: "Snacks", kind: "part", depth: 2 }),
+      ],
+    };
+    budgetSettings.settings.toggled = ["food"];
+    await openBudget();
+    expect(screen.getByRole("button", { name: "Groceries, other" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect((await screen.findByRole("complementary", { name: "Details" }).catch(() => screen.getByRole("dialog", { name: "Details" }))).textContent).not.toContain("Had on");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Home, other" }));
+    expect((await screen.findByRole("complementary", { name: "Details" }).catch(() => screen.getByRole("dialog", { name: "Details" }))).textContent).toContain("Had on");
+  });
+
+  it("returns to not budgeting after Start and then Stop", async () => {
+    shownBudget = { ...budget, budgeting: false, negative: [], wentOver: [] };
+    // Each command moves the ledger on, so the screen asks again.
+    onCommand = () => (state = { ...state, seq: state.seq + 1 });
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start budgeting" }));
+    await screen.findByLabelText("Allocated to Groceries");
+    // The first amount makes it a budget; stopping ends it.
+    shownBudget = { ...budget, negative: [], wentOver: [] };
+    const field = screen.getByLabelText("Allocated to Groceries") as HTMLInputElement;
+    field.focus();
+    fireEvent.change(field, { target: { value: "60" } });
+    act(() => field.blur());
+    fireEvent.click(await screen.findByRole("button", { name: "Budget settings" }));
+    shownBudget = { ...budget, budgeting: false, negative: [], wentOver: [] };
+    fireEvent.click(screen.getByRole("button", { name: "Stop budgeting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop budgeting" }));
+    expect(await screen.findByRole("button", { name: "Start budgeting" })).toBeTruthy();
+  });
+
+  it("closes an open form on an earlier period, and covers from there with today's amount", async () => {
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries" }));
+    const panel = await screen.findByRole("complementary", { name: "Details" }).catch(() => screen.getByRole("dialog", { name: "Details" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Move money" }));
+    expect(screen.getByLabelText("Amount")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(screen.queryByLabelText("Amount")).toBeNull());
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Cover Groceries" }));
+    expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("10.00");
+    expect(screen.getByRole("button", { name: "Later" })).toHaveProperty("disabled", true);
   });
 
   it("covers a card that is over, filled in with what it is over", async () => {

@@ -75,10 +75,23 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   const open = (s: Selected, cover?: boolean) => setSelected({ ...s, cover, at: (selected?.at ?? 0) + 1 });
   /** A group that is below zero or went over did so on its own line. */
   const openFor = (categoryId: string) => open({ kind: "category", id: categoryId, other: view.lines.some((l) => l.categoryId === categoryId && l.kind === "group") }, true);
-  const answer = (w: BudgetView["wentOver"][number]) => change({ seen: { ...settings.seen, [w.categoryId]: { date: w.date, amount: w.amount } } });
-  const notices = view.wentOver.filter((w) => {
+  const answer = (w: BudgetView["wentOver"][number], cards: Record<string, number>) =>
+    change({ seen: { ...settings.seen, [w.categoryId]: { month: w.date.slice(0, 7), cards: { ...answered(w), ...cards } } } });
+  const ok = (w: BudgetView["wentOver"][number]) => answer(w, Object.fromEntries(w.cards.map((c) => [c.accountId, c.total])));
+  const covered = (w: BudgetView["wentOver"][number], accountId: string, cents: number) => {
+    const card = w.cards.find((c) => c.accountId === accountId);
+    if (card) answer(w, { [accountId]: Math.min((answered(w)[accountId] ?? 0) + cents, card.total) });
+  };
+  /** What was covered or OK'd of this month's overages on each card. */
+  const answered = (w: BudgetView["wentOver"][number]) => {
     const seen = settings.seen[w.categoryId];
-    return !seen || w.date > seen.date || (w.date === seen.date && w.amount > seen.amount);
+    return seen?.month === w.date.slice(0, 7) ? seen.cards : {};
+  };
+  // What is left to answer: nothing covered or OK'd before is asked for again.
+  const notices = view.wentOver.flatMap((w) => {
+    const seen = answered(w);
+    const cards = w.cards.map((c) => ({ ...c, amount: Math.min(c.amount, c.total - (seen[c.accountId] ?? 0)) })).filter((c) => c.amount > 0);
+    return cards.length ? [{ ...w, cards, amount: cards.reduce((n, c) => n + c.amount, 0) }] : [];
   });
   const figure = (label: string, cents: number, bad: boolean) => (
     <div>
@@ -94,7 +107,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
       cover={selected.cover}
       view={view}
       notices={notices}
-      onCovered={answer}
+      onCovered={covered}
       seq={p.seq}
       run={p.run}
       categories={p.categories}
@@ -147,7 +160,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                   Cover
                 </Button>
               )}
-              <Button variant="ghost" size="inline" aria-label={`OK, ${w.name}`} onClick={() => answer(w)}>OK</Button>
+              <Button variant="ghost" size="inline" aria-label={`OK, ${w.name}`} onClick={() => ok(w)}>OK</Button>
             </span>
           </div>
         ))}

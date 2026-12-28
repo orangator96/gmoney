@@ -1581,7 +1581,7 @@ describe("what the screen is told about habits and overages", () => {
     nextDay();
     expect(view().wentOver).toEqual([]);
     add(visa, -8_000, dining);
-    expect(view().wentOver).toEqual([{ categoryId: dining, name: "Dining out", amount: 3_000, date: day, cards: [{ accountId: visa, amount: 3_000 }] }]);
+    expect(view().wentOver).toEqual([{ categoryId: dining, name: "Dining out", amount: 3_000, date: day, cards: [{ accountId: visa, amount: 3_000, total: 3_000 }] }]);
     goTo("2026-04-02");
     expect(view().wentOver).toEqual([]);
   });
@@ -1603,5 +1603,21 @@ describe("what the screen is told about habits and overages", () => {
     add(visa, 4_000, dining);
     add(store, 2_000, dining);
     expect(view().wentOver).toEqual([]);
+  });
+
+  it("counts a new overage in full after a refund of last month's debt", () => {
+    goTo("2026-02-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 1_000]]);
+    nextDay();
+    add(visa, -6_000, dining);
+    goTo("2026-03-03");
+    add(visa, 5_000, dining);
+    goTo("2026-03-10");
+    add(visa, -3_000, dining);
+    expect(view().wentOver[0]!.cards).toEqual([{ accountId: visa, amount: 3_000, total: 3_000 }]);
   });
 });

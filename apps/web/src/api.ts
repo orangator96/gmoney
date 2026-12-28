@@ -1223,7 +1223,7 @@ export interface BudgetView {
   cardDebt: number;
   unapproved: Waiting & { from: string };
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
-  wentOver: { categoryId: string; name: string; amount: number; date: string; cards: { accountId: string; amount: number }[] }[];
+  wentOver: { categoryId: string; name: string; amount: number; date: string; cards: { accountId: string; amount: number; total: number }[] }[];
   lines: BudgetLine[];
   cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
   lastMoveId: string | null;
@@ -1252,7 +1252,7 @@ export interface CardDetail {
 export interface BudgetSettings {
   showBy: "30-days" | "week" | "two-weeks" | "half-month" | "month" | "quarter" | "year";
   toggled: string[];
-  seen: Record<string, { date: string; amount: number }>;
+  seen: Record<string, { month: string; cards: Record<string, number> }>;
 }
 
 export const api = {

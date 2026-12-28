@@ -517,8 +517,8 @@ export interface WentOver {
   amount: number;
   /** The last day it did, so that an OK can tell a new one from the one already seen. */
   date: string;
-  /** How much of it is on each card. */
-  cards: { accountId: string; amount: number }[];
+  /** How much of it is on each card, and all that went over on it this month, refunded or not. */
+  cards: { accountId: string; amount: number; total: number }[];
 }
 
 export interface BudgetCard {
@@ -769,9 +769,15 @@ function wentOver(f: BudgetFacts, w: Walked): WentOver[] {
   const since = monthStart(f.today);
   return usedEnvelopes(f).flatMap((id) => {
     const steps = (w.envelopes.get(id) ?? []).filter((s) => s.date >= since);
-    const by = new Map<string, number>();
-    for (const s of steps) for (const [card, amount] of s.debtByCard) by.set(card, (by.get(card) ?? 0) + amount);
-    const cards = [...by].filter(([, amount]) => amount > 0).map(([accountId, amount]) => ({ accountId, amount }));
+    // In the order of the days: a refund takes off what went over earlier this month, and one of older debt nothing.
+    const by = new Map<string, { amount: number; total: number }>();
+    for (const s of steps) {
+      for (const [card, change] of s.debtByCard) {
+        const was = by.get(card) ?? { amount: 0, total: 0 };
+        by.set(card, { amount: Math.max(was.amount + change, 0), total: was.total + Math.max(change, 0) });
+      }
+    }
+    const cards = [...by].filter(([, c]) => c.amount > 0).map(([accountId, c]) => ({ accountId, ...c }));
     if (!cards.length) return [];
     const name = f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name;
     const date = steps.filter((s) => s.debtCards.length).at(-1)!.date;

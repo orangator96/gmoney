@@ -19,7 +19,7 @@ export interface DetailsProps {
   view: BudgetView;
   /** Overages on cards this person hasn't answered. */
   notices: BudgetView["wentOver"];
-  onCovered: (notice: BudgetView["wentOver"][number]) => void;
+  onCovered: (notice: BudgetView["wentOver"][number], accountId: string, cents: number) => void;
   seq: number;
   run: Run;
   categories: Category[];
@@ -138,7 +138,7 @@ function CategoryDetails(p: DetailsProps) {
           ))}
         </div>
       )}
-      {form && p.editable ? (
+      {form && p.editable && (form === "move" || negative || over) ? (
         <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
           {form === "cover" && negative && (
             <MoveForm view={view} run={p.run} from="td" to={`c:${id}`} amount={-available} short={-available} verb="Cover" choose={{ from: (e) => e.key !== `c:${id}` && (e.key === "td" || e.has > 0) }} onDone={() => setForm(null)} />
@@ -154,7 +154,7 @@ function CategoryDetails(p: DetailsProps) {
               verb="Cover"
               choose={{ from: (e) => e.key === "td" || (e.key.startsWith("c:") && e.key !== `c:${id}` && e.has > 0), to: (e) => overOn(e.key) > 0 }}
               onDone={() => setForm(null)}
-              onMoved={() => p.onCovered(over)}
+              onMoved={(to, cents) => p.onCovered(over, to.slice(2), cents)}
             />
           )}
           {form === "move" && (

@@ -6,7 +6,7 @@ type Ask = (path: string, init?: RequestInit) => Response | Promise<Response>;
 const put = (body: unknown) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const read = async (ask: Ask) => (await (await ask("/budget/settings")).json()) as { for: string; settings: unknown };
 const save = async (ask: Ask, settings: unknown) => ask("/budget/settings", put({ for: (await read(ask)).for, settings }));
-const settings = { showBy: "quarter", toggled: ["cat-1"], seen: { "cat-2": { date: "2026-03-10", amount: 200 } } };
+const settings = { showBy: "quarter", toggled: ["cat-1"], seen: { "cat-2": { month: "2026-03", cards: { visa: 200 } } } };
 
 describe("/budget/settings", () => {
   it("keeps each person's own, a view-only person's too, apart from their report settings", async () => {
@@ -26,7 +26,7 @@ describe("/budget/settings", () => {
     const { token } = h.users.createToken(h.owner.id, { name: "t", scope: "write", householdId: null, expiresInDays: 30 });
     expect((await h.req("/budget/settings", { headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
     expect((await h.req("/budget/settings", put({ for: "home/someone-else", settings }))).status).toBe(409);
-    for (const bad of [{ ...settings, showBy: "decade" }, { ...settings, toggled: [3] }, { ...settings, seen: { a: { date: "x" } } }, null])
+    for (const bad of [{ ...settings, showBy: "decade" }, { ...settings, toggled: [3] }, { ...settings, seen: { a: { month: "2026-03" } } }, null])
       expect((await save(h.req, bad)).status, JSON.stringify(bad)).toBe(400);
   });
 });
