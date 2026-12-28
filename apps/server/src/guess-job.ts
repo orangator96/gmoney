@@ -1,10 +1,10 @@
-import { featureSuggestionRoom, recordAsked, PROPOSAL_LIMITS, type Ledger, type ProposalItem } from "@gmoney/core";
-import { AiError, AiRunner, GUESS_BATCH, RateLimits, guessQuestions, guessRequest, readGuesses, type GuessQuestion } from "@gmoney/ai";
+import { featureSuggestionRoom, itemsForModel, recordAsked, recordItemGuesses, PROPOSAL_LIMITS, type Ledger, type ProposalItem } from "@gmoney/core";
+import { AiError, AiRunner, GUESS_BATCH, RateLimits, guessQuestions, guessRequest, itemRequest, readGuesses, type GuessQuestion } from "@gmoney/ai";
 
 /** The name on a model's guesses. */
 const GUESSER = "Glen";
 /** The events that mean new rows came in. An edit, an approval or the job's own writes start nothing. */
-const IMPORTED = ["transaction.imported", "transaction.reimported", "transaction.restored"];
+const IMPORTED = ["transaction.imported", "transaction.reimported", "transaction.restored", "retail.imported"];
 
 export interface GuessJobOptions {
   /** How long after the last trigger a job starts (tests: shorter). */
@@ -14,7 +14,7 @@ export interface GuessJobOptions {
 }
 
 export interface GuessState {
-  /** While a job runs: rows asked about, out of those it has to ask */
+  /** While a job runs: rows and order items asked about, out of those it has to ask */
   running: { done: number; total: number } | null;
   /** A job is set to start in a moment */
   due: boolean;
@@ -74,26 +74,34 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
         const ready = await runner.ready("categorize");
         if (ready.state !== "ready") break;
         const { providerId, model } = ready;
-        const rows = ledger.rowsForModel({ notAsked: { feature: "categorize", providerId, model } });
-        job.total = job.done + rows.length;
-        if (!rows.length) break;
+        const by = { providerId, model };
+        const rows = ledger.rowsForModel({ notAsked: { feature: "categorize", ...by } });
+        const items = itemsForModel(ledger, { notAsked: by });
+        job.total = job.done + rows.length + items.length;
         const batch = fitting(guessQuestions(rows), featureSuggestionRoom(ledger.db, GUESSER));
-        if (!batch.length) {
-          line = `${PROPOSAL_LIMITS.openPerFeature.toLocaleString("en-US")} guesses are waiting for review`;
-          break;
-        }
-        const { request, categoryIds } = guessRequest(ledger, batch);
+        // Said afresh on every pass: room may be made while items are being asked about.
+        line = null;
+        if (rows.length && !batch.length) line = `${PROPOSAL_LIMITS.openPerFeature.toLocaleString("en-US")} guesses are waiting for review`;
+        // Rows first. Items make no suggestions of their own, so a full room for those doesn't hold them back.
+        const asking = batch.length ? null : items.slice(0, GUESS_BATCH);
+        if (asking && !asking.length) break;
+        const { request, categoryIds } = asking ? itemRequest(ledger, asking) : guessRequest(ledger, batch);
         await limits.space();
         const answer = await limits.run(() => runner.call("categorize", { ...request, signal }));
         // Stopped, or switched off or disallowed while the model was thinking: nothing is written.
         if (signal.aborted || (await runner.ready("categorize")).state !== "ready" || signal.aborted) break;
-        const guesses = readGuesses(answer.text, batch.length, categoryIds) ?? [];
-        const items: ProposalItem[] = batch.flatMap((q, i) => (guesses[i] ? q.ids.map((transactionId) => ({ kind: "category" as const, transactionId, categoryId: guesses[i]! })) : []));
-        for (let i = 0; i < items.length; i += PROPOSAL_LIMITS.itemsPerCall) {
-          ledger.execute({ type: "proposeSuggestions", origin: { kind: "feature", name: GUESSER, model: answer.model, aiCallId: answer.callId }, items: items.slice(i, i + PROPOSAL_LIMITS.itemsPerCall) }, "system");
+        const guesses = readGuesses(answer.text, (asking ?? batch).length, categoryIds) ?? [];
+        if (asking) {
+          recordItemGuesses(ledger, asking.map((item, i) => ({ itemIds: item.itemIds, categoryId: guesses[i] ?? null })), { ...by, callId: answer.callId });
+          job.done += asking.length;
+          continue;
+        }
+        const found: ProposalItem[] = batch.flatMap((q, i) => (guesses[i] ? q.ids.map((transactionId) => ({ kind: "category" as const, transactionId, categoryId: guesses[i]! })) : []));
+        for (let i = 0; i < found.length; i += PROPOSAL_LIMITS.itemsPerCall) {
+          ledger.execute({ type: "proposeSuggestions", origin: { kind: "feature", name: GUESSER, model: answer.model, aiCallId: answer.callId }, items: found.slice(i, i + PROPOSAL_LIMITS.itemsPerCall) }, "system");
         }
         const asked = batch.flatMap((q) => q.ids);
-        recordAsked(ledger, asked, { feature: "categorize", providerId, model, callId: answer.callId });
+        recordAsked(ledger, asked, { feature: "categorize", ...by, callId: answer.callId });
         job.done += asked.length;
       }
     } catch (e) {

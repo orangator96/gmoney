@@ -1,5 +1,6 @@
 import { q, type Db, type Row } from "./db.ts";
 import { itemAmounts, itemCategory, itemRows, priced, suggestParts, totalled } from "./retail-match.ts";
+import { itemAnswers } from "./item-answers.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
@@ -159,7 +160,8 @@ function itemShares(db: Db, charge: Row, txId: string): RetailItemShare[] | unde
   if (rows.length < 2 || !totalled(rows)) return;
   const rules = q.all(db, "SELECT * FROM rules WHERE set_category_id IS NOT NULL ORDER BY priority DESC, created_at");
   const each = itemAmounts(rows, t.amount as number);
-  return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules) }));
+  const answers = itemAnswers(db);
+  return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules, answers).categoryId }));
 }
 
 /** The row's match, or with `possible` the order only offered for it (its `candidate`). */

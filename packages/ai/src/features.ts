@@ -33,9 +33,9 @@ export const FEATURES: FeatureDef[] = [
   {
     id: "categorize",
     name: "Category guesses",
-    purpose: "A model guesses a category for new transactions that gmoney couldn't. Guesses wait for your review.",
-    dataClasses: ["categories", "descriptions", "payees", "amounts"],
-    manifestVersion: 1,
+    purpose: "A model guesses a category for new transactions and order items that gmoney couldn't. Guesses wait for your review.",
+    dataClasses: ["categories", "descriptions", "payees", "amounts", "orderItems"],
+    manifestVersion: 2,
     trigger: "auto",
     available: true,
   },

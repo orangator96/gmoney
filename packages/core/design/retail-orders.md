@@ -97,6 +97,7 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 
 | Choice | Why |
 |---|---|
+| A model's answer about a product is an event on its items, not a learned category or a new column | The learned table is only what the person taught, and no migration is needed. It is used after that and after rules, and a hidden or deleted category counts as not asked. |
 | An item gets what was learned for the product or a rule on its name, never the payee's usual category | The store sells all sorts, so a few purchases of one kind would fill in every new item. |
 | An order whose only fitting charge the user already decided is stored as a `candidate` and offered to attach, never linked by itself | Showing "No match" hid an order gmoney could explain. Linking it would change a row the user finished, so they choose. It is a state of its own, left out of everything that asks what is matched, so it takes nothing from another order and the matcher's rules stay as they are. |
 

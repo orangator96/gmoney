@@ -20,12 +20,12 @@ Rebase on the current work on store orders before starting each.
 
 ## Phase 2: the model names items (after the owner's first choice)
 
-- [ ] Core: `items-for-model.ts` (`itemsForModel`, `itemExamples`, `recordItemGuesses`), exports, tests
-- [ ] Core: `itemCategory` reads the model's answer after rules; `OrderPart.model` to `origin_model`
-- [ ] Core: `retail_item.guessed` on the hidden list in `test/boundaries.test.ts` with its reason; debug-bundle rules for its data keys, with a test
-- [ ] AI: `itemRequest`; `orderItems`, version 2 and the purpose in `features.ts`; tests for criterion 8
-- [ ] Server: items in `guess-job.ts`, the `retail.imported` trigger, `waitingItems`, the preview; tests for criterion 9
-- [ ] Web: the consent dialog's items line and count
-- [ ] Manual check with sample data: link an order, let a local model answer, review the split, undo
-- [ ] Docs: `packages/ai/design/category-guesses.md`, `packages/ai/CLAUDE.md`, `apps/server/CLAUDE.md`, core's `CLAUDE.md` and `design/retail-orders.md`, README "Category guesses from a model" (what is sent, allowing again), `help.ts`
-- [ ] Checks as in phase 1
+- [x] Core: `items-for-model.ts` (`itemsForModel`, `itemExamples`, `recordItemGuesses`), exports, tests
+- [x] Core: `itemCategory` reads the model's answer after rules; `OrderPart.model` to `origin_model`
+- [x] Core: `retail_item.guessed` on the hidden list in `test/boundaries.test.ts` with its reason; debug-bundle rules for its data keys, with a test
+- [x] AI: `itemRequest`; `orderItems`, version 2 and the purpose in `features.ts`; tests for criterion 8
+- [x] Server: items in `guess-job.ts`, the `retail.imported` trigger, `waitingItems`, the preview; tests for criterion 9
+- [x] Web: the consent dialog's items line and count
+- [ ] Manual check with sample data: link an order, let a local model answer, review the split, undo (covered by a server test with a stand-in model; no real model run)
+- [x] Docs: `packages/ai/design/category-guesses.md`, `packages/ai/CLAUDE.md`, `apps/server/CLAUDE.md`, core's `CLAUDE.md` and `design/retail-orders.md`, README "Category guesses from a model" (what is sent, allowing again), `help.ts`
+- [x] Checks as in phase 1
