@@ -10,6 +10,8 @@ import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { cardJoin, ensureBudget } from "./budget-commands.ts";
+import { runBudgetFill } from "./budget-fill.ts";
+import { lineGoals, suggestSplit } from "./budget-goals.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { matchRetail } from "./retail-match.ts";
@@ -132,6 +134,20 @@ export class Ledger {
 
   get batch() {
     return this.currentBatch;
+  }
+
+  /** The action what is written from here on belongs to, inside a transaction that writes more than one. */
+  setAction(actionId: string | null) {
+    this.currentAction = actionId;
+  }
+
+  /** The daily budget run (budget-fill.ts). */
+  runBudgetFill(today: string) {
+    return runBudgetFill(this, today);
+  }
+
+  suggestSplit(opts: { today: string; until?: string }) {
+    return suggestSplit(this.db, opts);
   }
 
   setBatch(batchId: string | null) {
@@ -435,11 +451,11 @@ export class Ledger {
 
   /** The envelopes over a window, To distribute and each card's payment envelope (budget.ts). Read only. */
   budgetView(opts: BudgetWindow) {
-    return budgetView(this.db, opts);
+    return budgetView(this.db, opts, lineGoals);
   }
 
   envelopeDetail(categoryId: string, opts: BudgetWindow) {
-    return envelopeDetail(this.db, categoryId, opts);
+    return envelopeDetail(this.db, categoryId, opts, lineGoals);
   }
 
   cardDetail(accountId: string, opts: BudgetWindow) {

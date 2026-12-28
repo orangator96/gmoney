@@ -1,4 +1,5 @@
 import type { MoveEnd } from "./budget.ts";
+import type { Goal } from "./budget-goals.ts";
 /** One transaction as a data source reports it, already normalized by its adapter. */
 export interface ImportTx {
   externalId: string | null;
@@ -189,6 +190,8 @@ export type Command =
   | { type: "setEnvelopeLevel"; categoryId: string; split: boolean; version: number }
   /** Money from one envelope, card or To distribute (null) to another. `lastMoveId` is the newest the caller saw. */
   | { type: "moveMoney"; from: MoveEnd; to: MoveEnd; amount: number; date: string; lastMoveId: string | null }
+  /** Set, change or remove an envelope's goal. `version` is the category's budget row, 0 when it has none. */
+  | { type: "setGoal"; categoryId: string; goal: Goal | null; auto: boolean; date: string; version: number }
   /** Make what was allocated since `windowFrom` equal `allocated`: what typing in the list does. */
   | { type: "setAllocated"; to: MoveEnd; windowFrom: string; allocated: number; date: string; lastMoveId: string | null }
   /** Rows filed on a group get another category, new or existing, and `amount` is allocated to it. */

@@ -7,6 +7,7 @@
 import { listCategories, READY_TO_ASSIGN, type CategoryNode } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { walk, type CardFlow, type CardStep, type EnvelopeStep, type Spending, type Walked, type WalkMove } from "./budget-walk.ts";
+import type { Goal } from "./budget-goals.ts";
 import { waitingFor, walkRows, type Waiting } from "./report.ts";
 import { addDays, monthEnd, monthStart } from "./report-dates.ts";
 import { CommandError } from "./types.ts";
@@ -508,6 +509,23 @@ export interface BudgetLine extends BudgetAmounts {
   everyday: boolean;
   /** How long what is available lasts at the usual pace, for an everyday envelope with 3 full months behind it. */
   days: number | null;
+  /** Its goal, on an envelope that has one. */
+  goal: LineGoal | null;
+}
+
+/** An envelope's goal, and what follows from it today (budget-goals.ts `lineGoals`). */
+export interface LineGoal {
+  goal: Goal;
+  auto: boolean;
+  /** A goal by a date: what to put in now, and whether that is each paycheck or each month. */
+  each: number | null;
+  per: "paycheck" | "month" | null;
+  /** When it fills next, when that is known. */
+  next: string | null;
+  /** What the last fill was short by. */
+  short: number;
+  /** The month of a goal by a date is over. */
+  overdue: boolean;
 }
 
 /** An envelope in use that went over on a card this month. */
@@ -549,6 +567,8 @@ export interface BudgetView {
   toDistribute: {
     amount: number;
     onTheWay: Held[];
+    /** What the last daily run put into envelopes, if any: the day, how much and how many. */
+    filled: { date: string; amount: number; count: number; name: string | null } | null;
   };
   /** What all cards owe beyond what is set aside for them. */
   cardDebt: number;
@@ -582,7 +602,7 @@ const sum = (rows: Spend[]) => rows.reduce((n, s) => n + s.amount, 0);
 const total = <T>(list: T[], value: (x: T) => number) => list.reduce((n, x) => n + value(x), 0);
 
 /** What an envelope's rows say about its habits, whatever the period. */
-function habits(f: BudgetFacts, envelope: string): { usual: number; everyday: boolean } {
+export function habits(f: BudgetFacts, envelope: string): { usual: number; everyday: boolean } {
   const ids = new Set(subtree(f, envelope).map((c) => c.id));
   const counts = [1, 2, 3, 4, 5, 6].map((n) => {
     const from = monthStart(f.today, -n);
@@ -662,7 +682,7 @@ const addAmounts = (list: BudgetAmounts[]): BudgetAmounts => {
   return { had: known("had"), putIn: known("putIn"), allocated: known("allocated"), changed: all("changed"), spent: all("spent"), earlier: all("earlier"), onDebt: all("onDebt"), toCard: all("toCard"), available: known("available") };
 };
 
-function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[] {
+function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<string, LineGoal>): BudgetLine[] {
   const out: BudgetLine[] = [];
   const base = (c: CategoryNode, depth: number) => ({ categoryId: c.id, name: c.name, depth, hidden: !c.visible, version: f.settings.get(c.id)?.version ?? 0 });
   const kids = (id: string | null) => (f.children.get(id) ?? []).filter((c) => c.role !== READY_TO_ASSIGN);
@@ -675,6 +695,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
     const habit = habits(f, c.id);
     return {
     ...base(c, depth),
+    goal: goals.get(c.id) ?? null,
     usual: habit.usual,
     everyday: habit.everyday,
     days: win.usedFrom !== null && to >= f.today ? lasts(f, c.id, habit, win.amounts.available) : null,
@@ -695,7 +716,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
       if (!k.visible) continue;
       const ids = new Set(subtree(f, k.id).map((x) => x.id));
       out.push({
-        ...base(k, depth), usual: null, everyday: false, days: null, kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
+        ...base(k, depth), goal: null, usual: null, everyday: false, days: null, kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
         had: null, putIn: null, allocated: null, changed: 0, earlier: 0, onDebt: 0, toCard: 0, available: null,
         spent: sum(rows.filter((s) => ids.has(s.categoryId))),
         ownSpent: kids(k.id).length ? sum(rows.filter((s) => s.categoryId === k.id)) : 0,
@@ -725,7 +746,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
     }
     for (const k of kids(c.id)) under.push(...list(k, depth + 1));
     out.splice(start, 0, {
-      ...base(c, depth), usual: null, everyday: false, days: null, kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
+      ...base(c, depth), goal: null, usual: null, everyday: false, days: null, kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
       inUse: under.some((l) => l.inUse), debtCards: [...new Set(under.flatMap((l) => l.debtCards))], ...addAmounts(under),
     });
     return under;
@@ -805,7 +826,20 @@ function window(opts: BudgetWindow) {
   return { from, to };
 }
 
-export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
+function lastFill(f: BudgetFacts): BudgetView["toDistribute"]["filled"] {
+  const auto = f.moves.filter((m) => m.kind === "auto");
+  const date = auto.at(-1)?.date;
+  if (!date) return null;
+  const last = auto.filter((m) => m.date === date);
+  const to = last[0]!.to;
+  const name = last.length === 1 && to && "categoryId" in to ? (f.byId.get(to.categoryId)?.name ?? null) : null;
+  return { date, amount: last.reduce((n, m) => n + m.amount, 0), count: last.length, name };
+}
+
+/** Reads what the goals say; budget-goals.ts has it, and imports this file. */
+export type GoalReader = (db: Db, f: BudgetFacts, w: Walked) => Map<string, LineGoal>;
+
+export function budgetView(db: Db, opts: BudgetWindow, goals: GoalReader): BudgetView {
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
   const w = walkBudget(f);
@@ -829,12 +863,12 @@ export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
     from,
     to,
     budgeting: f.budgetingOn !== null,
-    toDistribute: { amount: toDistribute(f, w), onTheWay: f.held },
+    toDistribute: { amount: toDistribute(f, w), onTheWay: f.held, filled: lastFill(f) },
     cardDebt: total(cards, (c) => c.debt),
     unapproved: { ...(f.running ? waitingFor(db, { dateFrom: since, dateTo: to }) : { count: 0, amount: 0 }), from: since },
     negative,
     wentOver: wentOver(f, w),
-    lines: lines(f, w, from, to),
+    lines: lines(f, w, from, to, goals(db, f, w)),
     cards,
     lastMoveId: lastMoveId(db),
   };
@@ -884,12 +918,12 @@ function entries(db: Db, f: BudgetFacts, rows: { id: string; accountId: string; 
 
 const newestMoves = (touches: Touch[] = []) => touches.map((t) => t.move).reverse().slice(0, DETAIL_ROWS);
 
-export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): EnvelopeDetail {
+export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow, goals: GoalReader): EnvelopeDetail {
   const { from, to } = window(opts);
   const f = loadBudget(db, opts.today);
   const envelope = envelopeOf(f, categoryId);
   const walked = walkBudget(f);
-  const all_lines = lines(f, walked, from, to);
+  const all_lines = lines(f, walked, from, to, goals(db, f, walked));
   // A category grouped below an envelope shows that envelope.
   const line = all_lines.find((l) => l.kind === "envelope" && l.categoryId === envelope) ?? all_lines.find((l) => l.categoryId === categoryId);
   if (!envelope || !line) throw new CommandError("There's no envelope for that category", "not_found");

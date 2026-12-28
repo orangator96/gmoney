@@ -64,9 +64,10 @@ interface change.
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
 - **Budgeting** (`budget.ts`, read only): `ledger.budgetView({ today, from, to })`, `envelopeDetail` and `cardDetail`.
-  Changes are the commands `stopBudget`, `setEnvelopeLevel`, `moveMoney`, `setAllocated`, `distribute` and `settleRows`
+  Changes are the commands `stopBudget`, `setEnvelopeLevel`, `moveMoney`, `setAllocated`, `distribute`, `settleRows` and `setGoal`
   (`budget-commands.ts`). All that move money take the newest move's id (`lastMoveId`) and answer 409 on a stale one. The
-  ledger writes the budget's start itself when a household is first opened; there is no command for it.
+  ledger writes the budget's start itself when a household is first opened; there is no command for it. `ledger.suggestSplit`
+  reads the suggested split; `ledger.runBudgetFill(today)` is the daily run, which the server calls.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
   `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.

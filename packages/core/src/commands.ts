@@ -1,4 +1,4 @@
-import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setAllocated, setEnvelopeLevel, settleRows, stopBudget } from "./budget-commands.ts";
+import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setAllocated, setEnvelopeLevel, setGoal, settleRows, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
@@ -624,6 +624,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         } else if (t.category_id === from) applyCommand(ledger, { type: "categorize", id: t.id, version: row.version, categoryId: to });
         else throw new ConflictError(ledger.getTransaction(t.id));
       });
+    case "setGoal":
+      return setGoal(ledger, cmd);
     case "distribute":
       return distribute(ledger, cmd);
 
