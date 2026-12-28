@@ -36,18 +36,15 @@ function Amount(p: { cents: number; what: string; open: () => void; strong?: boo
 const CELL = "tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:py-1 tw:align-middle tw:text-sm tw:whitespace-nowrap tw:h-8";
 
 /**
- * Money in, money out by category, and the difference. The columns are months, or years past 12 months. With one column
+ * Money in, money out by category, and the difference. The columns are the chart's intervals. With one column
  * each category has a bar; on a phone (`totals`) only the range's amount shows. Inside a category (the report's own) it
  * is what's in it, on one `side`, and a category opened there shows its payees.
  */
 export function ReportTable({ report, totals, openList, inside, marked }: { report: MoneyReport; totals?: boolean; openList: (l: ReportList) => void; inside?: { name: string; side: Side }; marked?: ReadonlySet<string> }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  // The server cuts the columns into years once the range touches more than twelve months.
-  const months = (Number(report.to.slice(0, 4)) - Number(report.from.slice(0, 4))) * 12 + Number(report.to.slice(5, 7)) - Number(report.from.slice(5, 7)) + 1;
-  const byYear = months > 12;
   const single = !totals && report.columns.length === 1;
   const columns = totals || single ? [] : report.columns;
-  const names = columns.map((c) => columnLabel(c, report.columns, byYear));
+  const names = columns.map((c) => columnLabel(c, report.columns, report.interval));
   const chosen = inside && report.categoryId;
   const below = chosen ? report[inside.side].categories.filter((c) => c.parentId === chosen) : [];
   const largest = Math.max(
@@ -77,13 +74,13 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
   };
 
   const row = (key: string, label: ReactNode, what: string, line: { amounts: number[]; total: number }, filter: Filter, opts: { depth?: number; strong?: boolean; bar?: Side } = {}) => (
-    <tr key={key} className={marked?.has(key) ? "tw:bg-accent" : undefined}>
-      <th scope="row" className={cn(CELL, "tw:text-left", opts.strong ? "tw:font-semibold" : "tw:font-normal")} style={{ paddingLeft: 16 + (opts.depth ?? 0) * 24 }}>
+    <tr key={key} className={marked?.has(key) ? "tw:bg-accent" : "tw:bg-card"}>
+      <th scope="row" className={cn(CELL, "tw:sticky tw:left-0 tw:z-[1] tw:bg-inherit tw:text-left", opts.strong ? "tw:font-semibold" : "tw:font-normal")} style={{ paddingLeft: 16 + (opts.depth ?? 0) * 24 }}>
         {label}
       </th>
       {single && (
         <td className={CELL} aria-hidden="true">
-          {opts.bar && line.total > 0 && <span className={cn("tw:block tw:h-3 tw:rounded-r-[4px]", opts.bar === "out" ? "tw:bg-spend" : "tw:bg-success")} style={{ width: `${Math.min(1, line.total / largest) * 100}%` }} />}
+          {opts.bar && line.total > 0 && <span className={cn("tw:block tw:h-3 tw:rounded-r-[4px]", key === "uncategorized" ? "tw:bg-(--slice-uncategorized)" : opts.bar === "out" ? "tw:bg-spend" : "tw:bg-success")} style={{ width: `${Math.min(1, line.total / largest) * 100}%` }} />}
         </td>
       )}
       {cells(what, line, filter, opts.strong)}
@@ -150,15 +147,15 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
     <table className="tw:w-full tw:border-separate tw:border-spacing-0" aria-label={inside ? `In ${inside.name}` : "By category"}>
       <thead className={totals ? "tw:sr-only" : undefined}>
         <tr>
-          <th scope="col" className="tw:h-9 tw:border-0 tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">{inside?.name ?? "Category"}</th>
+          <th scope="col" className="tw:sticky tw:left-0 tw:z-[1] tw:h-9 tw:border-0 tw:bg-card tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">{inside?.name ?? "Category"}</th>
           {single && <th className="tw:w-1/2 tw:border-0" />}
           {columns.map((c, i) => (
-            <th key={c.from} scope="col" className="tw:border-0 tw:px-2 tw:text-right tw:text-xs tw:font-semibold tw:text-muted-foreground">
+            <th key={c.from} scope="col" className="tw:border-0 tw:px-2 tw:text-right tw:text-xs tw:font-semibold tw:whitespace-nowrap tw:text-muted-foreground">
               {names[i]}
             </th>
           ))}
           <th scope="col" className="tw:border-0 tw:px-2 tw:pr-4 tw:text-right tw:text-xs tw:font-semibold tw:text-muted-foreground">
-            {single ? columnLabel(report.columns[0]!, report.columns, byYear) : "Total"}
+            {single ? columnLabel(report.columns[0]!, report.columns, report.interval) : "Total"}
           </th>
         </tr>
       </thead>
@@ -177,7 +174,7 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
           {uncategorized &&
             row(
               "uncategorized",
-              <span className="tw:ml-5 tw:inline-block tw:rounded-md tw:border tw:border-input tw:px-2">Uncategorized</span>,
+              <span className="tw:ml-5 tw:inline-block tw:rounded-md tw:border tw:border-(--slice-uncategorized) tw:px-2">Uncategorized</span>,
               "Uncategorized",
               uncategorized,
               { categoryIds: ["uncategorized"], counted: "out" },

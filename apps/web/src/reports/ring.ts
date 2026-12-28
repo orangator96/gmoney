@@ -27,7 +27,7 @@ export interface Item {
 export interface Slice extends Item {
   /** Null when it has no slice: more refunds than spending. */
   percent: number | null;
-  /** Which of the six colors, or the gray of "Other", or hollow. */
+  /** Which of the six colors, or the gray of "Other", or Uncategorized's own. */
   color: number | "other" | "uncategorized";
   /** What "Other" holds. */
   members?: Slice[];

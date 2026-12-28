@@ -6,7 +6,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 
 - **Where:** a card beside the bars, 384px wide; below 900px of space, and on a phone, it sits under them. The center has the total of money out.
 - **Slices:** money out by category, largest first, clockwise from the top. Up to seven are named, a seventh in gray; with more, the six largest and "Other (n)" in gray. A tracking account that
-  is on the out side is a slice like a category. Uncategorized is always last, hollow, and never inside Other. A parent's own rows are "Food, other".
+  is on the out side is a slice like a category. Uncategorized is always last, in its own violet (`--slice-uncategorized`, on every report), and never inside Other. A parent's own rows are "Food, other".
 - **Below zero** (more refunds than spending) there is no slice: the row stays in the list with its minus amount and no percentage, and the center still shows the true
   total. Percentages are of the slices, whole numbers that add up to 100 (largest remainder). With no slice at all, the card says "Nothing in these dates".
 - **Colors:** six, in this order: `#257de0 #f47230 #00b894 #f2a600 #ee7fac #008a17`, dark `#338ced #e76624 #00a888 #d28e05 #e24d8b #0aac23`. They were checked for

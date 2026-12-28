@@ -12,6 +12,7 @@ import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
 import { cardJoin, ensureBudget } from "./budget-commands.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
+import { matchRetail } from "./retail-match.ts";
 import { previewMove } from "./move.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
@@ -315,7 +316,7 @@ export class Ledger {
    * update, say). Same limits as after a new rule: guesses only, nothing the user set, nothing approved.
    */
   refreshWaiting(): number {
-    return this.transaction(() => reguessWaiting(this), { actor: "system" });
+    return this.transaction(() => (this.rematchOrders(), reguessWaiting(this)), { actor: "system" });
   }
 
   /**
@@ -325,7 +326,15 @@ export class Ledger {
   reguessPayees(payeeIds: Iterable<string>): number {
     const ids = [...new Set(payeeIds)];
     if (!ids.length) return 0;
-    return this.transaction(() => ids.reduce((n, id) => n + reguessWaiting(this, { onlyPayeeId: id }), 0), { actor: "system" });
+    return this.transaction(() => (this.rematchOrders(), ids.reduce((n, id) => n + reguessWaiting(this, { onlyPayeeId: id }), 0)), { actor: "system" });
+  }
+
+  /**
+   * Redo the order suggestions that are waiting, so what was taught or changed since reaches them. Before any re-guess:
+   * withdrawing a suggestion can bring back the guess it replaced.
+   */
+  private rematchOrders() {
+    if (q.get(this.db, "SELECT 1 FROM retail_charges WHERE state = 'suggested' LIMIT 1")) matchRetail(this);
   }
 
   importBatch(opts: ImportOptions): ImportSummary {

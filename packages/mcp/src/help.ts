@@ -106,7 +106,7 @@ export const HELP_TOPICS = {
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
-      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category. Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
       "Above the bars, **Spending** draws money out alone, one bar for each interval split by category; click a piece to go inside that category. **Pin to Today** then pins that drawing.",
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",
@@ -162,6 +162,7 @@ export const HELP_TOPICS = {
       "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. It's imported at once, with **Undo**. A copy that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",
       "Sam's Club: on a computer, copy an order's page with its items open, or the text of the receipt shared from the phone app, and paste it into gmoney. It's imported at once, with **Undo**, and the driver tip is an item of its own. Paste it again if the final charge differs from the hold. Fuel and returns aren't read.",
       "While a match is still a suggestion, splitting the transaction lists its items: give each a category, or press **Split by amount**.",
+      "An Amazon, Costco or Sam's Club charge isn't guessed from what you filed that store under before, since it could be anything (gas, memberships and Prime still are). Items take the category you gave that product before, or a rule on its name.",
       "gmoney never signs in to a store, and it reads only order numbers, dates, amounts and item names from what you paste. Other stores aren't supported yet.",
     ],
   },

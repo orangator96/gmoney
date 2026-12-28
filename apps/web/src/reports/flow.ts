@@ -71,7 +71,7 @@ function sides(report: MoneyReport) {
   };
 }
 
-const isUncategorized = (s: Stream) => s.key.startsWith("uncategorized");
+export const isUncategorized = (s: Stream) => s.key.startsWith("uncategorized");
 
 /** The whole report: who the money came from, and the top-level categories it went to. */
 export function topFlow(report: MoneyReport, most: { payers: number; categories: number } = MOST): Flow {

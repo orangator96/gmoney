@@ -97,6 +97,7 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 
 | Choice | Why |
 |---|---|
+| An item gets what was learned for the product or a rule on its name, never the payee's usual category | The store sells all sorts, so a few purchases of one kind would fill in every new item. |
 | An order whose only fitting charge the user already decided is stored as a `candidate` and offered to attach, never linked by itself | Showing "No match" hid an order gmoney could explain. Linking it would change a row the user finished, so they choose. It is a state of its own, left out of everything that asks what is matched, so it takes nothing from another order and the matcher's rules stay as they are. |
 
 ## Decided against
@@ -106,4 +107,5 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 | Receipt email on the user's own domain | Most people don't have a domain. A dedicated mailbox with one-time auto-forwarding is used instead. |
 | Sharing an email account or forwarding receipts by hand | Too manual to keep up. Same answer: a dedicated mailbox plus auto-forwarding. |
 | Signing in to stores (Amazon and others) for order history | Same reasons as for banks: no stored passwords or session cookies on the server. Order data comes from files the user exports or pages they copy and paste themselves. |
+| Guessing an item from words it shares with items already taught | With mostly one kind taught, it repeats the usual-category mistake item by item. |
 | A browser extension or bookmarklet that reads Amazon orders | Amazon's terms ban data-gathering tools and let it close accounts, a risk not worth taking with someone's account. The user copies the pages instead (`docs/specs/2026-12-23-paste-store-orders`). |

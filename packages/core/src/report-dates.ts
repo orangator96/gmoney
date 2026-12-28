@@ -142,7 +142,3 @@ export function chooseInterval(range: DayRange, by: ReportBy, running = false): 
   return { interval: intervals[at]!.id, intervals };
 }
 
-/** The table's columns: months, years past 12 months. */
-export function tableColumns(range: DayRange): DayRange[] {
-  return intervalsIn(range, monthsTouched(range) > 12 ? "year" : "month");
-}

@@ -74,7 +74,6 @@ export function StackedChart(p: {
       if (!cents) return null;
       const from = cents > 0 ? up : (down += cents);
       if (cents > 0) up += cents;
-      const hollow = s.color === "uncategorized";
       const tall = (Math.abs(cents) / all) * p.height;
       return (
         <span
@@ -85,7 +84,7 @@ export function StackedChart(p: {
             bottom: `${at(from)}%`,
             height: `${(Math.abs(cents) / all) * 100}%`,
             background: sliceColor(s.color),
-            ...(hollow ? { border: "1.5px solid var(--muted)" } : tall >= THIN ? { borderTop: "1.5px solid var(--panel)" } : {}),
+            ...(tall >= THIN ? { borderTop: "1.5px solid var(--panel)" } : {}),
             opacity: lit && !holds(s) ? 0.3 : 1,
           }}
           onPointerEnter={
