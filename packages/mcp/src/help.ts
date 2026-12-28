@@ -168,7 +168,7 @@ export const HELP_TOPICS = {
   "from-other-apps": {
     title: "Bring history from YNAB or Empower",
     text: [
-      "YNAB: connect banks and import bank files first. Then export your plan from YNAB's website, unzip it, and drop the file ending in \"Register\" into gmoney. You choose where each account and category goes before anything is added.",
+      "YNAB: connect banks and import bank files first. Then export your plan from YNAB's website and drop the zip it downloads into gmoney, as it is. You choose where each account and category goes before anything is added.",
       "Empower (Personal Capital): drop its transaction CSV into gmoney. Rows wait in **To review**.",
     ],
   },

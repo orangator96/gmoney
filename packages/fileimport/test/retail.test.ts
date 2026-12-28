@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { crc32, deflateRawSync, gunzipSync } from "node:zlib";
 import { importRetailOrders, Ledger, openDb, openDbRaw, q } from "@gmoney/core";
 import { describe, expect, it } from "vitest";
-import { makeDebugBundle, parseRetailFile, RetailImports } from "../src/index.ts";
+import { FileImports, makeDebugBundle, parseRetailFile, RetailImports } from "../src/index.ts";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "retail", name)));
 const opts = { timeZone: "America/Chicago" };
@@ -45,6 +45,25 @@ function zip(files: Record<string, Uint8Array> | [string, Uint8Array][], { metho
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
 }
+
+describe("YNAB's zip", () => {
+  const register = new TextEncoder().encode(
+    '"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category","Memo","Outflow","Inflow","Cleared"\r\n' +
+      '"Everyday Checking","","08/14/2024","Corner Bakery","","","","","$6.40","$0.00","Cleared"\r\n',
+  );
+  const export_ = zip({
+    "My Plan as of 2026-01-02 10-29 - Plan.csv": new TextEncoder().encode('"Month","Category Group/Category"\r\n'),
+    "My Plan as of 2026-01-02 10-29 - Register.csv": register,
+  });
+
+  it("isn't taken for an order file, and its register is read", () => {
+    expect(parseRetailFile(export_, opts)).toBeNull();
+    const files = new FileImports(new Ledger(openDb(":memory:")));
+    const preview = files.preview(files.stage(export_, "YNAB Export.zip"));
+    expect(preview).toMatchObject({ format: "ynab", fileName: "YNAB Export.zip" });
+    expect(preview.ynab!.accounts.map((a) => a.name)).toEqual(["Everyday Checking"]);
+  });
+});
 
 describe("the extension's orders file", () => {
   it("adds the gift card to the total, and reads past a repeated header", () => {
@@ -100,7 +119,7 @@ describe("Amazon's Request Your Data files", () => {
     expect(file.digitalRefs).toEqual(["D01-0000011-0000011"]);
   });
   it("says so when a zip has no order files or is damaged", () => {
-    expect(() => parseRetailFile(zip({ "photos/a.csv": new Uint8Array(1) }), opts)).toThrow(/no Amazon order files/);
+    expect(() => parseRetailFile(zip({ "photos/a.csv": new Uint8Array(1) }), opts)).toThrow(/no YNAB .Register. file or Amazon order files/);
     expect(() => parseRetailFile(zip({ "Your Amazon Orders/Order History.csv": new Uint8Array(9) }).subarray(0, 40), opts)).toThrow(/damaged/);
   });
 });

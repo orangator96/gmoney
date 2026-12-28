@@ -55,7 +55,9 @@ export interface YnabFile {
 }
 
 export const YNAB_PLAN = "This is YNAB's plan. Drop in the file that ends in “Register” instead.";
-export const YNAB_ZIP = "Unzip this file first, then drop in the one that ends in “Register”.";
+export const YNAB_ZIP = "This zip has no YNAB “Register” file or Amazon order files in it.";
+/** Where the register is in the zip YNAB's export downloads as; the plan beside it isn't read. */
+export const isRegisterEntry = (path: string) => !path.startsWith("__MACOSX/") && /(^|\W)Register\.(csv|tsv)$/i.test(path);
 
 const COMBINED = "Category Group/Category";
 const REQUIRED = ["Account", "Date", "Payee", "Outflow", "Inflow", COMBINED];

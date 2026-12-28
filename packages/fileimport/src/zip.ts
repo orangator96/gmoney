@@ -1,4 +1,4 @@
-// Reading named entries out of a zip, for retailers' data exports. Only what's asked for is decompressed.
+// Reading named entries out of a zip, for retailers' data exports and YNAB's. Only what's asked for is decompressed.
 import { inflateRawSync } from "node:zlib";
 
 const MAX_BYTES = 30 * 1024 * 1024; // unpacked, over all the entries read
@@ -15,7 +15,7 @@ class Repeated extends Error {}
  */
 export function readZip<K extends string>(bytes: Uint8Array, kindOf: (path: string) => K | undefined): { kind: K; data: Uint8Array }[] {
   const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const broken = () => new Error("This zip file is damaged or too unusual to read. Unzip it and add the CSV files one by one.");
+  const broken = () => new Error("This zip file is damaged or too unusual to read. Unzip it and add the files inside one by one.");
   try {
     // The end record sits at the very end, before a comment of at most 65,535 bytes.
     let end = buf.length - 22;
@@ -37,7 +37,7 @@ export function readZip<K extends string>(bytes: Uint8Array, kindOf: (path: stri
       at += 46 + nameLength + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
       const kind = kindOf(path);
       if (!kind) continue;
-      if (out.some((e) => e.kind === kind)) throw new Repeated(`This zip has two files like "${path.split("/").pop()}". Add the zip as Amazon sent it.`);
+      if (out.some((e) => e.kind === kind)) throw new Repeated(`This zip has two files like "${path.split("/").pop()}". Add the zip as you downloaded it.`);
       if (flags & 1 || (method !== 0 && method !== 8) || size === 0xffffffff || local === 0xffffffff) throw broken();
       const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
       if (start + size > buf.length) throw broken();
