@@ -510,12 +510,19 @@ describe("money that came in since the last Distribute", () => {
   const came = () => view().toDistribute.came;
   const distribute = (categoryId: string, amount: number) => run({ type: "distribute", amounts: [{ to: { categoryId }, amount }], date: day, lastMoveId: view().lastMoveId });
 
-  it("adds up several deposits and names the newest, leaving out what was filed on a category and transfers", () => {
+  it("adds up what To distribute got and names the newest, leaving out envelopes in use and transfers between bank accounts", () => {
     const { chk, food } = setUp();
     add(chk, 300000, null, addDays(day, -5), "Acme Works");
     add(chk, 2000, null, addDays(day, -2), "Side Gig");
+    const salaryCategory = cat("Test Salary");
+    add(chk, 5000, salaryCategory, addDays(day, -3), "Acme Works");
+    move(food, 100);
     add(chk, 500, food, day, "Refund Desk");
-    expect(came()).toEqual({ date: addDays(day, -2), payee: "Side Gig", amount: 302000, count: 2 });
+    const savings = account("Test Savings", "savings", 50000);
+    const id = add(savings, -700, null, day, "Transfer");
+    add(chk, 700, null, day, "Transfer");
+    run({ type: "markTransfer", id, version: q.get(L.db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number, accountId: chk });
+    expect(came()).toEqual({ date: addDays(day, -2), payee: "Side Gig", amount: 307000, count: 3 });
   });
 
   it("starts over after a Distribute, and an undone one doesn't count", () => {
@@ -544,5 +551,16 @@ describe("money that came in since the last Distribute", () => {
     move(food, 150000);
     expect(came()?.amount).toBe(100000);
     expect(td() - came()!.amount).toBe(-150000);
+  });
+
+  it("counts a row not approved yet, not a starting balance, and takes the one added last on a day", () => {
+    const { chk, food } = setUp();
+    account("Test Second", "checking", 40000);
+    expect(came()).toBeNull();
+    const id = add(chk, 1000, food, day, "First");
+    L.db.exec(`UPDATE transactions SET approved = 0 WHERE id = '${id}'`);
+    move(food, 100);
+    add(chk, 2000, null, day, "Second");
+    expect(came()).toEqual({ date: day, payee: "Second", amount: 3000, count: 2 });
   });
 });

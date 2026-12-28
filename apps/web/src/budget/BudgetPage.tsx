@@ -22,7 +22,8 @@ import { AddCategoryDialog, MoveDialog, SettingsDialog } from "./dialogs.tsx";
 import { overNote, type Run } from "./parts.tsx";
 import { PeriodPicker } from "./ShowBy.tsx";
 import { useBudgetSettings } from "./useBudgetSettings.ts";
-import { planTotal, useDistribute } from "./useDistribute.ts";
+import { planTotal } from "./plan.ts";
+import { useDistribute } from "./useDistribute.ts";
 import { period, type ShowBy } from "./windows.ts";
 
 export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openList: (list: ReportList) => void; categories: Category[] }) {
@@ -76,7 +77,8 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   const shown = view.from === from && view.to === to;
   const editable = canEdit && back === 0 && shown;
   const plan = editable && budgeting ? distribute.plan : null;
-  const planned = plan ? planTotal(view, plan.add) : 0;
+  const listed = plan ? distribute.shown! : view;
+  const planned = plan ? planTotal(listed, plan.add) : 0;
   const td = view.toDistribute.amount - planned;
   const came = view.toDistribute.came;
   const clearPlan = () => {
@@ -228,7 +230,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                 <Button variant={came && td > 0 ? "primary" : "outline"} size="control" onClick={() => void distribute.suggest()}>Distribute</Button>
               </span>
             )}
-            {distribute.error && <div role="alert" className="tw:w-full tw:text-sm tw:text-destructive">Couldn't suggest amounts. {distribute.error}</div>}
+            {distribute.error && <div role="alert" className="tw:w-full tw:text-sm tw:text-destructive">{distribute.error}</div>}
             {budgeting && view.toDistribute.filled && (
               <div className="tw:w-full tw:text-sm tw:text-muted-foreground">
                 {view.toDistribute.filled.name ?? `${view.toDistribute.filled.count} categories`} got {money(view.toDistribute.filled.amount)} automatically on {showDate(view.toDistribute.filled.date)}
@@ -291,7 +293,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                 {editable && <Button variant="outline" size="control" onClick={() => setDialog("add")}>+ Add</Button>}
               </div>
               <BudgetList
-                view={view}
+                view={listed}
                 run={p.run}
                 from={view.from}
                 title="Category"

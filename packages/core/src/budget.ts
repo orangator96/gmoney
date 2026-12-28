@@ -117,7 +117,7 @@ export interface BudgetFacts {
   owed: Map<string, number>;
   /** The rows of cards and cash accounts that count, those on the way included. */
   counted: Set<string>;
-  /** Money into cash accounts that goes to To distribute: what `came` is read from. */
+  /** Money into cash accounts that To distribute got: what `came` is read from. */
   income: { id: string; date: string; createdAt: string; payee: string | null; amount: number }[];
 }
 
@@ -274,7 +274,6 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
   /** What a card's money does when no envelope in use takes it: To distribute paid, or gets it back. */
   const unfiled = (row: Row, amount: number, envelope?: string) => flow(row, amount < 0 ? "brought" : "refund", Math.abs(amount), envelope);
   const seen = new Set<string>();
-  const readyToAssign = new Set(q.all(db, "SELECT id FROM categories WHERE role = ?", READY_TO_ASSIGN).map((r) => r.id as string));
   const income: BudgetFacts["income"] = [];
   for (const r of walkRows(db, {})) {
     const a = accounts.get(r.accountId)!;
@@ -282,18 +281,23 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
     const row = rowById.get(r.id)!;
     const card = onCard.get(r.id);
     seen.add(r.id);
+    // Money into cash that To distribute gets (`came`). A transfer from another account of this kind only moves it.
+    const peer = peerOf(row);
+    if (a.cash && running && r.amount > 0 && !heldIds.has(r.id) && !row.is_starting_balance && !(peer && accounts.get(peer.account_id as string)?.cash)) {
+      const amount = r.parts.reduce((n, p) => {
+        const e = p.categoryId ? envelopeOf(facts, p.categoryId) : null;
+        const usedFrom = e ? settings.get(e)?.usedFrom : null;
+        const inEnvelope = r.kind === "counted" && counts(row) && !!usedFrom && r.date >= usedFrom && madeItsOwn(settings.get(e!)!.levelSince, { date: r.date, createdAt: row.created_at as string });
+        return n + (inEnvelope ? 0 : p.amount);
+      }, 0);
+      if (amount > 0) income.push({ id: r.id, date: r.date, createdAt: row.created_at as string, payee: r.payee, amount });
+    }
     if (r.kind !== "counted") {
       // A transfer, or half of one: on a card, money in is a payment and money out fills it.
       if (card) flow(card, r.amount > 0 ? "payment" : "brought", Math.abs(r.amount));
       continue;
     }
     const inBudget = !heldIds.has(r.id) && counts(row);
-    // Whatever is in `cash`, older than the budget or not: it all raises To distribute.
-    if (a.cash && running && !heldIds.has(r.id) && !row.is_starting_balance && r.amount > 0) {
-      // Money in that goes to To distribute: filed on Ready to Assign, or not filed (yet).
-      const amount = r.parts.reduce((n, p) => n + (!p.categoryId || readyToAssign.has(p.categoryId) ? p.amount : 0), 0);
-      if (amount > 0) income.push({ id: r.id, date: r.date, createdAt: row.created_at as string, payee: r.payee, amount });
-    }
     for (const p of r.parts) {
       let e: string | null = null;
       if (p.categoryId) {

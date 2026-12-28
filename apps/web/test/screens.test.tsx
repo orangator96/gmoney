@@ -663,6 +663,18 @@ describe("main screens", () => {
     expect(commands).toEqual([]);
   });
 
+  it("drops an unsaved Distribute once money has moved, rather than giving it out twice", async () => {
+    shownBudget = { ...budget, negative: [], wentOver: [], lines: [{ ...envelope, available: 1000, onDebt: 0, debtCards: [] }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Distribute" }));
+    await screen.findByDisplayValue("80.00");
+    shownBudget = { ...shownBudget, lastMoveId: "someone-else" };
+    fireEvent.click(screen.getByRole("button", { name: /Quarter/ }));
+    await screen.findByText(/Money moved since/);
+    expect(screen.queryByRole("button", { name: /Distribute \$/ })).toBeNull();
+    expect(commands).toEqual([]);
+  });
+
   const on = (accountId: string, ...days: [string, number][]) => ({ accountId, amount: days.reduce((n, [, a]) => n + a, 0), days: days.map(([date, amount]) => ({ date, amount })) });
   const over = (cards: ReturnType<typeof on>[]) => ({
     ...budget, negative: [], lines: [{ ...envelope, available: 0 }], wentOver: [{ ...budget.wentOver[0]!, amount: cards.reduce((n, c) => n + c.amount, 0), cards }],
