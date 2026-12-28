@@ -29,22 +29,24 @@ export function CategoryCell(p: {
   accounts: Account[];
   picking: boolean;
   onPicking: (on: boolean) => void;
-  onPick: (categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
+  onPick: (categoryId: string | null, opts: { next?: boolean }, create?: NewCategory) => void;
   onSkip: (next: boolean) => void;
-  onTransfer: (accountId: string, opts: { approve: boolean; next?: boolean }) => void;
+  onTransfer: (accountId: string, opts: { next?: boolean }) => void;
   onSplit: () => void;
+  /** Go to the other side of a linked transfer. */
+  onOtherSide: () => void;
 }) {
   const { t } = p;
   const canEdit = useCanEdit();
   if (t.is_starting_balance) return <span className={cn(TEXT, "tw:text-muted-foreground")}>Starting balance</span>;
   if (t.transfer_peer_id)
     return (
-      <span className={cn(TEXT, "tw:text-secondary-foreground")} title={`Transfer with ${t.transfer_account}`}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="tw:mr-2 tw:align-[-2px]">
+      <button type="button" className={cn(CONTROL, SETTLED, "tw:text-secondary-foreground")} title={`Transfer with ${t.transfer_account}. Go to the other side`} onClick={p.onOtherSide}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="tw:flex-none">
           <path d="M4 8h15l-4-4M20 16H5l4 4" />
         </svg>
         Transfer
-      </span>
+      </button>
     );
   const cat = p.categories.find((c) => c.id === t.category_id);
   // A transfer older than history needs no category, though one can still be given.
@@ -75,13 +77,14 @@ export function CategoryCell(p: {
       </button>
     );
   }
-  const guessed = t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
+  // Once approved, a row has no box to look at again, however its category was chosen.
+  const guessed = !t.approved && t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <div className="cat">
       <button
         type="button"
         data-picker-toggle
-        className={cn(CONTROL, guessed ? GUESS : cat || none === "Transfer" ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
+        className={cn(CONTROL, guessed ? GUESS : cat || t.approved || none === "Transfer" ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
         onClick={() => p.onPicking(!p.picking)}
         title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
       >
@@ -101,6 +104,10 @@ export function CategoryCell(p: {
           manage={() => {
             p.onPicking(false);
             go({ kind: "settings", section: "categories", id: t.category_id ?? undefined });
+          }}
+          onSplit={() => {
+            p.onPicking(false);
+            p.onSplit();
           }}
           transfer={{ accounts: transferAccounts(p.accounts, t.account_id), outflow: t.amount < 0, onPick: p.onTransfer }}
         />

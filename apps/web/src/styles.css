@@ -263,6 +263,8 @@ html, body, table.register, table.register tbody { overflow-anchor: none; }
 /* .with-panel docks the details panel beside the table. TransactionsView.tsx alone decides when (`docked`); without the
    class the panel floats over the list. Don't restate that condition here. */
 .tx-body.with-panel .tx-detail { flex: none; position: sticky; top: 68px; bottom: auto; z-index: auto; max-height: calc(100vh - 80px); border-width: 1px; border-radius: 12px; box-shadow: none; }
+.tx-body.with-panel.tight { gap: 8px; }
+.tx-body.with-panel.tight .tx-detail { width: 320px; }
 @media (max-width: 760px) {
   table.register { min-width: 556px; }
   .register th, .register td { padding-left: 6px; padding-right: 6px; }

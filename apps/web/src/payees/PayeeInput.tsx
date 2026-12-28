@@ -7,7 +7,7 @@ import { go } from "../route.ts";
 import { cn } from "../ui/cn.ts";
 import { matchPayees, payeeNamed, PayeeList, type PayeeOption } from "./PayeeOptions.tsx";
 
-export function PayeeInput(p: { current: string; className?: string; onSave: (name: string) => void; onCancel: () => void }) {
+export function PayeeInput(p: { current: string; /** The stored payee, where `current` words it differently. */ stored?: string | null; className?: string; onSave: (name: string) => void; onCancel: () => void }) {
   const id = useId();
   const [text, setText] = useState(p.current);
   const [typed, setTyped] = useState(false);
@@ -38,7 +38,7 @@ export function PayeeInput(p: { current: string; className?: string; onSave: (na
   const manage = () => {
     // A half-typed name is dropped.
     cancel();
-    go({ kind: "settings", section: "payees", id: payeeNamed(payees, p.current)?.id });
+    go({ kind: "settings", section: "payees", id: payeeNamed(payees, p.stored ?? p.current)?.id });
   };
 
   const matches = typed ? matchPayees(payees, text) : [];

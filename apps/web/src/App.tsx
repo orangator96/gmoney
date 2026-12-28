@@ -316,7 +316,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     [reload, notify],
   );
 
-  /** Several commands in a row (pick a category and approve, approve a selection), then one refresh. */
+  /** Several commands in a row (pick a category, approve, approve a selection), then one refresh. */
   const batch: Batch = useCallback(
     async (work, done) => {
       // One user motion, one action: everything the work sends can be undone together.
@@ -899,6 +899,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
+            onGoTo={openTransaction}
           />
         )}
         {view.kind === "orders" && (

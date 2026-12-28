@@ -25,10 +25,11 @@ export interface RowHandlers {
   find: (t: Tx) => void;
   /** Open the details panel on this row, or close it when it's already showing this row. */
   details: (id: string) => void;
-  pick: (t: Tx, categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => void;
+  pick: (t: Tx, categoryId: string | null, opts: { next?: boolean }, create?: NewCategory) => void;
   /** Mark the row as a transfer with another account (picked from the category picker). */
   skip: (t: Tx, next: boolean) => void;
-  transfer: (t: Tx, accountId: string, opts: { approve: boolean; next?: boolean }) => void;
+  transfer: (t: Tx, accountId: string, opts: { next?: boolean }) => void;
+  otherSide: (t: Tx) => void;
   approve: (t: Tx) => void;
 }
 
@@ -37,6 +38,8 @@ export const Row = memo(function Row(p: {
   showAccount: boolean;
   /** The details button; left out where the panel is docked beside the table. */
   showDetails: boolean;
+  /** The Bank column; left out where the table is squeezed beside a pinned panel. */
+  showBank: boolean;
   compact: boolean;
   /** The Category column has room to say "Order?"; narrower, the mark is the box alone. */
   orderWords: boolean;
@@ -117,11 +120,12 @@ export const Row = memo(function Row(p: {
   const [editingPayee, setEditingPayee] = useState(false);
   const savePayee = (payee: string) => {
     setEditingPayee(false);
-    if (payee.trim() && payee !== t.payee)
+    // The field starts from the name on screen, which a transfer or a check makes differ from the stored one.
+    if (payee.trim() && payee !== payeeName(t))
       run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => renamedNote(t.bank_description, res));
   };
-  // Checkbox, approve, date, payee, category, amount and bank, plus the columns that come and go.
-  const cols = 7 + (p.showAccount ? 1 : 0) + (p.showDetails ? 1 : 0);
+  // Checkbox, approve, date, payee, category and amount, plus the columns that come and go.
+  const cols = 6 + (p.showBank ? 1 : 0) + (p.showAccount ? 1 : 0) + (p.showDetails ? 1 : 0);
   const rule = ruleRow(t, false);
   const waiting = needsApprove(rule) || blocked(rule);
   const done = t.approved || (t.tracking && !waiting);
@@ -163,7 +167,7 @@ export const Row = memo(function Row(p: {
         <td className={cn(cell, "payee", !editingPayee && "tw:overflow-hidden")}>
           <div className="tw:flex tw:items-center tw:gap-2">
             {editingPayee ? (
-              <PayeeInput current={t.payee ?? ""} onSave={savePayee} onCancel={() => setEditingPayee(false)} />
+              <PayeeInput current={payeeName(t) ?? ""} stored={t.payee} onSave={savePayee} onCancel={() => setEditingPayee(false)} />
             ) : !canEdit ? (
               <div className={cn("tw:min-w-0 tw:truncate", done ? "tw:font-medium" : "tw:font-semibold")} title={t.bank_description ?? undefined}>
                 {payeeName(t)}
@@ -190,7 +194,7 @@ export const Row = memo(function Row(p: {
         <td className={cn(cell, "cat-cell tw:relative")}>
           <div className="tw:flex tw:items-center tw:gap-2">
             <div className="tw:min-w-0 tw:flex-1">
-              <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+              <CategoryCell t={p.t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} onOtherSide={() => h.otherSide(t)} />
             </div>
             {t.possible_order && <PossibleOrderMark onOpen={() => h.details(t.id)} look={p.orderWords ? "words" : "box"} className="tw:h-5" />}
           </div>
@@ -207,9 +211,11 @@ export const Row = memo(function Row(p: {
             money(t.amount)
           )}
         </td>
-        <td className={cn(cell, "clr tw:px-1 tw:text-center")}>
-          <ClearedMark t={t} run={run} />
-        </td>
+        {p.showBank && (
+          <td className={cn(cell, "clr tw:px-1 tw:text-center")}>
+            <ClearedMark t={t} run={run} />
+          </td>
+        )}
         {p.showDetails && (
           <td className={cn(cell, "info-col tw:pl-0 tw:pr-2 tw:text-center")}>
             <Button variant="icon" size="inline" className="info tw:w-7 tw:rounded-full tw:aria-expanded:text-primary" aria-label="Details" aria-expanded={p.detailing} title="Details (D)" onClick={(e) => { e.stopPropagation(); h.details(t.id); }}>
