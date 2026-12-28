@@ -1,12 +1,13 @@
 /** The budget's list: the category tree in its own order, then the cards. */
 import type { KeyboardEvent } from "react";
 import { money, parseMoney, type BudgetLine, type BudgetView } from "../api.ts";
-import { localToday } from "../dates.ts";
+import { localToday, showDate } from "../dates.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { availableTone, Bar, INPUT, lineBar, lineName, overNote, type Run } from "./parts.tsx";
 
-export type Selected = { kind: "category"; id: string } | { kind: "card"; id: string };
+/** `other`: a group's own line, which shares the group's category. */
+export type Selected = { kind: "category"; id: string; other?: boolean } | { kind: "card"; id: string };
 
 /** More cards than this fold into one line with their totals. */
 const MANY_CARDS = 5;
@@ -28,6 +29,8 @@ export function BudgetList(p: {
   title: string;
   /** Earlier periods and people who only view see amounts, not fields. */
   editable: boolean;
+  /** An earlier period's last day, which its Available is for. */
+  asOf?: string;
   /** Nobody budgets yet: empty fields, with each category's usual month. */
   starting: boolean;
   toggled: ReadonlySet<string>;
@@ -67,7 +70,7 @@ export function BudgetList(p: {
       <span className={BAR} />
       <span className="tw:text-right">{second}</span>
       <span className="tw:text-right">{third}</span>
-      <span className="tw:text-right">Available</span>
+      <span className="tw:text-right">Available{p.asOf ? ` ${showDate(p.asOf)}` : ""}</span>
     </div>
   );
   const arrow = (id: string, name: string, open: boolean) => (
@@ -75,18 +78,24 @@ export function BudgetList(p: {
       {open ? "▾" : "▸"}
     </button>
   );
-  const chosen = (kind: Selected["kind"], id: string) => p.selected?.kind === kind && p.selected.id === id && "tw:bg-sidebar-accent";
+  const chosen = (kind: Selected["kind"], id: string, other = false) =>
+    p.selected?.kind === kind && p.selected.id === id && (p.selected.kind === "card" || !!p.selected.other === other) && "tw:bg-sidebar-accent";
 
   /** A group is open until it's closed; what is under an envelope is closed until it's opened. */
   const rows: { line: BudgetLine; open: boolean | null }[] = [];
   let envelope: string | null = null;
   /** The depth of the closed group whose rows are being left out. */
   let closed: number | null = null;
+  /** What is filed on a parent itself has a line of its own under it. */
+  const own = (line: BudgetLine): BudgetLine => ({ ...line, kind: "part", other: true, depth: line.depth + 1, spent: line.ownSpent, available: null, allocated: null, onDebt: 0, days: null, usual: null, ownSpent: 0 });
   view.lines.forEach((line, i) => {
     if (closed !== null && line.depth > closed) return;
     closed = null;
     if (line.kind === "part") {
-      if (envelope && p.toggled.has(envelope)) rows.push({ line, open: null });
+      if (envelope && p.toggled.has(envelope)) {
+        rows.push({ line, open: null });
+        if (line.ownSpent) rows.push({ line: own(line), open: null });
+      }
       return;
     }
     envelope = line.kind === "envelope" ? line.categoryId : null;
@@ -95,7 +104,11 @@ export function BudgetList(p: {
       const open = !p.toggled.has(line.categoryId);
       if (!open) closed = line.depth;
       rows.push({ line, open });
-    } else rows.push({ line, open: next?.kind === "part" ? p.toggled.has(line.categoryId) : null });
+    } else {
+      const open = next?.kind === "part" ? p.toggled.has(line.categoryId) : null;
+      rows.push({ line, open });
+      if (open && line.ownSpent) rows.push({ line: own(line), open: null });
+    }
   });
 
   const firstCards = [...view.cards].sort((a, b) => Number(b.debt > 0 || b.available < 0) - Number(a.debt > 0 || a.available < 0));
@@ -112,9 +125,9 @@ export function BudgetList(p: {
           const group = line.kind === "group";
           const part = line.kind === "part";
           const sub = p.starting && line.kind === "envelope" && line.usual ? `Usually ${money(line.usual)} a month` : line.days !== null ? `About ${line.days} ${line.days === 1 ? "day" : "days"}` : "";
-          const select = () => p.select({ kind: "category", id: part ? (parentEnvelope(view.lines, line) ?? line.categoryId) : line.categoryId });
+          const select = () => p.select(part ? { kind: "category", id: parentEnvelope(view.lines, line.categoryId) ?? line.categoryId } : { kind: "category", id: line.categoryId, other: line.other });
           return (
-            <div key={`${line.kind}:${line.categoryId}:${line.other}`} className={cn(COLS, group && "tw:bg-muted tw:font-bold", line.kind === "envelope" && chosen("category", line.categoryId))}>
+            <div key={`${line.kind}:${line.categoryId}:${line.other}`} className={cn(COLS, group && "tw:bg-muted tw:font-bold", line.kind !== "part" && chosen("category", line.categoryId, line.other))}>
               <span className={cn(NAME, "tw:flex tw:items-start tw:gap-1")} style={{ paddingLeft: `${(line.depth - 1) * 0.75}rem` }}>
                 {open === null ? <span className="tw:w-4 tw:flex-none" /> : arrow(line.categoryId, name, open)}
                 <span className="tw:min-w-0">
@@ -176,7 +189,7 @@ export function BudgetList(p: {
 }
 
 /** The envelope a part sits under. */
-function parentEnvelope(lines: BudgetLine[], part: BudgetLine): string | null {
-  for (let i = lines.indexOf(part) - 1; i >= 0; i--) if (lines[i]!.kind === "envelope") return lines[i]!.categoryId;
+function parentEnvelope(lines: BudgetLine[], part: string): string | null {
+  for (let i = lines.findIndex((l) => l.categoryId === part && l.kind === "part") - 1; i >= 0; i--) if (lines[i]!.kind === "envelope") return lines[i]!.categoryId;
   return null;
 }

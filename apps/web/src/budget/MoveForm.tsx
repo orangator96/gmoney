@@ -33,17 +33,26 @@ export function MoveForm(p: {
   from: EndKey;
   to: EndKey;
   amount: number;
+  /** What to fill in when another place to move to is picked. */
+  amountFor?: (to: EndKey) => number;
   /** Which of the two ends the person can change. */
   choose: { from?: (end: End) => boolean; to?: (end: End) => boolean };
   verb: string;
   /** What the end being covered is short by, so the form can say what is left of it. */
   short?: number;
   onDone: () => void;
+  /** After the money has moved, not on Cancel. */
+  onMoved?: () => void;
 }) {
   const all = ends(p.view);
   const [from, setFrom] = useState(p.from);
   const [to, setTo] = useState(p.to);
-  const [amount, setAmount] = useState(p.amount > 0 ? (p.amount / 100).toFixed(2) : "");
+  const filled = (cents: number) => (cents > 0 ? (cents / 100).toFixed(2) : "");
+  const [amount, setAmount] = useState(filled(p.amount));
+  const pickTo = (key: EndKey) => {
+    setTo(key);
+    if (p.amountFor) setAmount(filled(p.amountFor(key)));
+  };
   const cents = parseMoney(amount);
   const source = all.find((e) => e.key === from);
   const ok = cents !== null && cents > 0 && from !== to;
@@ -52,7 +61,9 @@ export function MoveForm(p: {
     e.preventDefault();
     if (!ok) return;
     const done = await p.run({ type: "moveMoney", from: toEnd(from), to: toEnd(to), amount: cents, date: localToday(), lastMoveId: p.view.lastMoveId });
-    if (done !== undefined) p.onDone();
+    if (done === undefined) return;
+    p.onMoved?.();
+    p.onDone();
   };
   const pick = (label: string, value: EndKey, set: (v: EndKey) => void, allowed: (end: End) => boolean) => (
     <Field label={label}>
@@ -71,7 +82,7 @@ export function MoveForm(p: {
   return (
     <form className="tw:flex tw:flex-col tw:gap-2 tw:text-sm" onSubmit={(e) => void save(e)}>
       {p.choose.from && pick("From", from, setFrom, p.choose.from)}
-      {p.choose.to && pick("To", to, setTo, p.choose.to)}
+      {p.choose.to && pick("To", to, pickTo, p.choose.to)}
       <Field label="Amount">
         <input aria-label="Amount" inputMode="decimal" autoFocus className="tw:w-28 tw:text-right tw:tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <span className="tw:text-muted-foreground">{leaves}</span>

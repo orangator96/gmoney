@@ -517,7 +517,8 @@ export interface WentOver {
   amount: number;
   /** The last day it did, so that an OK can tell a new one from the one already seen. */
   date: string;
-  cards: string[];
+  /** How much of it is on each card. */
+  cards: { accountId: string; amount: number }[];
 }
 
 export interface BudgetCard {
@@ -762,16 +763,19 @@ export function cardViews(f: BudgetFacts, w: Walked, from: string, to: string): 
   return out;
 }
 
-/** Envelopes that went over on a card since the first of the month. */
+/** Envelopes that went over on a card since the first of the month, less what refunds have taken off that debt since. */
 function wentOver(f: BudgetFacts, w: Walked): WentOver[] {
   if (!f.budgetingOn) return [];
   const since = monthStart(f.today);
   return usedEnvelopes(f).flatMap((id) => {
-    const steps = (w.envelopes.get(id) ?? []).filter((s) => s.date >= since && s.onDebt > 0);
-    const amount = total(steps, (s) => s.onDebt);
-    if (amount <= 0) return [];
+    const steps = (w.envelopes.get(id) ?? []).filter((s) => s.date >= since);
+    const by = new Map<string, number>();
+    for (const s of steps) for (const [card, amount] of s.debtByCard) by.set(card, (by.get(card) ?? 0) + amount);
+    const cards = [...by].filter(([, amount]) => amount > 0).map(([accountId, amount]) => ({ accountId, amount }));
+    if (!cards.length) return [];
     const name = f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name;
-    return [{ categoryId: id, name, amount, date: steps.at(-1)!.date, cards: [...new Set(steps.flatMap((s) => s.debtCards))] }];
+    const date = steps.filter((s) => s.debtCards.length).at(-1)!.date;
+    return [{ categoryId: id, name, amount: total(cards, (c) => c.amount), date, cards }];
   });
 }
 

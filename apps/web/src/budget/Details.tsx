@@ -17,6 +17,9 @@ export interface DetailsProps {
   /** Opened by a Cover button: its form shows at once. */
   cover?: boolean;
   view: BudgetView;
+  /** Overages on cards this person hasn't answered. */
+  notices: BudgetView["wentOver"];
+  onCovered: (notice: BudgetView["wentOver"][number]) => void;
   seq: number;
   run: Run;
   categories: Category[];
@@ -79,9 +82,10 @@ function CategoryDetails(p: DetailsProps) {
   const { view } = p;
   const id = p.selected.id;
   const [form, setForm] = useState<"move" | "cover" | null>(p.cover ? "cover" : null);
-  const envelope = view.lines.find((l) => l.categoryId === id && l.kind === "envelope");
-  const group = view.lines.find((l) => l.categoryId === id && l.kind === "group");
-  const line = envelope ?? group;
+  const other = p.selected.kind === "category" && !!p.selected.other;
+  const group = other ? undefined : view.lines.find((l) => l.categoryId === id && l.kind === "group");
+  const envelope = group ? undefined : view.lines.find((l) => l.categoryId === id && l.kind === "envelope" && l.other === other);
+  const line = group ?? envelope;
   const category = p.categories.find((c) => c.id === id);
   const today = localToday();
   const detail = useDetail<EnvelopeDetail | null>(() => (envelope ? api.budgetCategory(id, today, view.from, view.to) : Promise.resolve(null)), p.seq, `${id} ${view.from} ${view.to} ${!!envelope}`);
@@ -93,7 +97,8 @@ function CategoryDetails(p: DetailsProps) {
   const level = view.lines.find((l) => l.categoryId === id && l.kind !== "part" && !l.other) ?? line;
   const available = line.available ?? 0;
   const negative = line.kind === "envelope" && line.inUse && available < 0;
-  const over = view.wentOver.find((w) => w.categoryId === id);
+  const over = line.kind === "envelope" ? p.notices.find((w) => w.categoryId === id) : undefined;
+  const overOn = (key: string) => over?.cards.find((c) => `a:${c.accountId}` === key)?.amount ?? 0;
   const d = detail?.value;
   /** The envelope with the most available, one bought from often before any other. */
   const source = [...view.lines]
@@ -133,7 +138,7 @@ function CategoryDetails(p: DetailsProps) {
           ))}
         </div>
       )}
-      {form ? (
+      {form && p.editable ? (
         <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
           {form === "cover" && negative && (
             <MoveForm view={view} run={p.run} from="td" to={`c:${id}`} amount={-available} short={-available} verb="Cover" choose={{ from: (e) => e.key !== `c:${id}` && (e.key === "td" || e.has > 0) }} onDone={() => setForm(null)} />
@@ -143,11 +148,13 @@ function CategoryDetails(p: DetailsProps) {
               view={view}
               run={p.run}
               from={source ? `c:${source.categoryId}` : "td"}
-              to={`a:${over.cards[0]}`}
-              amount={over.amount}
+              to={`a:${over.cards[0]!.accountId}`}
+              amount={over.cards[0]!.amount}
+              amountFor={overOn}
               verb="Cover"
-              choose={{ from: (e) => e.key === "td" || (e.key.startsWith("c:") && e.key !== `c:${id}` && e.has > 0), to: (e) => over.cards.includes(e.key.slice(2)) }}
+              choose={{ from: (e) => e.key === "td" || (e.key.startsWith("c:") && e.key !== `c:${id}` && e.has > 0), to: (e) => overOn(e.key) > 0 }}
               onDone={() => setForm(null)}
+              onMoved={() => p.onCovered(over)}
             />
           )}
           {form === "move" && (
@@ -157,7 +164,7 @@ function CategoryDetails(p: DetailsProps) {
       ) : (
         p.editable && (
           <div className="tw:flex tw:gap-2">
-            {(negative || (over && over.cards.length > 0)) && <Button variant="primary" size="control" onClick={() => setForm("cover")}>Cover</Button>}
+            {(negative || over) && <Button variant="primary" size="control" onClick={() => setForm("cover")}>Cover</Button>}
             {ends(view).some((e) => e.key === `c:${id}`) && <Button variant="outline" size="control" onClick={() => setForm("move")}>Move money</Button>}
           </div>
         )
@@ -184,7 +191,7 @@ function CategoryDetails(p: DetailsProps) {
           {envelope.earlier !== 0 && <Line label="Paid before" value={money(envelope.earlier)} />}
           {envelope.onDebt !== 0 && <Line label="Added to card debt" value={money(envelope.onDebt)} />}
           {envelope.toCard !== 0 && <Line label="Refunded to the card" value={money(-envelope.toCard)} />}
-          {envelope.available !== null && <Line label="Available" value={money(envelope.available)} strong tone={availableTone(envelope)} />}
+          {envelope.available !== null && <Line label={view.to < today ? `Available on ${showDate(view.to)}` : "Available"} value={money(envelope.available)} strong tone={availableTone(envelope)} />}
         </div>
       )}
       {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
@@ -216,7 +223,7 @@ function CategoryDetails(p: DetailsProps) {
 function CardDetails(p: DetailsProps) {
   const { view } = p;
   const id = p.selected.id;
-  const [moving, setMoving] = useState(false);
+  const [form, setForm] = useState<"move" | "cover" | null>(p.cover ? "cover" : null);
   const card = view.cards.find((c) => c.accountId === id);
   const today = localToday();
   const detail = useDetail<CardDetail>(() => api.budgetCard(id, today, view.from, view.to), p.seq, `${id} ${view.from} ${view.to}`);
@@ -238,14 +245,19 @@ function CardDetails(p: DetailsProps) {
     <>
       <Head title={card.name} big={card.balance > 0 ? `${money(card.balance)} owed` : "Paid"} onClose={p.onClose} />
       <Bar value={card.available} of={card.balance} tone={card.available < 0 ? "negative" : "card"} />
-      {moving ? (
+      {form && p.editable ? (
         <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
-          <MoveForm view={view} run={p.run} from="td" to={`a:${id}`} amount={0} verb="Move" choose={{ from: (e) => e.key === "td" || e.has > 0, to: () => true }} onDone={() => setMoving(false)} />
+          {form === "cover" && card.available < 0 ? (
+            <MoveForm view={view} run={p.run} from="td" to={`a:${id}`} amount={-card.available} short={-card.available} verb="Cover" choose={{ from: (e) => e.key !== `a:${id}` && (e.key === "td" || e.has > 0) }} onDone={() => setForm(null)} />
+          ) : (
+            <MoveForm view={view} run={p.run} from="td" to={`a:${id}`} amount={0} verb="Move" choose={{ from: (e) => e.key === "td" || e.has > 0, to: () => true }} onDone={() => setForm(null)} />
+          )}
         </div>
       ) : (
         p.editable && (
-          <div>
-            <Button variant="outline" size="control" onClick={() => setMoving(true)}>Move money</Button>
+          <div className="tw:flex tw:gap-2">
+            {card.available < 0 && <Button variant="primary" size="control" onClick={() => setForm("cover")}>Cover</Button>}
+            <Button variant="outline" size="control" onClick={() => setForm("move")}>Move money</Button>
           </div>
         )
       )}

@@ -62,10 +62,18 @@ const REPORT: MoneyReport = {
 
 let report: MoneyReport;
 let budgetSettings: { for: string; settings: BudgetSettings };
+let budgetSaved: BudgetSettings[];
+let shownBudget: BudgetView;
+/** The budget answers with the period asked for, unless a test holds it on the fixture's own. */
+let periodStuck: boolean;
+const askedPeriod = () => {
+  const query = new URL(asked.findLast((u) => u.startsWith("/api/budget?"))!, "http://x").searchParams;
+  return { from: query.get("from")!, to: query.get("to")! };
+};
 let savedReports: SavedReports;
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], since: null, version: 0, usual: 5500, everyday: true, days: null };
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, since: null, version: 0, usual: 5500, everyday: true, days: null };
 const budget: BudgetView = {
-  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: ["visa"] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200 }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -113,8 +121,9 @@ function answer(path: string): unknown {
   if (path === "/category-schemes") return [];
   if (path === "/batches") return batches;
   if (path === "/reports/settings") return savedReports;
-  if (path === "/budget") return budget;
+  if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
+  if (path === "/budget/cards/visa") return { entries: [], moves: [] };
   if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }] };
   if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
@@ -141,6 +150,9 @@ beforeEach(() => {
   report = REPORT;
   savedReports = { for: "home/u1", last: null, tiles: null };
   budgetSettings = { for: "home/u1", settings: { showBy: "month", toggled: [], seen: {} } };
+  budgetSaved = [];
+  shownBudget = budget;
+  periodStuck = false;
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -158,6 +170,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
+    if (path === "/budget/settings" && init?.method === "PUT") budgetSaved.push(JSON.parse(String(init.body)).settings);
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
@@ -463,7 +476,7 @@ describe("main screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
     await screen.findByText("In this report");
     const list = new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
-    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-01-15", to: "2026-03-31", counted: "unapproved" });
+    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-01-15", to: expect.any(String), counted: "unapproved" });
   });
 
   it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
@@ -486,7 +499,7 @@ describe("main screens", () => {
     field.focus();
     fireEvent.change(field, { target: { value: "75.50" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(commands).toEqual([{ type: "setAllocated", to: { categoryId: "food" }, windowFrom: "2026-03-01", allocated: 7550, date: expect.any(String), lastMoveId: null }]));
+    await waitFor(() => expect(commands).toEqual([{ type: "setAllocated", to: { categoryId: "food" }, windowFrom: expect.stringMatching(/^\d{4}-\d{2}-01$/), allocated: 7550, date: expect.any(String), lastMoveId: null }]));
   });
 
   const openBudget = async () => {
@@ -524,6 +537,55 @@ describe("main screens", () => {
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: "OK, Groceries" }));
     await waitFor(() => expect(screen.queryByText(/Groceries went/)).toBeNull());
+    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { date: "2026-03-10", amount: 200 } }));
+  });
+
+  it("covers an overage on a card, and counts that as answered", async () => {
+    shownBudget = { ...budget, negative: [], lines: [{ ...envelope, available: 0 }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
+    expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("2.00");
+    fireEvent.click(screen.getByRole("button", { name: "Cover" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { accountId: "visa" }, amount: 200, date: expect.any(String), lastMoveId: null }]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cover Groceries" })).toBeNull());
+    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { date: "2026-03-10", amount: 200 } });
+  });
+
+  it("covers a card that is over, filled in with what it is over", async () => {
+    shownBudget = { ...budget, wentOver: [], negative: [{ categoryId: null, accountId: "visa", name: "Summit Card", amount: 700 }], cards: [{ ...budget.cards[0]!, available: -700 }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Summit Card" }));
+    expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("7.00");
+    fireEvent.click(screen.getByRole("button", { name: "Cover" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { accountId: "visa" }, amount: 700, date: expect.any(String), lastMoveId: null }]));
+  });
+
+  it("moves money from the top, adds a category and stops budgeting", async () => {
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Move money" }));
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(commands.at(-1)).toEqual({ type: "moveMoney", from: null, to: { categoryId: "food" }, amount: 1200, date: expect.any(String), lastMoveId: null }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Pets" } });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "New category" })).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(commands.at(-1)).toEqual({ type: "createCategory", parentId: null, name: "Pets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Budget settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop budgeting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop budgeting" }));
+    await waitFor(() => expect(commands.at(-1)).toEqual({ type: "stopBudget" }));
+  });
+
+  it("takes no change while the amounts shown are still another period's", async () => {
+    await openBudget();
+    // The stub always answers with March, which is not the period asked for once an earlier one is picked.
+    periodStuck = true;
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(screen.queryByLabelText("Allocated to Groceries")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByLabelText("Allocated to Groceries")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move money" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
   });
 
   it("lists what's new in investment accounts, and tags those rows in the account", async () => {

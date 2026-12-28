@@ -47,11 +47,13 @@ export function AddCategoryDialog({ categories, run, onClose }: { categories: Ca
   );
 }
 
-export function SettingsDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+export function SettingsDialog({ run, onClose, onStopped }: { run: Run; onClose: () => void; onStopped: () => void }) {
   const [sure, setSure] = useState(false);
   const stop = async () => {
     const done = await run({ type: "stopBudget" });
-    if (done !== undefined) onClose();
+    if (done === undefined) return;
+    onStopped();
+    onClose();
   };
   return (
     <Dialog title="Budget settings" onClose={onClose}>

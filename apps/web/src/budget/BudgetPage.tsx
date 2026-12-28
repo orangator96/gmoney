@@ -66,10 +66,16 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   const td = view.toDistribute.amount;
   const budgeting = view.budgeting || started;
   const starting = started && !view.budgeting;
-  const editable = canEdit && back === 0;
+  // The amounts on screen are the last answer's, which can still be another period's: nothing is changed until it is
+  // the one picked, and then only in the current one.
+  const shown = view.from === from && view.to === to;
+  const editable = canEdit && back === 0 && shown;
   const toggled = new Set(settings.toggled);
   const toggle = (id: string) => change({ toggled: toggled.has(id) ? settings.toggled.filter((x) => x !== id) : [...settings.toggled, id] });
   const open = (s: Selected, cover?: boolean) => setSelected({ ...s, cover, at: (selected?.at ?? 0) + 1 });
+  /** A group that is below zero or went over did so on its own line. */
+  const openFor = (categoryId: string) => open({ kind: "category", id: categoryId, other: view.lines.some((l) => l.categoryId === categoryId && l.kind === "group") }, true);
+  const answer = (w: BudgetView["wentOver"][number]) => change({ seen: { ...settings.seen, [w.categoryId]: { date: w.date, amount: w.amount } } });
   const notices = view.wentOver.filter((w) => {
     const seen = settings.seen[w.categoryId];
     return !seen || w.date > seen.date || (w.date === seen.date && w.amount > seen.amount);
@@ -87,6 +93,8 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
       selected={selected}
       cover={selected.cover}
       view={view}
+      notices={notices}
+      onCovered={answer}
       seq={p.seq}
       run={p.run}
       categories={p.categories}
@@ -110,7 +118,8 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                   aria-label={`Cover ${n.name}`}
                   onClick={() => {
                     setBack(0);
-                    open(n.categoryId ? { kind: "category", id: n.categoryId } : { kind: "card", id: n.accountId! }, true);
+                    if (n.categoryId) openFor(n.categoryId);
+                    else open({ kind: "card", id: n.accountId! }, true);
                   }}
                 >
                   Cover
@@ -123,7 +132,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
       {budgeting &&
         notices.map((w) => (
           <div key={w.categoryId} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:p-3 tw:text-sm">
-            <span>{w.name} went {overNote(w.amount, w.cards, view.cards)}</span>
+            <span>{w.name} went {overNote(w.amount, w.cards.map((c) => c.accountId), view.cards)}</span>
             <span className="tw:flex tw:gap-2">
               {canEdit && (
                 <Button
@@ -132,13 +141,13 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                   aria-label={`Cover ${w.name}`}
                   onClick={() => {
                     setBack(0);
-                    open({ kind: "category", id: w.categoryId }, true);
+                    openFor(w.categoryId);
                   }}
                 >
                   Cover
                 </Button>
               )}
-              <Button variant="ghost" size="inline" aria-label={`OK, ${w.name}`} onClick={() => change({ seen: { ...settings.seen, [w.categoryId]: { date: w.date, amount: w.amount } } })}>OK</Button>
+              <Button variant="ghost" size="inline" aria-label={`OK, ${w.name}`} onClick={() => answer(w)}>OK</Button>
             </span>
           </div>
         ))}
@@ -153,7 +162,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
           <Card className="tw:flex-row tw:flex-wrap tw:items-center tw:gap-6 tw:p-4">
             {figure(budgeting ? "To distribute" : "Available", td, td < 0)}
             {figure("Card debt", view.cardDebt, false)}
-            {budgeting && canEdit && (
+            {budgeting && editable && (
               <Button variant="outline" size="control" className="tw:ml-auto" onClick={() => setDialog("move")}>Move money</Button>
             )}
             {budgeting && held.length > 0 && (
@@ -191,7 +200,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                     change({ showBy });
                   }}
                 />
-                {canEdit && <Button variant="outline" size="control" onClick={() => setDialog("add")}>+ Add</Button>}
+                {editable && <Button variant="outline" size="control" onClick={() => setDialog("add")}>+ Add</Button>}
               </div>
               <BudgetList
                 view={view}
@@ -199,6 +208,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                 from={view.from}
                 title="Category"
                 editable={editable}
+                asOf={back > 0 && shown ? view.to : undefined}
                 starting={starting}
                 toggled={toggled}
                 toggle={toggle}
@@ -219,9 +229,18 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
           <div className="side-panel-box tw:flex tw:flex-col tw:gap-3 tw:p-4 tw:text-sm">{details}</div>
         </Modal>
       )}
-      {dialog === "move" && <MoveDialog view={view} run={p.run} onClose={() => setDialog(null)} />}
+      {dialog === "move" && editable && <MoveDialog view={view} run={p.run} onClose={() => setDialog(null)} />}
       {dialog === "add" && <AddCategoryDialog categories={p.categories} run={p.run} onClose={() => setDialog(null)} />}
-      {dialog === "settings" && <SettingsDialog run={p.run} onClose={() => setDialog(null)} />}
+      {dialog === "settings" && (
+        <SettingsDialog
+          run={p.run}
+          onClose={() => setDialog(null)}
+          onStopped={() => {
+            setStarted(false);
+            setSelected(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1207,6 +1207,7 @@ export interface BudgetLine {
   toCard: number;
   available: number | null;
   debtCards: string[];
+  ownSpent: number;
   since: string | null;
   version: number;
   usual: number | null;
@@ -1222,7 +1223,7 @@ export interface BudgetView {
   cardDebt: number;
   unapproved: Waiting & { from: string };
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
-  wentOver: { categoryId: string; name: string; amount: number; date: string; cards: string[] }[];
+  wentOver: { categoryId: string; name: string; amount: number; date: string; cards: { accountId: string; amount: number }[] }[];
   lines: BudgetLine[];
   cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
   lastMoveId: string | null;
