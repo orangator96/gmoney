@@ -36,7 +36,7 @@ export const HELP_TOPICS = {
     title: "Add, edit or delete a transaction by hand",
     text: [
       "On **Transactions**, press **Add** or the N key, fill in the row and press Enter.",
-      "A row you typed can have its date and amount edited (click them, or press E) and can be deleted from its details with **Delete transaction**. For rows from the bank, date and amount belong to the bank.",
+      "A row you typed can have its date and amount edited (click them, or press E) and can be deleted from its details with **Delete transaction**. For rows from the bank, date and amount belong to the bank, and they can be deleted too: from the details, or **Delete…** for checked rows. A later sync leaves them deleted unless the charge posts or changes.",
     ],
   },
   "review-and-approve": {

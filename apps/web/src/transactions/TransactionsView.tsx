@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Sort, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Sort, type Suggestion, type Tx, type TxList, type TxQuery, type SelectionRow } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { FilterChips, buildQuery, filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { keepInPlace } from "../keepInPlace.ts";
@@ -13,6 +13,7 @@ import { AddForm, AddRow } from "./AddRow.tsx";
 import { SortChip, SortSelect } from "./sorting.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
+import { DeleteDialog } from "./DeleteDialog.tsx";
 import { MergeDialog } from "./MergeDialog.tsx";
 import { MoveDialog } from "./MoveDialog.tsx";
 import { Header, TabsRow } from "./Header.tsx";
@@ -401,7 +402,7 @@ export function TransactionsView(p: {
 
   // ---- bulk actions: approve or categorize hand-picked rows, a whole search, or everything waiting
   const query: TxQuery = buildQuery(p.tab, p.account?.id, p.search, p.filters, p.sort);
-  const { progress, bulk, resolve, mergeChecked, checkedDuplicates } = useBulkActions({
+  const { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates } = useBulkActions({
     rows,
     sel,
     setSel,
@@ -419,6 +420,15 @@ export function TransactionsView(p: {
     reload: p.reload,
     hold: p.hold,
   });
+  const [deleting, setDeleting] = useState<SelectionRow[] | null>(null);
+  const deleteChecked = async () => {
+    try {
+      const resolved = await resolve(sel);
+      if (resolved?.length) setDeleting(resolved);
+    } catch (e) {
+      p.notify((e as Error).message, "error");
+    }
+  };
   const [merging, setMerging] = useState<[Tx, Tx] | null>(null);
   /** The rows the Move dialog is open for. */
   const [moving, setMoving] = useState<{ ids: string[]; fromSelection: boolean } | null>(null);
@@ -819,6 +829,8 @@ export function TransactionsView(p: {
         />
       )}
 
+      {deleting && <DeleteDialog count={deleting.length} row={deleting.length === 1 ? rows.find((t) => t.id === deleting[0]!.id) : undefined} onDelete={() => remove(deleting)} onClose={() => setDeleting(null)} />}
+
       {merging && <MergeDialog rows={merging} run={p.run} onClose={() => setMerging(null)} onMerged={() => setSel(NO_SELECTION)} />}
 
       {canEdit && !phone && checkedCount > 0 && (
@@ -838,6 +850,7 @@ export function TransactionsView(p: {
           onCategory={(categoryId, create) => bulk(sel, { categoryId, create })}
           onMove={moveChecked}
           onMergePair={mergePair ? () => setMerging(mergePair) : undefined}
+          onDelete={deleteChecked}
           onClear={() => setSel(NO_SELECTION)}
         />
       )}

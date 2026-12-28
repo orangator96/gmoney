@@ -322,6 +322,14 @@ check both and press **Merge…** in the bar (same account and amount, not on a 
 removed, and anything only it had (memo, payee, category, approval) is copied over. Both bank records stay with the row
 you kept, so a sync doesn't bring the other back, and Undo splits them again.
 
+## Delete a transaction
+
+**Delete transaction** is in every transaction's details, and **Delete…** in the bar for checked rows. A sync or a file that
+sends a deleted bank row again leaves it deleted. It comes back, for you to look at, when there is news: a pending charge
+posts, the bank changes the amount, or another source (a new file, a reconnected bank) reports it. Undo brings it back
+too, and when a deleted row explains why an account disagrees with its bank, **Reconcile** offers **Put back**.
+Reconciled rows and starting balances can't be deleted. For a row that is here twice, **Merge** is the better tool.
+
 ## Move transactions to another account
 
 For rows typed into, or imported from a file into, the wrong account. Check them and press **Move…** in the bar (not on a

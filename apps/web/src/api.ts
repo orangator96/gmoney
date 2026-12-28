@@ -1149,7 +1149,7 @@ export type ReconcileCause =
   | { kind: "twice"; rows: [ReconcileRow, ReconcileRow] }
   | ({ kind: "typed" } & TypedPair)
   | { kind: "pending"; rows: ReconcileRow[] }
-  | { kind: "changed" | "removed" | "sign" | "size"; rows: [ReconcileRow] }
+  | { kind: "changed" | "removed" | "sign" | "size"; rows: [ReconcileRow]; putBack?: { id: string; version: number } }
   | { kind: "missing"; amount: number };
 export interface StatementCheck {
   accountId: string;

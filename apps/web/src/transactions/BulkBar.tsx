@@ -24,6 +24,7 @@ export function BulkBar(p: {
   onMove: () => void;
   /** Given when the two checked rows could be one transaction. */
   onMergePair?: () => void;
+  onDelete: () => void;
   onClear: () => void;
 }) {
   // On the dark bar: the main action is light, the others outlined or bare in the bar's own color.
@@ -71,6 +72,9 @@ export function BulkBar(p: {
               Merge…
             </Button>
           )}
+          <Button variant="outline" size="control" className={plain} onClick={p.onDelete}>
+            Delete…
+          </Button>
           <Button variant="ghost" size="control" className={bare} onClick={p.onClear}>
             Clear
           </Button>

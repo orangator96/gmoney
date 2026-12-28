@@ -161,5 +161,34 @@ export function useBulkActions(p: {
     }
   };
 
-  return { progress, bulk, resolve, mergeChecked, checkedDuplicates };
+  /** Delete the rows the dialog was asked about, as one action for undo. */
+  const remove = async (rows: SelectionRow[]) => {
+    if (progress) return;
+    p.onStart();
+    p.hold(true);
+    const act = { id: newActionId(), undoable: false };
+    let label = "Deleted transactions";
+    try {
+      let deleted = 0;
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        setProgress({ verb: "Deleting", done: i, of: rows.length });
+        const r = await api.command({ type: "deleteTransactions", rows: rows.slice(i, i + CHUNK).map((t) => ({ id: t.id, version: t.version })) }, act.id);
+        act.undoable ||= r.undoable;
+        deleted += r.result.deleted;
+      }
+      setSel(NO_SELECTION);
+      const left = rows.length - deleted;
+      label = `Deleted ${num(deleted)}${left ? `; ${num(left)} couldn't be deleted` : ""}`;
+      p.notify(label, "done", act.undoable ? act.id : undefined);
+    } catch (e) {
+      p.notify((e as Error).message, "error");
+    } finally {
+      if (act.undoable) recordAction({ actionId: act.id, label });
+      setProgress(null);
+      p.hold(false);
+      await p.reload();
+    }
+  };
+
+  return { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates };
 }

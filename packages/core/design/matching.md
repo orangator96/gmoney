@@ -60,6 +60,24 @@ order, and a typed row that is part of the starting balance.
 A sync doesn't bring the removed row back, since its record now stands on the kept one. When a feed later gives both new
 ids, or a new source lists both charges, two rows can come in again.
 
+## Deleting by hand
+
+`deleteTransactions` hides rows that aren't reconciled or starting balances. The row keeps its bank records standing, so
+the same source recognizes it and leaves it hidden. `deletedByPerson` (`delete.ts`) reads this from the event log. No
+column records it.
+
+A deleted row comes back, unapproved and with its category and split, only when there is news: its pending charge posts,
+its posted amount changes, or a source with no standing record of it reports it (a live twin is matched first). A feed
+that gives it a new id keeps it hidden only if the old id was in the previous answer, so that an identical second charge
+months later comes in. A corrected file setting is not news.
+
+In the balance, a row the starting balance was worked out from goes back into it, so deleting it moves nothing. A row
+that counted on top of it leaves the total. Undoing an import leaves a deleted row deleted, and takes away one that
+import brought back.
+
+Known limits: a pending charge that posts under a new id comes in as a new row. Undoing the only import that brought a
+deleted row and importing the file again brings it back.
+
 ## Rules and traps
 
 - `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and

@@ -1,3 +1,4 @@
+import { DeleteDialog } from "./DeleteDialog.tsx";
 import { go } from "../route.ts";
 import { PayeeInput } from "../payees/PayeeInput.tsx";
 import { useCanEdit } from "../access.ts";
@@ -68,6 +69,7 @@ export function TransactionDetail(p: {
   const [again, setAgain] = useState(0);
   const shown = useRef<string | null>(null);
   // API token names for "via <name>", fetched once while the panel is open (revoked ones included, so old history keeps its names).
+  const [asking, setAsking] = useState(false);
   const [tokenNames, setTokenNames] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     auth.tokens().then((l) => setTokenNames(new Map(l.map((x) => [x.id, x.name])))).catch(() => {});
@@ -116,7 +118,8 @@ export function TransactionDetail(p: {
   const approvable = needsApprove(ruleRow(t, false));
   const splittable = !starting && p.onSplit;
   const quieter = !starting && !!description && description !== t.payee;
-  const deletable = t.hand_entered && t.cleared !== "reconciled";
+  const deletable = !starting && t.cleared !== "reconciled";
+  const name = t.payee ?? "the transaction";
   // On a phone the keys aren't named on the buttons, and they're a finger tall.
   const unapprovable = canEdit && p.onUnapprove;
   const actions = (approvable || unapprovable || splittable) && (
@@ -288,8 +291,9 @@ export function TransactionDetail(p: {
                       size="control"
                       className="tw:text-destructive"
                       onClick={async () => {
-                        // No question first: the toast offers Undo (and so does Ctrl+Z).
-                        const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${t.payee ?? "the transaction"}`);
+                        // Typed rows go with no question first: the toast offers Undo (and so does Ctrl+Z).
+                        if (!t.hand_entered) return setAsking(true);
+                        const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${name}`);
                         if (r) p.onClose();
                       }}
                     >
@@ -297,6 +301,17 @@ export function TransactionDetail(p: {
                     </Button>
                   )}
                 </div>
+              )}
+              {asking && (
+                <DeleteDialog
+                  count={1}
+                  row={t}
+                  onClose={() => setAsking(false)}
+                  onDelete={async () => {
+                    const r = await run({ type: "deleteTransactions", rows: [{ id: t.id, version: t.version }] }, `Deleted ${name}`);
+                    if (r) p.onClose();
+                  }}
+                />
               )}
               {p.full && actions && <div className="tw:sticky tw:-bottom-4 tw:-mx-4 tw:-mb-4 tw:mt-auto tw:border-t tw:border-border tw:bg-card tw:p-4">{actions}</div>}
             </>
