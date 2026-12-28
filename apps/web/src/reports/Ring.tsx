@@ -144,7 +144,6 @@ type Thing = { key: string; label: string; cents: number; categoryId?: string; l
 function Row(p: {
   thing: Thing;
   percent?: number | null;
-  /** None for Uncategorized, whose swatch is hollow. */
   swatch?: string;
   large?: boolean;
   strong?: boolean;

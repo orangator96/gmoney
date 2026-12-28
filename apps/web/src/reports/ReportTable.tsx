@@ -147,7 +147,7 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
     <table className="tw:w-full tw:border-separate tw:border-spacing-0" aria-label={inside ? `In ${inside.name}` : "By category"}>
       <thead className={totals ? "tw:sr-only" : undefined}>
         <tr>
-          <th scope="col" className="tw:h-9 tw:border-0 tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">{inside?.name ?? "Category"}</th>
+          <th scope="col" className="tw:sticky tw:left-0 tw:z-[1] tw:h-9 tw:border-0 tw:bg-card tw:px-2 tw:pl-4 tw:text-left tw:text-xs tw:font-semibold tw:text-muted-foreground">{inside?.name ?? "Category"}</th>
           {single && <th className="tw:w-1/2 tw:border-0" />}
           {columns.map((c, i) => (
             <th key={c.from} scope="col" className="tw:border-0 tw:px-2 tw:text-right tw:text-xs tw:font-semibold tw:whitespace-nowrap tw:text-muted-foreground">

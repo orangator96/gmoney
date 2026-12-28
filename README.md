@@ -261,9 +261,9 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 
 **Reports** in the sidebar holds two reports, chosen by the tabs under its title.
 
-**In and out** is money in and out as a chart, and by category and month. Pick the dates
-(this month to all of them, year to date, or your own), the accounts and the chart's interval; the address holds them, so a report can be
-bookmarked. Any amount opens the transactions behind it.
+**In and out** is money in and out as a chart, and a table by category. Pick the dates
+(this month to all of them, year to date, or your own), the accounts and the interval, which the chart and the table's columns both follow;
+the address holds them, so a report can be bookmarked. Any amount opens the transactions behind it.
 
 Above the bars, **Spending** draws money out alone, one bar for each interval, split by category. Pinned from there, the
 tile draws the same.

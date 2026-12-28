@@ -2220,6 +2220,14 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
   });
 
+  it("draws Uncategorized in its own color on Money flow", async () => {
+    insideFood();
+    report = { ...report, out: { ...side(5262, [line("food", "Food", 5162)]), uncategorized: { amounts: [100], total: 100 } } };
+    await flowAt();
+    const stream = screen.getByRole("button", { name: "Uncategorized, $1.00" });
+    expect(stream.querySelector("path")!.getAttribute("fill")).toBe("var(--slice-uncategorized)");
+  });
+
   it("offers Money flow's Payees switch from 600px, off to begin with", async () => {
     const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(599);
     insideFood();
@@ -2496,6 +2504,33 @@ describe("the In and out report", () => {
     fireEvent.click(screen.getAllByRole("button", { name })[0]!);
     await screen.findByText("In this report");
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it.each<[string, string[], string[], string, Record<string, string>]>([
+    ["week", ["2025-12-25", "2026-01-01"], ["2025-12-31", "2026-01-07"], "Dec 25 2025|Jan 1 2026", { from: "2025-12-25", to: "2025-12-31" }],
+    ["quarter", ["2026-01-01", "2026-04-01"], ["2026-03-31", "2026-06-30"], "Q1|Q2", { from: "2026-01-01", to: "2026-03-31" }],
+  ])("heads the table's columns by %s, and opens a column's own dates", async (interval, from, to, heads, query) => {
+    const columns = from.map((f, i) => ({ from: f, to: to[i]! }));
+    const food = { ...line("food", "Food", 300), amounts: [100, 200] };
+    report = { ...REPORT, interval: interval as MoneyReport["interval"], from: from[0]!, to: to[1]!, columns, out: { ...side(300, [food]), amounts: [100, 200], uncategorized: { amounts: [100, 0], total: 100 } } };
+    await openReport();
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    expect(table.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Category", ...heads.split("|"), "Total"]);
+    expect(table.getByText("Uncategorized").className).toContain("--slice-uncategorized");
+    fireEvent.click(table.getByRole("button", { name: `Food, ${heads.split("|")[0]}: $1.00` }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("has By beside the dates and accounts, and not on the large ring", async () => {
+    await openReport();
+    const by = await screen.findByRole("button", { name: /^By week/ });
+    const row = screen.getByRole("button", { name: /^This month/ }).parentElement!.parentElement!;
+    expect(row.contains(by)).toBe(true);
+    cleanup();
+    await openReport("?view=ring");
+    await screen.findByRole("group", { name: "Money out by category" });
+    expect(screen.queryByRole("button", { name: /^By / })).toBeNull();
   });
 
   it("takes accounts and the interval from their pickers, one open at a time", async () => {
