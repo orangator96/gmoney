@@ -3,7 +3,7 @@ import { HouseholdSwitcher } from "./Households.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
 import { SETTINGS_SECTIONS } from "./settings/sections.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type RetailPreview, ApiError, api, onRefused, type Household, cursorOf, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews, seenHousehold } from "./api.ts";
+import { type RetailPreview, ApiError, api, onRefused, type Household, type Sort, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews, seenHousehold } from "./api.ts";
 import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { ImportDialog, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
@@ -45,7 +45,7 @@ import { PASTED_SAMS_NAME, readSamsPage, SAMS_PROBLEMS, samsCsv, type SamsCopy, 
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
-type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
+type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null; end?: string | null };
 
 /** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
 const isPicture = (file: File) => file.type.startsWith("image/");
@@ -72,6 +72,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // The loaded part of the current list (pages of 200 fetched as the user scrolls), and the search that shapes it.
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
+  const [sort, setSort] = useState<Sort | null>(null);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
   const [loadingMore, setLoadingMore] = useState(false);
   // What Today says is new in investment accounts. Kept while the app is open, so the account's list can tag the rows.
@@ -106,6 +107,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   searchRef.current = search;
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+  const sortRef = useRef(sort);
+  sortRef.current = sort;
   const listRef = useRef(list);
   const listKey = useRef("");
   const generation = useRef(0);
@@ -125,7 +128,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
 
   const queryNow = (): TxQuery | null => {
     const v = viewRef.current;
-    return v.kind === "transactions" ? buildQuery(v.tab, v.accountId, searchRef.current, filtersRef.current) : null;
+    return v.kind === "transactions" ? buildQuery(v.tab, v.accountId, searchRef.current, filtersRef.current, sortRef.current) : null;
   };
 
   /**
@@ -143,9 +146,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const key = query ? JSON.stringify(query) : "";
     const myGen = query ? ++generation.current : generation.current;
     const last = listRef.current.rows[listRef.current.rows.length - 1];
-    const win = !reset && !!last && key === listKey.current;
+    const through = listRef.current.end;
+    const win = !reset && !!last && !!through && key === listKey.current;
     const lists = query
-      ? Promise.all([api.transactions(query, win ? { through: cursorOf(last) } : {}), api.review(), api.transactionCounts(query.accountId)])
+      ? Promise.all([api.transactions(query, win ? { through: through! } : {}), api.review(), api.transactionCounts(query.accountId)])
       : null;
     lists?.catch(() => {}); // a failure is reported below, or by the state request first
     let s: State;
@@ -168,7 +172,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       const page = win && (page0.next || (page0.rows.length === 0 && page0.total > 0)) ? await api.transactions(query) : page0;
       if (myGen !== generation.current) return;
       listKey.current = key;
-      setList({ rows: page.rows, total: page.total, approvable: page.approvable, query });
+      setList({ rows: page.rows, total: page.total, approvable: page.approvable, query, end: page.end });
       setReview(r);
       setCounts(c);
     }
@@ -180,16 +184,16 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const last = l.rows[l.rows.length - 1];
     const query = queryNow();
     if (loadingRef.current) return "busy"; // the page already on its way will do
-    if (!last || !query || l.rows.length >= l.total) return "failed";
+    if (!last || !l.end || !query || l.rows.length >= l.total) return "failed";
     loadingRef.current = true;
     setLoadingMore(true);
     const myGen = generation.current;
     try {
-      const page = await api.transactions(query, { cursor: cursorOf(last) });
+      const page = await api.transactions(query, { cursor: l.end ?? undefined });
       if (myGen !== generation.current) return "failed"; // the list was refreshed or restarted meanwhile
       const now = listRef.current; // append to the list as it is now, never to the snapshot from before the request
       const known = new Set(now.rows.map((t) => t.id));
-      setList({ rows: [...now.rows, ...page.rows.filter((t) => !known.has(t.id))], total: page.total, approvable: page.approvable, query: now.query });
+      setList({ rows: [...now.rows, ...page.rows.filter((t) => !known.has(t.id))], total: page.total, approvable: page.approvable, query: now.query, end: page.end ?? now.end });
       return "ok";
     } catch (e) {
       notify((e as Error).message, "error");
@@ -237,7 +241,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     // Back on the list that was left (from a link to Settings, say), the loaded rows stay, so the place is kept.
     const query = queryNow();
     reload(!query || JSON.stringify(query) !== listKey.current).catch((e) => notify(e.message, "error"));
-  }, [view, search, filters, reload, notify]);
+  }, [view, search, filters, sort, reload, notify]);
 
   useEffect(() => {
     if (joined) notify(`You've joined ${joined}.`, "done");
@@ -882,6 +886,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
             onSearch={setSearch}
             filters={filters}
             onFilters={setFilters}
+            sort={sort}
+            onSort={setSort}
             accounts={state.accounts}
             notify={notify}
             reload={reload}

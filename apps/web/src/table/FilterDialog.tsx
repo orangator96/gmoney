@@ -13,7 +13,7 @@ export interface DialogColumn {
 }
 
 /** The column headers' filters on a phone, all in one full-screen dialog: a tap on a name opens its filter under it. */
-export function FilterDialog({ any, columns }: { any: boolean; columns: DialogColumn[] }) {
+export function FilterDialog({ any, columns, top }: { any: boolean; columns: DialogColumn[]; /** Above the columns. */ top?: ReactNode }) {
   const [shown, setShown] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const close = () => {
@@ -34,6 +34,7 @@ export function FilterDialog({ any, columns }: { any: boolean; columns: DialogCo
             <h2 className="tw:m-0 tw:text-xl tw:font-bold">Filter</h2>
           </div>
           <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:p-4">
+            {top}
             {columns.map((c) => (
               <div key={c.key} className="tw:border-b tw:border-border">
                 <div className="tw:flex tw:min-h-12 tw:items-center tw:justify-between tw:gap-2">

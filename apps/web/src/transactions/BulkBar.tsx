@@ -14,6 +14,8 @@ export function BulkBar(p: {
   duplicates: number;
   onMerge: () => void;
   onApprove: () => void;
+  /** Given when every checked row is approved: it takes Approve's place. */
+  onUnapprove?: () => void;
   categories: Category[];
   /** The category picker is open. */
   picking: boolean;
@@ -50,8 +52,8 @@ export function BulkBar(p: {
               Merge {p.duplicates < 0 ? "duplicates" : p.duplicates === 1 ? "1 duplicate" : `${num(p.duplicates)} duplicates`}
             </Button>
           )}
-          <Button variant={p.duplicates !== 0 ? "outline" : "primary"} size="control" className={p.duplicates !== 0 ? plain : main} onClick={p.onApprove}>
-            Approve {p.checkedCount === 1 ? "it" : `all ${num(p.checkedCount)}`}
+          <Button variant={p.duplicates !== 0 ? "outline" : "primary"} size="control" className={p.duplicates !== 0 ? plain : main} onClick={p.onUnapprove ?? p.onApprove}>
+            {p.onUnapprove ? "Unapprove" : "Approve"} {p.checkedCount === 1 ? "it" : `all ${num(p.checkedCount)}`}
           </Button>
           <span className="bulk-pick">
             <Button variant="outline" size="control" className={plain} data-picker-toggle onClick={() => p.setPicking(!p.picking)}>

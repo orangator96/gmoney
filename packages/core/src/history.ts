@@ -375,6 +375,9 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.approved":
         push(e, { kind: "approved" });
         break;
+      case "transaction.unapproved":
+        push(e, { kind: "unapproved" });
+        break;
       case "transaction.transfer_set":
         push(e, { kind: "transfer_linked", otherAccount: names.account(after.transfer_peer_id) ?? null });
         break;

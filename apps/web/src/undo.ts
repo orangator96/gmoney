@@ -133,6 +133,7 @@ export function clearStacks() {
 /** What a command says it did, for the label when the caller has no message of its own. */
 const LABELS: Record<string, string> = {
   approve: "Approved",
+  unapprove: "Unapproved",
   categorize: "Categorized",
   setPayee: "Renamed the payee",
   setAllocated: "Changed an allocation",

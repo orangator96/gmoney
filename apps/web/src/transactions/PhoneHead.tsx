@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { FilterDialog } from "../table/FilterDialog.tsx";
 import { ColumnFilter, type ColumnFilterProps, type FilterColumn } from "./ColumnFilter.tsx";
@@ -12,7 +13,7 @@ const COLUMNS: { key: FilterColumn; title: string }[] = [
 ];
 
 /** The register's column filters, for the phone's filter dialog. */
-export function PhoneFilters(p: Omit<ColumnFilterProps, "setFilter"> & { onFilters: (f: ColumnFilters) => void; columns: FilterColumn[] }) {
+export function PhoneFilters(p: Omit<ColumnFilterProps, "setFilter"> & { onFilters: (f: ColumnFilters) => void; columns: FilterColumn[]; top?: ReactNode }) {
   const on: Record<FilterColumn, boolean> = {
     status: !!p.filters.status,
     date: !!p.filters.date,
@@ -25,6 +26,7 @@ export function PhoneFilters(p: Omit<ColumnFilterProps, "setFilter"> & { onFilte
   return (
     <FilterDialog
       any={filtersOn(p.filters)}
+      top={p.top}
       columns={COLUMNS.filter((c) => p.columns.includes(c.key)).map((c) => ({
         ...c,
         on: on[c.key],

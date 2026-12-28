@@ -12,6 +12,19 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Taking an approval back** (`unapprove`)
+- It only sets `approved` to 0. Category, payee, splits, links and order stay, and whatever reads `approved` (To review,
+  learning, reports' possible transfers) follows by itself. Refused for starting balances and tracking accounts.
+- What approving settled stays settled: proposals, `changed_by_bank` and `needs_review` don't come back. Undo of the approve
+  is what restores them.
+- Undo or redo that puts an approval back is refused when the row has something to fix first, or the bank changed its
+  amount or date since (`checkApproved`): an unapproved row gets no mark for such a change. It is refused too when the payee,
+  category or transfer link differs from what it was (`changedSince`), which would approve something the person never saw:
+  a re-guess, a store order's or assistant's suggestion, or a transfer linked by itself. It compares values, so a change
+  taken back again doesn't count.
+- It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess. A later
+  re-guess of the payee can still change or clear a guessed category, as on any row waiting. Assistants can't do it.
+
 **Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
 features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
 a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.

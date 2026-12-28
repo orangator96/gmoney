@@ -56,6 +56,8 @@ export interface ImportSummary {
 
 export type Command =
   | { type: "approve"; id: string; version: number }
+  // Takes an approval back: the row waits for review again. Category, payee, splits and links stay.
+  | { type: "unapprove"; id: string; version: number }
   | { type: "categorize"; id: string; version: number; categoryId: string | null }
   | { type: "setPayee"; id: string; version: number; payee: string }
   | { type: "setMemo"; id: string; version: number; memo: string | null }
@@ -318,6 +320,8 @@ export type TransactionList = "all" | "review" | "uncategorized" | "transfers";
 export type CountedPart = "all" | "in" | "out" | "leftOut" | "unapproved";
 
 /** What a list of transactions is filtered by. The one place filters grow: `transactionWhere` reads it. */
+export type SortColumn = "date" | "payee" | "category" | "account" | "amount";
+
 export interface TransactionQuery {
   show?: TransactionList;
   accountId?: string;
@@ -337,6 +341,9 @@ export interface TransactionQuery {
   amountMax?: number;
   /** The Status column's filter: waiting for the user (the To review list's rule), or not. Works on any list. */
   status?: "review" | "approved";
+  /** The list's order (`transactionOrder`); newest first without it. It changes no row's membership. */
+  sort?: SortColumn;
+  sortDir?: "asc" | "desc";
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
   /**
@@ -430,6 +437,7 @@ export type HistoryBody =
   | { kind: "split"; parts?: number }
   | { kind: "memo_set"; memo: string | null }
   | { kind: "approved" }
+  | { kind: "unapproved" }
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }

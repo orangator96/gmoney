@@ -85,6 +85,11 @@ beforeEach(() => {
 describe("undo and redo give the ledger back as it was", () => {
   const cases: [string, () => Command][] = [
     ["approve", () => withV({ type: "approve" }, byDesc("GREEN GROCER").id)],
+    ["unapprove", () => {
+      const id = byDesc("GREEN GROCER").id;
+      run(withV({ type: "approve" }, id));
+      return withV({ type: "unapprove" }, id);
+    }],
     ["categorize", () => withV({ type: "categorize", categoryId: cat("Groceries") }, byDesc("GREEN GROCER").id)],
     ["categorize a split row", () => withV({ type: "categorize", categoryId: cat("Groceries") }, byDesc("SPLIT SHOP").id)],
     ["setPayee with alias and the other rows", () => withV({ type: "setPayee", payee: "Bean Counter" }, byDesc("BEAN CO #12 PORTLAND OR").id)],

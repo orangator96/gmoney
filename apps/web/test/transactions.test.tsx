@@ -54,7 +54,7 @@ const state: State = {
 function answer(path: string, body: any): unknown {
   if (path === "/state") return state;
   if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
-  if (path === "/transactions") return { rows, total: rows.length + unloaded.length, approvable: rows.length, next: unloaded.length ? "more" : null };
+  if (path === "/transactions") return { rows, total: rows.length + unloaded.length, approvable: rows.length, next: unloaded.length ? "more" : null, end: "end" };
   if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
   if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: detailHistory };
   if (path === "/review") return review;
@@ -413,7 +413,7 @@ it("lists the shortcuts behind the keyboard icon, which ? opens", async () => {
   HTMLElement.prototype.togglePopover = toggled;
   await open();
   const list = screen.getByRole("dialog", { name: "Keyboard shortcuts", hidden: true });
-  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
+  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Unapprove", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
   expect(screen.getByRole("button", { name: "Keyboard shortcuts" }).getAttribute("popovertarget")).toBe(list.id);
   press("?");
   expect(toggled).toHaveBeenCalledTimes(1);
@@ -739,4 +739,43 @@ it("keeps a pinned details panel beside a narrower table", async () => {
   expect(document.querySelector(".tx-body.with-panel.tight")).not.toBeNull();
   expect(screen.queryByRole("columnheader", { name: "Bank" })).toBeNull();
   expect(localStorage.getItem("gmoney.detailsPinned")).toBe("1");
+});
+
+it("takes an approval back from the gray check or with U", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { approved: true }), tx("t2", "Riverside Coffee", -650, { approved: true })];
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Unapprove Corner Grocer" }));
+  await sent({ type: "unapprove", id: "t1", version: 1 });
+  commands.length = 0;
+  press("j");
+  press("j");
+  press("u");
+  await sent({ type: "unapprove", id: "t2", version: 1 });
+});
+
+it("offers Unapprove when every checked row is approved", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { approved: true }), tx("t2", "Riverside Coffee", -650, { approved: true })];
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unapprove all 2" }));
+  await sent({ type: "unapprove", id: "t1" }, { type: "unapprove", id: "t2" });
+});
+
+it("sorts from a column heading, and goes back to newest first", async () => {
+  const asked: string[] = [];
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    asked.push(url);
+    return answered(url, init);
+  });
+  await open();
+  const last = () => new URLSearchParams(asked.filter((u) => u.startsWith("/api/transactions?")).at(-1)!.split("?")[1]);
+  const click = () => fireEvent.click(screen.getByRole("button", { name: "Sort by amount" }));
+  click();
+  await vi.waitFor(() => expect([last().get("sort"), last().get("order")]).toEqual(["amount", "desc"]));
+  expect(screen.getByRole("button", { name: "Sort by amount" }).closest("th")!.getAttribute("aria-sort")).toBe("descending");
+  click();
+  await vi.waitFor(() => expect(last().get("order")).toBe("asc"));
+  click();
+  await vi.waitFor(() => expect(last().get("sort")).toBeNull());
 });

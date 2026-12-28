@@ -30,3 +30,16 @@ describe("rows kept in place after approving", () => {
     expect(keepInPlace(server, r("a", "x", "b"), new Set(), new Map())).toBe(server);
   });
 });
+
+describe("rows held in place in a sorted list", () => {
+  it("keeps an edited row where it was, with what the server now says, though the server moved it", () => {
+    const server: R[] = [{ id: "a" }, { id: "c" }, { id: "b", v: 2 }];
+    const out = keepInPlace(server, r("a", "b", "c"), new Set(["b"]), new Map(), true);
+    expect(ids(out)).toBe("a b c");
+    expect(out[1].v).toBe(2);
+  });
+
+  it("leaves a kept row that was never shown where the server has it", () => {
+    expect(ids(keepInPlace(r("a", "b"), r("a"), new Set(["b"]), new Map(), true))).toBe("a b");
+  });
+});
