@@ -1748,6 +1748,39 @@ describe("a pasted Amazon page", () => {
   });
 });
 
+describe("a picture", () => {
+  const picture = () => new File(["x"], "receipt.png", { type: "image/png" });
+  const paste = (text: string) => fireEvent.paste(document.body, { clipboardData: { files: [picture()], getData: (type: string) => (type === "text/plain" ? text : "") } });
+  const said = () => screen.findByText(/gmoney can't read pictures/);
+  const uploads = () => asked.filter((u) => /\/api\/(retail\/)?import\b/.test(u) && !/profiles|categories|reminders/.test(u));
+
+  it("says what to copy instead when pasted", async () => {
+    await open();
+    paste("");
+    expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("says the same when chosen or dropped, and uploads nothing", async () => {
+    await open();
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [picture()] } });
+    expect(await said()).toBeTruthy();
+    fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [picture()] } });
+    expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("doesn't stop a paste that has text beside it", async () => {
+    await open();
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.startsWith("/api/import?") ? (asked.push(url), Promise.resolve(new Response(JSON.stringify({ error: "Not this one." }), { status: 400 }))) : fetched(url, init));
+    paste("Date\tAmount\n12/01/2026\t$4.00\n12/02/2026\t$5.00");
+    await waitFor(() => expect(uploads().length).toBeGreaterThan(0));
+    expect(screen.queryByText(/gmoney can't read pictures/)).toBeNull();
+  });
+});
+
 describe("a pasted Costco receipt", () => {
   const receipt = (total = "10.00") => `E 1000001 OLIVE OIL 10.00 N\nSUBTOTAL 10.00\nTAX 0.00\n**** Total ${total}\nCobrand VISA 10.00\nChange 0.00\n12/20/2026 13:05\nWhse:1 Trm:2 Trn:3`;
   const paste = (text: string) => fireEvent.paste(document.body, { clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") } });

@@ -96,6 +96,9 @@ describe("an order's page", () => {
     expect(problem(`${items}<div>Start a return</div></main>`)).toBe(SAMS_PROBLEMS.noTotal);
     const menusOnly = `<div>DownloadPrint Receipt</div><div>Membership</div>${a("Join Sam's Club", `${SITE}/join`)}${a("Track Orders", `${SITE}/orders`)}`;
     expect(problem(menusOnly, "DownloadPrint Receipt\nMembership\nJoin Sam's Club")).toBe(SAMS_PROBLEMS.drawn);
+    // An order's page selected from below its number, and a bank's table with the same words, aren't that view.
+    expect(problem(page().replace(/Order 1000-0000-0000-001/g, ""))).not.toBe(SAMS_PROBLEMS.drawn);
+    expect(readSamsPage("", "Date\tDescription\n12/01/2026\tPrint receipt Sam's Cash")).toBeNull();
   });
 
   it("leaves alone what isn't Sam's", () => {

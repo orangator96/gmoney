@@ -47,11 +47,11 @@ import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
 
-/** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
 /** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
 const isPicture = (file: File) => file.type.startsWith("image/");
 const NO_PICTURES = "gmoney can't read pictures. For a receipt, copy the order's page with its items open.";
 
+/** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
 function pageTitle(view: Route, state: State | null) {
   const account = view.kind === "transactions" ? state?.accounts.find((a) => a.id === view.accountId) : undefined;
   const page =

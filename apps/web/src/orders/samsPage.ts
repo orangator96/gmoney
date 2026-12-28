@@ -266,9 +266,12 @@ export function readSamsPage(html: string, plain: string): SamsCopy | SamsProble
   const flat = html ? flatten(html) : null;
   const all = `${flat?.text ?? ""}\n${plain}`;
   const numbered = new RegExp(DASHED.source).test(all) || new RegExp(TC.source).test(all);
-  const named = !!flat?.links.some((l) => /^https?:\/\/([\w-]+\.)*samsclub\.com\//i.test(l.href)) || /from club|Sam['’]s Cash|Scan & Go/i.test(all);
-  // The "Print receipt" view draws the receipt as a picture, so a copy of it holds only the site's menus.
-  if (!numbered) return named && /Purchase history/i.test(all) ? fail("history") : named && /Print Receipt/i.test(all) ? fail("drawn") : null;
+  const linked = !!flat?.links.some((l) => /^https?:\/\/([\w-]+\.)*samsclub\.com\//i.test(l.href));
+  const named = linked || /from club|Sam['’]s Cash|Scan & Go/i.test(all);
+  // The "Print receipt" view draws the receipt as a picture, so a copy of it holds only the site's menus. An order's page
+  // has the same button, so anything of an order in the copy means it isn't that view.
+  const menusOnly = linked && /Print Receipt/i.test(all) && !/\bQty\s*\d|\bSubtotal\b/i.test(all);
+  if (!numbered) return menusOnly ? fail("drawn") : named && /Purchase history/i.test(all) ? fail("history") : null;
   const receipt = RECEIPT_ITEMS.test(plain);
   if (!receipt && !PAGE_MARKS.test(all)) return named ? fail("unreadable") : null;
   // Walmart is the same company and may print the same layout, so a copy that doesn't name the club isn't guessed at.
