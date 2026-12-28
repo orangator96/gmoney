@@ -183,6 +183,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   checkTransfers(db, events);
   checkSplits(db, events);
   checkApproved(db, actionId, ledger.actionId, events);
+  checkDeletes(db, events);
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
@@ -202,11 +203,6 @@ function checkRedo(db: Db, events: { type: string; data: any }[]) {
   if (redone.some((e) => e.data.of === "transaction.moved")) throw cantUndo("A move can't be redone. Move them again instead.");
   for (const e of redone) {
     if (e.data.undo?.table !== "transactions") continue;
-    if (e.data.of === "transaction.deleted") {
-      const row = q.get(db, "SELECT * FROM transactions WHERE id = ?", e.data.undo.id);
-      const reason = row && deleteRefusal(row);
-      if (reason) throw cantUndo(reason);
-    }
     // Back through any chain of undos to the change the user made.
     let seq = e.data.undoes as number;
     for (let i = 0; i < 1000; i++) {
@@ -400,6 +396,23 @@ function changedSince(db: Db, id: string, seq: number, own: (string | null)[]): 
     const now = first(later.filter((e) => e.action_id === own[1])) ?? row;
     return !same(then[column], now[column]);
   });
+}
+
+/**
+ * Taking a delete or a put back, or redoing one, hides or shows a row as those commands do, under their checks: a
+ * reconciled row stays, and a pending charge the bank has dropped isn't shown again.
+ */
+function checkDeletes(db: Db, events: { type: string; data: any }[]) {
+  for (const e of events) {
+    const of = e.type === "undo.applied" ? e.data.of : e.type;
+    const u = e.data?.undo;
+    if ((of !== "transaction.deleted" && of !== "transaction.put_back") || u?.table !== "transactions" || u.before?.deleted === undefined) continue;
+    const row = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
+    if (!row) continue;
+    const gone = !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ?", row.id) && !q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND gone = 0", row.id);
+    const reason = u.before.deleted ? deleteRefusal(row) : row.pending && gone ? "The bank no longer lists this pending charge." : undefined;
+    if (reason) throw cantUndo(reason);
+  }
 }
 
 /**

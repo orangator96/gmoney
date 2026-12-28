@@ -1,3 +1,4 @@
+import { standingEvents } from "./undo.ts";
 import { accountAt, asOf } from "./as-of.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -154,10 +155,18 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
             EXISTS (SELECT 1 FROM import_batches b JOIN events e ON e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > :seq
                      WHERE b.id = o.created_batch_id AND b.source LIKE 'history:%') AS history_undone,
             EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.deleted') AS removed,
+            (SELECT e.type FROM events e WHERE e.entity_id = o.id AND e.seq < :seq AND json_extract(e.data, '$.after.deleted') = 1
+              ORDER BY e.seq DESC LIMIT 1) AS hidden_by,
             EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id) AS reported
        FROM transactions o WHERE o.account_id = :account AND o.is_starting_balance = 0`,
     { account: accountId, seq },
   );
+  // A merge that was taken back gave its row's place to nobody.
+  for (const r of rows) {
+    if (!r.into_id) continue;
+    const merge = standingEvents(db, r.id as string, ["transaction.merged"]).at(-1);
+    r.into_id = merge ? (JSON.parse(merge.data as string).into as string) : null;
+  }
   const byId = new Map(rows.map((r) => [r.id as string, r]));
   const counted = (r: Row) =>
     r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
@@ -165,6 +174,9 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
 
   let amount = base;
   for (const r of rows) {
+    // Deleted when the balance was worked out, so the figure took its money in; shown again, it mustn't count twice.
+    const absorbed = !r.deleted && !r.pending && r.date >= from && r.hidden_by === "transaction.deleted" && r.reported && !r.manual && r.first_seq < seq && r.was_deleted && r.was_account === accountId && !r.was_pending && r.was_date <= through;
+    if (absorbed) amount -= r.amount as number;
     if (r.deleted || r.pending || r.date >= from || counted(r)) continue;
     // A row entered by hand was never in the bank's balance (a later bank match moves nothing), except the other side
     // of a transfer the user marked, which gmoney added: it moved money the balance already held (commands.ts).

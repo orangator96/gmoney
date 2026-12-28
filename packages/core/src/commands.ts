@@ -4,7 +4,7 @@ import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
-import { deletedByPerson } from "./delete.ts";
+import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
 import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
@@ -438,11 +438,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 1", cmd.id);
       if (!t || !deletedByPerson(db, t.id)) throw new CommandError("This transaction wasn't deleted.", "not_found");
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
-      if (q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ?", t.id) && !q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND gone = 0", t.id)) {
-        throw new CommandError("The import that brought it was undone.");
-      }
+      const refusal = putBackRefusal(db, t);
+      if (refusal) throw new CommandError(refusal);
       ledger.updateRow("transactions", t.id, { deleted: 0, approved: 0 }, "transaction.put_back", { expectedVersion: cmd.version });
       recomputeStartingBalance(ledger, t.account_id);
+      // A store order let go when it was deleted can be offered to it again.
+      matchRetail(ledger);
       return ledger.getTransaction(t.id);
     }
 
@@ -828,14 +829,21 @@ function deleteTransactions(ledger: Ledger, cmd: Extract<Command, { type: "delet
   let deleted = 0;
   let ordered = false;
   let stale: string | undefined;
+  // Every row is checked before any is written: deleting one side of a transfer changes the other.
+  const going: Row[] = [];
   for (const { id, version } of rows) {
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
-    const reason = !t ? "Transaction not found" : t.version !== version ? "It changed since you looked." : deleteRefusal(t);
+    // An earlier part of this same delete may have written to the row; anyone else's change still counts.
+    const ours = () => q.get(db, "SELECT COUNT(*) AS n FROM events WHERE entity_id = ? AND action_id = ? AND json_extract(data, '$.undo.op') = 'update'", id, ledger.actionId)!.n as number;
+    const changed = !!t && t.version !== version && t.version !== version + ours();
+    const reason = !t ? "Transaction not found" : changed ? "It changed since you looked." : deleteRefusal(t);
     if (!t || reason) {
-      if (t && t.version !== version) stale = id;
+      if (changed) stale = id;
       refused.push({ id, reason: reason! });
-      continue;
-    }
+    } else going.push(t);
+  }
+  for (const t of going) {
+    const id = t.id as string;
     const typed = !!t.manual && bankRecordCount(db, id) === 0;
     // A typed row is in no starting balance, except the other side of a transfer gmoney added inside one.
     if (!typed || isTransferSide(db, id)) accounts.add(t.account_id);

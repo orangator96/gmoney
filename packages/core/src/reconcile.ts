@@ -3,7 +3,7 @@
 import { bankBalances } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount } from "./history-records.ts";
-import { deletedByPerson } from "./delete.ts";
+import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { dayDiff, shift } from "./match.ts";
 import { reportDay } from "./report.ts";
 import { inStartingBalance } from "./starting-balance.ts";
@@ -197,7 +197,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     add(
       all
         .filter((t) => t.deleted && !t.starting && t.amount === -x && (lastAgreed === null || inWindow(t)))
-        .map((t) => ({ ids: [t.id], cause: { kind: "removed" as const, rows: [slim(t)] as [ReconcileRow], ...(deletedByPerson(db, t.id) && { putBack: { id: t.id, version: t.version } }) } })),
+        .map((t) => ({ ids: [t.id], cause: { kind: "removed" as const, rows: [slim(t)] as [ReconcileRow], ...(deletedByPerson(db, t.id) && !putBackRefusal(db, q.get(db, "SELECT * FROM transactions WHERE id = ?", t.id)!) && { putBack: { id: t.id, version: t.version } }) } })),
     );
     if (x % 2 === 0) add(suspectsFirst(posted.filter((t) => !t.starting && t.amount === x / 2)).map((t) => ({ ids: [t.id], cause: { kind: "sign" as const, rows: [slim(t)] as [ReconcileRow] } })));
     add(exact.map((t) => ({ ids: [t.id], cause: { kind: "size" as const, rows: [slim(t)] as [ReconcileRow] } })));

@@ -172,9 +172,14 @@ export function useBulkActions(p: {
       let deleted = 0;
       for (let i = 0; i < rows.length; i += CHUNK) {
         setProgress({ verb: "Deleting", done: i, of: rows.length });
-        const r = await api.command({ type: "deleteTransactions", rows: rows.slice(i, i + CHUNK).map((t) => ({ id: t.id, version: t.version })) }, act.id);
-        act.undoable ||= r.undoable;
-        deleted += r.result.deleted;
+        try {
+          const r = await api.command({ type: "deleteTransactions", rows: rows.slice(i, i + CHUNK).map((t) => ({ id: t.id, version: t.version })) }, act.id);
+          act.undoable ||= r.undoable;
+          deleted += r.result.deleted;
+        } catch (e) {
+          // A part where nothing can be deleted is refused whole: the rest still goes.
+          if (!(e instanceof ApiError) || (e.status !== 400 && e.status !== 409) || rows.length <= CHUNK) throw e;
+        }
       }
       setSel(NO_SELECTION);
       const left = rows.length - deleted;

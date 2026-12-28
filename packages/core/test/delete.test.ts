@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, type Command, type ImportTx } from "../src/index.ts";
+import { Ledger, openDb, reapplyRecords, type Command, type ImportTx } from "../src/index.ts";
 
 let L: Ledger;
 let acct: string;
@@ -7,6 +7,7 @@ let food: string;
 const run = (c: Command) => L.execute(c, "user").result as any;
 const rows = () => L.listTransactions({ accountId: acct }).filter((t) => !t.is_starting_balance);
 const row = (id: string) => L.getTransaction(id)!;
+const version = (id: string) => (L.db.prepare("SELECT version FROM transactions WHERE id = ?").get(id) as { version: number }).version;
 const balance = () => L.listTransactions({ accountId: acct }).filter((t) => !t.pending).reduce((n, t) => n + t.amount, 0);
 
 beforeEach(() => {
@@ -167,4 +168,75 @@ describe("undoing an import around a delete", () => {
     run({ type: "undoBatch", batchId: batch });
     expect(rows()).toHaveLength(0);
   });
+});
+
+describe("what holds a deleted row, and what may show it again", () => {
+  const window = { start: "2026-10-01", end: "2026-12-01" };
+  const opening = () => send("simplefin:1", [tx("z", { date: "2026-11-20", amount: -100, description: "OTHER" })], { balance: 100000, balanceDate: "2026-12-01", window });
+  const undoImport = (batchId: string) => run({ type: "undoBatch", batchId });
+  const only = () => rows().find((t) => Math.abs(t.amount) === 1500)!;
+
+  it("keeps a row another import has reported since, when the import that brought it back is undone", () => {
+    bank(tx("a", { pending: true }));
+    const id = only().id;
+    del(id);
+    const posted = bank(tx("a"));
+    send("file:ofx:x", [tx("F1")]);
+    undoImport(posted.batchId);
+    expect(only().id).toBe(id);
+    bank(tx("a"));
+    expect(only().id).toBe(id);
+  });
+
+  it.each([
+    ["by undo", (_id: string, action: string) => run({ type: "undoAction", actionId: action })],
+    ["by putting it back", (id: string) => run({ type: "restoreTransaction", id, version: version(id) })],
+  ])("counts a row deleted before the starting balance once when it returns %s", (_name, back) => {
+    // Deleted before any bank balance is known, so the starting balance is worked out without the row.
+    send("file:csv:x", [tx(null)]);
+    const id = only().id;
+    const action = del(id).actionId;
+    opening();
+    const before = balance();
+    back(id, action);
+    expect(balance()).toBe(before);
+  });
+
+  it("refuses to undo a put back of a row that has been reconciled since", () => {
+    bank(tx("a"));
+    const id = only().id;
+    del(id);
+    const back = L.execute({ type: "restoreTransaction", id, version: version(id) }, "user").actionId;
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(id);
+    expect(() => run({ type: "undoAction", actionId: back })).toThrow("Reconciled");
+  });
+
+  it("doesn't show again a pending charge the bank has dropped", () => {
+    bank(tx("a", { pending: true }));
+    const id = only().id;
+    const action = del(id).actionId;
+    bank();
+    expect(() => run({ type: "restoreTransaction", id, version: version(id) })).toThrow("no longer lists");
+    expect(() => run({ type: "undoAction", actionId: action })).toThrow();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("deletes both sides of a transfer asked for together", () => {
+    const savings = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
+    bank(tx("a"));
+    L.importBatch({ source: "test:s", accounts: [{ accountId: savings, transactions: [tx("s", { amount: 1500, description: "DEPOSIT" })] }] });
+    const other = L.listTransactions({ accountId: savings })[0]!;
+    run({ type: "linkTransfer", id: only().id, otherId: other.id });
+    const r = L.execute({ type: "deleteTransactions", rows: [only(), other].map((t) => ({ id: t.id, version: L.getTransaction(t.id)!.version })) }, "user").result as any;
+    expect(r).toEqual({ deleted: 2, refused: [] });
+  });
+});
+
+it("doesn't count a file read again with a corrected setting as news", () => {
+  send("file:csv:x", [tx(null)]);
+  const id = rows()[0]!.id;
+  del(id);
+  const record = L.db.prepare("SELECT id FROM imported_records").get() as { id: string };
+  reapplyRecords(L, "file:csv:x", [{ recordId: record.id, row: tx(null, { amount: 1500 }) }]);
+  expect(rows()).toHaveLength(0);
 });

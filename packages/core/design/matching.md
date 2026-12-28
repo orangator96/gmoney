@@ -71,6 +71,9 @@ its posted amount changes, or a source with no standing record of it reports it 
 that gives it a new id keeps it hidden only if the old id was in the previous answer, so that an identical second charge
 months later comes in. A corrected file setting is not news.
 
+Undoing a delete or a put back keeps their rules: a reconciled row is not hidden, and a pending charge the bank has
+dropped is not shown again.
+
 In the balance, a row the starting balance was worked out from goes back into it, so deleting it moves nothing. A row
 that counted on top of it leaves the total. Undoing an import leaves a deleted row deleted, and takes away one that
 import brought back.
