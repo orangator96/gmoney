@@ -76,6 +76,44 @@ describe("putting an approval back by undo", () => {
     expect(imported().approved).toBe(false);
   });
 
+  it.each([
+    ["changed", "CAFE ONE"],
+    ["cleared", "COSTCO WHSE #1"],
+  ])("is refused once a re-guess %s the category, by undo", (_, description) => {
+    const top = run({ type: "createCategory", parentId: null, name: "Things" }).id;
+    const [before, after] = ["Old", "New"].map((name) => run({ type: "createCategory", parentId: top, name }).id as string);
+    L.importBatch({
+      source: "test:bank",
+      accounts: [{ accountId: acct, transactions: [1, 2, 3, 4, 5].map((i) => ({ externalId: `c${i}`, date: `2026-11-0${i}`, amount: -1000 - i, description, pending: false })) }],
+    });
+    const nth = (i: number) => L.listTransactions({ accountId: acct }).find((t) => t.amount === -1000 - i)!;
+    const at = (i: number) => ({ id: nth(i).id, version: nth(i).version });
+    // A guess from the past, as an older version left them.
+    L.db.prepare("UPDATE transactions SET category_id = ?, category_source = 'history' WHERE id = ?").run(before!, nth(5).id);
+    run({ type: "approve", ...at(5) });
+    const unapproved = L.execute({ type: "unapprove", ...at(5) }, "user").actionId;
+    for (const i of [1, 2, 3, 4]) {
+      run({ type: "categorize", ...at(i), categoryId: after! });
+      run({ type: "approve", ...at(i) });
+    }
+    L.reguessPayees([nth(5).payee_id!]);
+    expect(nth(5).category_id).not.toBe(before);
+    expect(() => run({ type: "undoAction", actionId: unapproved })).toThrow(/category changed/);
+    expect(nth(5).approved).toBe(false);
+  });
+
+  it("is refused for redoing an approval after a re-guess", () => {
+    const top = run({ type: "createCategory", parentId: null, name: "Things" }).id;
+    const guess = run({ type: "createCategory", parentId: top, name: "Old" }).id as string;
+    bank(-1000, false);
+    L.db.prepare("UPDATE transactions SET category_id = ?, category_source = 'history' WHERE id = ?").run(guess, imported().id);
+    const approve = L.execute({ type: "approve", id: imported().id, version: imported().version }, "user").actionId;
+    const undo = L.execute({ type: "undoAction", actionId: approve }, "user").actionId;
+    L.reguessPayees([imported().payee_id!]);
+    expect(imported().category_id).not.toBe(guess);
+    expect(() => run({ type: "undoAction", actionId: undo })).toThrow(/category changed/);
+  });
+
   it("refuses to redo an approval over a changed amount too", () => {
     bank(-1000, true);
     const approve = L.execute({ type: "approve", id: imported().id, version: imported().version }, "user").actionId;

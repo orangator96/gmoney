@@ -18,9 +18,10 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - What approving settled stays settled: proposals, `changed_by_bank` and `needs_review` don't come back. Undo of the approve
   is what restores them.
 - Undo or redo that puts an approval back is refused when the row has something to fix first, or the bank changed its
-  amount or date since (`checkApproved`): an unapproved row gets no mark for such a change.
-- It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess, so the row
-  doesn't change under the person. Assistants can't do it.
+  amount or date since (`checkApproved`): an unapproved row gets no mark for such a change. It is refused too when gmoney
+  changed or cleared the payee or category by itself since, which would approve something the person never saw.
+- It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess. A later
+  re-guess of the payee can still change or clear a guessed category, as on any row waiting. Assistants can't do it.
 
 **Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
 features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since

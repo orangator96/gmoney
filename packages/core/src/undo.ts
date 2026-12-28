@@ -351,7 +351,7 @@ function checkSplits(db: Db, events: { data: any }[]) {
 /**
  * A reversal that puts an approval back (undoing an unapprove, redoing an approve) must not vouch for what the person
  * hasn't seen: a row with something to fix first, or an amount or date the bank changed since. While the row was not
- * approved, the bank's change left no mark for review.
+ * approved, the bank's change left no mark for review. The same holds for a payee or category gmoney changed by itself.
  */
 function checkApproved(db: Db, actionId: string, events: { seq: number; type: string; data: any }[]) {
   for (const e of events) {
@@ -374,6 +374,16 @@ function checkApproved(db: Db, actionId: string, events: { seq: number; type: st
     if (moved || row.needs_review === "split_mismatch" || row.needs_review === "reconciled_changed") {
       throw cantUndo("The bank changed this transaction since. Approve it again instead.");
     }
+    // An unapproved row is open to new guesses: the approval would take one the person never saw, or none at all.
+    const reguessed = q.get(
+      db,
+      `SELECT 1 FROM events WHERE entity_id = ? AND seq > ? AND action_id IS NOT ? AND type IN ('transaction.reguessed', 'transaction.guess_cleared', 'transaction.history_matched', 'transaction.bank_updated', 'transaction.import_undone')
+         AND (json_type(data, '$.after.category_id') IS NOT NULL OR json_type(data, '$.after.payee_id') IS NOT NULL) LIMIT 1`,
+      u.id,
+      e.seq,
+      actionId,
+    );
+    if (reguessed) throw cantUndo("The payee or category changed since. Approve it again instead.");
   }
 }
 
