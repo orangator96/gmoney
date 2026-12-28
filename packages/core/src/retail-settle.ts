@@ -145,8 +145,9 @@ export function restoreGuess(ledger: Ledger, p: Row) {
     p.id,
   );
   const before: Row = event?.data ? (JSON.parse(event.data as string).undo?.before ?? {}) : {};
-  // An assistant's guess isn't brought back: its own suggestion was superseded. Nor a category deleted since.
-  const keep = !!before.category_id && before.category_source !== "model" && categoryVisible(db, before.category_id);
+  // An assistant's guess isn't brought back: its own suggestion was superseded. Nor one from the past, which the next
+  // refresh makes anew if it still holds. Nor a category deleted since.
+  const keep = !!before.category_id && !["model", "history", "similar"].includes(before.category_source) && categoryVisible(db, before.category_id);
   const patch = keep
     ? { category_id: before.category_id, category_source: before.category_source, category_confidence: before.category_confidence ?? null }
     : { category_id: null, category_source: null, category_confidence: null };

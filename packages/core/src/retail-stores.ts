@@ -12,6 +12,11 @@ export interface Store {
   /** Words in a bank row's description or payee that mark the store's charge; `digital` descriptors count too */
   names: string[];
   /**
+   * Words of its charges that are always the same kind of purchase (gas, a membership), matched as whole words. Those
+   * keep the payee's history; every other charge from the store could be anything (`mixedStore`).
+   */
+  oneThing: string[];
+  /**
    * Whether the store charges an order in parts (by shipment). When it doesn't, only the whole card amount or a listed
    * payment matches: some set of a long receipt's items nearly always fits an unrelated charge, such as gas.
    */
@@ -33,6 +38,7 @@ export const RETAILERS: Record<Retailer, Store> = {
   amazon: {
     label: "Amazon",
     names: ["AMAZON", "AMZN", "KINDLE SVCS"],
+    oneThing: ["AMAZON PRIME", "PRIME VIDEO", "KINDLE", "AUDIBLE", "AMAZON MUSIC", "WEB SERVICES", "AMAZON FRESH", "AMAZON GROCERY"],
     parts: true,
     daysBefore: 0,
     latestWins: false,
@@ -43,6 +49,7 @@ export const RETAILERS: Record<Retailer, Store> = {
   costco: {
     label: "Costco",
     names: ["COSTCO"],
+    oneThing: ["GAS", "FUEL", "MEMBERSHIP"],
     parts: false,
     daysBefore: 0,
     latestWins: false,
@@ -54,6 +61,7 @@ export const RETAILERS: Record<Retailer, Store> = {
   sams_club: {
     label: "Sam's Club",
     names: ["SAMS CLUB", "SAM'S CLUB", "SAMSCLUB"],
+    oneThing: ["GAS", "FUEL", "MEMBERSHIP"],
     parts: false,
     daysBefore: 3,
     latestWins: true,
@@ -64,3 +72,15 @@ export const RETAILERS: Record<Retailer, Store> = {
 };
 
 export const isRetailer = (name: unknown): name is Retailer => typeof name === "string" && Object.hasOwn(RETAILERS, name);
+
+const hasWords = (text: string, words: string) => new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, "u").test(text);
+
+/**
+ * The store whose charge this text is, when that charge could be for anything it sells: a name of the store and none of
+ * its `oneThing` words. A charge like that says nothing about its category.
+ */
+export function mixedStore(text: string): Retailer | null {
+  const upper = text.toUpperCase();
+  const found = (Object.keys(RETAILERS) as Retailer[]).find((r) => RETAILERS[r].names.some((n) => upper.includes(n)) && !RETAILERS[r].oneThing.some((w) => hasWords(upper, w)));
+  return found ?? null;
+}

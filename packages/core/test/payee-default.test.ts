@@ -53,26 +53,26 @@ describe("a payee's default category", () => {
   it("leaves out splits, transfers, gmoney's own unreviewed guesses and inflows to checking", () => {
     const gro = cat("Groceries");
     const home = cat("Household");
-    add(card, "Costco", gro);
+    add(card, "Grocer", gro);
     // A split counts for nothing, whatever its parent row says.
     for (let i = 0; i < 2; i++) {
-      const t = add(card, "Costco", home);
+      const t = add(card, "Grocer", home);
       run({ type: "split", id: t.id, version: L.getTransaction(t.id)!.version, splits: [{ categoryId: home, amount: -1000 }, { categoryId: gro, amount: -250 }] });
     }
-    expect(guess("COSTCO").categoryId).toBe(gro);
-    // A refund into checking is Ready to Assign, not something Costco says about spending.
-    add(chk, "Costco", rta(), 5000);
-    add(chk, "Costco", rta(), 5000);
-    expect(guess("COSTCO").categoryId).toBe(gro);
+    expect(guess("GROCER").categoryId).toBe(gro);
+    // A refund into checking is Ready to Assign, not something Grocer says about spending.
+    add(chk, "Grocer", rta(), 5000);
+    add(chk, "Grocer", rta(), 5000);
+    expect(guess("GROCER").categoryId).toBe(gro);
     // Rows the bank brought in with a guess nobody looked at don't teach anything.
     sync(card, [
-      { externalId: "c1", date: "2026-12-01", amount: -700, description: "COSTCO", pending: false },
-      { externalId: "c2", date: "2026-12-02", amount: -800, description: "COSTCO", pending: false },
+      { externalId: "c1", date: "2026-12-01", amount: -700, description: "GROCER", pending: false },
+      { externalId: "c2", date: "2026-12-02", amount: -800, description: "GROCER", pending: false },
     ]);
     const waiting = L.listTransactions({ accountId: card }).filter((t: any) => !t.approved);
     expect(waiting.length).toBe(2);
     expect(waiting.every((t: any) => t.category_id === gro && t.category_source === "history")).toBe(true);
-    expect(guess("COSTCO").categoryId).toBe(gro);
+    expect(guess("GROCER").categoryId).toBe(gro);
   });
 });
 

@@ -11,6 +11,7 @@ import { isTracking } from "./txquery.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { PayeeNames } from "./payee-names.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
+import { mixedStore } from "./retail-stores.ts";
 
 export interface CategoryGuess {
   categoryId: string | null;
@@ -50,8 +51,10 @@ export function categorize(
   const rta = inflowCategory(db, input.amount, input.accountId);
   if (rta) return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
 
+  // A charge from a store that sells all sorts says nothing about its category: neither its past nor rows like it do.
+  const mixed = mixedRow(db, input);
   const ids = merchantIds(db, input, memo?.names);
-  const d = merchantHistory(db, input, ids, undefined, memo?.history);
+  const d = mixed ? null : merchantHistory(db, input, ids, undefined, memo?.history);
   if (d) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
   // Then what the row's source called it, when the user mapped that name to a category.
@@ -59,6 +62,8 @@ export function categorize(
     const id = importedCategory(db, input.imported.key, input.imported.text);
     if (id) return { categoryId: id, source: "imported", confidence: 0.5, similarCount: null, payee: null, ruleId: null };
   }
+
+  if (mixed) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
   // Then rows like this one the user approved (naive Bayes over the description's words, payee, account and amount).
   const model = similar ?? similarModel(ledger);
@@ -68,6 +73,18 @@ export function categorize(
 }
 
 // One function for each way of guessing, shared by `categorize` and `compareGuesses` (compare-guesses.ts).
+
+const payeeName = (db: Db, id: string) => q.get(db, "SELECT name FROM payees WHERE id = ?", id)?.name as string | undefined;
+
+/**
+ * Whether a row is a charge from a store that sells all sorts (`mixedStore`), by its description and payee. A
+ * description the person split between payees covers several, so then only the row's own payee is judged.
+ */
+export function mixedRow(db: Db, row: { description: string; key: string; payeeId: string | null }): boolean {
+  const split = !!q.get(db, "SELECT 1 FROM payee_aliases WHERE key = ? AND split_at IS NOT NULL", row.key);
+  const name = (row.payeeId && payeeName(db, row.payeeId)) || "";
+  return !!mixedStore(split ? name : `${row.description} ${row.key} ${name}`);
+}
 
 /** The first of the user's rules that matches. It ends the search even when it only names a payee. */
 export function matchingRule(db: Db, description: string, key: string): Row | undefined {
@@ -116,9 +133,13 @@ export interface CategorizeMemo {
 
 export const categorizeMemo = (db: Db): CategorizeMemo => ({ names: new PayeeNames(db), history: new Map() });
 
-/** The payees' default category, when it's one that can still be picked. */
+/**
+ * The payees' default category, when it's one that can still be picked. A payee named after a store that sells all
+ * sorts is left out: its past says nothing about the next charge, and nothing about a row that isn't one of those
+ * (gas filed under the store's name).
+ */
 export function historyCategory(db: Db, payeeIds: string[], exceptId?: string): { categoryId: string; confidence: number } | null {
-  const d = payeeDefault(db, payeeIds, exceptId);
+  const d = payeeDefault(db, payeeIds.filter((id) => !mixedStore(payeeName(db, id) ?? "")), exceptId);
   return d && categoryVisible(db, d.categoryId) ? d : null;
 }
 
@@ -172,7 +193,7 @@ export function payeeDefaults(db: Db): Map<string, string> {
     byPayee.set(r.payee_id, list);
   }
   const out = new Map<string, string>();
-  for (const [id, cats] of byPayee) out.set(id, defaultOf(cats)!.categoryId);
+  for (const [id, cats] of byPayee) if (!mixedStore(payeeName(db, id) ?? "")) out.set(id, defaultOf(cats)!.categoryId);
   return out;
 }
 
@@ -280,8 +301,9 @@ export function nameAtmWithdrawals(ledger: Ledger): void {
 /**
  * After a new rule, a payee rename or a category the user picked, redo gmoney's guesses on the rows still waiting for review, so the user
  * doesn't fix the same thing again on every copy in the list. Approved rows are left alone, and so is anything
- * the user set by hand (a payee they typed, a category they picked, splits). A guess is only replaced by another
- * guess, never cleared, and nothing is approved. `onlyKey` limits it to rows whose bank description cleans to that
+ * the user set by hand (a payee they typed, a category they picked, splits). A history or similar-rows guess that would
+ * no longer be made is cleared, as is a model's guess on a store charge that could be anything (`mixedRow`); any other
+ * guess is only replaced by another. Nothing is approved. `onlyKey` limits it to rows whose bank description cleans to that
  * key (a rename), `onlyPayeeId` to one payee's rows (a category picked for that payee), `onlyAccountId` to one account's
  * (it went on budget); `skipId` leaves out the row the user just edited. Returns how many rows changed.
  */
@@ -340,6 +362,20 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
       patch.category_confidence = guess.confidence;
       if (guess.source === "rule") extra.rule_id = guess.ruleId;
       if (guess.source === "similar") extra.similar_count = guess.similarCount;
+    }
+
+    // A guess from the past that wouldn't be made now is taken back, and so is a model's own guess (never an outside
+    // assistant's) for a store charge that could be anything, which it could only guess from the past.
+    if (guessOnly && !category) {
+      const mixed = mixedRow(db, { description: t.bank_description, key, payeeId: payee });
+      // A rule that only names the payee ends the search without looking at the past, so the row keeps what it has.
+      let stale = (t.category_source === "history" || t.category_source === "similar") && (!guess.ruleId || mixed);
+      if (!stale && mixed && t.category_source === "model") {
+        const own = q.all(db, "SELECT id FROM proposals WHERE transaction_id = ? AND kind = 'category' AND status = 'open' AND origin_kind = 'feature'", t.id);
+        for (const p of own) ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "guess" } });
+        stale = own.length > 0;
+      }
+      if (stale) Object.assign(patch, { category_id: null, category_source: null, category_confidence: null });
     }
 
     if (Object.keys(patch).length) {
