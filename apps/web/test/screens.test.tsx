@@ -1761,10 +1761,15 @@ describe("a picture", () => {
     expect(uploads()).toEqual([]);
   });
 
-  it("says the same when chosen or dropped, and uploads nothing", async () => {
+  it("says the same when chosen, and uploads nothing", async () => {
     await open();
     fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [picture()] } });
     expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("says the same when dropped, and uploads nothing", async () => {
+    await open();
     fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [picture()] } });
     expect(await said()).toBeTruthy();
     expect(uploads()).toEqual([]);
