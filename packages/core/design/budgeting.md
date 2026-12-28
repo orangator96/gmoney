@@ -1,6 +1,6 @@
 # core: budgeting
 
-The ledger side of envelopes is built; goals, the screens and the other styles are not. The rules themselves are in `docs/specs/2026-12-24-envelopes/`; this page says how the code does them. Overview of the module: [../DESIGN.md](../DESIGN.md).
+The ledger side of envelopes and the Budget screen are built; goals and the other styles are not. The rules themselves are in `docs/specs/2026-12-24-envelopes/`; this page says how the code does them. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 
@@ -31,6 +31,13 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 
 ## Rules and traps
 
+- The view tells the screen three things it can't work out: each envelope's usual month, whether it is bought from often
+  (`everyday`, which decides what Cover offers first) and how long it lasts; and `wentOver`, this month's overages on
+  cards, whatever period is shown. Per card it gives `amount`, what is still over after this month's refunds, and
+  `days`, the same by the day it went over (a refund takes off the latest day first). What a person has answered is kept
+  per card and day, so covering or OK never hides a later day's overage, even after the answered one is moved away or
+  refunded, and a later one never asks for the covered money again. A second overage on the same day as an answered
+  one that has since gone stays hidden.
 - A row counts only if it is dated on or after the start day **and** was added after the start (`created_at`). Moves count
   from `started_at` on. The start is dated the day before the server's, and so is a card's join: west of UTC the person
   is still on that day in the evening.

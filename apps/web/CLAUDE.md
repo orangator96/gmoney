@@ -16,6 +16,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 ## Where things are
 
 - `src/transactions/` is the Transactions screen; its files are listed in `transactions.md`.
+- `src/budget/` is the Budget screen: `BudgetPage.tsx` fetches and lays out, `BudgetList.tsx` is the tree and cards,
+  `Details.tsx` the docked panel (a full-screen dialog below 1200px), `MoveForm.tsx` every move of money, Cover included,
+  and `windows.ts` the Show by periods. Every number is the server's. What a person opened, answered or chose to show by
+  is kept by `/budget/settings` (`useBudgetSettings.ts`).
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. `StatementCheck.tsx` in it checks a
   typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
