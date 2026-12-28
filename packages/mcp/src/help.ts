@@ -105,7 +105,9 @@ export const HELP_TOPICS = {
       "The period's name (the current month, to begin with) opens **Show by**: week, month, quarter and so on. The arrows beside it step to earlier periods, which you can't change. **+ Add** makes a category.",
       "**Move money** moves it between To distribute, categories and cards. A category below zero shows in a red banner with **Cover**. One that went over on a card shows a note with **Cover** and **OK**. Press a category or card's name for its details and latest transactions.",
       "To budget nothing again, press the gear and **Stop budgeting**: the money goes back to To distribute.",
-      "Not built yet: goals, filling automatically and distributing a paycheck in one step.",
+      "**Set a goal**, in a category's details: an amount **Every** so many days, weeks or months or each paycheck, or an amount **By a date**, which you choose to hide or save again once spent. Press **Save**.",
+      "**Fill automatically**, under a goal, puts the money in for you from To distribute, never more than it has, once a day and after a sync or import. Undo takes it back.",
+      "Not built yet: distributing a paycheck in one step.",
     ],
   },
   "reports": {
@@ -193,7 +195,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: budget goals, reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

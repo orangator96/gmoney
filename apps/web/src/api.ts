@@ -1188,6 +1188,17 @@ export interface TransferCandidate {
   reasons: string[];
 }
 
+/** An envelope's goal and what follows from it today (core's LineGoal). */
+export interface BudgetGoal {
+  goal: { kind: "every"; amount: number; n: number | null; unit: "day" | "week" | "month" | "payday" } | { kind: "by_date"; amount: number; month: string; after: "hide" | "again" };
+  auto: boolean;
+  each: number | null;
+  per: "paycheck" | "month" | null;
+  next: string | null;
+  short: number;
+  overdue: boolean;
+}
+
 /** One line of the budget's category tree (core's BudgetLine, as far as the screen reads it). */
 export interface BudgetLine {
   categoryId: string;
@@ -1213,6 +1224,7 @@ export interface BudgetLine {
   usual: number | null;
   everyday: boolean;
   days: number | null;
+  goal: BudgetGoal | null;
   /** A group's "other" line: rows filed on it that no envelope pays for. */
   aboveEnvelopes: string[];
 }
@@ -1221,7 +1233,11 @@ export interface BudgetView {
   from: string;
   to: string;
   budgeting: boolean;
-  toDistribute: { amount: number; onTheWay: { transactionId: string; account: string; amount: number; toAccountId: string | null }[] };
+  toDistribute: {
+    amount: number;
+    onTheWay: { transactionId: string; account: string; amount: number; toAccountId: string | null }[];
+    filled: { date: string; amount: number; count: number; name: string | null } | null;
+  };
   cardDebt: number;
   unapproved: Waiting & { from: string };
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];

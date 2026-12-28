@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { LINK } from "../reports/common.tsx";
 import { AboveRows } from "./AboveRows.tsx";
+import { GoalForm } from "./GoalForm.tsx";
 import { ends, MoveForm } from "./MoveForm.tsx";
 import type { Selected } from "./BudgetList.tsx";
 import { availableTone, Bar, lineName, overNote, type Run } from "./parts.tsx";
@@ -83,6 +84,8 @@ function CategoryDetails(p: DetailsProps) {
   const { view } = p;
   const id = p.selected.id;
   const [form, setForm] = useState<"move" | "cover" | null>(p.cover ? "cover" : null);
+  /** Asked before going back to one envelope, which drops the goals under it. */
+  const [losing, setLosing] = useState(false);
   const other = p.selected.kind === "category" && !!p.selected.other;
   const group = other ? undefined : view.lines.find((l) => l.categoryId === id && l.kind === "group");
   const envelope = group ? undefined : view.lines.find((l) => l.categoryId === id && l.kind === "envelope" && l.other === other);
@@ -107,11 +110,16 @@ function CategoryDetails(p: DetailsProps) {
     .filter((l) => l.kind === "envelope" && l.categoryId !== id && (l.available ?? 0) > 0)
     .sort((a, b) => Number(b.everyday) - Number(a.everyday) || b.available! - a.available!)[0];
 
+  const toOne = () => p.run({ type: "setEnvelopeLevel", categoryId: id, split: false, version: level.version });
+  const goalsUnder: string[] = [];
   const under: typeof view.lines = [];
-  if (group) {
-    for (const l of view.lines.slice(view.lines.indexOf(group) + 1)) {
-      if (l.depth <= group.depth) break;
-      if (l.depth === group.depth + 1 && l.kind !== "part") under.push(l);
+  const top = view.lines.find((l) => l.categoryId === id && l.kind === "group");
+  if (top) {
+    for (const l of view.lines.slice(view.lines.indexOf(top) + 1)) {
+      if (l.depth <= top.depth) break;
+      if (group && l.depth === group.depth + 1 && l.kind !== "part") under.push(l);
+      // The group's own "other" line keeps its goal.
+      if (l.goal && l.categoryId !== id) goalsUnder.push(lineName(l));
     }
   }
   const list = () => {
@@ -120,12 +128,16 @@ function CategoryDetails(p: DetailsProps) {
     p.openList({ from: view.from, to: view.to, accountIds: [], categoryIds: line.other ? [id] : ids, counted: "all", exactCategory: line.other });
   };
 
+  // A goal by a date shows how much of it is saved.
+  const saving = envelope?.goal?.goal.kind === "by_date" && available >= 0 ? envelope.goal.goal.amount : null;
+
   return (
     <>
-      <Head title={title} big={`${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
+      <Head title={title} big={saving !== null ? `${money(available)} of ${money(saving)}` : `${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
         {flagged && <div className="tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>Not in an envelope</div>}
         {line.onDebt > 0 && <div className="tw:text-muted-foreground">{overNote(line.onDebt, line.debtCards, view.cards)}</div>}
       </Head>
+      {saving !== null && <Bar value={available} of={saving} tone="card" />}
       {p.editable && hasKids && (
         <div className="tw:flex tw:gap-1" role="group" aria-label="Envelope level">
           {[false, true].map((bySub) => (
@@ -134,11 +146,25 @@ function CategoryDetails(p: DetailsProps) {
               variant={split === bySub ? "primary" : "outline"}
               size="control"
               aria-pressed={split === bySub}
-              onClick={() => split !== bySub && void p.run({ type: "setEnvelopeLevel", categoryId: id, split: bySub, version: level.version })}
+              onClick={() => {
+                if (split === bySub) return;
+                if (bySub) void p.run({ type: "setEnvelopeLevel", categoryId: id, split: true, version: level.version });
+                else if (goalsUnder.length) setLosing(true);
+                else void toOne();
+              }}
             >
               {bySub ? "By subcategory" : "One envelope"}
             </Button>
           ))}
+        </div>
+      )}
+      {losing && goalsUnder.length > 0 && (
+        <div className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:p-3">
+          <span>This removes the goals on {goalsUnder.join(", ")}.</span>
+          <div className="tw:flex tw:justify-end tw:gap-2">
+            <Button variant="ghost" size="control" onClick={() => setLosing(false)}>Cancel</Button>
+            <Button variant="primary" size="control" onClick={() => void toOne()}>Remove them</Button>
+          </div>
         </div>
       )}
       {flagged ? (
@@ -200,6 +226,7 @@ function CategoryDetails(p: DetailsProps) {
         </div>
       )}
       {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
+      {envelope && !flagged && <GoalForm key={`${id} ${envelope.other} ${envelope.version}`} line={envelope} run={p.run} editable={p.editable} />}
       {d && !flagged && (
         <>
           <div>
