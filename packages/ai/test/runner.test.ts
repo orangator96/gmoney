@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, ProviderStore, Secrets, Users, listAiCalls, getAiCall, openDb, pruneAiCalls, q } from "@gmoney/core";
-import { AiRunner, FEATURES, markSynthetic, type FetchLike } from "../src/index.ts";
+import { Ledger, ProviderStore, Secrets, Users, importRetailOrders, itemsForModel, listAiCalls, getAiCall, openDb, pruneAiCalls, q } from "@gmoney/core";
+import { AiRunner, FEATURES, itemRequest, markSynthetic, type FetchLike } from "../src/index.ts";
 
 // Phase A's one feature isn't available yet; the tests register a stand-in so the runner's rules can be exercised.
 const ask = FEATURES.find((f) => f.id === "ask")!;
@@ -220,5 +220,24 @@ describe("test connection and preview", () => {
   it("previews nothing while no feature builds a request", () => {
     ask.available = false;
     expect(runner().preview("ask")).toMatchObject({ request: null, dataClasses: ask.dataClasses });
+  });
+});
+
+describe("what an item request holds", () => {
+  it("is item names and numbered categories, nothing about the order or the charge", () => {
+    const { id: account } = L.execute({ type: "createAccount", name: "Card", accountType: "credit" }).result as { id: string };
+    L.importBatch({ source: "test", accounts: [{ accountId: account, transactions: [{ externalId: "1", date: "2026-03-04", amount: -4321, description: "AMAZON MKTPL*QZ9", pending: false }] }] });
+    importRetailOrders(L, {
+      retailer: "amazon",
+      orders: [{ orderRef: "112-9999999-8888888", date: "2026-03-02", total: 4321, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [{ name: "Desk lamp", quantity: 1, amount: 4321, total: 4321 }], raw: [{}] }],
+      refunds: [],
+    });
+    const { request, categoryIds } = itemRequest(L, itemsForModel(L));
+    expect(request.dataClasses).toEqual(["categories", "orderItems"]);
+    const content = JSON.parse(request.messages[0].content as string);
+    expect(Object.keys(content)).toEqual(["categories", "examples", "questions"]);
+    expect(content.questions).toEqual([{ q: 1, item: "Desk lamp" }]);
+    expect(content.categories.map((c: object) => Object.keys(c))).toEqual(categoryIds.map(() => ["n", "name"]));
+    expect(JSON.stringify(request)).not.toMatch(/9999999|4321|43\.21|AMAZON|MKTPL|2026-03/i);
   });
 });

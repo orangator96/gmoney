@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, categoryPaths, guessTestRows, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, categoryPaths, guessTestRows, itemsForModel, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
 import { localDay } from "@gmoney/simplefin";
-import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, readGuesses, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
+import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, itemRequest, readGuesses, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
 import { MIN_HISTORY_PAYEES, SHIPPED_BENCHMARKS, guessCases, rateModel, runSuite, withoutModel, type GuessSource } from "@gmoney/eval/ai";
 import { createGuessJob, type GuessJobOptions } from "./guess-job.ts";
 
@@ -52,10 +52,15 @@ export interface AiRouteOptions {
 export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOptions) {
   const ai = new Hono();
   const store = opts.providers;
-  // The request the next guesses would send; with no row waiting, one about a made-up purchase.
+  // The requests the next guesses would send, rows then order items; with neither waiting, one about a made-up purchase.
   const categorizePreview = (l: Ledger) => {
     const waiting = guessQuestions(l.rowsForModel()).slice(0, GUESS_BATCH);
-    return guessRequest(l, waiting.length ? waiting : [{ description: "SQ *BLUE BOTTLE 0412", payee: "Blue Bottle Coffee", amount: -475, ids: [] }]).request;
+    const items = itemsForModel(l, { limit: GUESS_BATCH });
+    const forRows = waiting.length || !items.length ? guessRequest(l, waiting.length ? waiting : [{ description: "SQ *BLUE BOTTLE 0412", payee: "Blue Bottle Coffee", amount: -475, ids: [] }]).request : null;
+    if (!items.length) return forRows!;
+    const forItems = itemRequest(l, items).request;
+    if (!forRows) return forItems;
+    return { ...forRows, messages: [...forRows.messages, ...forItems.messages], dataClasses: [...new Set([...forRows.dataClasses, ...forItems.dataClasses])] };
   };
   const runner = new AiRunner(ledger, secrets, { fetch: opts.fetch, lookup: opts.lookup, providers: store, householdId: opts.householdId, previews: { ask: () => askPreview(), categorize: categorizePreview } });
   const guesses = createGuessJob(ledger, runner, opts.guesses);
@@ -81,7 +86,8 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     // Following isn't consent: when Ask Glen moves to a cloud service this wasn't allowed to use, guessing pauses.
     const paused = !!r?.enabled && !!provider && provider.location === "cloud" && !consented(r, provider, version);
     const notAsked = uses.providerId && uses.model ? { feature: FOLLOWS_ASK, providerId: uses.providerId, model: uses.model } : undefined;
-    return { running, due, line: paused ? `Paused: ${provider!.name} isn't allowed yet` : line, paused, waiting: ledger.rowsForModel({ notAsked }).length };
+    const waitingItems = itemsForModel(ledger, { notAsked }).length;
+    return { running, due, line: paused ? `Paused: ${provider!.name} isn't allowed yet` : line, paused, waiting: ledger.rowsForModel({ notAsked }).length, waitingItems };
   };
 
   const view = (userId: string) => {

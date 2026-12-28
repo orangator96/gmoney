@@ -185,9 +185,18 @@ export interface OrderPart {
   memo: string | null;
   /** The order's items this part pays for, so an accepted part teaches them */
   items: string[];
+  /** the model that labelled an item in this part, when one did */
+  model?: string;
 }
 
 const ORDER_ORIGIN = { kind: "order" as const, name: "Store order", model: null, aiCallId: null };
+
+/** Whether a store order's suggestion may go on this row: one the person hasn't decided. */
+export function takesOrderSuggestion(ledger: Ledger, t: Row): boolean {
+  const db = ledger.db;
+  if (t.deleted || t.approved || t.category_source === "user" || t.category_source === "system" || t.transfer_peer_id || isTracking(db, t.account_id)) return false;
+  return !q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id) && !onPurposeUncategorized(ledger, t.id);
+}
 
 /**
  * A suggestion from a store order (retail-match.ts). Only core code can make one. Unlike an assistant's it may replace
@@ -198,8 +207,7 @@ const ORDER_ORIGIN = { kind: "order" as const, name: "Store order", model: null,
 export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[], retailer: string): string | null {
   const db = ledger.db;
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", txId);
-  if (!t || t.approved || t.category_source === "user" || t.category_source === "system" || t.transfer_peer_id || isTracking(db, t.account_id)) return null;
-  if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id) || onPurposeUncategorized(ledger, t.id)) return null;
+  if (!t || !takesOrderSuggestion(ledger, t)) return null;
   const split = parts.length > 1;
   if (!parts.length || (!split && !parts[0].categoryId)) return null;
   // A split with nothing filled in says less than the person's own rule or the file's category, which stays.
@@ -213,7 +221,8 @@ export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[
     ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "order" } });
   }
   const id = ledger.id();
-  const stamp = { origin_kind: ORDER_ORIGIN.kind, origin_name: ORDER_ORIGIN.name, origin_model: null, ai_call_id: null };
+  // Said when a model labelled one of the items.
+  const stamp = { origin_kind: ORDER_ORIGIN.kind, origin_name: ORDER_ORIGIN.name, origin_model: parts.find((p) => p.model)?.model ?? null, ai_call_id: null };
   ledger.insertRow(
     "proposals",
     {

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Households, Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
+import { Households, Ledger, ProviderStore, Secrets, Users, importRetailOrders, listAiCalls, openDb, openDbRaw, q, recordAsked, writeGmoneyFile, startEvalRun, addEvalResult, type ImportTx } from "@gmoney/core";
 import { makeDebugBundle } from "@gmoney/fileimport";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -596,5 +596,46 @@ describe("a household that goes away while its guesses are being made", () => {
     expect(droppedFirst).toBe(true);
     expect(model.seen.requests).toBe(1);
     model.close();
+  });
+});
+
+describe("order items", () => {
+  const items = (path: string) => (content: any) => JSON.stringify({ answers: content.questions.map((x: any) => ({ q: x.q, category: number(content, path) })) });
+  const order = () =>
+    importRetailOrders(L, {
+      retailer: "amazon",
+      orders: [{ orderRef: "112-1", date: "2026-11-04", total: 3000, tax: 0, shipping: 0, giftCard: 0, refunded: 0, digital: false, cancelled: false, items: [{ name: "Lamp", quantity: 1, amount: 3000, total: 3000 }], raw: [{}] }],
+      refunds: [],
+    });
+
+  it("are asked about when an order is imported, and the answer is suggested on its charge", async () => {
+    await useForAsk(local);
+    await switchOn();
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    await settle();
+    expect(asked).toHaveLength(0);
+    answers = items("Dining Out");
+    order();
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].content.questions).toEqual([{ q: 1, item: "Lamp" }]);
+    expect(row("AMAZON MKTPL*AB1").category_id).toBe(cat("Dining Out"));
+  });
+
+  it("send nothing to a cloud model allowed before items were part of it, until it is allowed again", async () => {
+    await useForAsk(cloud);
+    const epoch = store.get(cloud)!.consent_epoch;
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch });
+    await settle();
+    // As it was stored by the version that only sent transactions.
+    q.run(L.db, "UPDATE ai_features SET consent_manifest_version = 1 WHERE feature = 'categorize'");
+    bring(tx("AMAZON MKTPL*AB1", -3000));
+    order();
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect((await guessing()).guesses).toMatchObject({ paused: true, waitingItems: 1 });
+    await switchOn({ consent: true, consentProviderId: cloud, consentEpoch: epoch });
+    await settle();
+    expect(asked.flatMap((a) => a.content.questions).map((x: any) => x.item)).toEqual(["Lamp"]);
   });
 });

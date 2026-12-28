@@ -829,6 +829,11 @@ To review like any other. **Test models** compares models on your own approved t
 similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
 that one row.
 
+It also reads the item names of your linked store orders, for items you haven't categorized before and no rule covers,
+and its answers fill in the order's suggested category or split. For those it is sent the item names, up to 40 item
+names you've categorized as examples, and your category names: no store, order number, price or date. A cloud model you
+allowed before gmoney read items asks to be allowed again, and category guesses wait until you do.
+
 ### Ask Glen
 
 Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an "Ask Glen" button appears in the top bar;

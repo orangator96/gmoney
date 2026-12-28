@@ -13,7 +13,7 @@ const unrated = { rating: "unrated", source: null, accuracy: null, why: "Not tes
 const askGlen = { ...base, id: "ask", name: "Ask Glen", enabled: true, providerId: "cloud", model: "small", consented: true, rating: unrated, follows: false, uses: { providerId: "cloud", model: "small", consentEpoch: 3, location: "cloud" } };
 const guesses = (o: object = {}, g: object = {}) => ({
   ...base, id: "categorize", name: "Category guesses", enabled: false, providerId: null, model: null, consented: false, follows: true, rating: { rating: "good", source: "your_run", accuracy: 0.86, why: "Guesses most.", date: null },
-  uses: { providerId: "cloud", model: "small", consentEpoch: 3, location: "cloud" }, guesses: { running: null, due: false, line: null, paused: false, waiting: 412, ...g }, ...o,
+  uses: { providerId: "cloud", model: "small", consentEpoch: 3, location: "cloud" }, guesses: { running: null, due: false, line: null, paused: false, waiting: 412, waitingItems: 7, ...g }, ...o,
 });
 const metrics = (accuracy: number, wrong: number) => ({ cases: 60, passed: 1, accuracy, confidentWrong: wrong, noGuess: 0.04, invalid: 0, p50Ms: 1, p95Ms: 1, msPer100: 24_000, tokensIn: 1, tokensOut: 1, costPer100: 0.06 });
 const run = (id: string, model: string, source: string, m: object) => ({ id, feature: "categorize", providerId: "cloud", model, location: "cloud", suite: "s", source, startedAt: "2026-12-01T12:00:00Z", finishedAt: "x", metrics: m, gmoneyVersion: "1" });
@@ -76,8 +76,8 @@ describe("the Category guesses row", () => {
     expect(row.getByText("86% right")).toBeTruthy();
     fireEvent.click(row.getByRole("switch"));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("412 waiting transactions now");
-    expect(dialog.textContent).toContain("Up to 40 payees you’ve categorized, as examples");
+    expect(dialog.textContent).toContain("412 waiting transactions and 7 order items now");
+    expect(dialog.textContent).toContain("Up to 40 payees and items you’ve categorized, as examples");
     expect(sent("POST /api/ai/features/categorize")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(sent("POST /api/ai/features/categorize")).toEqual([{ follow: true, consentProviderId: "cloud", consentEpoch: 3, enabled: true, consent: true, version: 1 }]));
