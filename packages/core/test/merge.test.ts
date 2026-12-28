@@ -186,4 +186,40 @@ describe("merging two transactions the person picked", () => {
     merge(a, b);
     expect(row(a).approved).toBe(false);
   });
+
+  it("keeps an approved row's payee, and takes no approval of another payee", () => {
+    const name = (id: string, payee: string) => run({ type: "setPayee", id, version: row(id).version, payee });
+    const [a, b] = pair();
+    approve(a);
+    const was = row(a).payee;
+    name(b, "Mine");
+    merge(a, b);
+    expect(row(a)).toMatchObject({ payee: was, approved: true });
+
+    const c = bank("c", { date: "2026-12-05", description: "ALPHA", amount: -7 });
+    const d = bank("d", { date: "2026-12-25", description: "BETA", amount: -7 });
+    name(c, "Kept Name");
+    approve(d);
+    merge(c, d);
+    expect(row(c)).toMatchObject({ payee: "Kept Name", approved: false });
+  });
+
+  it("takes the approved payee along with the approval", () => {
+    const c = bank("c", { description: "ALPHA" });
+    const d = bank("d", { date: "2026-11-20", description: "BETA" });
+    approve(d);
+    merge(c, d);
+    expect(row(c)).toMatchObject({ payee: row(d)?.payee ?? "Beta", approved: true });
+  });
+
+  it("won't keep a typed row over one the starting balance was worked out from, even once a file matched it", () => {
+    const send = (source: string, externalId: string, date: string, extra: object = {}, amount = -1500, description = "SHOP") =>
+      L.importBatch({ source, accounts: [{ accountId: acct, transactions: [{ externalId, date, amount, description, pending: false }], ...extra }] });
+    send("file:csv:x", "f1", "2026-11-05");
+    send("simplefin:1", "s9", "2026-12-03", { balance: 100000, balanceDate: "2026-12-05", window: { start: "2026-12-01", end: "2026-12-05" } }, -100);
+    const counted = rows().find((t) => t.date === "2026-11-05")!.id;
+    const typed = run({ type: "addTransaction", accountId: acct, date: "2026-11-20", amount: -1500, payee: "Zeta" }).id;
+    send("file:ofx:y", "o1", "2026-11-20", {}, -1500, "ZETA");
+    expect(() => merge(typed, counted)).toThrow(/starting balance/);
+  });
 });

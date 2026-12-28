@@ -2,7 +2,7 @@ import { q, type Row } from "./db.ts";
 import { bankRecordCount, hasHistoryRecord } from "./history-records.ts";
 import type { Ledger } from "./ledger.ts";
 import { settleProposals } from "./proposals.ts";
-import { inStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
+import { countedInStartingBalance, inStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { isWaiting } from "./transfer-wait.ts";
 import { amountChanged, linkTransfer, resting, retireLinks } from "./transfers.ts";
 import { isTracking } from "./txquery.ts";
@@ -39,6 +39,8 @@ export function mergeTransactions(ledger: Ledger, cmd: Extract<Command, { type: 
   // A typed row doesn't stand in for the bank's in the account's balance.
   const fromBank = bankRecordCount(db, drop.id) > 0;
   if (fromBank && bankRecordCount(db, keep.id) === 0) throw new CommandError("Keep the one from your bank.");
+  // A typed row is never taken out of the starting balance, even once a file matched it, so it can't replace one that was.
+  if (keep.manual && replacedInStartingBalance(ledger, drop)) throw new CommandError("Keep the other one: the account's starting balance was worked out from it.");
   const ordered = (id: string) => !!q.get(db, "SELECT 1 FROM retail_charges WHERE transaction_id = ? AND state = 'accepted' LIMIT 1", id);
   if (ordered(drop.id)) throw new CommandError(ordered(keep.id) ? "Each has its own store order, so they look like two purchases." : "Keep the one with the store order.");
   for (const t of [keep, drop]) {
@@ -116,6 +118,14 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
 
 const hasSplits = (ledger: Ledger, id: string) => !!q.get(ledger.db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", id);
 
+/** Whether the account's starting balance allows for this row, by counting it or by its date before the bank's coverage. */
+function replacedInStartingBalance(ledger: Ledger, t: Row) {
+  const db = ledger.db;
+  const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", t.account_id)?.f as string | null;
+  if (!from || !q.get(db, "SELECT 1 FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", t.account_id)) return false;
+  return countedInStartingBalance(db, t) || t.date < from;
+}
+
 /** Approved, categorized or split by the person: linking it as a transfer would take that off. */
 const holdsFiling = (ledger: Ledger, t: Row) => !!t.approved || t.category_source === "user" || hasSplits(ledger, t.id);
 
@@ -132,8 +142,13 @@ function fill(ledger: Ledger, keepId: string, drop: Row, named: { keep: boolean;
   const keep = row();
 
   if (!keep.memo && drop.memo) write({ memo: drop.memo, user_touched: 1 }, "transaction.memo_set");
-  if (drop.payee_id && !named.keep && named.drop) write({ payee_id: drop.payee_id, user_touched: 1 }, "transaction.payee_set");
-  else if (drop.payee_id && !keep.payee_id) write({ payee_id: drop.payee_id }, "transaction.bank_updated");
+  // The kept row's payee stands if the person typed or approved it. Otherwise the one they typed or approved on the
+  // other row replaces it.
+  const mayName = !named.keep && !keep.approved && (named.drop || !!drop.approved);
+  if (drop.payee_id && (!keep.payee_id || mayName || (named.drop && !named.keep && drop.payee_id === keep.payee_id))) {
+    if (named.drop) write({ payee_id: drop.payee_id, user_touched: 1 }, "transaction.payee_set");
+    else write({ payee_id: drop.payee_id }, "transaction.bank_updated");
+  }
 
   const mine = splitsOf(keep.id);
   const theirs = splitsOf(drop.id);
@@ -163,7 +178,8 @@ function fill(ledger: Ledger, keepId: string, drop: Row, named: { keep: boolean;
   const now = row();
   const same = theirs.length ? filed?.how === "split" : !mine.length && now.category_id === drop.category_id;
   const asked = !filed && q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND kind IN ('category', 'split') AND status = 'open' LIMIT 1", keep.id);
-  if (drop.approved && !now.approved && !now.needs_review && same && !asked) write({ approved: 1 }, "transaction.approved");
+  // An approval covers the payee too.
+  if (drop.approved && !now.approved && !now.needs_review && same && !asked && now.payee_id === drop.payee_id) write({ approved: 1 }, "transaction.approved");
   if (drop.user_touched && !row().user_touched) write({ user_touched: 1 }, "transaction.bank_updated");
   return filed;
 }
