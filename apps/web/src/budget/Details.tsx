@@ -6,6 +6,7 @@ import type { ReportList } from "../reports/ReportTable.tsx";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { LINK } from "../reports/common.tsx";
+import { AboveRows } from "./AboveRows.tsx";
 import { ends, MoveForm } from "./MoveForm.tsx";
 import type { Selected } from "./BudgetList.tsx";
 import { availableTone, Bar, lineName, overNote, type Run } from "./parts.tsx";
@@ -100,6 +101,7 @@ function CategoryDetails(p: DetailsProps) {
   const over = line.kind === "envelope" ? p.notices.find((w) => w.categoryId === id) : undefined;
   const overOn = (key: string) => over?.cards.find((c) => `a:${c.accountId}` === key)?.amount ?? 0;
   const d = detail?.value;
+  const flagged = !!envelope && envelope.aboveEnvelopes.length > 0;
   /** The envelope with the most available, one bought from often before any other. */
   const source = [...view.lines]
     .filter((l) => l.kind === "envelope" && l.categoryId !== id && (l.available ?? 0) > 0)
@@ -121,6 +123,7 @@ function CategoryDetails(p: DetailsProps) {
   return (
     <>
       <Head title={title} big={`${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
+        {flagged && <div className="tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>Not in an envelope</div>}
         {line.onDebt > 0 && <div className="tw:text-muted-foreground">{overNote(line.onDebt, line.debtCards, view.cards)}</div>}
       </Head>
       {p.editable && hasKids && (
@@ -138,7 +141,9 @@ function CategoryDetails(p: DetailsProps) {
           ))}
         </div>
       )}
-      {form && p.editable && (form === "move" || negative || over) ? (
+      {flagged ? (
+        d && <AboveRows view={view} run={p.run} categories={p.categories} line={envelope} rows={d.above} editable={p.editable} onDone={p.onClose} />
+      ) : form && p.editable && (form === "move" || negative || over) ? (
         <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
           {form === "cover" && negative && (
             <MoveForm view={view} run={p.run} from="td" to={`c:${id}`} amount={-available} short={-available} verb="Cover" choose={{ from: (e) => e.key !== `c:${id}` && (e.key === "td" || e.has > 0) }} onDone={() => setForm(null)} />
@@ -176,7 +181,7 @@ function CategoryDetails(p: DetailsProps) {
           ))}
         </div>
       )}
-      {envelope && (
+      {envelope && !flagged && (
         <div>
           {envelope.had !== null && (
             <>
@@ -195,7 +200,7 @@ function CategoryDetails(p: DetailsProps) {
         </div>
       )}
       {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
-      {d && (
+      {d && !flagged && (
         <>
           <div>
             <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">{d.usualMonth ? `Usually ${money(d.usualMonth)} a month` : "By month"}</div>

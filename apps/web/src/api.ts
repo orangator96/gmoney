@@ -1213,6 +1213,8 @@ export interface BudgetLine {
   usual: number | null;
   everyday: boolean;
   days: number | null;
+  /** A group's "other" line: rows filed on it that no envelope pays for. */
+  aboveEnvelopes: string[];
 }
 
 export interface BudgetView {
@@ -1242,6 +1244,8 @@ export interface EnvelopeDetail {
   usualMonth: number;
   onCards: number;
   entries: BudgetEntry[];
+  /** For a group's flagged "other" line: its rows, to move or cover. */
+  above: (BudgetEntry & { version: number })[];
 }
 
 export interface CardDetail {

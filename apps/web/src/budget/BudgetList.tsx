@@ -111,6 +111,15 @@ export function BudgetList(p: {
     }
   });
 
+  /** The flagged "other" lines a line answers for: itself, or all those hidden in a closed group. */
+  const flagged = (line: BudgetLine, open: boolean | null) => {
+    if (line.kind !== "group") return line.aboveEnvelopes.length ? [line] : [];
+    if (open) return [];
+    const at = view.lines.indexOf(line);
+    const end = view.lines.findIndex((l, i) => i > at && l.depth <= line.depth);
+    return view.lines.slice(at + 1, end < 0 ? view.lines.length : end).filter((l) => l.aboveEnvelopes.length);
+  };
+
   const firstCards = [...view.cards].sort((a, b) => Number(b.debt > 0 || b.available < 0) - Number(a.debt > 0 || a.available < 0));
   const many = view.cards.length > MANY_CARDS;
   const cardsOpen = !many || p.toggled.has("cards");
@@ -125,7 +134,11 @@ export function BudgetList(p: {
           const group = line.kind === "group";
           const part = line.kind === "part";
           const sub = p.starting && line.kind === "envelope" && line.usual ? `Usually ${money(line.usual)} a month` : line.days !== null ? `About ${line.days} ${line.days === 1 ? "day" : "days"}` : "";
-          const select = () => p.select(part ? { kind: "category", id: parentEnvelope(view.lines, line.categoryId) ?? line.categoryId } : { kind: "category", id: line.categoryId, other: line.other });
+          const flags = part ? [] : flagged(line, open);
+          const outside = flags.reduce((n, l) => n + l.aboveEnvelopes.length, 0);
+          // A closed group that is flagged opens the flagged line's details, which list the rows.
+          const target = group && flags.length ? flags[0]! : line;
+          const select = () => p.select(part ? { kind: "category", id: parentEnvelope(view.lines, line.categoryId) ?? line.categoryId } : { kind: "category", id: target.categoryId, other: target.other });
           return (
             <div key={`${line.kind}:${line.categoryId}:${line.other}`} className={cn(COLS, group && "tw:bg-muted tw:font-bold", line.kind !== "part" && chosen("category", line.categoryId, line.other))}>
               <span className={cn(NAME, "tw:flex tw:items-start tw:gap-1")} style={{ paddingLeft: `${(line.depth - 1) * 0.75}rem` }}>
@@ -134,7 +147,11 @@ export function BudgetList(p: {
                   <button type="button" className={cn(PLAIN, "tw:block tw:max-w-full tw:truncate", group && "tw:font-bold", part && "tw:text-muted-foreground")} title={name} onClick={select}>
                     {name}
                   </button>
-                  {sub && <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{sub}</span>}
+                  {outside > 0 ? (
+                    <span className="tw:block tw:text-xs tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>{outside} not in an envelope</span>
+                  ) : (
+                    sub && <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{sub}</span>
+                  )}
                 </span>
               </span>
               <span className={BAR}>{line.kind === "envelope" && line.inUse && <Bar {...lineBar(line)} />}</span>

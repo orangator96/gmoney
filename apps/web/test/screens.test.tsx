@@ -71,7 +71,8 @@ const askedPeriod = () => {
   return { from: query.get("from")!, to: query.get("to")! };
 };
 let savedReports: SavedReports;
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, since: null, version: 0, usual: 5500, everyday: true, days: null };
+let homeAbove: { transactionId: string; version: number; date: string; account: string; payee: string; amount: number }[];
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, aboveEnvelopes: [] as string[], since: null, version: 0, usual: 5500, everyday: true, days: null };
 const budget: BudgetView = {
   from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
@@ -124,8 +125,8 @@ function answer(path: string): unknown {
   if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
   if (path === "/budget/cards/visa") return { entries: [], moves: [] };
-  if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [] };
-  if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }] };
+  if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [], above: homeAbove };
+  if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }], above: [] };
   if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
@@ -152,6 +153,7 @@ beforeEach(() => {
   savedReports = { for: "home/u1", last: null, tiles: null };
   budgetSettings = { for: "home/u1", settings: { showBy: "month", toggled: [], seen: {} } };
   budgetSaved = [];
+  homeAbove = [];
   shownBudget = budget;
   periodStuck = false;
   news = [];
@@ -590,6 +592,66 @@ describe("main screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cover" }));
     await waitFor(() => expect(screen.getByText("Groceries went $20.00 over, on Store Card debt")).toBeTruthy());
     expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 3000 } } } });
+  });
+
+  const above = () => {
+    const line = (patch: Partial<BudgetView["lines"][number]>) => ({ ...envelope, onDebt: 0, debtCards: [], ...patch });
+    shownBudget = {
+      ...budget, negative: [], wentOver: [],
+      lines: [
+        line({ categoryId: "home", name: "Home", kind: "group", available: -4500 }),
+        line({ categoryId: "home", name: "Home", other: true, depth: 2, inUse: false, available: -4500, aboveEnvelopes: ["a", "b"] }),
+      ],
+    };
+    homeAbove = [
+      { transactionId: "a", version: 2, date: "2026-03-09", account: "Everyday Checking", payee: "Handy Hardware", amount: -2700 },
+      { transactionId: "b", version: 3, date: "2026-03-04", account: "Everyday Checking", payee: "Maple Goods", amount: -1800 },
+    ];
+  };
+  const openAbove = async () => {
+    above();
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    await screen.findByRole("button", { name: "Home, other" });
+    fireEvent.click(screen.getByRole("button", { name: "Home, other" }));
+    await screen.findByText("Handy Hardware");
+  };
+
+  it("flags rows outside any envelope, on a closed group's line too", async () => {
+    await openAbove();
+    expect(screen.getByText("2 not in an envelope")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show what is under Home" }));
+    expect(screen.queryByRole("button", { name: "Home, other" })).toBeNull();
+    expect(screen.getByText("2 not in an envelope")).toBeTruthy();
+  });
+
+  it("allocates what the line is short by, whichever rows are checked", async () => {
+    await openAbove();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Handy Hardware/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Allocate $45.00" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { categoryId: "home" }, amount: 4500, date: expect.any(String), lastMoveId: null }]));
+  });
+
+  it("makes a category for the checked rows and allocates what they come to", async () => {
+    await openAbove();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Maple Goods/ }));
+    fireEvent.click(screen.getByRole("button", { name: "New category" }));
+    expect((screen.getByLabelText("Allocate") as HTMLInputElement).value).toBe("27.00");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Repairs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(commands).toEqual([{ type: "settleRows", fromCategoryId: "home", rows: [{ id: "a", version: 2 }], newCategory: { parentId: "home", name: "Repairs" }, amount: 2700, date: expect.any(String), lastMoveId: null }]),
+    );
+  });
+
+  it("reassigns the checked rows", async () => {
+    await openAbove();
+    fireEvent.click(screen.getByRole("button", { name: "Reassign" }));
+    const picker = screen.getByLabelText("Category") as HTMLSelectElement;
+    const target = [...picker.options].find((o) => o.value && o.value !== "home")!.value;
+    fireEvent.change(picker, { target: { value: target } });
+    fireEvent.click(screen.getByRole("button", { name: "Reassign" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "settleRows", fromCategoryId: "home", rows: [{ id: "a", version: 2 }, { id: "b", version: 3 }], categoryId: target, date: expect.any(String), lastMoveId: null }]));
   });
 
   it("opens a group and its own line apart, and lists what is filed on a parent itself", async () => {
