@@ -15,7 +15,7 @@ Rebase on the current work on store orders before starting each.
 - [x] `reguessWaiting`: clear stale history and similar guesses, and feature guesses on mixed rows; update its comment ("never cleared")
 - [x] `restoreGuess`: no history or similar guesses
 - [x] `ledger.ts`: `refreshWaiting` and `reguessPayees` run `matchRetail` first; test that a second run writes nothing
-- [x] Docs: `design/categories.md` and `design/retail-orders.md` (how it works, why, decided against), `packages/core/CLAUDE.md` (interface), README on guesses, `packages/mcp/src/help.ts`, `BACKLOG.md`
+- [x] Docs: `design/categories.md` and `design/retail-orders.md` (how it works, why, decided against), `packages/core/CLAUDE.md` (interface), README on guesses, `packages/mcp/src/help.ts` (no backlog item for this)
 - [x] Checks: `pnpm typecheck`, `pnpm test:affected`, `COMBINATIONS_SEEDS=200 pnpm test packages/core/test/combinations.test.ts`, `gmoney ai eval --feature categorize`, `pnpm eval --every 1`, `2`, `3`, `5`, and the full suite before the merge
 
 ## Phase 2: the model names items (after the owner's first choice)

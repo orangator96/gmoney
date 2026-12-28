@@ -39,7 +39,7 @@ leave `itemCategory`, `suggestParts`, `suggest` and `itemShares`. These are the 
   stays. Otherwise as now: one part makes no suggestion, several make a split to fill in.
 
 **Stale guesses.** In `reguessWaiting`, when `guessOnly` holds, today's guess is null and the row's source is `history` or `similar`, set
-category, source and confidence to null (`transaction.reguessed`). This holds for every payee. `rule`, `imported` and `inflow` are not cleared.
+category, source and confidence to null (`transaction.reguessed`). This holds for every payee, except that a payee-only rule on a row that isn't mixed leaves the guess: it ended the search before the past was looked at. `rule`, `imported` and `inflow` are not cleared.
 A mixed row whose guess is an open `category` proposal with `origin_kind = 'feature'` loses it too: proposal superseded (`by: "guess"`), row
 cleared. An outside assistant's suggestion stays.
 

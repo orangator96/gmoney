@@ -28,7 +28,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - **Stores that sell everything** (`mixedRow`, `docs/specs/2026-12-28-store-category-guesses`): a charge from a store in
    `retail-stores.ts`, without one of its `oneThing` words (gas, membership, Prime), gets no history or similar-rows guess,
    and isn't sent to a model; rules and imported categories still apply. A payee named after such a store is left out of
-   history altogether. A waiting history or similar guess that wouldn't be made now is cleared by the next re-guess.
+   history altogether. A waiting history or similar guess that wouldn't be made now is cleared by the next re-guess,
+   except where a rule that only names the payee ended the search on an ordinary row: the past wasn't looked at, so
+   nothing says the guess is wrong.
    The store list decides, not how mixed a payee's past is: several purchases of one kind in a row are exactly what goes
    wrong.
 
