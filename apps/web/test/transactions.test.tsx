@@ -730,7 +730,7 @@ it("goes to the other side of a transfer", async () => {
 });
 
 it("keeps a pinned details panel beside a narrower table", async () => {
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1150"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1200"), addEventListener() {}, removeEventListener() {} }));
   await open();
   press("j");
   press("d");

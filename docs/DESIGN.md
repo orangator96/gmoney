@@ -33,7 +33,7 @@ transactions, in the spirit of YNAB, and grows into net worth, investments, and 
   account (buys, sells, reinvested dividends), so they're left out until holdings are imported; what stays (transfers,
   cash dividends, interest) is the change in the account's total.
 - **The bar to meet is YNAB:** clean importing and matching, near-automatic reconciling, very fast category changes
-  (type to filter, keyboard first, approve in the same motion), remembering a payee's category, and a sensible model
+  (type to filter, keyboard first, with approving its own step), remembering a payee's category, and a sensible model
   for credit cards.
 - **Where gmoney goes further:** the bank's original data is always visible next to the user's cleaned-up version;
   overspending and underfunding are reported rather than hidden; when an account doesn't reconcile, a helper finds why.

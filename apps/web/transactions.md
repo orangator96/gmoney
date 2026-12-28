@@ -48,7 +48,7 @@
   `AddRow.tsx`): a new control in either line has to be an `input`, `select` or `button` to be in that order.
 - `TransactionsView.tsx` alone decides the table's layout (`docked`, `pinned`, `full` from 1400px, `mid` from 1280px, else `narrow`), and so whether
   the details panel sits beside the table (`.with-panel`) or floats. Under 1400px it floats unless the panel's Pin is on
-  (offered from 1150px, remembered in this browser): `pinned` has a narrower panel and no Bank column. Don't restate it as a media query or `:has()`: the two drift apart.
+  (offered from 1200px, remembered in this browser): `pinned` has a narrower panel and no Bank column. Don't restate it as a media query or `:has()`: the two drift apart.
   Docked, the table drops the Account column and the details button. A column that goes away is not rendered, never hidden with CSS, or
   `colSpan` leaves a gap; `Row.tsx` counts the columns the same way for its lines.
 - Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and
