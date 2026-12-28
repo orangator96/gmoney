@@ -860,15 +860,17 @@ export interface EnvelopeDetail {
   /** How much of the window's spending was on cards. */
   onCards: number;
   entries: BudgetEntry[];
+  /** For a group's flagged "other" line: every row in `line.aboveEnvelopes`, with what of it is filed on the group. */
+  above: (BudgetEntry & { version: number })[];
   moves: BudgetMove[];
 }
 
 const DETAIL_ROWS = 50;
 
-function entries(db: Db, f: BudgetFacts, rows: { id: string; accountId: string; date: string; amount: number }[]): BudgetEntry[] {
+function entries(db: Db, f: BudgetFacts, rows: { id: string; accountId: string; date: string; amount: number }[], most = DETAIL_ROWS): BudgetEntry[] {
   return [...rows]
     .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
-    .slice(0, DETAIL_ROWS)
+    .slice(0, most)
     .map((r) => ({
       transactionId: r.id,
       date: r.date,
@@ -893,6 +895,11 @@ export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): 
   if (!envelope || !line) throw new CommandError("There's no envelope for that category", "not_found");
   const w = envelopeWindow(f, walked, envelope, from, to);
   const all = f.spends.get(envelope) ?? [];
+  // From all the rows, not the period's: they are flagged from the first of the month. A split can have several parts
+  // on the group: one row, their sum.
+  const above = new Map<string, (typeof all)[number]>();
+  const flagged = new Set(line.aboveEnvelopes);
+  for (const s of all) if (flagged.has(s.id)) above.set(s.id, { ...s, amount: s.amount + (above.get(s.id)?.amount ?? 0) });
   return {
     line,
     months: [5, 4, 3, 2, 1, 0].map((n) => {
@@ -902,6 +909,7 @@ export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): 
     usualMonth: usualMonth(f, envelope, new Set(subtree(f, envelope).map((c) => c.id))),
     onCards: sum(w.rows.filter((s) => f.accounts.get(s.accountId)!.card)),
     entries: entries(db, f, w.rows.map((s) => ({ ...s, amount: -s.amount }))),
+    above: entries(db, f, [...above.values()].map((s) => ({ ...s, amount: -s.amount })), Infinity).map((e) => ({ ...e, version: q.get(db, "SELECT version FROM transactions WHERE id = ?", e.transactionId)!.version as number })),
     moves: newestMoves(f.envelopeMoves.get(envelope)),
   };
 }

@@ -22,7 +22,8 @@ pairs transfers between your accounts, cleans up payee names, guesses categories
 account's balance equal to the bank's. A mock-data corpus and a scorecard measure how well it does that.
 
 **Budget** puts money in envelopes on your categories: type an amount beside a category or card under Allocated, move
-money between them, cover what went over, and look at a week, month, quarter or year. Goals are not built yet. See
+money between them, cover what went over, and look at a week, month, quarter or year. Spending filed above your
+envelopes is flagged, to give it a category or money. Goals are not built yet. See
 [Roadmap](#roadmap).
 
 ## Run it from source (development)

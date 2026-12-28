@@ -38,6 +38,8 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   per card and day, so covering or OK never hides a later day's overage, even after the answered one is moved away or
   refunded, and a later one never asks for the covered money again. A second overage on the same day as an answered
   one that has since gone stays hidden.
+- A line's `aboveEnvelopes` are the flagged rows; `envelopeDetail` gives all of them as `above`, with the version
+  `settleRows` needs and only what of a split is filed on that category.
 - A row counts only if it is dated on or after the start day **and** was added after the start (`created_at`). Moves count
   from `started_at` on. The start is dated the day before the server's, and so is a card's join: west of UTC the person
   is still on that day in the evening.
