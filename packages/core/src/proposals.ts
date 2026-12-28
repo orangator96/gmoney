@@ -202,6 +202,8 @@ export function proposeFromOrder(ledger: Ledger, txId: string, parts: OrderPart[
   if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id) || onPurposeUncategorized(ledger, t.id)) return null;
   const split = parts.length > 1;
   if (!parts.length || (!split && !parts[0].categoryId)) return null;
+  // A split with nothing filled in says less than the person's own rule or the file's category, which stays.
+  if (parts.every((p) => !p.categoryId) && (t.category_source === "rule" || t.category_source === "imported")) return null;
   const kind = split ? "split" : "category";
   const categoryId = split ? null : parts[0].categoryId;
   const stored = split ? parts.map((p) => ({ category_id: p.categoryId, amount: p.amount, memo: p.memo, items: p.items })) : null;

@@ -18,6 +18,7 @@ const WAYS: Record<GuessWay, { name: string; mark: string }> = {
 const NO_PICK: Record<NonNullable<WayResult["why"]>, string> = {
   no_match: "No match",
   no_history: "No history",
+  mixed_store: "Sells all sorts",
   no_suggestion: "No suggestion",
   not_asked: "Not asked",
   no_guess: "No guess",

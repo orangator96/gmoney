@@ -1,6 +1,4 @@
 import { q, type Db, type Row } from "./db.ts";
-import { categoryVisible } from "./categories.ts";
-import { payeeDefault } from "./categorize.ts";
 import { itemAmounts, itemCategory, itemRows, priced, suggestParts, totalled } from "./retail-match.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
@@ -147,24 +145,21 @@ function needsPrices(db: Db, o: Row): boolean {
   return chargesOfOrder(db, o.id).some((c) => {
     if (c.state !== "suggested" || c.amount > 0) return false;
     const { rows } = chargeRows(db, c.id, o.id);
-    const payee = q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", c.transaction_id)?.payee_id as string | null;
-    return rows.length > 1 && !priced(rows) && !suggestParts(db, o.retailer, rows, c.amount, payee).length;
+    return rows.length > 1 && !priced(rows) && !suggestParts(db, o.retailer, rows, c.amount).length;
   });
 }
 
 /** The items of a suggested match with what each is of the row, when there is more than one to choose a category for. */
 function itemShares(db: Db, charge: Row, txId: string): RetailItemShare[] | undefined {
   if (charge.state !== "suggested") return;
-  const t = q.get(db, "SELECT amount, approved, payee_id, account_id FROM transactions WHERE id = ?", txId);
+  const t = q.get(db, "SELECT amount, approved, account_id FROM transactions WHERE id = ?", txId);
   if (!t || t.approved || isTracking(db, t.account_id) || q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", txId)) return;
   const ids = chargeItemIds(db, charge.id);
   const rows = ids.length ? itemRows(db, ids) : [];
   if (rows.length < 2 || !totalled(rows)) return;
   const rules = q.all(db, "SELECT * FROM rules WHERE set_category_id IS NOT NULL ORDER BY priority DESC, created_at");
-  const d = t.payee_id ? payeeDefault(db, [t.payee_id as string]) : null;
-  const usual = d && categoryVisible(db, d.categoryId) ? d.categoryId : null;
   const each = itemAmounts(rows, t.amount as number);
-  return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules, usual) }));
+  return rows.map((i, n) => ({ itemId: i.id as string, name: i.name as string, quantity: i.quantity as number, amount: each[n], categoryId: itemCategory(db, charge.retailer as string, i, rules) }));
 }
 
 /** The row's match, or with `possible` the order only offered for it (its `candidate`). */

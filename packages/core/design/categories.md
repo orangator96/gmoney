@@ -25,6 +25,15 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   model's guesses: on made-up rows, or on the person's own with that run's permission, always beside what the similar-rows
   guess does with the same payee left out.
 
+- **Stores that sell everything** (`mixedRow`, `docs/specs/2026-12-28-store-category-guesses`): a charge from a store in
+   `retail-stores.ts`, without one of its `oneThing` words (gas, membership, Prime), gets no history or similar-rows guess,
+   and isn't sent to a model; rules and imported categories still apply. A payee named after such a store is left out of
+   history altogether. A waiting history or similar guess that wouldn't be made now is cleared by the next re-guess,
+   except where a rule that only names the payee ended the search on an ordinary row: the past wasn't looked at, so
+   nothing says the guess is wrong.
+   The store list decides, not how mixed a payee's past is: several purchases of one kind in a row are exactly what goes
+   wrong.
+
 - Categories that come with a source (a file's Category column, as in an Empower export) are a per-source setting, asked
    once: map them to gmoney categories or ignore them. They are only ever guesses, ranked after the payee's history and
    before the similar-rows guess, waiting in To review with their own mark; they never approve a row and never replace a
@@ -54,4 +63,5 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 | Idea | Why not |
 |---|---|
 | Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
+| Guessing a store's charge once its past agrees often enough | A run of one kind of purchase is what spread one category over every charge. |
 | Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |

@@ -2,7 +2,7 @@
 // testing the guessers: it writes nothing and calls no model. docs/specs/2026-12-22-compare-guessers
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { merchantHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf } from "./categorize.ts";
+import { merchantHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
@@ -24,7 +24,7 @@ export interface WayResult {
   confidence?: number;
   similarCount?: number;
   /** why there's no pick */
-  why?: "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion" | "not_asked" | "no_guess";
+  why?: "mixed_store" | "no_match" | "no_history" | "too_few_rows" | "too_few_similar" | "not_sure" | "no_suggestion" | "not_asked" | "no_guess";
   /** what stopped similar */
   detail?: { have?: number; need?: number; categoryId?: string; confidence?: number };
 }
@@ -60,9 +60,10 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
 
   add("rule", picked(rule ? ruleCategory(db, rule) : null, "no_match"));
   addIfAny("inflow", picked(inflowCategory(db, t.amount, t.account_id), "no_match"));
-  add("history", picked(merchantHistory(db, input, ids, id)?.categoryId ?? null, "no_history"));
+  const mixed = mixedRow(db, input);
+  add("history", mixed ? { categoryId: null, why: "mixed_store" } : picked(merchantHistory(db, input, ids, id)?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
-  add("similar", similarAnswer(ledger, id, similarInput(input, ids)));
+  add("similar", mixed ? { categoryId: null, why: "mixed_store" } : similarAnswer(ledger, id, similarInput(input, ids)));
   add("model", picked(suggestion(db, id, "!="), wasAsked(db, id) ? "no_guess" : "not_asked"));
   addIfAny("order", picked(suggestion(db, id, "="), "no_suggestion"));
   return out;

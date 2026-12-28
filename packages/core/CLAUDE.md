@@ -89,6 +89,8 @@ interface change.
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
   `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.
 - Guessed and imported categories never approve a row and never replace a category the user chose.
+- A store that sells all sorts gets no guess from the past (`mixedRow` in `categorize.ts`); `refreshWaiting` and
+  `reguessPayees` redo waiting order suggestions before re-guessing, and take back stale history and similar guesses.
 - `deleteAccount` removes the account and all its rows through `deleteRow` as one undoable action.
 - Account kinds are slugs in `ACCOUNT_SUBTYPES`; their labels are in the web's `AccountDetailsDialog` (`SUBTYPES`). Keep the two in step.
 - Categories are a tree of any depth and any category can hold transactions. Find Ready to Assign by `role`, never by name.

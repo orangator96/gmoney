@@ -162,6 +162,7 @@ export const HELP_TOPICS = {
       "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. It's imported at once, with **Undo**. A copy that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",
       "Sam's Club: on a computer, copy an order's page with its items open, or the text of the receipt shared from the phone app, and paste it into gmoney. It's imported at once, with **Undo**, and the driver tip is an item of its own. Paste it again if the final charge differs from the hold. Fuel and returns aren't read.",
       "While a match is still a suggestion, splitting the transaction lists its items: give each a category, or press **Split by amount**.",
+      "An Amazon, Costco or Sam's Club charge isn't guessed from what you filed that store under before, since it could be anything (gas, memberships and Prime still are). Items take the category you gave that product before, or a rule on its name.",
       "gmoney never signs in to a store, and it reads only order numbers, dates, amounts and item names from what you paste. Other stores aren't supported yet.",
     ],
   },
