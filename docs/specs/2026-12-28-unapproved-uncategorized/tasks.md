@@ -42,5 +42,5 @@ One pull request, core first. It touches money totals and the budget, so it gets
 ## Checks
 
 - [x] `pnpm typecheck` and `pnpm test:affected` while working.
-- [ ] In a browser at desktop and phone width with sample data (criterion 12), with screenshots.
+- [x] In a browser at desktop and phone width with sample data (criterion 12), with screenshots.
 - [ ] Before the merge: the full suite, `pnpm eval --every 1`, `2`, `3` and `5`, and the Opus review.
