@@ -19,11 +19,15 @@
   | `ColumnFilter.tsx`, `EmptyText.tsx` | one column's filter and the empty list's words, shared by the table and the phone |
   | `rowState.ts`, `transfers.ts`, `types.ts` | what a row's state allows and how its payee reads; transfer wording; command types |
 
-- **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, approve in the same motion, only visible rows drawn. A row
+- **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, only visible rows drawn. A row
   click only moves the cursor; D or the details button opens the details panel.
-- A row is approved only by a deliberate act. The category picker opens with nothing chosen (Enter closes it, Tab goes on), and
-  choosing "Uncategorized", there or for many rows, never approves. Picking the first option by default once approved rows
-  people only tabbed past.
+- A row is approved only by approving it (A, Enter, the check, Approve). Choosing a category, a transfer or "Uncategorized",
+  on a row or for many rows, never does: the category is often not the last thing to do on a transaction. The picker opens
+  with nothing chosen (Enter closes it, Tab goes on).
+- An approved row's category has no dashed box or guess mark, however it was chosen.
+- The rename field starts from the name on screen (`payeeName`), which for a linked transfer or a check isn't the stored one.
+- "Transfer" in the category column goes to the other side, on its account's page with its details (`onGoTo`).
+- "Split between categories…" in the picker opens the split editor under the row.
 - In the category picker Tab completes the highlighted category's path, so a subcategory's name can be typed straight after it, and
   a second Tab picks and moves to the next row. Enter stays the one-key pick. On a touch screen, the + on a category that
   can hold one does what the first Tab does.
@@ -42,8 +46,9 @@
   details panel, and details opened while adding float over the table, which keeps its width.
 - The add row is two `<tr>`s, Memo on the second. Tab is handled so it still reaches Memo straight after the category (`tabThrough` in
   `AddRow.tsx`): a new control in either line has to be an `input`, `select` or `button` to be in that order.
-- `TransactionsView.tsx` alone decides the table's layout (`docked`, `full` from 1400px, `mid` from 1280px, else `narrow`), and so whether
-  the details panel sits beside the table (`.with-panel`) or floats. Don't restate it as a media query or `:has()`: the two drift apart.
+- `TransactionsView.tsx` alone decides the table's layout (`docked`, `pinned`, `full` from 1400px, `mid` from 1280px, else `narrow`), and so whether
+  the details panel sits beside the table (`.with-panel`) or floats. Under 1400px it floats unless the panel's Pin is on
+  (offered from 1200px, remembered in this browser): `pinned` has a narrower panel and no Bank column. Don't restate it as a media query or `:has()`: the two drift apart.
   Docked, the table drops the Account column and the details button. A column that goes away is not rendered, never hidden with CSS, or
   `colSpan` leaves a gap; `Row.tsx` counts the columns the same way for its lines.
 - Up to 1023px there is no table: `PhoneList.tsx` draws 64px rows with no checkboxes, a tap opens the details over the whole screen, and

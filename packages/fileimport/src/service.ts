@@ -6,7 +6,8 @@ import { looksLikeOfx, parseOfx } from "./ofx.ts";
 import type { AccountHint, FileFormat, FileStatement, ParsedFile, Review } from "./types.ts";
 import { decodeText, type DateFormat } from "./values.ts";
 import { commitYnab, previewYnab, type YnabChoices, type YnabPreview, type YnabResult } from "./ynab-service.ts";
-import { parseYnab, type YnabFile } from "./ynab.ts";
+import { isRegisterEntry, parseYnab, type YnabFile } from "./ynab.ts";
+import { looksLikeZip, readZip } from "./zip.ts";
 
 export interface StatementChoice {
   /** An existing account, or "new" to create one named `newName` */
@@ -126,6 +127,8 @@ export class FileImports {
   stage(bytes: Uint8Array, fileName: string): string {
     if (bytes.length > MAX_FILE_BYTES) throw new ImportError("This file is over 20 MB, which is more than any bank export should be.");
     if (!bytes.length) throw new ImportError("This file is empty.");
+    // YNAB's export is a zip: only its register is kept.
+    if (looksLikeZip(bytes)) bytes = reported(() => readZip(bytes, (path) => (isRegisterEntry(path) ? "register" : undefined)))[0]?.data ?? bytes;
     const now = Date.now();
     for (const [k, v] of this.staged) if (now - v.at > STAGE_TTL_MS) this.staged.delete(k);
     const token = this.ledger.id();

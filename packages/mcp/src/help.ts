@@ -42,7 +42,7 @@ export const HELP_TOPICS = {
   "review-and-approve": {
     title: "Review and approve",
     text: [
-      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Select a row and press A or Enter to approve it, or use **Approve** in its details.",
+      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Choosing a category doesn't approve: select a row and press A or Enter, or use **Approve** in its details.",
       "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
       "Rows in the wrong account (typed or from a file, not from a bank connection) can be moved: check them and use **Move…** in the bar, or select one row and press **Account** in its details. A row that can't move says why.",
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
@@ -106,7 +106,7 @@ export const HELP_TOPICS = {
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
-      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category and month. Pick the dates and the accounts above the chart, and the interval (day, week, month and so on) with the **By** menu at its corner. The address holds those choices, so it can be bookmarked.",
+      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category. Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
       "Above the bars, **Spending** draws money out alone, one bar for each interval split by category; click a piece to go inside that category. **Pin to Today** then pins that drawing.",
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",
@@ -125,7 +125,7 @@ export const HELP_TOPICS = {
   shortcuts: {
     title: "Keyboard shortcuts",
     text: [
-      "On **Transactions**: J and K move, N add, C category, A approve, Enter pick and approve, S split, X select, D details, E edit a row you typed, / search, ? shows the list. G opens **Ask Glen** from anywhere.",
+      "On **Transactions**: J and K move, N add, C category, A or Enter approve, S split, X select, D details, E edit a row you typed, / search, ? shows the list. G opens **Ask Glen** from anywhere.",
     ],
   },
   "export-and-backups": {
@@ -169,7 +169,7 @@ export const HELP_TOPICS = {
   "from-other-apps": {
     title: "Bring history from YNAB or Empower",
     text: [
-      "YNAB: connect banks and import bank files first. Then export your plan from YNAB's website, unzip it, and drop the file ending in \"Register\" into gmoney. You choose where each account and category goes before anything is added.",
+      "YNAB: connect banks and import bank files first. Then export your plan from YNAB's website and drop the zip it downloads into gmoney, as it is. You choose where each account and category goes before anything is added.",
       "Empower (Personal Capital): drop its transaction CSV into gmoney. Rows wait in **To review**.",
     ],
   },

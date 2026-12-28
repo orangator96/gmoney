@@ -4,7 +4,7 @@ import { api, num, saveDownload, txQueryParams, type Account, type Category, typ
 import { Icon } from "../Icons.tsx";
 import { FilterChips, buildQuery, filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { keepInPlace } from "../keepInPlace.ts";
-import { MID, PHONE, WIDE, useMedia } from "../layout.ts";
+import { MID, PHONE, PINNABLE, WIDE, useMedia } from "../layout.ts";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { Button } from "../ui/button.tsx";
 import { Modal } from "../ui/modal.tsx";
@@ -35,11 +35,13 @@ import type { Batch, Run } from "./types.ts";
 
 /** Fetch the next page when the rendered rows come this close to the end of what's loaded. */
 const LOAD_AHEAD = 50;
+const PIN_KEY = "gmoney.detailsPinned";
 
 /**
  * The Transactions screen (docs/mockups/Transactions.dc.html): every account's transactions in one table, with
  * To review (everything not yet approved, plus anything that needs a decision), All and Uncategorized. Keyboard
- * first: J/K move, C category, A approve, Enter pick and approve, Tab complete then next row, S split, X select, / search.
+ * first: J/K move, C category, A or Enter approve, Tab complete then next row, S split, X select, / search. Choosing a
+ * category never approves.
  * With an account given it shows just that account. The list is paged: only what has been scrolled to is loaded, and
  * only the rows near the viewport are rendered. Search, select all and the bulk actions work on the whole list.
  */
@@ -72,6 +74,8 @@ export function TransactionsView(p: {
   /** A transaction to show in the details panel (one Ask Glen cited); a new `n` asks again. */
   openTx?: { tx: Tx; n: number } | null;
   onOpened: () => void;
+  /** Show a row on its account's page, with its details. */
+  onGoTo: (t: Tx) => void;
 }) {
   const canEdit = useCanEdit();
   const phone = useMedia(PHONE);
@@ -140,6 +144,13 @@ export function TransactionsView(p: {
   const savedQuery = useRef<TxQuery | null>(null);
   const wide = useMedia(WIDE);
   const mid = useMedia(MID);
+  // Narrower than `wide` the panel floats over the list, unless it's pinned beside it. Remembered on this browser.
+  const pinnable = useMedia(PINNABLE);
+  const [pinned, setPinned] = useState(() => localStorage.getItem(PIN_KEY) === "1");
+  const togglePin = () => {
+    setPinned(!pinned);
+    localStorage.setItem(PIN_KEY, pinned ? "0" : "1");
+  };
   const loadPayees = () => {
     api.payees().then(setPayees).catch(() => {});
   };
@@ -307,8 +318,8 @@ export function TransactionsView(p: {
     });
   };
 
-  /** Set the category and approve in one motion; `next` moves the cursor to the following row first. */
-  const pick = async (t: Tx, categoryId: string | null, opts: { approve: boolean; next?: boolean }, create?: NewCategory) => {
+  /** Set the category, without approving; `next` moves the cursor to the following row first. */
+  const pick = async (t: Tx, categoryId: string | null, opts: { next?: boolean }, create?: NewCategory) => {
     setPicking(null);
     keep([t.id]);
     if (opts.next) {
@@ -316,16 +327,13 @@ export function TransactionsView(p: {
       const nxt = rows[i + 1];
       setCursor(nxt?.id ?? t.id);
       if (nxt && pickableTx(nxt)) setPicking(nxt.id);
-    } else if (opts.approve) advanceFrom(t.id);
-    const r = ruleOf(t);
+    }
     const ok = await p.batch(async (exec) => {
-      let version = t.version;
       // A new category and its use are one action, so one undo takes both back.
       if (create) categoryId = await makeNewCategory(create, async (cmd) => (await exec(cmd)).id);
-      if (categoryId !== t.category_id || t.category_source !== "user") version = (await exec({ type: "categorize", id: t.id, version, categoryId })).version;
-      if (opts.approve && needsApprove(r) && !blocked(r)) await exec({ type: "approve", id: t.id, version });
+      if (categoryId !== t.category_id || t.category_source !== "user") await exec({ type: "categorize", id: t.id, version: t.version, categoryId });
     });
-    if (!ok && (opts.approve || opts.next)) backTo(t.id);
+    if (!ok) backTo(t.id);
   };
 
   /** The picker was left without a choice: close it, or (Tab) open the next row's. Nothing is changed. */
@@ -336,7 +344,7 @@ export function TransactionsView(p: {
   };
 
   /** A transfer with another account, from the same picker: links its other side there, or adds it. */
-  const transfer = async (t: Tx, accountId: string, opts: { approve: boolean; next?: boolean }) => {
+  const transfer = async (t: Tx, accountId: string, opts: { next?: boolean }) => {
     setPicking(null);
     if (opts.next) {
       const i = rows.findIndex((r) => r.id === t.id);
@@ -344,17 +352,23 @@ export function TransactionsView(p: {
       setCursor(nxt?.id ?? t.id);
       if (nxt && pickableTx(nxt)) setPicking(nxt.id);
     }
-    const r = ruleOf(t);
     let added = false;
     const ok = await p.batch(
       async (exec) => {
-        const res = await exec({ type: "markTransfer", id: t.id, version: t.version, accountId });
-        added = !!res.added;
-        if (opts.approve && needsApprove(r) && !blocked(r)) await exec({ type: "approve", id: t.id, version: res.version });
+        added = !!(await exec({ type: "markTransfer", id: t.id, version: t.version, accountId })).added;
       },
       () => transferDone(t.amount, accountLabel(accountId), added),
     );
-    if (!ok && (opts.approve || opts.next)) backTo(t.id);
+    if (!ok) backTo(t.id);
+  };
+
+  /** Show the other side of a linked transfer, on its account's page. */
+  const otherSide = (t: Tx) => {
+    if (!t.transfer_peer_id) return;
+    api.transactionDetail(t.transfer_peer_id).then(
+      (d) => p.onGoTo(d.transaction),
+      (e) => p.notify((e as Error).message, "error"),
+    );
   };
 
   // ---- selection
@@ -426,6 +440,7 @@ export function TransactionsView(p: {
     pick,
     skip,
     transfer,
+    otherSide,
     approve: approveOne,
   };
   const handlers = useMemo<RowHandlers>(
@@ -440,6 +455,7 @@ export function TransactionsView(p: {
       skip: (t, next) => act.current.skip(t, next),
       transfer: (t, id, o) => act.current.transfer(t, id, o),
       approve: (t) => act.current.approve(t),
+      otherSide: (t) => act.current.otherSide(t),
     }),
     [],
   );
@@ -538,12 +554,14 @@ export function TransactionsView(p: {
   const glenRules = useMemo(() => (p.tab === "review" ? (p.review?.proposals ?? []).filter((x) => x.kind === "rule" && !x.stale && x.pattern) : []), [p.tab, p.review]);
   const cursorRow = rows.find((t) => t.id === cursor) ?? pinnedRows.find((t) => t.id === cursor) ?? null;
   // The one place that decides whether the details panel sits beside the table or floats over it.
-  const docked = wide && detailOpen && !!cursorRow && !adding;
-  const layout: TableLayout = docked ? "docked" : wide ? "full" : mid ? "mid" : "narrow";
+  const docked = (wide || (pinned && pinnable)) && detailOpen && !!cursorRow && !adding;
+  // Pinned where there isn't really room, the table also gives up its Bank column.
+  const layout: TableLayout = docked ? (wide ? "docked" : "pinned") : wide ? "full" : mid ? "mid" : "narrow";
+  const bankColumn = layout !== "pinned";
   // The docked panel names the account, so the table drops that column, and the details button with it. `cols` counts
   // them, or a gap is left in their place; Row.tsx counts the same way.
   const accountColumn = !p.account && (layout === "full" || layout === "mid");
-  const cols = 7 + (accountColumn ? 1 : 0) + (docked ? 0 : 1);
+  const cols = 6 + (bankColumn ? 1 : 0) + (accountColumn ? 1 : 0) + (docked ? 0 : 1);
   // No row under the cursor (an empty list, a new search): nothing to show details for.
   useEffect(() => {
     if (detailOpen && !cursorRow) setDetailOpen(false);
@@ -573,6 +591,7 @@ export function TransactionsView(p: {
         {...rowProps(t)}
         showAccount={accountColumn}
         showDetails={!docked}
+        showBank={bankColumn}
         orderWords={layout === "full"}
         compact={compact}
         cursor={cursor === t.id}
@@ -605,6 +624,8 @@ export function TransactionsView(p: {
           : null
       }
       onGoto={(id) => setCursor(id)}
+      onOtherSide={() => otherSide(cursorRow)}
+      pin={!wide && pinnable ? { on: pinned, toggle: togglePin } : undefined}
       isLoaded={(id) => rows.some((r) => r.id === id)}
     />
   );
@@ -684,7 +705,7 @@ export function TransactionsView(p: {
       {canEdit && <RuleIdeas ideas={glenRules} run={p.run} />}
       {finding && <FindTransfer t={finding} accounts={[...p.accounts, ...(p.closedAccounts ?? [])]} run={p.run} onClose={() => setFinding(null)} />}
 
-      <div className={`tx-body ${docked ? "with-panel" : ""}`}>
+      <div className={`tx-body ${docked ? "with-panel" : ""} ${layout === "pinned" ? "tight" : ""}`}>
       <div className="tx-main">
       {reviewEmpty ? (
         <div className="empty">

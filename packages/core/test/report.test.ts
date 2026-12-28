@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, activityKind, openDb, parseReportSettings, q, type Command, type ImportTx, type MoneyReport, type ReportSettings, type TransactionQuery } from "../src/index.ts";
 import { subtreeIds } from "../src/categories.ts";
-import { chooseInterval, intervalsIn, INTERVALS, periodBefore, presetRange, tableColumns } from "../src/report-dates.ts";
+import { chooseInterval, intervalsIn, INTERVALS, periodBefore, presetRange } from "../src/report-dates.ts";
 
 const TODAY = "2026-12-23";
 const LAST3: ReportSettings = { dates: { from: "2026-10-01", to: "2026-12-31" }, accounts: "all" };
@@ -326,8 +326,16 @@ describe("accounts and dates", () => {
     load(chk, tx("2024-03-05", -100, "OLD SHOP"), tx("2026-11-05", -100, "NEW SHOP"));
     const r = report({ dates: "all-time" });
     expect([r.from, r.to, r.interval]).toEqual(["2024-03-05", TODAY, "quarter"]);
-    expect(r.columns).toHaveLength(3);
+    expect(r.columns.map((c) => c.from)).toEqual(r.periods.map((p) => p.from));
     expect(report({ dates: "all-time" }, { before: true }).before).toBeNull();
+  });
+
+  it("cuts the table's columns as the chart's intervals", () => {
+    load(chk, tx("2026-12-02", -100, "A"), tx("2026-12-09", -200, "B"));
+    const r = report({ dates: "this-month", by: "week" });
+    expect(r.columns).toEqual(r.periods.map(({ from, to }) => ({ from, to })));
+    expect(r.columns.length).toBeGreaterThan(1);
+    expect(r.out.uncategorized!.amounts).toEqual(r.periods.map((p) => p.out));
   });
 
   it("adds money out up through the range, beside the period before", () => {
@@ -361,8 +369,6 @@ describe("accounts and dates", () => {
     }
     expect(intervalsIn({ from: "2026-01-14", to: "2026-03-09" }, "month").map((i) => i.from)).toEqual(["2026-01-14", "2026-02-01", "2026-03-01"]);
     expect(intervalsIn({ from: "2026-01-14", to: "2026-03-09" }, "week")[1]!.from).toBe("2026-01-21");
-    expect(tableColumns({ from: "2026-03-05", to: "2026-03-20" })).toHaveLength(1);
-    expect(tableColumns({ from: "2025-01-01", to: "2026-01-01" }).map((c) => c.from)).toEqual(["2025-01-01", "2026-01-01"]);
   });
 
   it("chooses an interval, and falls back to a longer one over the limit", () => {
@@ -384,7 +390,6 @@ describe("accounts and dates", () => {
     for (const dates of ["2026-01-01..9999-12-31", "1000-01-01..2026-01-01"]) expect(() => parseReportSettings({ dates }), dates).toThrow(/1900 to 2199/);
     const range = { from: "9998-01-01", to: "9999-12-31" };
     for (const { id } of INTERVALS) expect(intervalsIn(range, id, 1000).at(-1)!.to, id).toBe(intervalsIn(range, id, 1000).length < 1000 ? "9999-12-31" : expect.any(String));
-    expect(tableColumns(range)).toHaveLength(2);
   });
 
   it("reads settings the way an address holds them", () => {

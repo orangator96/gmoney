@@ -23,6 +23,7 @@ The screens. It talks to the server over HTTP and imports no other module. Scree
 | The Bank column marks every row with a letter in a circle: outlined C uncleared, filled C cleared, dashed P pending, a lock when reconciled | Words only for open rows left the column mostly blank, which read as missing information. Hover text and labels say what each letter means. With nothing blank, a first tap on touch now clears or unclears right away. |
 | Store orders is in the sidebar, beside Settings | Reached only from a matched transaction or the import preview, people couldn't find their imported orders again. |
 | Adding by hand keeps the Out and In buttons, starting on Out, and typing + or - in the amount flips them | Most rows typed by hand are spending. The buttons show which way it will go and work on a phone's number pad, which has no + key; the keys save reaching for them. |
+| The details panel can be pinned beside the table from 1200px | On a window a little short of 1400px the floating panel covers the list being worked through. The panel and table get tighter and the Bank column goes, since the panel shows it. |
 | While adding by hand, details float over the table instead of sitting beside it, and adding again closes them | The add row needs the table's full width. One value in the code decides beside or over; three separate style rules had drifted apart. |
 | In the category picker, Tab first completes the highlighted category, and a second Tab picks and moves on | A subcategory can be typed straight after its parent. Enter stays the one-key pick. |
 | A chart opened large is a page with its own address, not a dialog | Back, reload, bookmarks and a new tab work, and a phone gets the whole screen. Pop-ups are for small choices such as dates. |
@@ -34,6 +35,7 @@ The screens. It talks to the server over HTTP and imports no other module. Scree
 | Idea | Why not |
 |---|---|
 | Circles or pictures for the cleared state | Not intuitive; words were (`docs/mockups/ClearedMarks.dc.html` has the options). |
+| Approving a row as a side effect of choosing its category | Payee, memo or a split may still need doing, and an approved row leaves To review. |
 | Words such as "last time" beside a guessed category | The small icons are enough; the words are in their hover text. |
 | Radix or Base UI under the shadcn/ui components | One more dependency for things the browser now does. |
 | A Pending chip beside the category | The Bank column already says it. |

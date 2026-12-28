@@ -96,11 +96,11 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 ## The report's page
 
 - **Reports** in the sidebar and the rail after Transactions. The page's title is the report's name; with one report there is no list of reports.
-- Dates and Accounts reuse the filter popover's parts, with Apply. "By" is a menu at the chart's corner.
+- Dates and Accounts reuse the filter popover's parts, with Apply. "By" is a menu beside them.
 - **Chart:** paired bars; hover and focus give the dates and amounts, and the chart has a text description. In is `success`. Out is a new color,
   `--spend` (#b9791a, dark #c98f1c), added to the UI guide: green beside red can't be told apart by some people.
-- **Table:** Money in, Money out, its categories, Difference. Its columns don't follow "By": they are months, or years past 12 months, and within one month there is one
-  column with a bar in each row. Uncategorized comes first when it has any, then the person's own order. Categories open one level at a time; a
+- **Table:** Money in, Money out, its categories, Difference. Its columns are the chart's intervals, so "By" (beside the dates and accounts)
+  sets both. With one interval each row has a bar. Uncategorized comes first when it has any, then the person's own order. Categories open one level at a time; a
   parent's own rows are a line named "Food, other" in it. Rows with nothing in the range are left out.
 - **Every number opens Transactions**, All, with dates, accounts, category and `counted` set, passed in the app's state like the payees page does, with
   a chip "In this report" that can be taken off. "Not approved" and "possible transfers" open their lists the same way.

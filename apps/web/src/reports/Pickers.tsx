@@ -233,7 +233,7 @@ export function AccountsPicker(p: {
   );
 }
 
-/** The time axis: the menu at the chart's corner. It names the interval drawn, which can be longer than the one asked for. */
+/** The time axis of the chart and the table, chosen beside the dates and accounts. It names the interval drawn, which can be longer than the one asked for. */
 export function ByMenu(p: { by: ReportBy; report: Pick<MoneyReport, "interval" | "intervals">; onChange: (by: ReportBy) => void; className?: string }) {
   const choices: { id: ReportBy; label: string; reason?: string }[] = [
     { id: "auto", label: "Automatic" },

@@ -160,7 +160,7 @@ function Spending({ report, side }: { report: MoneyReport; side: Side }) {
       <ul className="tw:m-0 tw:flex tw:list-none tw:flex-wrap tw:gap-x-4 tw:gap-y-1 tw:p-0 tw:text-xs">
         {pieces.map((s) => (
           <li key={s.key} className="tw:flex tw:items-center tw:gap-1.5">
-            <span aria-hidden="true" className={cn("tw:size-2.5 tw:rounded-[3px]", s.color === "uncategorized" && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: s.color === "uncategorized" ? undefined : sliceColor(s.color) }} />
+            <span aria-hidden="true" className="tw:size-2.5 tw:rounded-[3px]" style={{ background: sliceColor(s.color) }} />
             {s.label}
           </li>
         ))}

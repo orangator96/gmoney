@@ -160,14 +160,15 @@ it("stays on a row whose picked category was refused as stale", async () => {
   await vi.waitFor(() => expect(current()).toBe("Corner Grocer"));
 });
 
-it("picks a category on the row with C, then approves it", async () => {
+it("picks a category on the row with C without approving it", async () => {
   await open();
   press("j");
   press("c");
   const box = screen.getByRole("textbox", { name: "Category" });
   fireEvent.change(box, { target: { value: "eat" } });
   fireEvent.keyDown(box, { key: "Enter" });
-  await sent({ type: "categorize", id: "t1", categoryId: "fun" }, { type: "approve", id: "t1", version: 2 });
+  await sent({ type: "categorize", id: "t1", categoryId: "fun" });
+  expect(commands).toHaveLength(1);
 });
 
 it("marks a row as a transfer from the category picker", async () => {
@@ -175,7 +176,8 @@ it("marks a row as a transfer from the category picker", async () => {
   press("j");
   press("c");
   fireEvent.mouseDown(screen.getByRole("option", { name: "Transfer to Rainy Day" }));
-  await sent({ type: "markTransfer", id: "t1", accountId: "sav" }, { type: "approve", id: "t1" });
+  await sent({ type: "markTransfer", id: "t1", accountId: "sav" });
+  expect(commands).toHaveLength(1);
 });
 
 it("approves the checked rows together", async () => {
@@ -191,7 +193,9 @@ it("sets one category on the checked rows", async () => {
   press("x");
   fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
   fireEvent.mouseDown(screen.getByRole("option", { name: "Eating out" }));
-  await sent({ type: "categorize", id: "t1", categoryId: "fun" }, { type: "approve", id: "t1", version: 2 });
+  await sent({ type: "categorize", id: "t1", categoryId: "fun" });
+  await screen.findByText(/Categorized 1/);
+  expect(commands).toHaveLength(1);
 });
 
 it("splits a row", async () => {
@@ -372,8 +376,8 @@ it("leaves tracking rows out of a bulk category, without calling them left to lo
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
   fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
   fireEvent.mouseDown(screen.getByRole("option", { name: "Eating out" }));
-  await sent({ type: "categorize", id: "t1" }, { type: "approve", id: "t1" });
-  await screen.findByText(/Categorized and approved/);
+  await sent({ type: "categorize", id: "t1" });
+  await screen.findByText(/Categorized 1/);
   expect(screen.queryByText(/left for you to look at/)).toBeNull();
 });
 
@@ -409,7 +413,7 @@ it("lists the shortcuts behind the keyboard icon, which ? opens", async () => {
   HTMLElement.prototype.togglePopover = toggled;
   await open();
   const list = screen.getByRole("dialog", { name: "Keyboard shortcuts", hidden: true });
-  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Pick and approve", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
+  expect([...list.querySelectorAll("dd")].map((d) => d.textContent)).toEqual(["Move", "Add a transaction", "Category", "Approve", "Split", "Select", "Details", "Edit", "Search", "Shortcuts"]);
   expect(screen.getByRole("button", { name: "Keyboard shortcuts" }).getAttribute("popovertarget")).toBe(list.id);
   press("?");
   expect(toggled).toHaveBeenCalledTimes(1);
@@ -688,4 +692,51 @@ it("says the parts of a suggested split that read the same once, with how many",
   await open();
   expect(row("Corner Grocer").getByText("Split into 2 · Uncategorized")).toBeTruthy();
   expect(row("Riverside Coffee").getByText("Uncategorized · Kitchen")).toBeTruthy();
+});
+
+it("draws no box around the category of an approved row", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { approved: true }), tx("t2", "Riverside Coffee", -650)];
+  await open();
+  const control = (payee: string) => row(payee).getByRole("button", { name: /Groceries/ });
+  expect(control("Corner Grocer").className).not.toContain("border-dashed");
+  expect(control("Riverside Coffee").className).toContain("border-dashed");
+});
+
+it("starts renaming from the name on screen, and saves the stored one if it is typed", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Card Payment", -650, { transfer_peer_id: "p", transfer_account: "Rainy Day", category_id: null })];
+  await open();
+  fireEvent.click(screen.getByText("Transfer to Rainy Day", { selector: "button" }));
+  const box = screen.getByRole("combobox", { name: "Payee" }) as HTMLInputElement;
+  expect(box.value).toBe("Transfer to Rainy Day");
+  fireEvent.change(box, { target: { value: "Card Payment" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await sent({ type: "setPayee", id: "t2", payee: "Card Payment" });
+});
+
+it("opens the split editor from the category picker", async () => {
+  await open();
+  press("j");
+  press("c");
+  fireEvent.click(screen.getByRole("button", { name: "Split between categories…" }));
+  expect(screen.getByRole("button", { name: "Save split" })).toBeTruthy();
+});
+
+it("goes to the other side of a transfer", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { transfer_peer_id: "t9", transfer_account: "Rainy Day", category_id: null, payee_by_user: true })];
+  await open();
+  fireEvent.click(row("Corner Grocer").getByRole("button", { name: "Transfer" }));
+  // The stand-in's detail answers with the first row, so the page it lands on is that row's account.
+  await vi.waitFor(() => expect(location.pathname).toBe("/accounts/chk"));
+});
+
+it("keeps a pinned details panel beside a narrower table", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1200"), addEventListener() {}, removeEventListener() {} }));
+  await open();
+  press("j");
+  press("d");
+  expect(document.querySelector(".tx-body.with-panel")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+  expect(document.querySelector(".tx-body.with-panel.tight")).not.toBeNull();
+  expect(screen.queryByRole("columnheader", { name: "Bank" })).toBeNull();
+  expect(localStorage.getItem("gmoney.detailsPinned")).toBe("1");
 });

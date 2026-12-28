@@ -10,14 +10,15 @@ import { EmptyText } from "./EmptyText.tsx";
 
 /**
  * Which column widths the table takes, by the room it has: `docked` beside the details panel, `full` on a wide window,
- * `mid` where the panel floats, `narrow` where the Account column goes too. TransactionsView.tsx decides.
+ * `mid` where the panel floats, `pinned` beside a panel pinned there, `narrow` where the Account column goes too. TransactionsView.tsx decides.
  */
-export type TableLayout = "docked" | "full" | "mid" | "narrow";
+export type TableLayout = "docked" | "pinned" | "full" | "mid" | "narrow";
 
 /** Payee takes what's left. Where Category has no width of its own, it and Payee share the rest 3 to 4. */
 const share = (fixed: number) => `calc((max(100cqw, 600px) - ${fixed}px) * 3 / 7)`;
 const WIDTHS: Record<TableLayout, { date: number; category: number | string; account: number; amount: number; bank: number }> = {
   docked: { date: 96, category: 168, account: 0, amount: 104, bank: 56 },
+  pinned: { date: 96, category: 136, account: 0, amount: 96, bank: 0 },
   full: { date: 108, category: 208, account: 184, amount: 160, bank: 56 },
   mid: { date: 96, category: share(576), account: 144, amount: 160, bank: 56 },
   narrow: { date: 96, category: share(376), account: 0, amount: 104, bank: 56 },
@@ -118,10 +119,12 @@ export function TransactionList(p: {
             {funnel("amount", "amount", !!p.filters.amount)}
             {filter("amount")}
           </th>
-          <th className={cn(TH, "clr-h tw:px-1 tw:text-center")} style={{ width: width.bank }}>
-            Bank
-          </th>
-          {p.layout !== "docked" && (
+          {p.layout !== "pinned" && (
+            <th className={cn(TH, "clr-h tw:px-1 tw:text-center")} style={{ width: width.bank }}>
+              Bank
+            </th>
+          )}
+          {p.layout !== "docked" && p.layout !== "pinned" && (
             <th className={cn(TH, "info-col tw:pl-0")} style={{ width: 40 }}>
               <span className="sr-only">Details</span>
             </th>

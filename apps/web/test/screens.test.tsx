@@ -1748,6 +1748,44 @@ describe("a pasted Amazon page", () => {
   });
 });
 
+describe("a picture", () => {
+  const picture = () => new File(["x"], "receipt.png", { type: "image/png" });
+  const paste = (text: string) => fireEvent.paste(document.body, { clipboardData: { files: [picture()], getData: (type: string) => (type === "text/plain" ? text : "") } });
+  const said = () => screen.findByText(/gmoney can't read pictures/);
+  const uploads = () => asked.filter((u) => /\/api\/(retail\/)?import\b/.test(u) && !/profiles|categories|reminders/.test(u));
+
+  it("says what to copy instead when pasted", async () => {
+    await open();
+    paste("");
+    expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("says the same when chosen, and uploads nothing", async () => {
+    await open();
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [picture()] } });
+    expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("says the same when dropped, and uploads nothing", async () => {
+    await open();
+    fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [picture()] } });
+    expect(await said()).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  it("doesn't stop a paste that has text beside it", async () => {
+    await open();
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url.startsWith("/api/import?") ? (asked.push(url), Promise.resolve(new Response(JSON.stringify({ error: "Not this one." }), { status: 400 }))) : fetched(url, init));
+    paste("Date\tAmount\n12/01/2026\t$4.00\n12/02/2026\t$5.00");
+    await waitFor(() => expect(uploads().length).toBeGreaterThan(0));
+    expect(screen.queryByText(/gmoney can't read pictures/)).toBeNull();
+  });
+});
+
 describe("a pasted Costco receipt", () => {
   const receipt = (total = "10.00") => `E 1000001 OLIVE OIL 10.00 N\nSUBTOTAL 10.00\nTAX 0.00\n**** Total ${total}\nCobrand VISA 10.00\nChange 0.00\n12/20/2026 13:05\nWhse:1 Trm:2 Trn:3`;
   const paste = (text: string) => fireEvent.paste(document.body, { clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") } });
@@ -2182,13 +2220,21 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
   });
 
-  it("offers Money flow's Payees switch from 1000px, off to begin with", async () => {
-    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(999);
+  it("draws Uncategorized in its own color on Money flow", async () => {
+    insideFood();
+    report = { ...report, out: { ...side(5262, [line("food", "Food", 5162)]), uncategorized: line(null, "Uncategorized", 100) } };
+    await flowAt();
+    const stream = screen.getByRole("button", { name: "Uncategorized, $1.00" });
+    expect(stream.querySelector("path")!.getAttribute("fill")).toBe("var(--slice-uncategorized)");
+  });
+
+  it("offers Money flow's Payees switch from 600px, off to begin with", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(599);
     insideFood();
     await flowAt();
     expect(screen.queryByRole("switch", { name: "Payees" })).toBeNull();
     cleanup();
-    wide.mockReturnValue(1000);
+    wide.mockReturnValue(600);
     await flowAt();
     expect(screen.queryByRole("button", { name: "Green Valley, $51.62" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
@@ -2458,6 +2504,33 @@ describe("the In and out report", () => {
     fireEvent.click(screen.getAllByRole("button", { name })[0]!);
     await screen.findByText("In this report");
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it.each<[string, string[], string[], string, Record<string, string>]>([
+    ["week", ["2025-12-25", "2026-01-01"], ["2025-12-31", "2026-01-07"], "Dec 25 2025|Jan 1 2026", { from: "2025-12-25", to: "2025-12-31" }],
+    ["quarter", ["2026-01-01", "2026-04-01"], ["2026-03-31", "2026-06-30"], "Q1|Q2", { from: "2026-01-01", to: "2026-03-31" }],
+  ])("heads the table's columns by %s, and opens a column's own dates", async (interval, from, to, heads, query) => {
+    const columns = from.map((f, i) => ({ from: f, to: to[i]! }));
+    const food = { ...line("food", "Food", 300), amounts: [100, 200] };
+    report = { ...REPORT, interval: interval as MoneyReport["interval"], from: from[0]!, to: to[1]!, columns, out: { ...side(300, [food]), amounts: [100, 200], uncategorized: { ...line(null, "Uncategorized", 100), amounts: [100, 0] } } };
+    await openReport();
+    const table = within(await screen.findByRole("table", { name: "By category" }));
+    expect(table.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Category", ...heads.split("|"), "Total"]);
+    expect(table.getByText("Uncategorized").className).toContain("--slice-uncategorized");
+    fireEvent.click(table.getByRole("button", { name: `Food, ${heads.split("|")[0]}: $1.00` }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("has By beside the dates and accounts, and not on the large ring", async () => {
+    await openReport();
+    const by = await screen.findByRole("button", { name: /^By week/ });
+    const row = screen.getByRole("button", { name: /^This month/ }).parentElement!.parentElement!;
+    expect(row.contains(by)).toBe(true);
+    cleanup();
+    await openReport("?view=ring");
+    await screen.findByRole("group", { name: "Money out by category" });
+    expect(screen.queryByRole("button", { name: /^By / })).toBeNull();
   });
 
   it("takes accounts and the interval from their pickers, one open at a time", async () => {
