@@ -59,6 +59,8 @@ export function GoalForm({ line, run, editable }: { line: BudgetLine; run: Run; 
   const [draft, setDraft] = useState(() => draftOf(saved, today));
   const [adding, setAdding] = useState(false);
   const [auto, setAuto] = useState(saved?.auto ?? false);
+  /** The switch was pressed while other changes waited, so it waits for Save with them. */
+  const [held, setHeld] = useState(false);
 
   if (!editable) return saved ? <Field label="Goal">{goalSummary(saved)}</Field> : null;
   if (!saved && !adding) {
@@ -70,8 +72,11 @@ export function GoalForm({ line, run, editable }: { line: BudgetLine; run: Run; 
   }
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const goal = goalOf(draft);
-  const changed = !saved || JSON.stringify(draft) !== JSON.stringify(draftOf(saved, today));
+  // A month that is over can't be saved again.
+  const past = draft.kind === "by_date" && draft.month < monthsOn(today, 0);
+  const goal = past ? null : goalOf(draft);
+  const edited = !saved || JSON.stringify(draft) !== JSON.stringify(draftOf(saved, today));
+  const changed = edited || (held && auto !== saved.auto);
   const send = (next: unknown, fill: boolean) => run({ type: "setGoal", categoryId: line.categoryId, goal: next, auto: fill, date: today, version: line.version });
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -80,7 +85,8 @@ export function GoalForm({ line, run, editable }: { line: BudgetLine; run: Run; 
   /** A goal that is saved and unchanged takes the switch at once; otherwise it goes with Save. */
   const fill = async (on: boolean) => {
     setAuto(on);
-    if (!changed && goal && (await send(goal, on)) === undefined) setAuto(!on);
+    if (changed || !goal) setHeld(true);
+    else if ((await send(goal, on)) === undefined) setAuto(!on);
   };
   const months = Array.from({ length: 61 }, (_, i) => monthsOn(today, i));
   if (!months.includes(draft.month)) months.unshift(draft.month);
@@ -130,7 +136,7 @@ export function GoalForm({ line, run, editable }: { line: BudgetLine; run: Run; 
           Fill automatically
           {!changed && saved.next && <span className="tw:block tw:text-xs tw:text-muted-foreground">Next on {showDate(saved.next)}</span>}
         </span>
-        <Toggle label="Fill automatically" on={auto} onChange={(on) => void fill(on)} />
+        <Toggle label="Fill automatically" on={auto} disabled={past} onChange={(on) => void fill(on)} />
       </div>
       <div className="tw:flex tw:items-center tw:gap-2">
         {saved && <Button type="button" variant="ghost" size="control" onClick={() => void send(null, false)}>Remove goal</Button>}
@@ -143,6 +149,7 @@ export function GoalForm({ line, run, editable }: { line: BudgetLine; run: Run; 
               onClick={() => {
                 setDraft(draftOf(saved, today));
                 setAuto(saved?.auto ?? false);
+                setHeld(false);
                 setAdding(false);
               }}
             >

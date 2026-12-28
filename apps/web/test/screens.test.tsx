@@ -560,6 +560,50 @@ describe("main screens", () => {
     await waitFor(() => expect(commands).toEqual([{ type: "setGoal", categoryId: "food", goal, auto: true, date: expect.any(String), version: 3 }]));
   });
 
+  const withGoal = (month: string) => {
+    const goal = { kind: "by_date" as const, amount: 150000, month, after: "hide" as const };
+    shownBudget = { ...budget, negative: [], wentOver: [], lines: [{ ...envelope, available: 95000, onDebt: 0, debtCards: [], goal: { goal, auto: false, each: 0, per: "month", next: null, short: 0, overdue: month < "2026-01-01" } }] };
+  };
+
+  it("never leaves the filling switch changed with no way to save it", async () => {
+    withGoal("2099-06-01");
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries" }));
+    const amount = await screen.findByLabelText("Goal amount");
+    fireEvent.change(amount, { target: { value: "1600" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Fill automatically" }));
+    fireEvent.change(amount, { target: { value: "1500.00" } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("switch", { name: "Fill automatically" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("asks for a new month before an overdue goal is saved or filled", async () => {
+    withGoal("2020-06-01");
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries" }));
+    expect((await screen.findByRole("switch", { name: "Fill automatically" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Goal amount"), { target: { value: "1600" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Remove goal" }));
+    await waitFor(() => expect(commands).toEqual([expect.objectContaining({ type: "setGoal", goal: null })]));
+  });
+
+  it("says which goals go before a group becomes one envelope again", async () => {
+    const line = (patch: Partial<BudgetView["lines"][number]>) => ({ ...envelope, available: 100, onDebt: 0, debtCards: [], ...patch });
+    const goal = { goal: { kind: "every" as const, amount: 1000, n: 1, unit: "month" as const }, auto: false, each: null, per: null, next: null, short: 0, overdue: false };
+    shownBudget = { ...budget, negative: [], wentOver: [], lines: [line({ categoryId: "home", name: "Home", kind: "group" }), line({ depth: 2, goal })] };
+    state = { ...state, categories: [{ ...state.categories[0]!, id: "home", name: "Home", parent_id: null, path: ["Home"] }, { ...state.categories[0]!, id: "food", name: "Groceries", parent_id: "home", path: ["Home", "Groceries"] }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(await screen.findByRole("button", { name: "One envelope" }));
+    expect(screen.getByText("This removes the goals on Groceries.")).toBeTruthy();
+    expect(commands).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove them" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "setEnvelopeLevel", categoryId: "home", split: false, version: 0 }]));
+  });
+
   it("keeps the period picked, and shows an earlier one without fields", async () => {
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: /Quarter/ }));
