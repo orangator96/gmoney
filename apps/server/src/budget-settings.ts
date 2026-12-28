@@ -17,13 +17,13 @@ export interface BudgetSettings {
   showBy: (typeof SHOW_BY)[number];
   /** Rows the person opened or closed: a group is open to begin with, and what is under an envelope is closed. */
   toggled: string[];
-  /** By category: how much of a month's overages, by card, was covered or answered with OK. */
+  /** By category: how much of a month's overages, by card and day, was covered or answered with OK. */
   seen: Record<string, Answered>;
 }
 
 interface Answered {
   month: string;
-  cards: Record<string, number>;
+  cards: Record<string, Record<string, number>>;
 }
 
 const MAX_ROWS = 2000;
@@ -40,7 +40,7 @@ function parse(value: unknown): BudgetSettings | null {
   if (!Array.isArray(toggled) || toggled.length > MAX_ROWS || !toggled.every(id)) return null;
   if (!isObject(seen)) return null;
   const entries = Object.entries(seen);
-  const answered = (v: unknown) => isObject(v) && id(v.month) && isObject(v.cards) && Object.entries(v.cards).every(([card, n]) => id(card) && Number.isSafeInteger(n));
+  const answered = (v: unknown) => isObject(v) && id(v.month) && isObject(v.cards) && Object.entries(v.cards).every(([card, days]) => id(card) && isObject(days) && Object.entries(days).every(([day, n]) => id(day) && Number.isSafeInteger(n)));
   if (entries.length > MAX_ROWS || !entries.every(([k, v]) => id(k) && answered(v))) return null;
   return {
     showBy: showBy as BudgetSettings["showBy"],

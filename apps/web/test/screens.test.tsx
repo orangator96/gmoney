@@ -73,7 +73,7 @@ const askedPeriod = () => {
 let savedReports: SavedReports;
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, since: null, version: 0, usual: 5500, everyday: true, days: null };
 const budget: BudgetView = {
-  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, total: 200 }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -538,7 +538,7 @@ describe("main screens", () => {
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: "OK, Groceries" }));
     await waitFor(() => expect(screen.queryByText(/Groceries went/)).toBeNull());
-    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 200 } } }));
+    await waitFor(() => expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 200 } } } }));
   });
 
   it("covers an overage on a card, and counts that as answered", async () => {
@@ -549,30 +549,38 @@ describe("main screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cover" }));
     await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { accountId: "visa" }, amount: 200, date: expect.any(String), lastMoveId: null }]));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cover Groceries" })).toBeNull());
-    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 200 } } });
+    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 200 } } } });
   });
 
-  const over = (cards: { accountId: string; amount: number; total: number }[]) => ({
+  const on = (accountId: string, ...days: [string, number][]) => ({ accountId, amount: days.reduce((n, [, a]) => n + a, 0), days: days.map(([date, amount]) => ({ date, amount })) });
+  const over = (cards: ReturnType<typeof on>[]) => ({
     ...budget, negative: [], lines: [{ ...envelope, available: 0 }], wentOver: [{ ...budget.wentOver[0]!, amount: cards.reduce((n, c) => n + c.amount, 0), cards }],
     cards: [budget.cards[0]!, { ...budget.cards[0]!, accountId: "store", name: "Store Card" }],
   });
 
   it("asks only for what went over since the last cover", async () => {
-    budgetSettings.settings.seen = { food: { month: "2026-03", cards: { visa: 5200 } } };
-    shownBudget = over([{ accountId: "visa", amount: 6200, total: 6200 }]);
+    budgetSettings.settings.seen = { food: { month: "2026-03", cards: { visa: { "2026-03-10": 5200 } } } };
+    shownBudget = over([on("visa", ["2026-03-10", 5200], ["2026-03-12", 1000])]);
     await openBudget();
     expect(screen.getByText("Groceries went $10.00 over, on Summit Card debt")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
     expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("10.00");
   });
 
+  it("asks for a later overage after the one answered is gone", async () => {
+    budgetSettings.settings.seen = { food: { month: "2026-03", cards: { visa: { "2026-03-10": 5000 } } } };
+    shownBudget = over([on("visa", ["2026-03-12", 3000])]);
+    await openBudget();
+    expect(screen.getByText("Groceries went $30.00 over, on Summit Card debt")).toBeTruthy();
+  });
+
   it("keeps asking about the other card after one is covered", async () => {
-    shownBudget = over([{ accountId: "visa", amount: 3000, total: 3000 }, { accountId: "store", amount: 2000, total: 2000 }]);
+    shownBudget = over([on("visa", ["2026-03-10", 3000]), on("store", ["2026-03-10", 2000])]);
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cover" }));
     await waitFor(() => expect(screen.getByText("Groceries went $20.00 over, on Store Card debt")).toBeTruthy());
-    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: 3000 } } });
+    expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 3000 } } } });
   });
 
   it("opens a group and its own line apart, and lists what is filed on a parent itself", async () => {

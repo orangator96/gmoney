@@ -6,7 +6,7 @@ type Ask = (path: string, init?: RequestInit) => Response | Promise<Response>;
 const put = (body: unknown) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const read = async (ask: Ask) => (await (await ask("/budget/settings")).json()) as { for: string; settings: unknown };
 const save = async (ask: Ask, settings: unknown) => ask("/budget/settings", put({ for: (await read(ask)).for, settings }));
-const settings = { showBy: "quarter", toggled: ["cat-1"], seen: { "cat-2": { month: "2026-03", cards: { visa: 200 } } } };
+const settings = { showBy: "quarter", toggled: ["cat-1"], seen: { "cat-2": { month: "2026-03", cards: { visa: { "2026-03-10": 200 } } } } };
 
 describe("/budget/settings", () => {
   it("keeps each person's own, a view-only person's too, apart from their report settings", async () => {
