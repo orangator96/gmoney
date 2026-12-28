@@ -43,6 +43,7 @@ try {
 // One set of rate limits for /api and /mcp, so failed tokens count together.
 const limits = createLimits();
 let syncDue: () => Promise<any[]> = async () => [];
+let fillDue: () => Promise<void> = async () => {};
 let backups: Backups | undefined;
 const app = new Hono();
 if (users) {
@@ -64,6 +65,7 @@ if (users) {
   backups.cleanup();
   const made = createHouseholdApp(households, secrets, users, { onRaw: snapshotWriter(dataDir), claim, limits, backups });
   syncDue = made.syncDue;
+  fillDue = made.fillDue;
   app.route("/api", made.app);
 } else {
   const blocked = new Hono();
@@ -91,10 +93,11 @@ if (existsSync(webDist)) {
 }
 
 // Every hour: the backup if one is due, then the daily sync of any source not yet synced today, both after SYNC_HOUR
-// (default 6). The backup goes first, so there is always a copy from before the day's bank rows.
+// (default 6). The backup goes first, so there is always a copy from before the day's bank rows. Then the budget's
+// automatic filling, for money the sync brought or that was already there.
 const syncHour = Number(process.env.SYNC_HOUR ?? 6);
 const tick = async () => {
-  const results = await hourlyRun({ syncHour, autoSync: process.env.AUTO_SYNC !== "0", backup: async () => backups?.runDue(syncHour), sync: syncDue });
+  const results = await hourlyRun({ syncHour, autoSync: process.env.AUTO_SYNC !== "0", backup: async () => backups?.runDue(syncHour), sync: syncDue, fill: fillDue });
   for (const r of results) console.log(`[sync] ${r.household} ${r.id}: ${"error" in r ? `failed: ${r.error}` : `${r.summary?.created ?? 0} new, ${r.summary?.autoMatched ?? 0} matched`}`);
 };
 setInterval(tick, 60 * 60 * 1000);

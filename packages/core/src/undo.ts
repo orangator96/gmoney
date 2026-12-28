@@ -114,7 +114,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   }
 
   checkRedo(db, events);
-  checkRedoneMoves(ledger, events);
+  const checkFilledAgain = checkRedoneMoves(ledger, events);
   checkUndoCarried(ledger, actionId, events, standingEvents);
   const checkStillFunded = stillFundedCheck(ledger, actionId, events);
   const moves = events.filter((e) => e.type === "transaction.moved");
@@ -186,6 +186,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
+  checkFilledAgain();
   ledger.appendEvent("action.undone", "action", actionId, { events: undone });
   // The caller works their starting balances out again, in this same action.
   return { undone, movedAccounts: [...new Set(moves.flatMap((e) => [e.data.from as string, e.data.to as string]))] };

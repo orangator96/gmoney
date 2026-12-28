@@ -17,7 +17,7 @@ The ledger: the only module that touches the database. It owns accounts, transac
 | [design/accounts.md](design/accounts.md) | manual and tracking-only accounts, balances, moving rows |
 | [design/reconciling.md](design/reconciling.md) | agreeing with the bank |
 | [design/reports.md](design/reports.md) | money in and out and the report figures |
-| [design/budgeting.md](design/budgeting.md) | envelopes and goals (planned) |
+| [design/budgeting.md](design/budgeting.md) | envelopes and goals |
 | [design/retail-orders.md](design/retail-orders.md) | store orders and matching them to charges |
 | [design/households.md](design/households.md) | households, users, roles and people |
 | [design/backups.md](design/backups.md) | backups, restore, downloads and opening a file |

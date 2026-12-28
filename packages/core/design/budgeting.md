@@ -1,6 +1,6 @@
 # core: budgeting
 
-The ledger side of envelopes and the Budget screen are built; goals and the other styles are not. The rules themselves are in `docs/specs/2026-12-24-envelopes/`; this page says how the code does them. Overview of the module: [../DESIGN.md](../DESIGN.md).
+The ledger side of envelopes, the Budget screen, goals, the suggested split and automatic filling are built; the other styles are not. The rules themselves are in `docs/specs/2026-12-24-envelopes/`; this page says how the code does them. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## How it works
 
@@ -18,11 +18,14 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - **Code:** `budget-walk.ts` is the arithmetic: envelopes and cards walked together, a day at a time, with no database.
   `budget.ts` reads the rows once, hands them to the walk and puts the view together. `budget-commands.ts` holds the
   commands, the start and `keepingEnvelopes`; `budget-undo.ts` what an undo refuses. Three tables: `budget` (one row),
-  `category_budgets` (a category's level, the days it counts from and was given money, later its goal) and `envelope_moves`
+  `category_budgets` (a category's level, the days it counts from and was given money, its goal) and `envelope_moves`
   (both ends in one row, so a move can't be unbalanced). No balance is stored.
 - **To distribute is a remainder:** cash less what every envelope and card has set aside, a negative one counting as
   nothing. So that equation can't break, and tests of it say nothing about the parts; test the parts against numbers.
-- **Goals** are a setting on a category: an amount every so often or by a date. One can be filled automatically, which never takes To distribute below zero.
+- **Goals** are a setting on a category: an amount every so often or by a date. One can be filled automatically, which never takes To distribute below zero. A goal alone doesn't put a category in use.
+  `budget-goals.ts` reads paydays, the usual month and the suggested split from the rows and stores none of it.
+  `budget-fill.ts` is the daily run: it handles spent goals, then fills, as an action of the system's own. The server calls
+  it hourly and after a sync or an import; running it again changes nothing.
 - **Styles:** Envelopes first, filled fully or lightly; then Plan, which budgets income before it arrives and compares; Vibe and None are smaller. No style is forced.
 
 - **Savings buckets:** goals that divide one savings account, for people who don't use envelopes. Not used together with envelopes.
@@ -78,6 +81,20 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   Not the new card taking over the old one's join day: that brings back the new card's own ignored rows and moves too.
 - Redoing a join, a split or money out of To distribute can give out money twice. It isn't refused: To distribute goes
   below zero, which is how the budget says so.
+
+- The daily run writes what it remembers (next day, payday, what is still owed) outside its action, so undoing a fill
+  doesn't fill that day again. A missing part counts only while the move it belongs to still exists.
+- A goal by a date also writes `auto_owed` when a fill was short, only so the details can say so; it is never paid.
+  Every payday it fills on is remembered, also when nothing was needed, so money taken out later doesn't bring an old
+  payday back.
+- A line's `goal` comes from `lineGoals` (budget-goals.ts), which the ledger hands to `budgetView` and
+  `envelopeDetail`: budget.ts can't import the file that imports it.
+- The run tries each fill in a savepoint and reads To distribute afterwards: putting a category in use also takes out
+  what was refunded to it this month. What only covers a negative envelope takes nothing, so it goes in at once.
+- A redo of a fill is checked after it is written, by what To distribute became.
+- A payer's rows within 3 days of each other are one payday, so a paycheck that arrives twice doesn't break the rhythm.
+- For a category not in use the split counts this month as if it were (`missing` for what it already lacks).
+- The suggested split lists what is negative first, and that part (`missing`) doesn't come out of To distribute.
 
 ## Why it's built this way
 
