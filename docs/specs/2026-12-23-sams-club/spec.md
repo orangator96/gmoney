@@ -29,6 +29,10 @@ A copy is taken for Sam's Club only when it names the club: a link to `samsclub.
 "Scan & Go" in the text. Walmart is the same company and may print the same layout, so a copy that names neither is not guessed
 at: it is refused with "This receipt doesn't say which store it's from."
 
+A copy that can't be read says what to copy instead. A page whose items have no `Subtotal` after them says to copy the whole
+page, down to the total. The "Print receipt" view draws the receipt as a picture, so its copy is only the site's menus: it
+says to open the order's page with its items. A picture that is pasted, dropped or chosen says gmoney can't read pictures.
+
 ## Reading it
 
 Only the part from the order's date to its last total or payment is read. By shape and label, never class names.
@@ -133,7 +137,7 @@ loaded only when used:
 
 **Recommended: read the PDF.** A misread price is caught by the sums, but a misread name isn't, and it would make a product look new.
 Recognition stays possible for later, only if every sum is right and two readings agree on the order number. Until either is built, a
-pasted picture says "gmoney can't read pictures. Open the receipt, select its text and copy that." Sending the
+pasted picture says "gmoney can't read pictures. For a receipt, copy the order's page with its items open." Sending the
 text from the phone's Share menu, which needs neither, is a low-priority item in `BACKLOG.md`.
 
 ## The link

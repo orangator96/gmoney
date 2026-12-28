@@ -23,6 +23,7 @@ The name is a nod to the Florida Gators, in the name and the green only. All bra
 | --- | --- |
 | `logo.svg` | cream "g" on a green rounded square with a gold gator eye |
 | `favicon.svg` | the same mark redrawn on a 16px grid: the whole bowl is the gold eye |
+| `apple-touch-icon.png` | `logo.svg` at 180px with square corners (iOS rounds them), for an iPhone's home screen |
 | `loading.svg` | the "g" rising from ripples, shown while the app loads |
 | `splash.svg` | an alligator at the surface, only its head above water, a gold "g" coin on its nose; on the welcome screen and in the README |
 | `glen-books.svg`, `glen-wave.svg`, `glen-doze.svg`, `glen-puzzled.svg`, `glen-invite.svg` | Glen, from `scripts/brand/mascot.py --app` |

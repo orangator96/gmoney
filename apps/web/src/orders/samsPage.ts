@@ -44,6 +44,8 @@ export const SAMS_PROBLEMS = {
   history: "Open an order, show its items and copy that.",
   unnamed: "This receipt doesn't say which store it's from.",
   plain: "Copy the page itself, not just its text, and paste it again.",
+  noTotal: "This copy has no total. Copy the whole page, down to the total, and paste it again.",
+  drawn: "The receipt on that page is a picture, which gmoney can't read. Open the order's page with its items and copy that.",
 };
 const fail = (problem: keyof typeof SAMS_PROBLEMS): SamsProblem => ({ problem: SAMS_PROBLEMS[problem] });
 
@@ -228,6 +230,7 @@ function readPage(flat: Flat): SamsCopy | SamsProblem {
   const count = /\b\d+ items?\b/i.exec(text.slice(number));
   if (!count) return fail("unreadable");
   const from = number + count.index + count[0].length;
+  if (!/\bSubtotal\b/.test(text.slice(from))) return fail("noTotal");
   const after = /Start a return|Reorder all|Store location|Delivery address|Payment method|\bSubtotal\b/i.exec(text.slice(from));
   if (!after) return fail("unreadable");
   const to = from + after.index;
@@ -264,7 +267,8 @@ export function readSamsPage(html: string, plain: string): SamsCopy | SamsProble
   const all = `${flat?.text ?? ""}\n${plain}`;
   const numbered = new RegExp(DASHED.source).test(all) || new RegExp(TC.source).test(all);
   const named = !!flat?.links.some((l) => /^https?:\/\/([\w-]+\.)*samsclub\.com\//i.test(l.href)) || /from club|Sam['’]s Cash|Scan & Go/i.test(all);
-  if (!numbered) return named && /Purchase history/i.test(all) ? fail("history") : null;
+  // The "Print receipt" view draws the receipt as a picture, so a copy of it holds only the site's menus.
+  if (!numbered) return named && /Purchase history/i.test(all) ? fail("history") : named && /Print Receipt/i.test(all) ? fail("drawn") : null;
   const receipt = RECEIPT_ITEMS.test(plain);
   if (!receipt && !PAGE_MARKS.test(all)) return named ? fail("unreadable") : null;
   // Walmart is the same company and may print the same layout, so a copy that doesn't name the club isn't guessed at.

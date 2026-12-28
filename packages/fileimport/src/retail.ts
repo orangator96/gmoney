@@ -4,6 +4,7 @@
 import { isRetailer, type RetailEntry, type RetailItem, type RetailOrder, type RetailRefund, type Retailer } from "@gmoney/core";
 import { parseCsvRows } from "./csv.ts";
 import { decodeText, parseAmount, parseDateAs, sha } from "./values.ts";
+import { isRegisterEntry, YNAB_ZIP } from "./ynab.ts";
 import { looksLikeZip, readZip } from "./zip.ts";
 
 export type { RetailEntry, RetailItem, RetailOrder, RetailRefund };
@@ -492,8 +493,8 @@ function zipRefunds(table: Table, out: RetailFile, day: (s: string) => string | 
 
 /**
  * Reads an Amazon export (the Request Your Data zip, one of its CSVs, or one of the Order History Reporter extension's
- * two CSVs) or the CSV of pasted pages. Returns null when the file is none of these, so it can be read as something else. Throws a plain Error for a
- * zip that can't be read or holds no order files.
+ * two CSVs) or the CSV of pasted pages. Returns null when the file is none of these (YNAB's zip included), so it can be read as something else.
+ * Throws a plain Error for a zip that can't be read or holds neither.
  */
 export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailFile | null {
   const day = dayIn(opts.timeZone);
@@ -517,7 +518,11 @@ export function parseRetailFile(bytes: Uint8Array, opts: RetailOptions): RetailF
 
   if (looksLikeZip(bytes)) {
     const entries = readZip(bytes, (path) => ZIP_FILES.find(([, re]) => re.test(path))?.[0]);
-    if (!entries.length) throw new Error("This zip has no Amazon order files in it. Add the zip from Amazon's \"Request Your Data\". If it's YNAB's export, unzip it and drop in the file that ends in “Register”.");
+    if (!entries.length) {
+      // YNAB's export isn't an order file: it goes on to be read as one (`FileImports.stage`).
+      if (readZip(bytes, (path) => (isRegisterEntry(path) ? "register" : undefined)).length) return null;
+      throw new Error(YNAB_ZIP);
+    }
     for (const { kind, data } of entries) {
       const table = readTable(decodeText(data));
       // The digital list is only read for its order numbers.

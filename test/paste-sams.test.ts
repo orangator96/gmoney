@@ -90,6 +90,14 @@ describe("an order's page", () => {
     expect(problem(page({ items: [item("Nothing priced", "Qty 1", "$1.00")] }))).toBe(SAMS_PROBLEMS.unreadable);
   });
 
+  it("says when a copy has no total, or is of the receipt drawn as a picture", () => {
+    const items = page().split("<div>Start a return</div>")[0];
+    expect(problem(`${items}</main>`)).toBe(SAMS_PROBLEMS.noTotal);
+    expect(problem(`${items}<div>Start a return</div></main>`)).toBe(SAMS_PROBLEMS.noTotal);
+    const menusOnly = `<div>DownloadPrint Receipt</div><div>Membership</div>${a("Join Sam's Club", `${SITE}/join`)}${a("Track Orders", `${SITE}/orders`)}`;
+    expect(problem(menusOnly, "DownloadPrint Receipt\nMembership\nJoin Sam's Club")).toBe(SAMS_PROBLEMS.drawn);
+  });
+
   it("leaves alone what isn't Sam's", () => {
     expect(readSamsPage("", "Order # 111-0000001-0000001\nSubtotal $4.00")).toBeNull();
     expect(readSamsPage("", "Date\tAmount\n12/01/2026\t$4.00")).toBeNull();
