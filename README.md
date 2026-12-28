@@ -820,7 +820,7 @@ provider also needs `--allow-cloud`.
 ### Stores that sell everything
 
 A charge from Amazon, Costco or Sam's Club could be for anything, so gmoney doesn't guess its category from what you
-filed that store under before. A rule of yours still applies, and so does the history of charges that are always one
+filed that store under before. A rule of yours still applies until a linked order says what the items were, and so does the history of charges that are always one
 thing (gas, a membership, Prime). With the order linked, each item gets what you filed that product under before, or a
 rule on its name, and is left for you to pick otherwise.
 

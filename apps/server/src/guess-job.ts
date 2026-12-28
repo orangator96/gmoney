@@ -79,6 +79,8 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
         const items = itemsForModel(ledger, { notAsked: by });
         job.total = job.done + rows.length + items.length;
         const batch = fitting(guessQuestions(rows), featureSuggestionRoom(ledger.db, GUESSER));
+        // Said afresh on every pass: room may be made while items are being asked about.
+        line = null;
         if (rows.length && !batch.length) line = `${PROPOSAL_LIMITS.openPerFeature.toLocaleString("en-US")} guesses are waiting for review`;
         // Rows first. Items make no suggestions of their own, so a full room for those doesn't hold them back.
         const asking = batch.length ? null : items.slice(0, GUESS_BATCH);
