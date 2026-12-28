@@ -117,4 +117,73 @@ describe("merging two transactions the person picked", () => {
     run({ type: "acceptSuggestion", suggestionId: "s1" });
     expect(row(a)).toMatchObject({ category_id: food, memo: "shared" });
   });
+
+  it("refuses to drop a transfer link, a filing on a transfer, or the bank's row for a typed one", () => {
+    const other = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
+    const [a, b] = pair();
+    const c = bank("c", { accountId: other, amount: 1500, date: "2026-12-01", description: "DEPOSIT" });
+    approve(a);
+    run({ type: "linkTransfer", id: b, otherId: c });
+    expect(() => merge(a, b)).toThrow(/transfer/);
+    categorize(a, food);
+    expect(() => merge(b, a)).toThrow(/takes no category/);
+    const typed = run({ type: "addTransaction", accountId: acct, date: "2026-11-06", amount: -1500, payee: "Typed" }).id;
+    const d = bank("d", { date: "2026-12-10" });
+    expect(() => merge(typed, d)).toThrow(/from your bank/);
+  });
+
+  it("stays pending when only a typed row says otherwise", () => {
+    const a = bank("a", { pending: true });
+    const typed = run({ type: "addTransaction", accountId: acct, date: "2026-11-20", amount: -1500, payee: "Typed" }).id;
+    merge(a, typed);
+    expect(row(a)).toMatchObject({ pending: true, date: "2026-11-05" });
+  });
+
+  it("copies a guess as a guess, which alone doesn't make the row the person's", () => {
+    run({ type: "createRule", pattern: "SECOND", matchType: "contains", categoryId: food });
+    const a = bank("a", { description: "ALPHA" });
+    const b = bank("b", { date: "2026-11-20", description: "SECOND" });
+    merge(a, b);
+    expect(row(a)).toMatchObject({ category_id: food, category_source: "rule", user_touched: false });
+  });
+
+  it("puts no guess on a row the person said is from before its history", () => {
+    run({ type: "createRule", pattern: "SECOND", matchType: "contains", categoryId: food });
+    const a = bank("a", { description: "ONLINE TRANSFER TO SAVINGS" });
+    const b = bank("b", { date: "2026-11-20", description: "SECOND" });
+    run({ type: "createAccount", name: "Savings", accountType: "savings" });
+    run({ type: "setTransferWait", id: a, version: row(a).version, until: "history" });
+    merge(a, b);
+    expect(row(a)).toMatchObject({ category_id: null, transfer_state: "before_history" });
+  });
+
+  it("keeps the payee the person chose through a later rule", () => {
+    const [a, b] = pair();
+    run({ type: "setPayee", id: b, version: row(b).version, payee: "Mine" });
+    merge(a, b);
+    run({ type: "createRule", pattern: "CARD", matchType: "contains", categoryId: food, payee: "Other" });
+    L.reguessPayees([row(a).payee_id!]);
+    expect(row(a).payee).toBe("Mine");
+  });
+
+  it("leaves no third row asked about once a transfer link moves over", () => {
+    const other = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
+    const [a, b] = pair();
+    const x = bank("x", { accountId: other, amount: 1500, date: "2026-11-07", description: "MISC CREDIT" });
+    const c = bank("c", { accountId: other, amount: 1500, date: "2026-12-01", description: "DEPOSIT" });
+    run({ type: "linkTransfer", id: b, otherId: c });
+    L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('t1', 'transfer', ?, ?, 0.7, '[]', 'open', '2026-11-21')").run(a, x);
+    L.db.prepare("UPDATE transactions SET transfer_state = 'suggested' WHERE id IN (?, ?)").run(a, x);
+    merge(a, b);
+    expect(row(a).transfer_peer_id).toBe(c);
+    expect(row(x).transfer_state).not.toBe("suggested");
+  });
+
+  it("takes no approval over a split suggestion still open on the kept row", () => {
+    const [a, b] = pair();
+    approve(b);
+    L.execute({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "split", transactionId: a, parts: [{ categoryId: food, amount: -1000 }, { categoryId: fuel, amount: -500 }], reason: "x" }] }, "user:u1/token:t1");
+    merge(a, b);
+    expect(row(a).approved).toBe(false);
+  });
 });

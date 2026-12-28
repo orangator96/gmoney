@@ -9,6 +9,7 @@ import type { Run } from "./types.ts";
 
 /** How much would be lost by removing a row: the more, the better it is as the one that stays. */
 const weight = (t: Tx) =>
+  (t.manual ? 0 : 64) +
   (t.cleared === "reconciled" ? 32 : 0) +
   (t.transfer_peer_id ? 16 : 0) +
   (t.pending ? 0 : 8) +

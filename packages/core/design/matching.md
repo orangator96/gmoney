@@ -41,17 +41,21 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 ## Merging by hand
 
 `mergeTransactions` (`merge.ts`) folds one row into another of the same account and amount when the person says they are
-one, asked about or not. The person picks the row that stays. Its bank facts stand, unless only the other row is from a
-bank, or the kept one is pending and the other has posted. An open duplicate question on the pair closes as answered, and
+one, asked about or not. The person picks the row that stays. Its bank facts stand, unless it is pending and the bank says
+the other has posted. An open duplicate question on the pair closes as answered, and
 "Keep both" earlier doesn't block it. Answering a "Same as…?" question with Merge goes through the same steps (`mergeRows`).
 
 The kept row only gains: memo, payee (when blank, or when only the other row's was the person's), category or split (when
-the kept one has none the person chose) and approval (only when the kept row ends up filed as the approved one was).
+the kept one has none the person chose) and approval (only when the kept row ends up filed as the approved one was, with no
+category or split suggestion still open on it). Each is written as the event a person's own change writes, so a later
+rename or rule leaves it alone. A guess is copied as a guess, never onto a row that waits or may be a transfer, and alone
+doesn't make the row the person's.
 
 Refused, because something would be lost: different accounts or amounts, two pending rows, a starting balance, an open
-change on a reconciled row, removing a reconciled row, removing a linked transfer when both are linked or the kept row has a
-category the person chose, removing the row with an accepted store order, and a typed row that is part of the starting
-balance.
+change on a reconciled row, removing a reconciled row, removing a linked transfer when both are linked or the kept row is
+approved or filed by the person, keeping a linked transfer when the other row has a category or split of the person's,
+keeping a typed row over a bank's (it wouldn't stand in for it in the balance), removing the row with an accepted store
+order, and a typed row that is part of the starting balance.
 
 A sync doesn't bring the removed row back, since its record now stands on the kept one. When a feed later gives both new
 ids, or a new source lists both charges, two rows can come in again.
