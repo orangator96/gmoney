@@ -125,7 +125,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
 
   // Rows the person had deleted that this import brought back, and nobody has changed since: they go again.
   const broughtBack = new Set(
-    events
+    changes
       .filter((e) => e.type === "transaction.restored" && q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND type = 'transaction.deleted' AND seq < ?", e.entity_id, e.seq) && !restoredAgain(db, e.entity_id as string, batchId, Number(e.seq)) && !changeStands(db, e.entity_id as string, Number(e.seq)))
       .map((e) => e.entity_id as string),
   );

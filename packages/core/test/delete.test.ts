@@ -240,3 +240,92 @@ it("doesn't count a file read again with a corrected setting as news", () => {
   reapplyRecords(L, "file:csv:x", [{ recordId: record.id, row: tx(null, { amount: 1500 }) }]);
   expect(rows()).toHaveLength(0);
 });
+
+describe("the balance and open questions when a deleted row moves about", () => {
+  const window = { start: "2026-12-01", end: "2026-12-05" };
+  const other = tx("s9", { date: "2026-12-03", amount: -100, description: "OTHER" });
+  const opening = (balanceNow = 98500) => send("simplefin:1", [other], { balance: balanceNow, balanceDate: "2026-12-05", window });
+  const inFile = () => tx(null, { date: "2026-12-04" });
+  const both = () => rows().filter((t) => Math.abs(t.amount) === 1500);
+  const putBack = (id: string) => run({ type: "restoreTransaction", id, version: version(id) });
+  const undoAction = (actionId: string) => run({ type: "undoAction", actionId });
+  const undoBatch = (batchId: string) => run({ type: "undoBatch", batchId });
+
+  it("isn't shifted by deleting a row after a merge of it was undone", () => {
+    send("file:csv:x", [tx(null, { date: "2026-12-02" })]);
+    const a = rows()[0]!.id;
+    send("simplefin:1", [other], { balance: 100000, balanceDate: "2026-12-05", window });
+    send("simplefin:1", [other, tx("n", { date: "2026-12-10" })], { window: { start: "2026-12-01", end: "2026-12-12" } });
+    const b = rows().find((t) => t.date === "2026-12-10")!.id;
+    const before = balance();
+    undoAction(L.execute({ type: "mergeTransactions", keepId: b, keepVersion: version(b), dropId: a, dropVersion: version(a) }, "user").actionId);
+    del(a);
+    expect(balance()).toBe(before);
+  });
+
+  it("counts a row once after undo and redo of its delete, then a put back", () => {
+    send("file:csv:x", [inFile()]);
+    const id = rows()[0]!.id;
+    const undo = L.execute({ type: "undoAction", actionId: del(id).actionId }, "user").actionId;
+    undoAction(undo);
+    opening();
+    putBack(id);
+    expect(balance()).toBe(98500);
+  });
+
+  it("counts a row once when the file that brought it back was undone before the starting balance", () => {
+    send("file:csv:x", [inFile()]);
+    const id = rows()[0]!.id;
+    del(id);
+    undoBatch(send("file:ofx:x", [tx("F", { date: "2026-12-04" })]).batchId);
+    opening();
+    putBack(id);
+    expect(balance()).toBe(98500);
+  });
+
+  it("counts a typed row a file matched once when its delete is undone", () => {
+    const id = run({ type: "addTransaction", accountId: acct, date: "2026-12-04", amount: -1500, payee: "Card Payment", categoryId: null }).id as string;
+    send("file:ofx:x", [tx("F", { date: "2026-12-04" })]);
+    const action = del(id).actionId;
+    opening();
+    undoAction(action);
+    expect(balance()).toBe(98500);
+  });
+
+  it("follows the bank when the row comes back with a corrected amount", () => {
+    const listed = [other, tx("a", { date: "2026-12-04" })];
+    const first = opening().batchId;
+    send("simplefin:1", listed, { balance: 98500, balanceDate: "2026-12-05", window });
+    del(both()[0]!.id);
+    undoBatch(first);
+    send("simplefin:1", listed, { balance: 98500, balanceDate: "2026-12-05", window });
+    expect(balance()).toBe(98500);
+    send("simplefin:1", [other, tx("a", { date: "2026-12-04", amount: -1800 })], { balance: 98200, balanceDate: "2026-12-05", window });
+    expect(balance()).toBe(98200);
+  });
+
+  it.each([0, 1])("counts once when a returned row is merged with a counted twin, keeping number %i", (keep) => {
+    send("file:csv:x", [inFile(), inFile()]);
+    const ids = both().map((t) => t.id);
+    const action = del(ids[0]!).actionId;
+    opening();
+    undoAction(action);
+    run({ type: "mergeTransactions", keepId: ids[keep]!, keepVersion: version(ids[keep]!), dropId: ids[1 - keep]!, dropVersion: version(ids[1 - keep]!) });
+    expect(balance()).toBe(98500);
+  });
+
+  it("closes the transfer question when the import holding a brought-back row is undone", () => {
+    const savings = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
+    const wording = { description: "ONLINE TRANSFER TO SAVINGS" };
+    send("file:csv:x", [tx(null, wording)]);
+    const id = rows()[0]!.id;
+    del(id);
+    const synced = bank(tx("a", wording)).batchId;
+    const file = send("file:ofx:x", [tx("F", wording)]).batchId;
+    undoBatch(synced);
+    L.importBatch({ source: "test:s", accounts: [{ accountId: savings, transactions: [tx("s", { amount: 1500, description: "ONLINE TRANSFER FROM CHECKING" })] }] });
+    undoBatch(file);
+    expect(rows()).toHaveLength(0);
+    expect(L.listTransactions({ accountId: savings }).map((t) => t.transfer_state)).not.toContain("suggested");
+  });
+});
