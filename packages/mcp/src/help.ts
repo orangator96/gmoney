@@ -42,7 +42,7 @@ export const HELP_TOPICS = {
   "review-and-approve": {
     title: "Review and approve",
     text: [
-      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Select a row and press A or Enter to approve it, or use **Approve** in its details.",
+      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Choosing a category doesn't approve: select a row and press A or Enter, or use **Approve** in its details.",
       "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
       "Rows in the wrong account (typed or from a file, not from a bank connection) can be moved: check them and use **Move…** in the bar, or select one row and press **Account** in its details. A row that can't move says why.",
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
@@ -125,7 +125,7 @@ export const HELP_TOPICS = {
   shortcuts: {
     title: "Keyboard shortcuts",
     text: [
-      "On **Transactions**: J and K move, N add, C category, A approve, Enter pick and approve, S split, X select, D details, E edit a row you typed, / search, ? shows the list. G opens **Ask Glen** from anywhere.",
+      "On **Transactions**: J and K move, N add, C category, A or Enter approve, S split, X select, D details, E edit a row you typed, / search, ? shows the list. G opens **Ask Glen** from anywhere.",
     ],
   },
   "export-and-backups": {

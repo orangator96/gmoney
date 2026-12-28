@@ -77,7 +77,7 @@ The category picker and the column filters keep their own code and get this page
 ## Patterns
 
 - **A box means it's waiting for you.** Dashed is a guess, with the small round `SourceMark` before the name. A solid outline is empty and reads "Uncategorized", on every screen.
-  A settled value is plain text that shows its outline on hover and keyboard focus. The same goes for approve: a ringed green check waits, a bare gray one is done.
+  A settled value is plain text that shows its outline on hover and keyboard focus. An approved row is settled: it has no box, even when it is empty. The same goes for approve: a ringed green check waits, a bare gray one is done.
 - **A question gets its own line** under the row it's about, starting at the payee, followed by its answers: the main one `primary`, the other `outline`. When the line
   needs a decision (the bank changed something), the row and its line are both tinted `warning-soft`, so it can't be read as the next row's.
   Say what changed, not what to do about it: "Bank changed the amount from −$45.12 to −$46.00", then Approve.

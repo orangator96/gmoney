@@ -77,7 +77,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
   const { questions, decision } = rowAsks({ ...p, canEdit });
   const open = () => h.details(t.id);
   // A category that is only text or a plain button starts level with the payee; a guess or an empty one has its border there.
-  const boxed = canEdit && !t.transfer_peer_id && !t.is_starting_balance && !p.suggestion && !t.splits.length && ((!t.category_id && t.transfer_state !== "before_history") || (!!t.category_source && t.category_source !== "user" && t.category_source !== "system"));
+  const boxed = canEdit && !t.transfer_peer_id && !t.is_starting_balance && !p.suggestion && !t.splits.length && !t.approved && ((!t.category_id && t.transfer_state !== "before_history") || (!!t.category_source && t.category_source !== "user" && t.category_source !== "system"));
   return (
     <div data-row={t.id} className={cn("tw:border-b tw:border-border", decision && "tw:bg-warning-soft", t.pending && "tw:text-muted-foreground")}>
       <div className="tw:flex tw:min-h-16 tw:items-stretch tw:pr-4 tw:pl-1" onClick={open}>
@@ -110,7 +110,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
                 )}
                 onClick={(e) => e.stopPropagation()}
               >
-                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} />
+                <CategoryCell t={t} suggestion={p.suggestion} splitProposal={p.splitProposal} orderGuess={p.orderGuess} categories={p.categories} accounts={p.accounts} picking={p.picking} onPicking={(on) => h.picking(t.id, on)} onPick={(id, opts, create) => h.pick(t, id, opts, create)} onSkip={(next) => h.skip(t, next)} onTransfer={(id, opts) => h.transfer(t, id, opts)} onSplit={() => h.split(t.id)} onOtherSide={() => h.otherSide(t)} />
               </div>
               {/* 26px to the eye and 44px to a finger. */}
               {t.possible_order && <PossibleOrderMark onOpen={open} className="tw:relative tw:h-[26px] tw:after:absolute tw:after:inset-x-0 tw:after:-inset-y-2.5" />}
