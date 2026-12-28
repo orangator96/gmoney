@@ -38,6 +38,24 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    suggested as a duplicate of it, never merged. A row missing from a newer file stays as it was: file rows are never
    marked gone, because an aggregator can drop rows for its own reasons. Flagging them is left for later.
 
+## Merging by hand
+
+`mergeTransactions` (`merge.ts`) folds one row into another of the same account and amount when the person says they are
+one, asked about or not. The person picks the row that stays. Its bank facts stand, unless only the other row is from a
+bank, or the kept one is pending and the other has posted. An open duplicate question on the pair closes as answered, and
+"Keep both" earlier doesn't block it. Answering a "Same as…?" question with Merge goes through the same steps (`mergeRows`).
+
+The kept row only gains: memo, payee (when blank, or when only the other row's was the person's), category or split (when
+the kept one has none the person chose) and approval (only when the kept row ends up filed as the approved one was).
+
+Refused, because something would be lost: different accounts or amounts, two pending rows, a starting balance, an open
+change on a reconciled row, removing a reconciled row, removing a linked transfer when both are linked or the kept row has a
+category the person chose, removing the row with an accepted store order, and a typed row that is part of the starting
+balance.
+
+A sync doesn't bring the removed row back, since its record now stands on the kept one. When a feed later gives both new
+ids, or a new source lists both charges, two rows can come in again.
+
 ## Rules and traps
 
 - `match.ts` holds the thresholds (`MATCH`) and date and score helpers, `transfers.ts` pairs and links transfers, and

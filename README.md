@@ -312,6 +312,13 @@ To check an account against a paper or PDF statement, type the statement's date 
 what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
 gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
 
+## Merge a duplicate
+
+Rows that look like duplicates ask **Same as …?** by themselves. When two rows are one transaction and nothing was asked,
+check both and press **Merge…** in the bar (same account and amount, not on a phone). Pick the one to keep: the other is
+removed, and anything only it had (memo, payee, category, approval) is copied over. Both bank records stay with the row
+you kept, so a sync doesn't bring the other back, and Undo splits them again.
+
 ## Move transactions to another account
 
 For rows typed into, or imported from a file into, the wrong account. Check them and press **Move…** in the bar (not on a

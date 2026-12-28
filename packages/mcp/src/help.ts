@@ -45,7 +45,7 @@ export const HELP_TOPICS = {
       "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Choosing a category doesn't approve: select a row and press A or Enter, or use **Approve** in its details. To take an approval back, press U, the gray check or **Unapprove**. Click a column heading to sort the list (on a phone, **Filter**).",
       "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
       "Rows in the wrong account (typed or from a file, not from a bank connection) can be moved: check them and use **Move…** in the bar, or select one row and press **Account** in its details. A row that can't move says why.",
-      "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
+      "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. For two rows gmoney didn't ask about, check both and choose **Merge…** (same account and amount, on a computer). An approved transaction can still be edited.",
     ],
   },
   reconcile: {
