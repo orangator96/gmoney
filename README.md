@@ -297,7 +297,8 @@ or 12212026 (without a year, the closest one is used) or pick from the calendar.
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
 filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared.
-Choosing a category never approves a row: approve it with A, Enter or its check. **Transfer** in the Category column
+Choosing a category never approves a row: approve it with A, Enter or its check. Press U or the gray check to take an
+approval back. **Transfer** in the Category column
 goes to the other side. **Split between categories…** is at the foot of the category picker. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row. On a
 phone, the + beside a category does the same.
@@ -984,7 +985,7 @@ Key design points (see the design doc for the full reasoning):
 - **The Transactions screen scrolls through everything.** Pages of 200 rows load as you scroll (only the rows on screen are
   drawn), search covers payee, bank description, memo and amount on the server, each column header has its own filter (date, payee, category, account, amount as a range or exactly; shown as
   chips above the table, also applied on the server), and "Select all N matching" and "Approve all" apply to the whole
-  search and filters, each row still through its own version check (`POST /api/commands/batch`).
+  search and filters, each row still through its own version check (`POST /api/commands/batch`). A click on a column heading sorts by it; on a phone the order is at the top of the filter.
 - **Details panel.** Press **D** (or use the small details button at the end of a row) to see a transaction's details:
   your version, editable in place (payee, category, memo), next to exactly what each source downloaded, and a history
   built only from the recorded events (`GET /api/transactions/:id/detail`). A click on a row only moves the cursor. On a window under 1400px wide the panel floats over the list unless you press

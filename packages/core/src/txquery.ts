@@ -1,6 +1,6 @@
 import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { q, type Db } from "./db.ts";
-import { CommandError, type CountedPart, type FacetColumn, type TransactionList, type TransactionQuery } from "./types.ts";
+import { CommandError, type CountedPart, type FacetColumn, type TransactionList, type TransactionQuery, type SortColumn } from "./types.ts";
 
 /**
  * A row in a tracking-only account (investments, loans, anything left out of the budget). It takes no category, is left
@@ -242,25 +242,97 @@ export function transactionWhere(query: TransactionQuery, omit?: FacetColumn): {
   return { sql: where.length ? "WHERE " + where.join(" AND ") : "", params };
 }
 
-export type Cursor = [date: string, createdAt: string, id: string];
+/** The paths of all categories, for sorting by the name a row shows. */
+const CATEGORY_PATHS = `WITH RECURSIVE cat_path(id, path) AS (
+  SELECT id, name FROM categories WHERE parent_id IS NULL
+  UNION ALL SELECT c.id, cat_path.path || ' › ' || c.name FROM categories c JOIN cat_path ON c.parent_id = cat_path.id
+)`;
 
-export function encodeCursor(row: { date: string; created_at: string; id: string }): string {
-  return Buffer.from(JSON.stringify([row.date, row.created_at, row.id])).toString("base64url");
+/** `eventStands(…, "transaction.payee_set")` in SQL: the user named this row's payee. */
+const PAYEE_BY_USER = `COALESCE((SELECT e.type = 'transaction.payee_set' OR json_extract(e.data, '$.redo') IS NOT NULL AND json_extract(e.data, '$.redo') != 0
+  FROM events e WHERE e.entity_id = t.id AND (e.type = 'transaction.payee_set' OR (e.type = 'undo.applied' AND json_extract(e.data, '$.of') = 'transaction.payee_set'))
+  ORDER BY e.seq DESC LIMIT 1), 0)`;
+
+/** What each column sorts on: what its cell shows. Over `transactions t`, `payees p` and `accounts a`. */
+const SORT_VALUES: Record<Exclude<SortColumn, "date">, string> = {
+  payee: `CASE WHEN t.transfer_peer_id IS NOT NULL AND NOT ${PAYEE_BY_USER}
+    THEN 'Transfer ' || CASE WHEN t.amount < 0 THEN 'to ' ELSE 'from ' END || (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id)
+    ELSE COALESCE(p.name, t.bank_description, '') END`,
+  category: `CASE WHEN t.is_starting_balance THEN 'Starting balance' WHEN t.transfer_peer_id IS NOT NULL THEN 'Transfer' WHEN ${TRACKING} THEN ''
+    WHEN EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id) THEN 'Split'
+    ELSE COALESCE((SELECT path FROM cat_path WHERE cat_path.id = t.category_id), '') END`,
+  account: "a.name || ''",
+  amount: "t.amount",
+};
+
+/** Where a row sits in an order: its sort value (null for date) and the newest-first key that breaks ties. */
+export interface CursorKey {
+  value: string | number | null;
+  date: string;
+  createdAt: string;
+  id: string;
 }
 
-export function decodeCursor(cursor: string): Cursor {
-  try {
-    const v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "string")) return v as Cursor;
-  } catch {
-    // falls through
-  }
-  throw new CommandError("That page marker isn't valid.", "bad_cursor");
+/**
+ * A query's order as SQL over the rows' ids. Equal values, other than dates, list newest first. The default order
+ * keeps the cursor it always had; any other names its column and direction, so a cursor can't be used in another.
+ */
+export function transactionOrder(query: TransactionQuery) {
+  const sort = query.sort ?? "date";
+  const dir = query.sortDir ?? "desc";
+  const byDate = sort === "date";
+  const plain = byDate && dir === "desc";
+  const text = sort === "payee" || sort === "category" || sort === "account";
+  const collate = text ? " COLLATE NOCASE" : "";
+  const up = dir === "asc";
+  const tie = "(k.date, k.created_at, k.id)";
+
+  const select = (where: string, extra: string) =>
+    `${sort === "category" ? CATEGORY_PATHS : ""} SELECT k.id, k.date, k.created_at, k.value FROM (
+       SELECT t.id, t.date, t.created_at, ${byDate ? "NULL" : SORT_VALUES[sort]} AS value
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id JOIN accounts a ON a.id = t.account_id ${where}
+     ) k ${extra ? `WHERE ${extra}` : ""} ORDER BY ${byDate ? `k.date ${dir}, k.created_at ${dir}, k.id ${dir}` : `k.value${collate} ${dir}, k.date DESC, k.created_at DESC, k.id DESC`}`;
+
+  /** Rows after the key, or with `through` those from the top down to and including it. */
+  const bound = (key: CursorKey, through: boolean): { sql: string; params: unknown[] } => {
+    const k = [key.date, key.createdAt, key.id];
+    if (byDate) return { sql: `${tie} ${through ? (up ? "<=" : ">=") : up ? ">" : "<"} (?, ?, ?)`, params: k };
+    const past = up !== through ? ">" : "<";
+    return {
+      sql: `(k.value${collate} ${past} ? OR (k.value = ?${collate} AND ${tie} ${through ? ">=" : "<"} (?, ?, ?)))`,
+      params: [key.value, key.value, ...k],
+    };
+  };
+
+  const encode = (row: { date: unknown; created_at: unknown; id: unknown; value: unknown }) =>
+    Buffer.from(
+      JSON.stringify(plain ? [row.date, row.created_at, row.id] : { s: sort, d: dir, v: row.value, date: row.date, created_at: row.created_at, id: row.id }),
+    ).toString("base64url");
+
+  const decode = (cursor: string): CursorKey => {
+    let v: any;
+    try {
+      v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    } catch {
+      v = null;
+    }
+    const key = plain
+      ? Array.isArray(v) && v.length === 3 && { value: null, date: v[0], createdAt: v[1], id: v[2] }
+      : v && v.s === sort && v.d === dir && { value: v.v, date: v.date, createdAt: v.created_at, id: v.id };
+    const valueOk = key && (byDate ? key.value === null : typeof key.value === (sort === "amount" ? "number" : "string"));
+    if (!key || !valueOk || ![key.date, key.createdAt, key.id].every((x) => typeof x === "string")) {
+      throw new CommandError("That page marker isn't valid.", "bad_cursor");
+    }
+    return key;
+  };
+
+  return { select, bound, encode, decode };
 }
 
 const SHOWS: TransactionList[] = ["all", "review", "uncategorized", "transfers"];
 const MAX_IDS = 500;
 const COUNTED_PARTS: CountedPart[] = ["all", "in", "out", "leftOut", "unapproved"];
+const SORTS: SortColumn[] = ["date", "payee", "category", "account", "amount"];
 
 const bad = (message: string) => new CommandError(message, "bad_query");
 
@@ -338,6 +410,16 @@ export function normalizeTransactionQuery(raw: Record<string, unknown>): Transac
   if (status !== undefined) {
     if (status !== "review" && status !== "approved") throw bad("status must be review or approved");
     out.status = status;
+  }
+  const sort = text(raw, "sort");
+  if (sort !== undefined) {
+    if (!SORTS.includes(sort as SortColumn)) throw bad(`sort must be ${SORTS.join(", ")}`);
+    out.sort = sort as SortColumn;
+  }
+  const sortDir = text(raw, "sortDir");
+  if (sortDir !== undefined) {
+    if (sortDir !== "asc" && sortDir !== "desc") throw bad("order must be asc or desc");
+    out.sortDir = sortDir;
   }
   const counted = text(raw, "counted");
   if (counted !== undefined) {

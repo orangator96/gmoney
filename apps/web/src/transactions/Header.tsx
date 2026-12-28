@@ -22,6 +22,7 @@ const SHORTCUTS: ShortcutList = [
   [["N"], "Add a transaction", true],
   [["C"], "Category", true],
   [["A", "Enter"], "Approve", true],
+  [["U"], "Unapprove", true],
   [["S"], "Split", true],
   [["X"], "Select", true],
   [["D"], "Details", false],

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Sort, type Suggestion, type Tx, type TxList, type TxQuery } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { FilterChips, buildQuery, filtersOn, type ColumnFilters } from "../Filters.tsx";
 import { keepInPlace } from "../keepInPlace.ts";
@@ -10,6 +10,7 @@ import { Button } from "../ui/button.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { AddForm, AddRow } from "./AddRow.tsx";
+import { SortChip, SortSelect } from "./sorting.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
 import { MoveDialog } from "./MoveDialog.tsx";
@@ -20,7 +21,7 @@ import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
-import { blocked, canCategorize, needsApprove, pickable, ruleRow } from "./rowState.ts";
+import { blocked, canCategorize, canUnapprove, needsApprove, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
@@ -53,6 +54,9 @@ export function TransactionsView(p: {
   onSearch: (text: string) => void;
   filters: ColumnFilters;
   onFilters: (f: ColumnFilters) => void;
+  /** The list's order; null is newest first. */
+  sort: Sort | null;
+  onSort: (sort: Sort | null) => void;
   accounts: Account[];
   /** `undo`: an action id, to put an Undo button on the toast. */
   notify: (text: string, kind?: "info" | "error" | "done" | "trouble", undo?: string) => void;
@@ -90,10 +94,10 @@ export function TransactionsView(p: {
   const [keptFresh, setKeptFresh] = useState<Map<string, Tx | null>>(new Map());
   const shownRef = useRef<Tx[]>([]);
   const rows = useMemo(() => {
-    const out = keepInPlace(serverRows, shownRef.current, kept, keptFresh);
+    const out = keepInPlace(serverRows, shownRef.current, kept, keptFresh, !!p.sort);
     shownRef.current = out;
     return out;
-  }, [serverRows, kept, keptFresh]);
+  }, [serverRows, kept, keptFresh, p.sort]);
   // Kept rows the list no longer holds are fetched by id, so they show their new state (approved, categorized).
   useEffect(() => {
     const here = new Set(serverRows.map((t) => t.id));
@@ -259,7 +263,7 @@ export function TransactionsView(p: {
     setKept(new Set());
     setKeptFresh(new Map());
     settle();
-  }, [p.tab, p.search, p.filters, p.account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.tab, p.search, p.filters, p.sort, p.account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A transaction another screen asked to show (Ask Glen's cited rows): pinned at the top, with its details panel open.
   // It has to come after the effect above, which starts a list over: asking often changes the list too.
@@ -318,6 +322,13 @@ export function TransactionsView(p: {
     });
   };
 
+  /** Take an approval back. The row stays where it is, waiting again. */
+  const unapproveOne = (t: Tx) => {
+    if (!canUnapprove(ruleOf(t))) return;
+    keep([t.id]);
+    return p.run({ type: "unapprove", id: t.id, version: t.version });
+  };
+
   /** Set the category, without approving; `next` moves the cursor to the following row first. */
   const pick = async (t: Tx, categoryId: string | null, opts: { next?: boolean }, create?: NewCategory) => {
     setPicking(null);
@@ -346,6 +357,7 @@ export function TransactionsView(p: {
   /** A transfer with another account, from the same picker: links its other side there, or adds it. */
   const transfer = async (t: Tx, accountId: string, opts: { next?: boolean }) => {
     setPicking(null);
+    if (p.sort) keep([t.id]);
     if (opts.next) {
       const i = rows.findIndex((r) => r.id === t.id);
       const nxt = rows[i + 1];
@@ -387,7 +399,7 @@ export function TransactionsView(p: {
   const offerAllMatching = sel.kind === "ids" && sel.ids.size === rows.length && total > serverRows.length;
 
   // ---- bulk actions: approve or categorize hand-picked rows, a whole search, or everything waiting
-  const query: TxQuery = buildQuery(p.tab, p.account?.id, p.search, p.filters);
+  const query: TxQuery = buildQuery(p.tab, p.account?.id, p.search, p.filters, p.sort);
   const { progress, bulk, resolve, mergeChecked, checkedDuplicates } = useBulkActions({
     rows,
     sel,
@@ -420,6 +432,9 @@ export function TransactionsView(p: {
   const loadedDuplicateRows = rows.filter((t) => suggestionFor.get(t.id)?.kind === "duplicate");
   const selectDuplicates = () => setSel({ kind: "ids", ids: new Set(loadedDuplicateRows.map((t) => t.id)) });
   const approveChecked = () => bulk(sel, { approve: true });
+  const unapproveChecked = () => bulk(sel, { unapprove: true });
+  // Known only for hand-checked rows: a whole list isn't loaded.
+  const allApproved = sel.kind === "ids" && sel.ids.size > 0 && rows.filter((t) => sel.ids.has(t.id)).every((t) => canUnapprove(ruleOf(t)));
   const approveAll = () => bulk({ kind: "matching", except: new Set() }, { approve: true });
 
   // ---- rows stay put while others change: handlers are stable and read the latest state through a ref
@@ -428,7 +443,10 @@ export function TransactionsView(p: {
     cursor: (id) => setCursor(id),
     check: toggleCheck,
     picking: (id, on) => setPicking(on ? id : null),
-    split: (id) => setSplitting(splitting === id ? null : id),
+    split: (id) => {
+      if (p.sort) keep([id]);
+      setSplitting(splitting === id ? null : id);
+    },
     find: (t) => setFinding(t),
     details: (id) => {
       if (detailOpen && cursor === id) setDetailOpen(false);
@@ -442,6 +460,7 @@ export function TransactionsView(p: {
     transfer,
     otherSide,
     approve: approveOne,
+    unapprove: unapproveOne,
   };
   const handlers = useMemo<RowHandlers>(
     () => ({
@@ -455,6 +474,7 @@ export function TransactionsView(p: {
       skip: (t, next) => act.current.skip(t, next),
       transfer: (t, id, o) => act.current.transfer(t, id, o),
       approve: (t) => act.current.approve(t),
+      unapprove: (t) => act.current.unapprove(t),
       otherSide: (t) => act.current.otherSide(t),
     }),
     [],
@@ -498,7 +518,7 @@ export function TransactionsView(p: {
     const t = rows[i] ?? pinnedRows.find((r) => r.id === cursor);
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // View only: moving, searching and details still work; nothing that changes a row.
-    if (!canEdit && ["n", "a", "Enter", "c", "s", "x", "e"].includes(k)) return;
+    if (!canEdit && ["n", "a", "u", "Enter", "c", "s", "x", "e"].includes(k)) return;
     // An open list of shortcuts closes itself on Escape, so nothing behind it should.
     if (k === "Escape" && shortcuts.current?.isOpen()) return;
     if (k === "?") shortcuts.current?.toggle();
@@ -533,6 +553,7 @@ export function TransactionsView(p: {
     else if (k === "a" && checkedCount) approveChecked();
     else if (!t) return;
     else if (k === "a" || k === "Enter") approveOne(t);
+    else if (k === "u" && canUnapprove(ruleOf(t))) unapproveOne(t);
     else if (k === "c" && pickableTx(t)) setPicking(t.id);
     else if (k === "s" && canCategorize(ruleOf(t))) setSplitting(splitting === t.id ? null : t.id);
     else if (k === "x" && !phone) toggleCheck(t.id);
@@ -567,6 +588,14 @@ export function TransactionsView(p: {
     if (detailOpen && !cursorRow) setDetailOpen(false);
   }, [detailOpen, cursorRow]);
   const accountLabel = (id: string) => p.accounts.find((a) => a.id === id)?.name ?? p.closedAccounts?.find((a) => a.id === id)?.name ?? "(removed)";
+  // Sorted by what an edit changes, the edited row would move away while the work is still on it.
+  const runHeld: Run = (command, done) => {
+    if (p.sort && typeof command.id === "string") keep([command.id]);
+    return p.run(command, done);
+  };
+  const runRef = useRef(runHeld);
+  runRef.current = runHeld;
+  const rowRun = useMemo<Run>(() => (command, done) => runRef.current(command, done), []);
   const rowProps = (t: Tx) => ({
     t,
     categories: p.categories,
@@ -579,7 +608,7 @@ export function TransactionsView(p: {
     picking: picking === t.id,
     splitting: splitting === t.id,
     h: handlers,
-    run: p.run,
+    run: rowRun,
     batch: p.batch,
   });
   const renderRow = (t: Tx) =>
@@ -609,11 +638,12 @@ export function TransactionsView(p: {
       full={phone}
       categories={p.categories}
       accounts={p.accounts}
-      run={p.run}
+      run={rowRun}
       batch={p.batch}
       onClose={() => setDetailOpen(false)}
       onMove={() => setMoving({ ids: [cursorRow.id], fromSelection: false })}
       onApprove={() => approveOne(cursorRow)}
+      onUnapprove={canUnapprove(ruleOf(cursorRow)) ? () => unapproveOne(cursorRow) : null}
       onSplit={
         canCategorize(ruleOf(cursorRow))
           ? () => {
@@ -641,7 +671,7 @@ export function TransactionsView(p: {
         createPortal(
           <>
             <PhoneSearch into="actions" {...phoneSearch} />
-            <PhoneFilters columns={filterColumns} filters={p.filters} onFilters={p.onFilters} query={query} accounts={p.accounts} categories={p.categories} accountLabel={accountLabel} />
+            <PhoneFilters top={<SortSelect sort={p.sort} accounts={!p.account} onSort={p.onSort} />} columns={filterColumns} filters={p.filters} onFilters={p.onFilters} query={query} accounts={p.accounts} categories={p.categories} accountLabel={accountLabel} />
             {canEdit && (
               <Button variant="icon" size="icon" className="tw:size-11 tw:text-primary" aria-label="Add transaction" onClick={openAdd}>
                 <Icon name="add" size={20} />
@@ -694,6 +724,8 @@ export function TransactionsView(p: {
         onSelectAll={canEdit && !phone ? () => setSel({ kind: "matching", except: new Set() }) : undefined}
       />
 
+      {p.sort && (phone || (p.sort.column === "account" && !accountColumn)) && <SortChip sort={p.sort} disabled={!!progress} onSort={p.onSort} />}
+
       {phone && canEdit && p.tab === "review" && p.list.approvable > 0 && (
         <div className="tw:flex tw:justify-end">
           <Button variant="outline" size="control" disabled={!!progress} onClick={approveAll}>
@@ -726,6 +758,8 @@ export function TransactionsView(p: {
           filters={p.filters}
           onFilters={p.onFilters}
           setFilter={setFilter}
+          sort={p.sort}
+          onSort={p.onSort}
           open={open}
           setOpen={setOpen}
           query={query}
@@ -783,6 +817,7 @@ export function TransactionsView(p: {
           duplicates={checkedDuplicates}
           onMerge={mergeChecked}
           onApprove={approveChecked}
+          onUnapprove={allApproved ? unapproveChecked : undefined}
           categories={p.categories}
           picking={bulkPicking}
           setPicking={setBulkPicking}

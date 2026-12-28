@@ -7,41 +7,44 @@ import { categoryPaths, listCategories } from "./categories.ts";
 import { copyDatabase, openDbRaw, q, type Db, type Row } from "./db.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./migrations.ts";
-import { TRACKING, transactionWhere } from "./txquery.ts";
+import { TRACKING, transactionWhere, transactionOrder } from "./txquery.ts";
 import type { TransactionQuery } from "./types.ts";
 
 const PAGE = 500;
 
 /**
- * Every row the query matches, newest first as the list shows them, with its split parts, a page at a time. A row in a
+ * Every row the query matches, in the order the list shows them, with its split parts, a page at a time. A row in a
  * tracking-only account comes without its category and splits, as the screens show it.
  */
 function* exportRows(db: Db, query: TransactionQuery): Generator<{ t: Row; splits: Row[] }[]> {
   const w = transactionWhere(query);
-  let after: unknown[] | undefined;
-  for (;;) {
-    const where = after ? `${w.sql ? `${w.sql} AND` : "WHERE"} (t.date, t.created_at, t.id) < (?, ?, ?)` : w.sql;
-    const rows = q.all(
-      db,
-      `SELECT t.*, p.name AS payee, a.name AS account, ${TRACKING} AS tracking,
-         (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id) AS transfer_account,
-         (SELECT o.account_id FROM transactions o WHERE o.id = t.transfer_peer_id) AS transfer_account_id
-       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id JOIN accounts a ON a.id = t.account_id
-       ${where} ORDER BY t.date DESC, t.created_at DESC, t.id DESC LIMIT ${PAGE}`,
-      ...w.params,
-      ...(after ?? []),
+  const ids = q.all(db, transactionOrder(query).select(w.sql, ""), ...w.params).map((r) => r.id);
+  for (let at = 0; at < ids.length; at += PAGE) {
+    const page = ids.slice(at, at + PAGE);
+    const json = JSON.stringify(page);
+    const byId = new Map(
+      q
+        .all(
+          db,
+          `SELECT t.*, p.name AS payee, a.name AS account, ${TRACKING} AS tracking,
+             (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id) AS transfer_account,
+             (SELECT o.account_id FROM transactions o WHERE o.id = t.transfer_peer_id) AS transfer_account_id
+           FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id JOIN accounts a ON a.id = t.account_id
+           WHERE t.id IN (SELECT value FROM json_each(?))`,
+          json,
+        )
+        .map((r) => [r.id, r]),
     );
-    if (!rows.length) return;
     const splits = new Map<string, Row[]>();
-    for (const s of q.all(db, `SELECT * FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, JSON.stringify(rows.map((r) => r.id)))) {
+    for (const s of q.all(db, `SELECT * FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, json)) {
       const list = splits.get(s.transaction_id as string);
       if (list) list.push(s);
       else splits.set(s.transaction_id as string, [s]);
     }
-    yield rows.map((t) => ({ t, splits: t.tracking ? [] : (splits.get(t.id as string) ?? []) }));
-    if (rows.length < PAGE) return;
-    const last = rows[rows.length - 1]!;
-    after = [last.date, last.created_at, last.id];
+    yield page.map((id) => {
+      const t = byId.get(id)!;
+      return { t, splits: t.tracking ? [] : (splits.get(t.id as string) ?? []) };
+    });
   }
 }
 

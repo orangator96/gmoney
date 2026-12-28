@@ -237,6 +237,7 @@ export type HistoryBody =
   | { kind: "split"; parts?: number }
   | { kind: "memo_set"; memo: string | null }
   | { kind: "approved" }
+  | { kind: "unapproved" }
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }
@@ -303,6 +304,8 @@ export interface TxQuery {
   amountMin?: number;
   amountMax?: number;
   status?: "review" | "approved";
+  sort?: SortColumn;
+  sortDir?: "asc" | "desc";
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
   /** The rows behind a report's number (core's report.ts): counted, with a part on one side, left out, or not approved. */
@@ -401,6 +404,10 @@ export interface FacetOption {
   n: number;
 }
 
+export type SortColumn = "date" | "payee" | "category" | "account" | "amount";
+/** The list's order when it isn't the usual one, newest first. */
+export type Sort = { column: SortColumn; dir: "asc" | "desc" };
+
 /** The one query-string encoding the list and the facets share. */
 export function txQueryParams(query: TxQuery): URLSearchParams {
   const qs = new URLSearchParams({ show: query.show ?? "all" });
@@ -418,6 +425,8 @@ export function txQueryParams(query: TxQuery): URLSearchParams {
   for (const id of query.ids ?? []) qs.append("id", id);
   if (query.counted) qs.set("counted", query.counted);
   if (query.exactCategory) qs.set("exact", "1");
+  if (query.sort) qs.set("sort", query.sort);
+  if (query.sortDir) qs.set("order", query.sortDir);
   return qs;
 }
 
@@ -427,6 +436,8 @@ export interface TxPage {
   total: number;
   approvable: number;
   next: string | null;
+  /** Where the last row sits in the list's order: what `through` and the next page's `cursor` take. */
+  end: string | null;
 }
 
 export type MoveRefusal = "synced" | "history" | "reconciled" | "pending" | "starting_balance" | "linked" | "counted" | "merged" | "question" | "already_there" | "undone_there";
@@ -472,10 +483,6 @@ export interface SelectionRow {
 }
 
 export type BatchResult = { ok: true; result: any } | { ok: false; status: 409 | 400; code?: string; error: string };
-
-/** A cursor for a loaded row, the same key the server pages by (date, created_at, id). */
-export const cursorOf = (t: Pick<Tx, "date" | "created_at" | "id">) =>
-  btoa(JSON.stringify([t.date, t.created_at, t.id])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 export interface Suggestion {
   id: string;

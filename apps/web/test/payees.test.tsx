@@ -32,7 +32,7 @@ function answer(path: string): unknown {
   if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
   if (path === "/payees") return PAYEES.map((x) => ({ ...x, version: versions[x.id] ?? x.version }));
   if (path === "/payees/lookalikes") return [PAIR];
-  if (path === "/transactions") return { rows: [tx], total: 1, approvable: 1, next: null };
+  if (path === "/transactions") return { rows: [tx], total: 1, approvable: 1, next: null, end: "end" };
   if (path === "/review") return { suggestions: [], unapproved: 1, proposals: [] };
   if (path === "/transactions/counts") return { review: 1, uncategorized: 0 };
   if (path === "/categories") return [category];

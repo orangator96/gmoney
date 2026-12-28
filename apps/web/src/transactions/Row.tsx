@@ -11,7 +11,7 @@ import { cn } from "../ui/cn.ts";
 import { CategoryCell } from "./CategoryCell.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { QuestionLine, rowAsks } from "./RowQuestions.tsx";
-import { blocked, needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
+import { blocked, canUnapprove, needsApprove, payeeName, renamedNote, ruleRow } from "./rowState.ts";
 import { SplitEditor } from "./SplitEditor.tsx";
 import { hasOrderNames, OrderNames, PossibleOrderMark } from "./StoreOrder.tsx";
 import type { Batch, Run } from "./types.ts";
@@ -31,6 +31,7 @@ export interface RowHandlers {
   transfer: (t: Tx, accountId: string, opts: { next?: boolean }) => void;
   otherSide: (t: Tx) => void;
   approve: (t: Tx) => void;
+  unapprove: (t: Tx) => void;
 }
 
 export const Row = memo(function Row(p: {
@@ -155,7 +156,7 @@ export const Row = memo(function Row(p: {
           {canEdit && <input type="checkbox" className="tw:m-0 tw:block tw:size-4 tw:accent-primary" aria-label={`Select ${payeeName(t)}`} checked={p.checked} onChange={() => h.check(t.id)} onClick={(e) => e.stopPropagation()} />}
         </td>
         <td className={cn(cell, "status tw:px-0 tw:text-center")}>
-          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={p.compact} onApprove={() => h.approve(t)} />
+          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={p.compact} onApprove={() => h.approve(t)} onUnapprove={canEdit && canUnapprove(rule) ? () => h.unapprove(t) : undefined} />
         </td>
         <td className={cn(cell, "d tw:whitespace-nowrap tw:tabular-nums", !t.pending && "tw:text-secondary-foreground")}>
           {edit ? (
@@ -255,7 +256,7 @@ function DateText({ t, editable, onEdit }: { t: Tx; editable: boolean; onEdit: (
 }
 
 /** The approve column: a ringed green check waits, a bare gray one is done. */
-export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; onApprove: () => void }) {
+export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; onApprove: () => void; /** Left out where a tap on the gray check shouldn't take the approval back. */ onUnapprove?: () => void }) {
   const { t } = p;
   const check = (width: number) => (
     <svg width={width} height={width} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -279,6 +280,18 @@ export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact
       </button>
     );
   if (t.tracking && !t.approved) return null;
+  if (p.onUnapprove)
+    return (
+      <button
+        type="button"
+        className={cn("ok tw:m-0 tw:inline-flex tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-full tw:border tw:border-transparent tw:bg-transparent tw:p-0 tw:align-middle tw:text-muted-foreground tw:hover:border-input", p.compact ? "tw:size-5" : "tw:size-6")}
+        title="Approved. Take it back (U)"
+        aria-label={`Unapprove ${payeeName(t)}`}
+        onClick={p.onUnapprove}
+      >
+        {check(14)}
+      </button>
+    );
   return (
     <span className="ok tw:inline-flex tw:align-middle tw:text-muted-foreground" title="Approved">
       {check(14)}

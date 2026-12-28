@@ -46,6 +46,8 @@ export function TransactionDetail(p: {
   /** Open the Move dialog for this row. */
   onMove: () => void;
   onApprove: () => void;
+  /** Null where there is no approval to take back. */
+  onUnapprove?: (() => void) | null;
   /** Open the inline split editor under the row; null when S isn't allowed on this row. */
   onSplit: (() => void) | null;
   /** A split suggested for this row and not yet saved. */
@@ -116,7 +118,8 @@ export function TransactionDetail(p: {
   const quieter = !starting && !!description && description !== t.payee;
   const deletable = t.hand_entered && t.cleared !== "reconciled";
   // On a phone the keys aren't named on the buttons, and they're a finger tall.
-  const actions = (approvable || splittable) && (
+  const unapprovable = canEdit && p.onUnapprove;
+  const actions = (approvable || unapprovable || splittable) && (
     <div className="tw:flex tw:gap-2">
       {approvable && (
         <Button variant="primary" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Approve" onClick={p.onApprove}>
@@ -126,6 +129,12 @@ export function TransactionDetail(p: {
               A
             </Kbd>
           )}
+        </Button>
+      )}
+      {unapprovable && (
+        <Button variant="outline" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Unapprove" onClick={p.onUnapprove!}>
+          Unapprove
+          {!p.full && <Kbd aria-hidden="true">U</Kbd>}
         </Button>
       )}
       {splittable && (
@@ -585,6 +594,8 @@ function phrase(b: HistoryBody): string {
       return b.memo ? `set the memo “${b.memo}”` : "cleared the memo";
     case "approved":
       return "approved";
+    case "unapproved":
+      return "took the approval back";
     case "transfer_linked":
       return `linked as a transfer${b.otherAccount ? ` with ${b.otherAccount}` : ""}`;
     case "transfer_unlinked":
@@ -760,6 +771,8 @@ export function sentence(e: HistoryEntry): ReactNode {
       return e.memo ? `${you} set the memo: “${e.memo}”` : `${you} cleared the memo`;
     case "approved":
       return `Approved by ${byYou}`;
+    case "unapproved":
+      return `Approval taken back by ${byYou}`;
     case "transfer_linked":
       return `Linked as a transfer${e.otherAccount ? ` with ${e.otherAccount}` : ""}${e.by === "you" ? ` by ${byYou}` : ""}`;
     case "transfer_unlinked":

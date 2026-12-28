@@ -97,7 +97,7 @@ function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/accounts/chk/reconcile") return reconcile;
   if (path === "/accounts/chk/statement-check") return statement;
-  if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null };
+  if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null, end: "end" };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order, possibleOrder };
   if (path === "/retail/import") return upload;
   if (path === "/retail/import/up/commit") return { batchId: "b9", added: 2, updated: 1, unchanged: 4, cancelled: 1, items: 8, retailer: "costco", skipped: [], toReview: 1 };

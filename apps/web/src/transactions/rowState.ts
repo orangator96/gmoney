@@ -46,3 +46,5 @@ export const pickable = (t: SelectionRow) => canCategorize(t) && !t.has_splits &
 export const needsApprove = (t: SelectionRow) => (!t.approved && !t.tracking) || t.changed_by_bank || t.needs_review === "pending_disappeared";
 /** Can't be approved until something is fixed first (the server refuses and says what). */
 export const blocked = (t: SelectionRow) => t.needs_review === "split_mismatch" || t.needs_review === "reconciled_changed";
+/** Approved, with nothing waiting: the approval can be taken back. */
+export const canUnapprove = (t: SelectionRow) => t.approved && !t.tracking && !t.is_starting_balance && !needsApprove(t) && !blocked(t);
