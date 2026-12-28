@@ -63,6 +63,8 @@ export type Command =
   | { type: "setMemo"; id: string; version: number; memo: string | null }
   | { type: "split"; id: string; version: number; splits: { categoryId: string | null; amount: number; memo?: string }[] }
   | { type: "acceptSuggestion"; suggestionId: string }
+  /** Two rows of one account that are one transaction: `dropId` is folded into `keepId`. */
+  | { type: "mergeTransactions"; keepId: string; keepVersion: number; dropId: string; dropVersion: number }
   | { type: "rejectSuggestion"; suggestionId: string }
   | { type: "linkTransfer"; id: string; otherId: string; version?: number; otherVersion?: number }
   /**

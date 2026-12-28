@@ -8,6 +8,7 @@ import { fileByItem } from "./retail-split.ts";
 import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
+import { mergeRows, mergeTransactions } from "./merge.ts";
 import { ensureStartingBalance, recomputeStartingBalance, startingBalanceCategory, inStartingBalance } from "./starting-balance.ts";
 import { amountChanged, linkTransfer, resting, TRANSFER_SIDE_ADDED, retireLinks } from "./transfers.ts";
 import type { Ledger } from "./ledger.ts";
@@ -179,59 +180,18 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         linkTransfer(ledger, a.id, b.id);
         return { linked: [a.id, b.id] };
       }
-      // Duplicate: keep the older transaction (it may carry the user's edits) and fold the new one into it.
+      // Duplicate: keep the older transaction (it may carry the user's edits) and fold the new one into it. A copy
+      // that only another app knows never changes what a bank says; when the other way round or neither is from a
+      // bank, the newer row's facts are copied.
       const keep = tx(s.other_transaction_id);
       const drop = tx(s.transaction_id);
-      // Passing a link on clears the category, so a row the user approved, split or categorized doesn't take one.
-      const keepsCategory = !!keep.approved || keep.category_source === "user" || !!q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", keep.id);
-      // Whose copy is whose, read before the records move. A copy that only another app knows never changes what a
-      // bank says; when the other way round or neither is from a bank, the newer row's facts are copied as today.
+      // Read before the records move.
       const dropHistory = hasHistoryRecord(db, drop.id) && bankRecordCount(db, drop.id) === 0;
-      const keepBank = bankRecordCount(db, keep.id) > 0;
-      for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", drop.id)) {
-        ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "accepted" }, "record.relinked");
-      }
-      if (!(dropHistory && keepBank)) {
-        const facts: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
-        if (keep.cleared === "reconciled") {
-          // Reconciled facts stay. A different amount is asked about, as when the bank changes such a row.
-          const proposed = Object.fromEntries(Object.entries(facts).filter(([c, v]) => keep[c] !== v));
-          if ("amount" in proposed) {
-            ledger.updateRow("transactions", keep.id, { bank_conflict: JSON.stringify(proposed), needs_review: "reconciled_changed" }, "transaction.bank_conflict", { extra: { proposed } });
-          }
-        } else {
-          if (!drop.pending && keep.cleared === "uncleared") facts.cleared = "cleared";
-          // Splits that no longer add up are flagged, as for a bank's change.
-          const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id);
-          if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {
-            facts.needs_review = "split_mismatch";
-            facts.approved = 0;
-          } else if (keep.needs_review === "split_mismatch") facts.needs_review = null;
-          ledger.updateRow("transactions", keep.id, facts, "transaction.bank_updated");
-          if (keep.amount !== drop.amount) amountChanged(ledger, keep.id);
-        }
-      }
-      // The person checked this amount off against a statement: the copy that stays carries that on.
-      const kept = tx(keep.id);
-      if (drop.cleared === "reconciled" && kept.cleared !== "reconciled" && kept.amount === drop.amount && !kept.pending) {
-        ledger.updateRow("transactions", keep.id, { cleared: "reconciled" }, "transaction.bank_updated");
-      }
-      // The row going away may be one side of a transfer: the kept row takes the link over, or frees the other side.
-      const peerId = drop.transfer_peer_id;
-      ledger.updateRow("transactions", drop.id, { deleted: 1 }, "transaction.merged", { extra: { into: keep.id } });
-      settleProposals(ledger, drop.id, { how: "gone" });
-      // Both rows may have been taken out of the starting balance; only one is left.
-      for (const a of new Set([keep.account_id, drop.account_id])) recomputeStartingBalance(ledger, a);
-      retireLinks(ledger, drop.id);
-      const peer = peerId ? q.get(db, "SELECT * FROM transactions WHERE id = ?", peerId) : null;
-      if (peer && !keepsCategory && !peer.deleted && !peer.transfer_peer_id && !keep.transfer_peer_id && peer.account_id !== keep.account_id && peer.amount === -tx(keep.id).amount) {
-        for (const s of q.all(db, "SELECT id FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND (transaction_id IN (?, ?) OR other_transaction_id IN (?, ?))", keep.id, peer.id, keep.id, peer.id)) {
-          ledger.updateRow("match_suggestions", s.id, { status: "superseded" }, "suggestion.superseded");
-        }
-        linkTransfer(ledger, keep.id, peer.id);
-      }
-      return { kept: keep.id, merged: drop.id };
+      return mergeRows(ledger, keep, drop, !(dropHistory && bankRecordCount(db, keep.id) > 0));
     }
+
+    case "mergeTransactions":
+      return mergeTransactions(ledger, cmd);
 
     case "rejectSuggestion": {
       const s = q.get(db, "SELECT * FROM match_suggestions WHERE id = ? AND status = 'open'", cmd.suggestionId);

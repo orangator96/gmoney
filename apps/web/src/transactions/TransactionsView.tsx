@@ -13,6 +13,7 @@ import { AddForm, AddRow } from "./AddRow.tsx";
 import { SortChip, SortSelect } from "./sorting.tsx";
 import { NO_SELECTION, useBulkActions, type Selection } from "./bulk.ts";
 import { BulkBar } from "./BulkBar.tsx";
+import { MergeDialog } from "./MergeDialog.tsx";
 import { MoveDialog } from "./MoveDialog.tsx";
 import { Header, TabsRow } from "./Header.tsx";
 import { PhoneFilters } from "./PhoneHead.tsx";
@@ -418,6 +419,7 @@ export function TransactionsView(p: {
     reload: p.reload,
     hold: p.hold,
   });
+  const [merging, setMerging] = useState<[Tx, Tx] | null>(null);
   /** The rows the Move dialog is open for. */
   const [moving, setMoving] = useState<{ ids: string[]; fromSelection: boolean } | null>(null);
   const moveChecked = async () => {
@@ -435,6 +437,11 @@ export function TransactionsView(p: {
   const unapproveChecked = () => bulk(sel, { unapprove: true });
   // Known only for hand-checked rows: a whole list isn't loaded.
   const allApproved = sel.kind === "ids" && sel.ids.size > 0 && rows.filter((t) => sel.ids.has(t.id)).every((t) => canUnapprove(ruleOf(t)));
+  // Two hand-checked rows of one account and amount may be one transaction that nobody was asked about.
+  const pair = sel.kind === "ids" && sel.ids.size === 2 ? rows.filter((t) => sel.ids.has(t.id)) : [];
+  const [one, two] = pair;
+  const mergePair: [Tx, Tx] | null =
+    one && two && one.account_id === two.account_id && one.amount === two.amount && !one.is_starting_balance && !two.is_starting_balance && !checkedDuplicates ? [one, two] : null;
   const approveAll = () => bulk({ kind: "matching", except: new Set() }, { approve: true });
 
   // ---- rows stay put while others change: handlers are stable and read the latest state through a ref
@@ -812,6 +819,8 @@ export function TransactionsView(p: {
         />
       )}
 
+      {merging && <MergeDialog rows={merging} run={p.run} onClose={() => setMerging(null)} onMerged={() => setSel(NO_SELECTION)} />}
+
       {canEdit && !phone && checkedCount > 0 && (
         <BulkBar
           checkedCount={checkedCount}
@@ -828,6 +837,7 @@ export function TransactionsView(p: {
           setPicking={setBulkPicking}
           onCategory={(categoryId, create) => bulk(sel, { categoryId, create })}
           onMove={moveChecked}
+          onMergePair={mergePair ? () => setMerging(mergePair) : undefined}
           onClear={() => setSel(NO_SELECTION)}
         />
       )}

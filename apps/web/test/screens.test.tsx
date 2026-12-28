@@ -2131,9 +2131,11 @@ describe("report tiles on Today", () => {
     history.replaceState(null, "", "/reports/in-and-out?dates=last-month");
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Pin to Today" }));
-    await waitFor(() => expect(puts.at(-1)!.tiles).toEqual([{ id: expect.any(String), report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "half" }]));
+    // The report remembering what was last looked at is a save of its own, which can land after the pin's.
+    const tiles = () => puts.filter((p) => p.tiles).at(-1);
+    await waitFor(() => expect(tiles()?.tiles).toEqual([{ id: expect.any(String), report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "half" }]));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
+    await waitFor(() => expect(tiles()).toEqual({ tiles: [] }));
   });
 
   it("lists only the chosen category's rows behind each number inside it, and goes back out", async () => {
