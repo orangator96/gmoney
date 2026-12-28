@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, BudgetSettings, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, BudgetSettings, BudgetSuggestion, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -71,10 +71,14 @@ const askedPeriod = () => {
   return { from: query.get("from")!, to: query.get("to")! };
 };
 let savedReports: SavedReports;
+const suggestion: BudgetSuggestion = {
+  until: "2099-01-08", nextPayday: null, toDistribute: 12345, cards: [], left: 0,
+  items: [{ categoryId: "food", accountId: null, name: "Groceries", amount: 3000, missing: 0, reason: "bill", due: "2099-01-02" }],
+};
 let homeAbove: { transactionId: string; version: number; date: string; account: string; payee: string; amount: number }[];
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, aboveEnvelopes: [] as string[], since: null, version: 0, usual: 5500, everyday: true, days: null, goal: null as BudgetView["lines"][number]["goal"] };
 const budget: BudgetView = {
-  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }], filled: null }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }], filled: null, came: null }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -124,6 +128,7 @@ function answer(path: string): unknown {
   if (path === "/reports/settings") return savedReports;
   if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
+  if (path === "/budget/suggestion") return suggestion;
   if (path === "/budget/cards/visa") return { entries: [], moves: [] };
   if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [], above: homeAbove };
   if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }], above: [] };
@@ -628,6 +633,34 @@ describe("main screens", () => {
     await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { accountId: "visa" }, amount: 200, date: expect.any(String), lastMoveId: null }]));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cover Groceries" })).toBeNull());
     expect(budgetSaved.at(-1)?.seen).toEqual({ food: { month: "2026-03", cards: { visa: { "2026-03-10": 200 } } } });
+  });
+
+  it("fills the suggested amounts into the list, and saves them as one action when told", async () => {
+    shownBudget = { ...budget, negative: [], wentOver: [], toDistribute: { ...budget.toDistribute, came: { date: "2026-03-13", payee: "Acme Works", amount: 10000, count: 1 } }, lines: [{ ...envelope, available: 1000, onDebt: 0, debtCards: [] }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Distribute" }));
+    const field = (await screen.findByDisplayValue("80.00")) as HTMLInputElement;
+    expect(screen.getByText("due 01/02/2099", { exact: false })).toBeTruthy();
+    expect(screen.getByText("Acme Works on 03/13/2026")).toBeTruthy();
+    expect(screen.getByText("$23.45")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Distribute $30.00" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(commands).toEqual([]);
+    field.focus();
+    fireEvent.change(field, { target: { value: "90" } });
+    act(() => field.blur());
+    fireEvent.click(screen.getByRole("button", { name: "Distribute $40.00" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "distribute", amounts: [{ to: { categoryId: "food" }, amount: 4000 }], date: expect.any(String), lastMoveId: null }]));
+    await screen.findByRole("button", { name: "Distribute" });
+  });
+
+  it("puts the list back on Clear, and saves nothing", async () => {
+    shownBudget = { ...budget, negative: [], wentOver: [] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Distribute" }));
+    await screen.findByDisplayValue("80.00");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
+    expect(commands).toEqual([]);
   });
 
   const on = (accountId: string, ...days: [string, number][]) => ({ accountId, amount: days.reduce((n, [, a]) => n + a, 0), days: days.map(([date, amount]) => ({ date, amount })) });

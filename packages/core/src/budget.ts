@@ -117,6 +117,8 @@ export interface BudgetFacts {
   owed: Map<string, number>;
   /** The rows of cards and cash accounts that count, those on the way included. */
   counted: Set<string>;
+  /** Money into cash accounts that goes to To distribute: what `came` is read from. */
+  income: { id: string; date: string; createdAt: string; payee: string | null; amount: number }[];
 }
 
 /** The join a row is judged by: only a card on budget has one, and one from before this budget started says nothing. */
@@ -272,6 +274,8 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
   /** What a card's money does when no envelope in use takes it: To distribute paid, or gets it back. */
   const unfiled = (row: Row, amount: number, envelope?: string) => flow(row, amount < 0 ? "brought" : "refund", Math.abs(amount), envelope);
   const seen = new Set<string>();
+  const readyToAssign = new Set(q.all(db, "SELECT id FROM categories WHERE role = ?", READY_TO_ASSIGN).map((r) => r.id as string));
+  const income: BudgetFacts["income"] = [];
   for (const r of walkRows(db, {})) {
     const a = accounts.get(r.accountId)!;
     if (!a.card && !a.cash) continue;
@@ -284,6 +288,12 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
       continue;
     }
     const inBudget = !heldIds.has(r.id) && counts(row);
+    // Whatever is in `cash`, older than the budget or not: it all raises To distribute.
+    if (a.cash && running && !heldIds.has(r.id) && !row.is_starting_balance && r.amount > 0) {
+      // Money in that goes to To distribute: filed on Ready to Assign, or not filed (yet).
+      const amount = r.parts.reduce((n, p) => n + (!p.categoryId || readyToAssign.has(p.categoryId) ? p.amount : 0), 0);
+      if (amount > 0) income.push({ id: r.id, date: r.date, createdAt: row.created_at as string, payee: r.payee, amount });
+    }
     for (const p of r.parts) {
       let e: string | null = null;
       if (p.categoryId) {
@@ -333,7 +343,7 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
     }
   }
 
-  return { today, running, startDate, budgetingOn, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, spending, flows, cardTransfers, owedRows, cardRows, held, cash, owed, counted };
+  return { today, running, startDate, budgetingOn, categories, byId, children, settings, accounts, spends, moves, envelopeMoves, cardMoves, spending, flows, cardTransfers, owedRows, cardRows, held, cash, owed, counted, income };
 }
 
 /**
@@ -461,6 +471,23 @@ export function usualMonth(f: BudgetFacts, envelope: string, categories: Set<str
   return Math.max(Math.round((months[2]! + months[3]!) / 2), 0);
 }
 
+/** How far back money in is shown. */
+const CAME_DAYS = 35;
+
+/**
+ * The money that came in since the last Distribute, by the day it is dated: the newest names it. Only for the wording and
+ * which button is the main one. An undone Distribute has no moves left, so it isn't the last one.
+ */
+function cameIn(f: BudgetFacts): BudgetView["toDistribute"]["came"] {
+  const last = f.moves.filter((m) => m.kind === "distribute").map((m) => m.createdAt).sort().at(-1);
+  const since = addDays(f.today, -CAME_DAYS);
+  const rows = f.income
+    .filter((r) => r.date >= since && (!last || r.createdAt > last))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const newest = rows.at(-1);
+  return newest ? { date: newest.date, payee: newest.payee, amount: rows.reduce((n, r) => n + r.amount, 0), count: rows.length } : null;
+}
+
 // ---------- the view ----------
 
 export interface BudgetAmounts {
@@ -569,6 +596,8 @@ export interface BudgetView {
     onTheWay: Held[];
     /** What the last daily run put into envelopes, if any: the day, how much and how many. */
     filled: { date: string; amount: number; count: number; name: string | null } | null;
+    /** Money in of the last 35 days, added since the last Distribute. */
+    came: { date: string; payee: string | null; amount: number; count: number } | null;
   };
   /** What all cards owe beyond what is set aside for them. */
   cardDebt: number;
@@ -863,7 +892,7 @@ export function budgetView(db: Db, opts: BudgetWindow, goals: GoalReader): Budge
     from,
     to,
     budgeting: f.budgetingOn !== null,
-    toDistribute: { amount: toDistribute(f, w), onTheWay: f.held, filled: lastFill(f) },
+    toDistribute: { amount: toDistribute(f, w), onTheWay: f.held, filled: lastFill(f), came: cameIn(f) },
     cardDebt: total(cards, (c) => c.debt),
     unapproved: { ...(f.running ? waitingFor(db, { dateFrom: since, dateTo: to }) : { count: 0, amount: 0 }), from: since },
     negative,
