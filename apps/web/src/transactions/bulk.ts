@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ApiError, api, num, type BatchResult, type Review, type SelectionRow, type Suggestion, type Tx, type TxQuery } from "../api.ts";
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { newActionId, recordAction } from "../undo.ts";
-import { blocked, needsApprove, pickable } from "./rowState.ts";
+import { blocked, canUnapprove, needsApprove, pickable } from "./rowState.ts";
 
 /**
  * What is selected: rows checked by hand (loaded rows only), or the whole current list (every row the search and
@@ -75,13 +75,13 @@ export function useBulkActions(p: {
   const outcome = (verb: string, done: number, conflicts: number, refused: number, skipped: number) =>
     `${verb} ${num(done)}${conflicts ? `; ${num(conflicts)} changed since and were skipped` : ""}${refused ? `; ${num(refused)} couldn't be changed` : ""}${skippedNote(skipped)}`;
 
-  const bulk = async (s: Selection, action: { approve: true } | { categoryId: string | null; create?: NewCategory }) => {
+  const bulk = async (s: Selection, action: { approve: true } | { unapprove: true } | { categoryId: string | null; create?: NewCategory }) => {
     if (progress) return;
     p.onStart();
     p.hold(true); // live refreshes wait; one runs at the end
     // The whole bulk action, every chunk and both steps, is one action for undo.
     const act = { id: newActionId(), undoable: false };
-    let label = "approve" in action ? "Approved" : "Categorized";
+    let label = "approve" in action ? "Approved" : "unapprove" in action ? "Unapproved" : "Categorized";
     try {
       const resolved = await resolve(s);
       if (!resolved) return;
@@ -91,6 +91,13 @@ export function useBulkActions(p: {
         const res = tally(await runChunks("Approving", todo.map((r) => ({ type: "approve", id: r.id, version: r.version })), act));
         setSel(NO_SELECTION);
         label = outcome("Approved", res.done, res.conflicts, res.refused, resolved.filter(blocked).length);
+        p.notify(label, "done", act.undoable ? act.id : undefined);
+      } else if ("unapprove" in action) {
+        const todo = resolved.filter(canUnapprove);
+        keep(todo.map((r) => r.id));
+        const res = tally(await runChunks("Unapproving", todo.map((r) => ({ type: "unapprove", id: r.id, version: r.version })), act));
+        setSel(NO_SELECTION);
+        label = outcome("Unapproved", res.done, res.conflicts, res.refused, 0);
         p.notify(label, "done", act.undoable ? act.id : undefined);
       } else {
         const todo = resolved.filter(pickable);

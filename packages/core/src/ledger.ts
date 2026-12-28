@@ -35,7 +35,7 @@ import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { CommandError, ConflictError, PROPOSAL_LIMITS, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
-import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, decodeCursor, encodeCursor, transactionWhere } from "./txquery.ts";
+import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
 const PAGE_MAX = 500;
@@ -49,6 +49,8 @@ export interface TransactionPage {
   total: number;
   approvable: number;
   next: string | null;
+  /** Where the last row sits, to refresh the window down to it (`through`) or go on from it. */
+  end: string | null;
 }
 
 export const TX_BANK_FIELDS = ["date", "amount", "bank_description", "pending"] as const;
@@ -557,32 +559,24 @@ export class Ledger {
     };
     const total = count();
     const approvable = count(APPROVABLE);
-    const key = "(t.date, t.created_at, t.id)";
-    let sql = w.sql;
-    const params = [...w.params];
-    let limit: number;
-    if (page.through) {
-      const [d, c, i] = decodeCursor(page.through);
-      sql = sql ? `${sql} AND ${key} >= (?, ?, ?)` : `WHERE ${key} >= (?, ?, ?)`;
-      params.push(d, c, i);
-      limit = THROUGH_MAX;
-    } else {
-      if (page.cursor) {
-        const [d, c, i] = decodeCursor(page.cursor);
-        sql = sql ? `${sql} AND ${key} < (?, ?, ?)` : `WHERE ${key} < (?, ?, ?)`;
-        params.push(d, c, i);
-      }
-      limit = Math.max(1, Math.min(page.limit ?? PAGE_DEFAULT, PAGE_MAX));
-    }
-    const rows = q.all(this.db, `${TX_SELECT} ${sql} ${LIST_ORDER} LIMIT ?`, ...params, limit + 1);
-    const more = rows.length > limit;
-    const kept = rows.slice(0, limit);
+    const order = listOrder(query);
+    const bound = page.through ? order.bound(order.decode(page.through), true) : page.cursor ? order.bound(order.decode(page.cursor), false) : null;
+    const limit = page.through ? THROUGH_MAX : Math.max(1, Math.min(page.limit ?? PAGE_DEFAULT, PAGE_MAX));
+    // The ids of the page first, then only their rows in full.
+    const found = q.all(this.db, `${order.select(w.sql, bound?.sql ?? "")} LIMIT ?`, ...w.params, ...(bound?.params ?? []), limit + 1);
+    const more = found.length > limit;
+    const kept = found.slice(0, limit);
+    const byId = new Map(
+      q.all(this.db, `${TX_SELECT} WHERE t.id IN (SELECT value FROM json_each(?))`, JSON.stringify(kept.map((r) => r.id))).map((r) => [r.id, r]),
+    );
     const last = kept[kept.length - 1];
+    const end = last ? order.encode(last as { date: unknown; created_at: unknown; id: unknown; value: unknown }) : null;
     return {
-      rows: kept.map((r) => decorate(this, r)),
+      rows: kept.map((r) => decorate(this, byId.get(r.id)!)),
       total,
       approvable,
-      next: more && last ? encodeCursor(last as { date: string; created_at: string; id: string }) : null,
+      next: more ? end : null,
+      end,
     };
   }
 

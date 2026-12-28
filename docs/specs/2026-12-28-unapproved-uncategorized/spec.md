@@ -133,5 +133,5 @@ Core tests unless noted.
 ## Out of scope
 
 - Showing on each envelope how much is waiting for it.
-- A command to unapprove a transaction. When it exists, this rule covers it.
+- A command to unapprove a transaction, built separately. This rule covers it.
 - Approving for the user, or changing what the review lists hold.

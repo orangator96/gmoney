@@ -182,6 +182,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   if (reversible === 0) throw new CommandError("Nothing to undo");
   checkTransfers(db, events);
   checkSplits(db, events);
+  checkApproved(db, actionId, ledger.actionId, events);
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
@@ -345,6 +346,55 @@ function checkSplits(db: Db, events: { data: any }[]) {
     );
     if (off) throw cantUndo("This would leave a split that doesn't add up to its transaction.");
   }
+}
+
+/**
+ * A reversal that puts an approval back (undoing an unapprove, redoing an approve) must not vouch for what the person
+ * hasn't seen: a row with something to fix first, or an amount or date the bank changed since. While the row was not
+ * approved, the bank's change left no mark for review. The same holds for a payee,
+ * category or transfer link that changed since: the approval would take one the person never saw, or none at all.
+ */
+function checkApproved(db: Db, actionId: string, ownAction: string | null, events: { seq: number; type: string; data: any }[]) {
+  for (const e of events) {
+    // Other reversals (a bank change taken back) restore the whole state the person had approved.
+    const of = e.type === "undo.applied" ? e.data.of : e.type;
+    const approval = e.type === "transaction.unapproved" || (e.type === "undo.applied" && (of === "transaction.approved" || of === "transaction.unapproved"));
+    if (!approval) continue;
+    const u = e.data?.undo;
+    if (u?.table !== "transactions" || u.op !== "update" || u.before?.approved !== 1) continue;
+    const row = q.get(db, "SELECT needs_review FROM transactions WHERE id = ? AND deleted = 0", u.id);
+    if (!row) continue;
+    const moved = q.get(
+      db,
+      `SELECT 1 FROM events WHERE entity_id = ? AND seq > ? AND action_id IS NOT ? AND type IN ('transaction.bank_updated', 'transaction.bank_conflict')
+         AND (json_type(data, '$.after.amount') IS NOT NULL OR json_type(data, '$.after.date') IS NOT NULL OR type = 'transaction.bank_conflict') LIMIT 1`,
+      u.id,
+      e.seq,
+      actionId,
+    );
+    if (moved || row.needs_review === "split_mismatch" || row.needs_review === "reconciled_changed") {
+      throw cantUndo("The bank changed this transaction since. Approve it again instead.");
+    }
+    if (changedSince(db, u.id, e.seq, [actionId, ownAction])) throw cantUndo("The payee, transfer or category changed since. Approve it again instead.");
+  }
+}
+
+/**
+ * Whether a row's payee, category or transfer link differs from what it was at event `seq`, leaving out the actions
+ * named in `own`. Values are compared, not event types, so a change taken back again doesn't count.
+ */
+function changedSince(db: Db, id: string, seq: number, own: (string | null)[]): boolean {
+  const before = (e: Row): Row => (e.data ? (JSON.parse(e.data as string).undo?.before ?? {}) : {});
+  const later = q.all(db, "SELECT action_id, data FROM events WHERE entity_id = ? AND seq > ? ORDER BY seq", id, seq);
+  const row = q.get(db, "SELECT category_id, payee_id, transfer_peer_id FROM transactions WHERE id = ?", id)!;
+  return Object.keys(row).some((column) => {
+    const first = (events: Row[]) => events.map(before).find((b) => column in b);
+    const then = first(later.filter((e) => !own.includes(e.action_id as string | null)));
+    if (!then) return false;
+    // What the row held before this undo started on it.
+    const now = first(later.filter((e) => e.action_id === own[1])) ?? row;
+    return !same(then[column], now[column]);
+  });
 }
 
 /**

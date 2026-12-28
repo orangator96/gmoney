@@ -26,6 +26,14 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   list, its category filter and tabs, learning and exports use the saved category. A `counted` list uses the counted one,
   except `counted: "unapproved"`, which lists what waits for a category and so uses the saved one (`waitingFor`).
 
+**The list's order** (`transactionOrder` in `txquery.ts`)
+- The list, paging, the window refresh (`through`) and the CSV all take their order from it. Newest first keeps the plain
+  cursor; another order's cursor names its column and direction, and one from another order is `bad_cursor`. Apps don't build
+  cursors: a page's `end` is the one to send back.
+- A column sorts on what its cell shows, so a linked transfer the user hasn't renamed sorts as "Transfer to …". Text
+  compares without case for plain letters only. Equal values list newest first.
+- Sorting by anything but date reads the whole match for each page; there is no index, and 30,000 rows take milliseconds.
+
 ## Why it's built this way
 
 | Choice | Why |

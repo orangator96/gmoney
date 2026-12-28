@@ -58,7 +58,7 @@ ledger core touches the database.
 | Layer | What it holds |
 |---|---|
 | Apps | Web app (React 19 + Vite), CLI, later desktop and phone apps |
-| API | Hono over HTTP: GET routes to read (lists are paged with a cursor on date, created_at and id), POSTed commands to change data (`/api/commands/batch` runs up to 500, each keeping its own version check), `/api/changes?since=` plus server-sent events to stay current; `/mcp` is a separate endpoint for AI assistants, off unless `GMONEY_MCP=1`; what a client may do is its token's access level (read, or read and suggest). `/api/commands` refuses `proposeSuggestions` |
+| API | Hono over HTTP: GET routes to read (lists are paged with a cursor the server makes for the list's order), POSTed commands to change data (`/api/commands/batch` runs up to 500, each keeping its own version check), `/api/changes?since=` plus server-sent events to stay current; `/mcp` is a separate endpoint for AI assistants, off unless `GMONEY_MCP=1`; what a client may do is its token's access level (read, or read and suggest). `/api/commands` refuses `proposeSuggestions` |
 | Engines | Import and matching, categorization, file import, the budget engine (planned), modules |
 | Ledger core | Accounts, transactions, splits, payees, categories, imported records, events; commands with per-row version checks |
 | Database | SQLite through Node's built-in `node:sqlite`; one file per household |

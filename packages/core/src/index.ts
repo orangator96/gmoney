@@ -17,7 +17,7 @@ export { BUILD, type Channel } from "./build.ts";
 export { checkMigrations, migrate, markDevData, isDestructive, MigrationGuardError, type MigrationIssue, type MigrationOptions } from "./migrate.ts";
 export type { Migration } from "./migrations.ts";
 export { MIGRATIONS } from "./migrations.ts";
-export { transactionWhere, normalizeTransactionQuery, parseAmountSearch, encodeCursor, decodeCursor, APPROVABLE, TRACKING_NO_CATEGORY } from "./txquery.ts";
+export { transactionWhere, normalizeTransactionQuery, parseAmountSearch, APPROVABLE, TRACKING_NO_CATEGORY } from "./txquery.ts";
 export { CATEGORY_SCHEMES, ENVELOPE_STARTER, categoryScheme, flattenScheme, type CategoryScheme, type SchemeNode } from "./category-schemes.ts";
 export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, CATEGORY_REFS, READY_TO_ASSIGN, MAX_NAME, type CategoryNode } from "./categories.ts";
 export { summarize, type Summary, type SummaryGroup, type SummaryGroupBy } from "./summary.ts";

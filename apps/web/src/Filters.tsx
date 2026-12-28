@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { categoryLabel, parseMoney, type Account, type Category, type FacetOption, type TxList, type TxQuery } from "./api.ts";
+import { categoryLabel, parseMoney, type Account, type Category, type FacetOption, type TxList, type TxQuery, type Sort } from "./api.ts";
 import { BAD_DATE, localToday, parseDay, showDate, presetRange, type DatePreset } from "./dates.ts";
 import { DateField } from "./DateField.tsx";
 
@@ -46,11 +46,12 @@ export function filtersToQuery(f: ColumnFilters, today = localToday()): Partial<
   return q;
 }
 
-export const buildQuery = (tab: TxList, accountId: string | undefined, search: string, f: ColumnFilters): TxQuery => ({
+export const buildQuery = (tab: TxList, accountId: string | undefined, search: string, f: ColumnFilters, sort?: Sort | null): TxQuery => ({
   show: tab,
   accountId,
   search: search || undefined,
   ...filtersToQuery(f),
+  ...(sort ? { sort: sort.column, sortDir: sort.dir } : {}),
 });
 
 const dollarsText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });

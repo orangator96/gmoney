@@ -19,6 +19,12 @@
   | `ColumnFilter.tsx`, `EmptyText.tsx` | one column's filter and the empty list's words, shared by the table and the phone |
   | `rowState.ts`, `transfers.ts`, `types.ts` | what a row's state allows and how its payee reads; transfer wording; command types |
 
+- **Sorting** (`sorting.tsx`): a heading sorts, reverses, then returns to newest first. The sort lives in `App` beside the
+  filters and starts the list over. A hidden column's sort and a phone show a chip; a phone picks it in the filter dialog.
+  While sorted, `keepInPlace` also holds edited rows the server still lists, or a row would jump while being worked on, so
+  anything that edits a row from the list has to `keep` it first.
+- **Unapprove** is the gray check in the table, U, the details' button, and the bulk bar when every checked row is
+  approved. The phone list's check does nothing, so a stray tap takes nothing back.
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, only visible rows drawn. A row
   click only moves the cursor; D or the details button opens the details panel.
 - A row is approved only by approving it (A, Enter, the check, Approve). Choosing a category, a transfer or "Uncategorized",

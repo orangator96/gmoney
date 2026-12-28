@@ -46,6 +46,10 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     if (isTracking(db, accountId)) throw new CommandError(TRACKING_NO_CATEGORY);
   };
 
+  const refuseUnapproveTracking = (accountId: string) => {
+    if (isTracking(db, accountId)) throw new CommandError("Tracking-only accounts don't need approval.");
+  };
+
   switch (cmd.type) {
     case "approve": {
       const t = tx(cmd.id);
@@ -62,6 +66,17 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       }
       ledger.updateRow("transactions", t.id, { approved: 1, changed_by_bank: 0, needs_review: null }, "transaction.approved", { expectedVersion: version });
       settleProposals(ledger, t.id, { how: "approve" });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "unapprove": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (t.is_starting_balance) throw new CommandError("A starting balance stays approved.");
+      refuseUnapproveTracking(t.account_id);
+      if (!t.approved) return ledger.getTransaction(t.id);
+      // Not user_touched: that would keep the row when its import is undone. Proposals the approval settled stay settled.
+      ledger.updateRow("transactions", t.id, { approved: 0 }, "transaction.unapproved", { expectedVersion: cmd.version });
       return ledger.getTransaction(t.id);
     }
 

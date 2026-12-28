@@ -180,7 +180,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return payee ? c.json(payee) : c.json({ error: "Payee not found", code: "not_found" }, 404);
   });
   // One query-string encoding for the list and the facets: show, accountId, q, from, to, dir, min, max, status,
-  // counted, exact, and repeated payee, category, account.
+  // counted, exact, sort, order, and repeated payee, category, account.
   const queryFromParams = (c: Context): TransactionQuery =>
     normalizeTransactionQuery({
       show: c.req.query("show"),
@@ -198,6 +198,9 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
       ids: c.req.queries("id"),
       counted: c.req.query("counted"),
       exactCategory: c.req.query("exact"),
+      sort: c.req.query("sort"),
+      // `dir` is taken: it is the amount's direction.
+      sortDir: c.req.query("order"),
     });
   api.get("/transactions", (c) => {
     const query = queryFromParams(c);

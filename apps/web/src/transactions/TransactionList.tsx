@@ -1,12 +1,13 @@
 import { TH } from "../table/cells.ts";
 import type { useRowWindow } from "../table/useRowWindow.ts";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { type Account, type Category, type Tx, type TxList, type TxQuery } from "../api.ts";
+import { type Account, type Category, type Tx, type Sort, type SortColumn, type TxList, type TxQuery } from "../api.ts";
 import { useCanEdit } from "../access.ts";
 import { cn } from "../ui/cn.ts";
 import { FunnelButton, type ColumnFilters } from "../Filters.tsx";
 import { ColumnFilter, type FilterColumn } from "./ColumnFilter.tsx";
 import { EmptyText } from "./EmptyText.tsx";
+import { ariaSort, SortButton } from "./sorting.tsx";
 
 /**
  * Which column widths the table takes, by the room it has: `docked` beside the details panel, `full` on a wide window,
@@ -37,6 +38,8 @@ export function TransactionList(p: {
   filters: ColumnFilters;
   onFilters: (f: ColumnFilters) => void;
   setFilter: (patch: Partial<ColumnFilters>) => void;
+  sort: Sort | null;
+  onSort: (sort: Sort | null) => void;
   open: FilterColumn | null;
   setOpen: (column: FilterColumn | null) => void;
   /** What the list shows, for the filters' counts. */
@@ -65,6 +68,7 @@ export function TransactionList(p: {
   const filter = (column: FilterColumn) => p.open === column && <ColumnFilter {...p} column={column} onClose={() => p.setOpen(null)} />;
 
   const width = WIDTHS[p.layout];
+  const heading = (column: SortColumn) => <SortButton column={column} sort={p.sort} disabled={p.disabled} onSort={p.onSort} />;
 
   return (
     // The wrapper is what `cqw` above measures.
@@ -91,31 +95,31 @@ export function TransactionList(p: {
             {p.tab === "review" ? <span className="sr-only">Status</span> : funnel("status", "status", !!p.filters.status)}
             {filter("status")}
           </th>
-          <th className={cn(TH, "d")} style={{ width: `var(--date-width, ${width.date}px)` }}>
-            Date
+          <th className={cn(TH, "d")} style={{ width: `var(--date-width, ${width.date}px)` }} aria-sort={ariaSort("date", p.sort)}>
+            {heading("date")}
             {funnel("date", "date", !!p.filters.date)}
             {filter("date")}
           </th>
-          <th className={cn(TH, "payee-h")}>
-            Payee
+          <th className={cn(TH, "payee-h")} aria-sort={ariaSort("payee", p.sort)}>
+            {heading("payee")}
             {funnel("payee", "payee", p.filters.payees.length > 0)}
             {filter("payee")}
           </th>
           {/* Indented by a category control's border and padding, to sit over the names. */}
-          <th className={cn(TH, "cat-h tw:pl-[17px]")} style={{ width: width.category }}>
-            Category
+          <th className={cn(TH, "cat-h tw:pl-[17px]")} style={{ width: width.category }} aria-sort={ariaSort("category", p.sort)}>
+            {heading("category")}
             {funnel("category", "category", p.filters.categoryIds.length > 0)}
             {filter("category")}
           </th>
           {p.accountColumn && (
-            <th className={cn(TH, "acct-h")} style={{ width: width.account }}>
-              Account
+            <th className={cn(TH, "acct-h")} style={{ width: width.account }} aria-sort={ariaSort("account", p.sort)}>
+              {heading("account")}
               {funnel("account", "account", p.filters.accountIds.length > 0)}
               {filter("account")}
             </th>
           )}
-          <th className={cn(TH, "r tw:text-right")} style={{ width: width.amount }}>
-            Amount
+          <th className={cn(TH, "r tw:text-right")} style={{ width: width.amount }} aria-sort={ariaSort("amount", p.sort)}>
+            {heading("amount")}
             {funnel("amount", "amount", !!p.filters.amount)}
             {filter("amount")}
           </th>
