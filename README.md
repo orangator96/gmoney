@@ -24,8 +24,8 @@ account's balance equal to the bank's. A mock-data corpus and a scorecard measur
 **Budget** puts money in envelopes on your categories: type an amount beside a category or card under Allocated, move
 money between them, cover what went over, and look at a week, month, quarter or year. Spending filed above your
 envelopes is flagged, to give it a category or money. A category can have a goal, an amount every so often or by a month,
-and can be filled automatically from the money you haven't given out. One-step distributing of a paycheck is not built
-yet. See [Roadmap](#roadmap).
+and can be filled automatically from the money you haven't given out. **Distribute** fills suggested amounts into the
+list to change and save in one step. See [Roadmap](#roadmap).
 
 ## Run it from source (development)
 
@@ -1051,7 +1051,6 @@ Key design points (see the design doc for the full reasoning):
 - Payee cleanup is pattern-based. Multi-word cities can stick ("Sushi Roll San"). Renaming a payee once is learned for next time.
 - Categorization uses your rules and each payee's history only. There's no model yet.
 - No per-device list of sign-ins yet. Put it behind HTTPS (Tailscale Serve is the easy way) before it's reachable from outside your network.
-- Budgeting has no one-step split of a paycheck yet.
 
 ## Roadmap
 

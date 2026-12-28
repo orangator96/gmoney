@@ -1,13 +1,14 @@
 /**
  * The Budget screen (docs/specs/2026-12-24-envelopes, "Screens"): To distribute and card debt, what needs covering, the
  * category tree and the cards for a period, and the details of one of them. Every number is the server's (`GET
- * /budget`); every change is a command. Distribute comes later.
+ * /budget`); every change is a command.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useCanEdit } from "../access.ts";
 import { api, money, type BudgetView, type Category } from "../api.ts";
-import { localToday, showDate } from "../dates.ts";
-import { PINNABLE, useMedia } from "../layout.ts";
+import { DateField } from "../DateField.tsx";
+import { localToday, parseDay, showDate } from "../dates.ts";
+import { PHONE, PINNABLE, useMedia } from "../layout.ts";
 import { LINK, waitingText } from "../reports/common.tsx";
 import type { ReportList } from "../reports/ReportTable.tsx";
 import { linkProps, type Navigate } from "../route.ts";
@@ -21,6 +22,8 @@ import { AddCategoryDialog, MoveDialog, SettingsDialog } from "./dialogs.tsx";
 import { overNote, type Run } from "./parts.tsx";
 import { PeriodPicker } from "./ShowBy.tsx";
 import { useBudgetSettings } from "./useBudgetSettings.ts";
+import { planTotal } from "./plan.ts";
+import { useDistribute } from "./useDistribute.ts";
 import { period, type ShowBy } from "./windows.ts";
 
 export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openList: (list: ReportList) => void; categories: Category[] }) {
@@ -33,6 +36,10 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   const [dialog, setDialog] = useState<"move" | "add" | "settings" | null>(null);
   const canEdit = useCanEdit();
   const docked = useMedia(PINNABLE);
+  const phone = useMedia(PHONE);
+  const distribute = useDistribute(view, p.run);
+  /** "Make it last until" as typed; null shows the suggestion's own day. */
+  const [untilText, setUntilText] = useState<string | null>(null);
   const today = localToday();
   const showBy = settings?.showBy;
   const { from, to } = showBy ? period(showBy, today, back) : { from: "", to: "" };
@@ -63,13 +70,27 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   }
   if (!view || !settings) return <div className="tw:text-muted-foreground">Loading…</div>;
 
-  const td = view.toDistribute.amount;
   const budgeting = view.budgeting || started;
   const starting = started && !view.budgeting;
   // The amounts on screen are the last answer's, which can still be another period's: nothing is changed until it is
   // the one picked, and then only in the current one.
   const shown = view.from === from && view.to === to;
   const editable = canEdit && back === 0 && shown;
+  const plan = editable && budgeting ? distribute.plan : null;
+  const listed = plan ? distribute.shown! : view;
+  const planned = plan ? planTotal(listed, plan.add) : 0;
+  const td = view.toDistribute.amount - planned;
+  const came = view.toDistribute.came;
+  const clearPlan = () => {
+    distribute.clear();
+    setUntilText(null);
+  };
+  const planButtons = (
+    <>
+      <Button variant="ghost" size="control" onClick={clearPlan}>Clear</Button>
+      <Button variant="primary" size="control" disabled={!distribute.canSave} onClick={() => void distribute.save().then(() => setUntilText(null))}>Distribute {money(planned)}</Button>
+    </>
+  );
   const toggled = new Set(settings.toggled);
   const toggle = (id: string) => change({ toggled: toggled.has(id) ? settings.toggled.filter((x) => x !== id) : [...settings.toggled, id] });
   const open = (s: Selected, cover?: boolean) => setSelected({ ...s, cover, at: (selected?.at ?? 0) + 1 });
@@ -188,9 +209,28 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
           <Card className="tw:flex-row tw:flex-wrap tw:items-center tw:gap-6 tw:p-4">
             {figure(budgeting ? "To distribute" : "Available", td, td < 0)}
             {figure("Card debt", view.cardDebt, false)}
-            {budgeting && editable && (
-              <Button variant="outline" size="control" className="tw:ml-auto" onClick={() => setDialog("move")}>Move money</Button>
+            {plan && (
+              <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_auto] tw:gap-x-4 tw:text-sm tw:tabular-nums">
+                {came && (
+                  <>
+                    <dt className="tw:text-muted-foreground">{came.count === 1 ? `${came.payee ?? "Money in"} on ${showDate(came.date)}` : `${came.count} deposits, last on ${showDate(came.date)}`}</dt>
+                    <dd className="tw:m-0 tw:text-right">{money(came.amount)}</dd>
+                    <dt className="tw:text-muted-foreground">Already there</dt>
+                    <dd className="tw:m-0 tw:text-right">{money(view.toDistribute.amount - came.amount)}</dd>
+                  </>
+                )}
+                <dt className="tw:text-muted-foreground">Allocated below</dt>
+                <dd className="tw:m-0 tw:text-right">{money(-planned)}</dd>
+              </dl>
             )}
+            {plan && !phone && <span className="tw:ml-auto tw:flex tw:gap-2">{planButtons}</span>}
+            {!plan && budgeting && editable && (
+              <span className="tw:ml-auto tw:flex tw:gap-2">
+                <Button variant="outline" size="control" onClick={() => setDialog("move")}>Move money</Button>
+                <Button variant={came && td > 0 ? "primary" : "outline"} size="control" onClick={() => void distribute.suggest()}>Distribute</Button>
+              </span>
+            )}
+            {distribute.error && <div role="alert" className="tw:w-full tw:text-sm tw:text-destructive">{distribute.error}</div>}
             {budgeting && view.toDistribute.filled && (
               <div className="tw:w-full tw:text-sm tw:text-muted-foreground">
                 {view.toDistribute.filled.name ?? `${view.toDistribute.filled.count} categories`} got {money(view.toDistribute.filled.amount)} automatically on {showDate(view.toDistribute.filled.date)}
@@ -225,27 +265,48 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
                   showBy={settings.showBy}
                   today={today}
                   back={back}
-                  onBack={setBack}
+                  onBack={(n) => {
+                    clearPlan();
+                    setBack(n);
+                  }}
                   onShowBy={(showBy: ShowBy) => {
                     setBack(0);
                     change({ showBy });
                   }}
                 />
+                {plan && (
+                  <label className="tw:ml-auto tw:flex tw:items-center tw:gap-2 tw:text-sm">
+                    Make it last until
+                    <DateField
+                      aria-label="Make it last until"
+                      className="tw:w-36"
+                      value={untilText ?? showDate(plan.suggestion.until)}
+                      onText={(text) => {
+                        setUntilText(text);
+                        const day = text.length === 10 ? parseDay(text) : null;
+                        if (day && day > today && day !== plan.suggestion.until) void distribute.suggest(day);
+                      }}
+                      onBlur={() => setUntilText(null)}
+                    />
+                  </label>
+                )}
                 {editable && <Button variant="outline" size="control" onClick={() => setDialog("add")}>+ Add</Button>}
               </div>
               <BudgetList
-                view={view}
+                view={listed}
                 run={p.run}
                 from={view.from}
                 title="Category"
                 editable={editable}
                 asOf={back > 0 && shown ? view.to : undefined}
                 starting={starting}
+                plan={plan ? { add: plan.add, items: plan.items, until: plan.suggestion.until, set: distribute.set } : undefined}
                 toggled={toggled}
                 toggle={toggle}
                 selected={selected}
                 select={(s) => open(s)}
               />
+              {plan && phone && <div className="tw:sticky tw:bottom-0 tw:flex tw:justify-end tw:gap-2 tw:border-t tw:border-border tw:bg-background tw:p-3">{planButtons}</div>}
             </>
           )}
         </div>

@@ -13,7 +13,7 @@ Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b 
 - [x] **2. Goals, the suggested split and filling automatically** (Opus review): the usual, everyday, payday, `suggestSplit`, the daily run. Test 9. The goal parts of the Budget screen are built too. Left from the screen: Show by two weeks starting on the last payday
 - [x] **3. The Budget screen** (built ahead of step 2, without what needs goals: setting a goal, its bar and line, and "filled automatically"; the built-in Ready to Assign keeps its name. No phone board was drawn: the phone keeps the typed amounts in the list and opens details full screen. Was: To distribute, card debt, the tree with typing amounts, cards, negatives, not budgeting): the columns on `report_settings` (users database), not budgeting, first time, the tree, typing amounts, Show by, details with goals and levels, move money, negatives with their banner, the notice for cards, settings; a phone board first
 - [x] **4. Above the envelopes:** the flag and its three choices
-- [ ] **5. Distribute**
+- [x] **5. Distribute**
 - [ ] **6. Cards in the list and details,** on the way
 - [ ] **7. Today:** the banner, the notice and Available to spend
 - [ ] **8. Speaking up when ahead** (core, Opus review, then the two screens)

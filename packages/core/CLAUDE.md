@@ -67,7 +67,9 @@ interface change.
   Changes are the commands `stopBudget`, `setEnvelopeLevel`, `moveMoney`, `setAllocated`, `distribute`, `settleRows` and `setGoal`
   (`budget-commands.ts`). All that move money take the newest move's id (`lastMoveId`) and answer 409 on a stale one. The
   ledger writes the budget's start itself when a household is first opened; there is no command for it. `ledger.suggestSplit`
-  reads the suggested split; `ledger.runBudgetFill(today)` is the daily run, which the server calls.
+  reads the suggested split, where an item for a bill carries `due`, the day it is expected (null otherwise);
+  `budgetView`'s `toDistribute.came` is the money that came in since the last Distribute, for wording and which button is
+  the main one, never a limit. `ledger.runBudgetFill(today)` is the daily run, which the server calls.
 - **Password hashing** (`passwords.ts`: Argon2id, `checkPassword`), shared by the server and the CLI. It needs
   `crypto.argon2` (Node 24.7+) only when it hashes. Weaker parameters or another format would break stored passwords.
 - **`Users` and `ProviderStore`** work on `users.db`: users, sessions, memberships, tokens, recovery codes, saved AI providers.

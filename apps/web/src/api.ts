@@ -1237,6 +1237,7 @@ export interface BudgetView {
     amount: number;
     onTheWay: { transactionId: string; account: string; amount: number; toAccountId: string | null }[];
     filled: { date: string; amount: number; count: number; name: string | null } | null;
+    came: { date: string; payee: string | null; amount: number; count: number } | null;
   };
   cardDebt: number;
   unapproved: Waiting & { from: string };
@@ -1245,6 +1246,26 @@ export interface BudgetView {
   lines: BudgetLine[];
   cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
   lastMoveId: string | null;
+}
+
+/** What Distribute fills in (core's Suggestion). */
+export interface SuggestedAmount {
+  categoryId: string | null;
+  accountId: string | null;
+  name: string;
+  amount: number;
+  missing: number;
+  reason: "negative" | "bill" | "everyday" | "goal" | "goal_date";
+  due: string | null;
+}
+
+export interface BudgetSuggestion {
+  until: string;
+  nextPayday: string | null;
+  toDistribute: number;
+  items: SuggestedAmount[];
+  cards: { accountId: string; name: string; notCovered: number }[];
+  left: number;
 }
 
 export interface BudgetEntry {
@@ -1323,6 +1344,7 @@ export const api = {
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
   budget: (today: string, from: string, to: string) => call<BudgetView>(`/budget?today=${today}&from=${from}&to=${to}`),
+  budgetSuggestion: (today: string, until?: string) => call<BudgetSuggestion>(`/budget/suggestion?today=${today}${until ? `&until=${until}` : ""}`),
   budgetCategory: (id: string, today: string, from: string, to: string) => call<EnvelopeDetail>(`/budget/categories/${encodeURIComponent(id)}?today=${today}&from=${from}&to=${to}`),
   budgetCard: (id: string, today: string, from: string, to: string) => call<CardDetail>(`/budget/cards/${encodeURIComponent(id)}?today=${today}&from=${from}&to=${to}`),
   budgetSettings: () => call<{ for: string; settings: BudgetSettings }>("/budget/settings"),
