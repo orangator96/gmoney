@@ -516,6 +516,28 @@ export class Users {
     });
   }
 
+  /** How a person looks at a household's budget, kept beside their report settings. Null until saved. */
+  budgetSettings(userId: string, householdId: string): unknown {
+    const text = this.get("SELECT budget FROM report_settings WHERE user_id = ? AND household_id = ?", userId, householdId)?.budget;
+    try {
+      return typeof text === "string" ? (JSON.parse(text) as unknown) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveBudgetSettings(userId: string, householdId: string, value: unknown, now = new Date()): void {
+    this.tx(() => {
+      this.requireNotRemoved(userId);
+      if (!this.roleIn(userId, householdId)) throw new UsersError("There's no household with that id.", "not_found");
+      this.run(
+        `INSERT INTO report_settings (user_id, household_id, budget, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, household_id) DO UPDATE SET budget = excluded.budget, updated_at = excluded.updated_at`,
+        userId, householdId, JSON.stringify(value), iso(now),
+      );
+    });
+  }
+
   forgetHousehold(householdId: string, now = new Date()) {
     this.tx(() => {
       this.run("DELETE FROM memberships WHERE household_id = ?", householdId);

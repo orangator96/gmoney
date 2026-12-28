@@ -74,6 +74,8 @@ export interface EnvelopeStep {
   toCard: number;
   /** Which cards took debt. */
   debtCards: string[];
+  /** `onDebt` by card. */
+  debtByCard: Map<string, number>;
 }
 
 export interface CardStep {
@@ -142,7 +144,7 @@ export function walk(input: WalkInput): Walked {
     const date = slot.date;
     const day = new Map<string, EnvelopeStep>();
     const env = (id: string) =>
-      day.get(id) ?? day.set(id, { date, left: 0, put: 0, changed: 0, spent: 0, onDebt: 0, toCard: 0, debtCards: [] }).get(id)!;
+      day.get(id) ?? day.set(id, { date, left: 0, put: 0, changed: 0, spent: 0, onDebt: 0, toCard: 0, debtCards: [], debtByCard: new Map() }).get(id)!;
     const cardDay = new Map<string, CardStep>();
     const card = (id: string) =>
       cardDay.get(id) ?? cardDay.set(id, { date, left: 0, over: 0, filled: 0, paid: 0, put: 0, changed: 0 }).get(id)!;
@@ -198,6 +200,7 @@ export function walk(input: WalkInput): Walked {
         if (off) {
           debt.get(id)!.set(account, owedByMe - off);
           env(id).onDebt -= off;
+          env(id).debtByCard.set(account, (env(id).debtByCard.get(account) ?? 0) - off);
           refund -= off;
         }
         const back = Math.min(refund, spare.get(account)!);
@@ -223,6 +226,7 @@ export function walk(input: WalkInput): Walked {
           by.set(account, (by.get(account) ?? 0) + rest);
           env(id).onDebt += rest;
           env(id).debtCards.push(account);
+          env(id).debtByCard.set(account, (env(id).debtByCard.get(account) ?? 0) + rest);
         }
       }
     }

@@ -1554,3 +1554,108 @@ it("keeps the budget in a gmoney file that can be opened again", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+describe("what the screen is told about habits and overages", () => {
+  const line = (id: string) => view().lines.find((l) => l.categoryId === id && l.kind === "envelope")!;
+
+  it("gives a usual month, how long the rest lasts, and nothing for one seldom bought from", () => {
+    goTo("2026-03-10");
+    const bank = account("Checking", "checking", 500_000);
+    const [food, rent] = [cat("Groceries"), cat("Rent")];
+    for (const month of ["09", "10", "11", "12"]) for (const d of ["02", "09", "16"]) add(bank, -10_000, food, `2025-${month}-${d}`);
+    for (const month of ["01", "02"]) for (const d of ["02", "09", "16"]) add(bank, -10_000, food, `2026-${month}-${d}`);
+    add(bank, -90_000, rent, "2026-02-01");
+    start();
+    distribute([[env(food), 60_000], [env(rent), 90_000]]);
+    expect(line(food)).toMatchObject({ usual: 30_000, everyday: true, days: 60 });
+    expect(line(rent)).toMatchObject({ everyday: false, days: null });
+  });
+
+  it("names an envelope that went over on a card this month, with the card", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 5_000]]);
+    nextDay();
+    expect(view().wentOver).toEqual([]);
+    add(visa, -8_000, dining);
+    expect(view().wentOver).toEqual([{ categoryId: dining, name: "Dining out", amount: 3_000, date: day, cards: [{ accountId: visa, amount: 3_000, days: [{ date: day, amount: 3_000 }] }] }]);
+    goTo("2026-04-02");
+    expect(view().wentOver).toEqual([]);
+  });
+
+  it("splits an overage by card, and takes refunds off it", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const [visa, store] = [account("Visa", "credit"), account("Store", "credit")];
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 1_000]]);
+    nextDay();
+    add(visa, -4_000, dining);
+    add(store, -2_000, dining);
+    const over = () => view().wentOver[0];
+    expect(over()!.amount).toBe(5_000);
+    expect(Object.fromEntries(over()!.cards.map((c) => [c.accountId, c.amount]))).toEqual(visa < store ? { [visa]: 3_000, [store]: 2_000 } : { [visa]: 4_000, [store]: 1_000 });
+    nextDay();
+    add(visa, 4_000, dining);
+    add(store, 2_000, dining);
+    expect(view().wentOver).toEqual([]);
+  });
+
+  it("counts a new overage in full after a refund of last month's debt", () => {
+    goTo("2026-02-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 1_000]]);
+    nextDay();
+    add(visa, -6_000, dining);
+    goTo("2026-03-03");
+    add(visa, 5_000, dining);
+    goTo("2026-03-10");
+    add(visa, -3_000, dining);
+    expect(view().wentOver[0]!.cards).toEqual([{ accountId: visa, amount: 3_000, days: [{ date: day, amount: 3_000 }] }]);
+  });
+
+  it("gives a day once, when a move of categories cuts it in two", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const [dining, pastimes, hobbies] = [cat("Dining out"), cat("Pastimes"), cat("Hobbies")];
+    const games = cat("Board games", pastimes);
+    start();
+    distribute([[env(dining), 1_000], [env(pastimes), 2_000], [env(hobbies), 2_000]]);
+    nextDay();
+    add(visa, -500, games);
+    add(visa, -6_000, dining);
+    catCommand("moveCategory", games, { parentId: hobbies, index: 0 });
+    add(visa, -3_000, dining);
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM envelope_moves WHERE kind = 'adjust'")!.n).toBeGreaterThan(0);
+    const over = view().wentOver.find((w) => w.categoryId === dining)!;
+    expect(over.cards[0]!.days).toEqual([{ date: day, amount: 8_000 }]);
+  });
+
+  it("keeps each day's overage apart, and takes a refund off the latest", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 1_000]]);
+    nextDay();
+    const first = day;
+    add(visa, -6_000, dining);
+    nextDay();
+    add(visa, -3_000, dining);
+    const second = day;
+    const days = () => view().wentOver[0]!.cards[0]!.days;
+    expect(days()).toEqual([{ date: first, amount: 5_000 }, { date: second, amount: 3_000 }]);
+    nextDay();
+    add(visa, 4_000, dining);
+    expect(days()).toEqual([{ date: first, amount: 4_000 }]);
+  });
+});

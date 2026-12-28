@@ -953,7 +953,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             }
           />
         )}
-        {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} openList={openReportList} />}
+        {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} openList={openReportList} categories={state.categories} />}
         {view.kind === "report" && view.report === "money-flow" && (
           <MoneyFlow
             settings={view.settings}
