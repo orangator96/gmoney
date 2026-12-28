@@ -6,7 +6,7 @@ import { COLORS, payeePieces, type Filter, type Piece, type Side, type Slice } f
 
 /** A slice's color. The six are used for slices alone (docs/agents/ui.md). */
 export const sliceColor = (color: Slice["color"]) =>
-  color === "uncategorized" ? "var(--panel)" : color === "other" || color >= COLORS ? "var(--slice-other)" : `var(--slice-${color + 1})`;
+  color === "uncategorized" ? "var(--slice-uncategorized)" : color === "other" || color >= COLORS ? "var(--slice-other)" : `var(--slice-${color + 1})`;
 
 /** The lighter shades of a category's color that its payees take. */
 const shade = (color: Slice["color"], i: number) => `color-mix(in srgb, ${sliceColor(color)} ${[62, 46, 32][i] ?? 32}%, var(--panel))`;
@@ -100,7 +100,7 @@ export function RingView(p: Look) {
                 {...p}
                 thing={s}
                 percent={s.percent}
-                swatch={s.color === "uncategorized" ? undefined : sliceColor(s.color)}
+                swatch={sliceColor(s.color)}
                 choose={choose}
                 strong
                 arrow={around ? { open, run: () => toggle(s.key), label: `Payees in ${s.label}` } : undefined}
@@ -229,7 +229,7 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
             key={s.key}
             d={sector(outer, inner, from, to)}
             fill={sliceColor(s.color)}
-            stroke={s.color === "uncategorized" ? "var(--muted)" : "var(--panel)"}
+            stroke="var(--panel)"
             strokeWidth={p.large ? 0.6 : 1.5}
             opacity={dimmed && !holds(s) ? 0.3 : 1}
             className="tw:cursor-pointer tw:outline-none tw:focus-visible:stroke-[var(--ink)]"

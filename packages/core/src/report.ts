@@ -6,7 +6,7 @@
  */
 import { listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
 import { q, type Db } from "./db.ts";
-import { BY_CHOICES, DATE_PRESETS, chooseInterval, intervalsIn, periodBefore, presetRange, tableColumns, type DatePresetId, type DayRange, type IntervalChoice, type IntervalId, type ReportBy } from "./report-dates.ts";
+import { BY_CHOICES, DATE_PRESETS, chooseInterval, intervalsIn, periodBefore, presetRange, type DatePresetId, type DayRange, type IntervalChoice, type IntervalId, type ReportBy } from "./report-dates.ts";
 import { CommandError, type TransactionQuery } from "./types.ts";
 import { POSSIBLE_TRANSFER, REPORTABLE, SETTLED_TRANSFER, transactionWhere } from "./txquery.ts";
 
@@ -216,6 +216,7 @@ export interface MoneyReport {
   intervals: IntervalChoice[];
   totals: { in: number; out: number; net: number };
   periods: ReportPeriod[];
+  /** The table's columns: the same intervals as `periods`. */
   columns: DayRange[];
   in: ReportSide;
   out: ReportSide;
@@ -311,11 +312,12 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
   const range = typeof dates === "string" ? presetRange(dates, opts.today, first) : dates;
   const by = settings.by ?? "auto";
   const { interval, intervals } = chooseInterval(range, by, !!opts.before);
-  const columns = tableColumns(range);
   // The whole report's totals are beside a chosen category's, so the walk is then over every category.
   const every = reportRows(db, accountIds, range, opts.detail && category ? null : category);
   const rows = opts.detail && category ? inCategory(every, category) : every;
   const drawn = intervalsIn(range, interval);
+  // The table's columns are the chart's intervals, so both group the same way.
+  const columns = drawn;
 
   const zero = () => columns.map(() => 0);
   const tree = listCategories(db);

@@ -187,7 +187,7 @@ export function InAndOut(p: {
       {level.map((s) => (
         <li key={s.key}>
           <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground" onClick={() => choose(s)} {...pointing(s.key, setOver)}>
-            <span aria-hidden="true" className={cn("tw:size-2.5 tw:flex-none tw:rounded-[3px]", s.color === "uncategorized" && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: s.color === "uncategorized" ? undefined : sliceColor(s.color) }} />
+            <span aria-hidden="true" className="tw:size-2.5 tw:flex-none tw:rounded-[3px]" style={{ background: sliceColor(s.color) }} />
             <span className="tw:min-w-0 tw:flex-1 tw:truncate">{s.label}</span>
             <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
               {dollars(s.cents)}
@@ -249,6 +249,7 @@ export function InAndOut(p: {
             <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => change({ accounts: v })} className="tw:max-lg:flex-1" />
           </>
         )}
+        {!large && report && <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} className="tw:max-lg:flex-1" />}
         {payeesSwitch}
         {!phone && <div className="tw:ml-auto">{notes}</div>}
       </div>
@@ -282,7 +283,6 @@ export function InAndOut(p: {
                 <div className="tw:flex tw:justify-between tw:gap-2">{figures}</div>
                 <div className="tw:flex tw:items-center tw:gap-2">
                   {chartSwitch}
-                  <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
                 </div>
                 <div ref={chartBox} className="tw:min-h-[116px]">{chart}</div>
                 {names}
@@ -293,8 +293,7 @@ export function InAndOut(p: {
                 <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-3">
                   <div className="tw:flex tw:items-center tw:justify-end tw:gap-2">
                     {chartSwitch}
-                    <ByMenu by={p.settings.by ?? "auto"} report={report} onChange={(by) => change({ by })} />
-                  </div>
+                    </div>
                   <div ref={chartBox} className="tw:min-h-[232px]">{chart}</div>
                 </div>
               </Card>

@@ -2182,13 +2182,13 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
   });
 
-  it("offers Money flow's Payees switch from 1000px, off to begin with", async () => {
-    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(999);
+  it("offers Money flow's Payees switch from 600px, off to begin with", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(599);
     insideFood();
     await flowAt();
     expect(screen.queryByRole("switch", { name: "Payees" })).toBeNull();
     cleanup();
-    wide.mockReturnValue(1000);
+    wide.mockReturnValue(600);
     await flowAt();
     expect(screen.queryByRole("button", { name: "Green Valley, $51.62" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
