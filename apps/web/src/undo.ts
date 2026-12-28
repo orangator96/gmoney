@@ -141,6 +141,7 @@ const LABELS: Record<string, string> = {
   setMemo: "Changed the memo",
   split: "Split",
   acceptSuggestion: "Accepted a suggestion",
+  mergeTransactions: "Merged two transactions",
   rejectSuggestion: "Dismissed a suggestion",
   linkTransfer: "Linked a transfer",
   markTransfer: "Marked as a transfer",

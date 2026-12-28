@@ -8,7 +8,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 
 | Changing | Read |
 |---|---|
-| `importer.ts`, `match.ts`, rows arriving from a source | [design/matching.md](design/matching.md), [design/import-undo.md](design/import-undo.md) |
+| `importer.ts`, `match.ts`, `merge.ts`, rows arriving from a source | [design/matching.md](design/matching.md), [design/import-undo.md](design/import-undo.md) |
 | `transfers.ts`, `transfer-*.ts` | [design/transfers.md](design/transfers.md) |
 | `payee*.ts`, `set-payee.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
 | `categories.ts`, `categorize.ts`, `similar.ts`, `training.ts`, `category-schemes.ts`, `import-categories.ts`, `import-hints.ts`, `compare-guesses.ts`, `rows-for-model.ts` | [design/categories.md](design/categories.md) |

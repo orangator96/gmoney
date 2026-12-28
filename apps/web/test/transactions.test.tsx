@@ -779,3 +779,23 @@ it("sorts from a column heading, and goes back to newest first", async () => {
   click();
   await vi.waitFor(() => expect(last().get("sort")).toBeNull());
 });
+
+it("merges two checked rows of one amount, keeping the one picked", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Corner Grocer Again", -4512, { approved: true })];
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Merge…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Merge transactions" });
+  // The approved one is offered to keep.
+  const choices = within(dialog).getAllByRole("radio") as HTMLInputElement[];
+  expect(choices[0]!.checked).toBe(true);
+  fireEvent.click(choices[1]!);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+  await sent({ type: "mergeTransactions", keepId: "t1", dropId: "t2" });
+});
+
+it("offers no merge for rows of different amounts", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  expect(screen.queryByRole("button", { name: "Merge…" })).toBeNull();
+});

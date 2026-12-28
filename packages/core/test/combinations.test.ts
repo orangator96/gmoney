@@ -262,6 +262,8 @@ function play(seed: number, counting: boolean) {
     // These can merge, separate, add or remove rows because the person says so.
     const reshaping = [
       accept, accept, accept,
+      // Any two rows the person picks, mostly ones that can merge.
+      () => one(rows.filter((r) => r.id !== t.id && r.account_id === t.account_id && (r.amount === t.amount || chance(0.05))), (o) => ({ type: "mergeTransactions", keepId: t.id, keepVersion: t.version, dropId: o.id, dropVersion: o.version })),
       () => one(questions, (s) => ({ type: "rejectSuggestion", suggestionId: s.id })),
       () => one(rows.filter((r) => r.amount === -t.amount && r.account_id !== t.account_id), (o) => ({ type: "linkTransfer", id: t.id, otherId: o.id })),
       () => one(rows.filter((r) => r.transfer_state === "awaiting"), (r) => ({ type: "setTransferWait", id: r.id, version: r.version, until: pick(["account", "history"]) })),
