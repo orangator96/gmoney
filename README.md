@@ -265,6 +265,9 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 (this month to all of them, year to date, or your own), the accounts and the interval, which the chart and the table's columns both follow;
 the address holds them, so a report can be bookmarked. Any amount opens the transactions behind it.
 
+A transaction counts under its category once you approve it. Until then reports, Glen and the budget count it as
+uncategorized, and say how much is waiting, as in "12 not approved, $340". The transaction still shows its category.
+
 Above the bars, **Spending** draws money out alone, one bar for each interval, split by category. Pinned from there, the
 tile draws the same.
 
@@ -893,7 +896,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `find_payees` | payee names with how many transactions each has |
 | `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
 | `get_transaction` | one transaction with what each bank record said and its history |
-| `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month |
+| `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month, and how much is not approved (counted as uncategorized) |
 | `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
 | `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |

@@ -1,7 +1,7 @@
 /** What every report's page has: its header with the reports as tabs, the figures, and the ways around a category. */
 import { useContext, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { dollars, money, num, type Category, type ReportSettings, type ReportTile } from "../api.ts";
+import { dollars, money, num, type Category, type ReportSettings, type ReportTile, type Waiting } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { cameFrom, linkProps, type Navigate, type Route } from "../route.ts";
@@ -113,13 +113,16 @@ export function Switch(p: { label: string; on: boolean; onChange: (on: boolean) 
   );
 }
 
+/** What waits for approval, in the one set of words used everywhere. */
+export const waitingText = (w: Waiting) => `${num(w.count)} not approved, ${dollars(w.amount)}`;
+
 /** Rows not approved, and possible transfers left out: each opens its list. */
-export function Notes({ report, open }: { report: { unapproved: number; counted: number; leftOut: { count: number; amount: number } }; open: (counted: ReportList["counted"]) => void }) {
+export function Notes({ report, open }: { report: { unapproved: Waiting; leftOut: { count: number; amount: number } }; open: (counted: ReportList["counted"]) => void }) {
   return (
     <div className="tw:flex tw:flex-wrap tw:gap-x-6 tw:gap-y-1 tw:max-lg:flex-col tw:max-lg:items-start">
-      {report.unapproved > 0 && (
-        <button type="button" className={LINK} onClick={() => open("unapproved")}>
-          {num(report.unapproved)} of {num(report.counted)} not approved
+      {report.unapproved.count > 0 && (
+        <button type="button" className={LINK} title={money(report.unapproved.amount)} onClick={() => open("unapproved")}>
+          {waitingText(report.unapproved)}
         </button>
       )}
       {report.leftOut.count > 0 && (

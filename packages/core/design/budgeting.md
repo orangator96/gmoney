@@ -8,6 +8,9 @@ The ledger side of envelopes is built; goals, the screens and the other styles a
 
 Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `docs/budget-engine-review.md`, was input to it; where they differ, the spec holds.
 
+- **Only approved rows reach an envelope.** An unapproved purchase comes out of To distribute like any uncategorized spending
+  (on a card, To distribute sets it aside). Approving writes nothing to the budget; balances are worked out from the rows. A
+  row approved after a change of level behaves like one that arrived late. The screen says how much is waiting.
 - **One ledger, two views.** Accounts say where money is and envelopes say what it's for; both are sums over the same rows.
 - **No period in the ledger.** Envelope balances run on and never reset. The period picked on the budget screen is only a window for looking. Plan is the one style that needs one.
 - **Envelopes are the category tree.** In each branch the person picks the level that is an envelope. Everything below is grouped into it, at any depth, and levels above only add up. Rows filed above the envelopes have an "other" line.
@@ -80,6 +83,7 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 
 | Idea | Why not |
 |---|---|
+| The budget counting guesses while reports don't | The two would disagree on what a category spent. |
 | Months in the budget's ledger, with rollover rules | Not everyone is paid or plans by the month. A running balance needs no rollover, and a period can still be used for looking. |
 | Envelopes as a list of their own, each holding any set of categories | Two lists to set up and keep in step. The category tree already groups spending, and "other" catches what is filed above the level. |
 | Goals as a separate kind of envelope | Most are spent from in the end, and something like a yearly tax is both. A goal on a category covers every case. |

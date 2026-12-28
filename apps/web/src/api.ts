@@ -377,6 +377,11 @@ export interface ReportPeriod extends DayRange {
   out: number;
   running: number;
 }
+/** Rows that wait for approval, and their amounts added without signs. */
+export interface Waiting {
+  count: number;
+  amount: number;
+}
 export interface MoneyReport extends DayRange {
   accounts: ReportAccounts;
   accountIds: string[];
@@ -390,7 +395,7 @@ export interface MoneyReport extends DayRange {
   in: ReportSide;
   out: ReportSide;
   counted: number;
-  unapproved: number;
+  unapproved: Waiting;
   leftOut: { count: number; amount: number };
   /** With `detail` and a category chosen: the whole report's money in and out. */
   whole?: { in: number; out: number };
@@ -1200,9 +1205,11 @@ export interface BudgetLine {
 
 export interface BudgetView {
   from: string;
+  to: string;
   budgeting: boolean;
   toDistribute: { amount: number };
   cardDebt: number;
+  unapproved: Waiting & { from: string };
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
   lines: BudgetLine[];
   cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];

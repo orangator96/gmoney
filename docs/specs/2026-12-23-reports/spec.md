@@ -19,7 +19,8 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 - **Out:** every other category, net. A refund lowers its category on the day it arrived, so a category can be below zero. Uncategorized
   money out counts; uncategorized money into a card lowers it.
 - So in minus out always equals the sum of the rows counted.
-- Pending, unapproved and guessed rows count. The report says how many aren't approved.
+- Pending rows count. A row not approved counts as uncategorized, and the report says how much is waiting
+  ([unapproved](../2026-12-28-unapproved-uncategorized/spec.md)).
 - **Tracking accounts** take no categories, so each is its own line under "Tracking accounts", once under Money in and once under Money out when it has both. Sides go
   by sign: positive is in (dividends, interest, an employer's contribution), negative is out (fees). Two exceptions:
   - A loan account works like a card: positive rows lower its out, because a payment whose other side wasn't found isn't income.
@@ -86,7 +87,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
   no longer counts its purchases and sales. Tests that expect a refund as money in (`packages/mcp/test/totals.test.ts`) change on purpose.
 - `TransactionQuery` gains `counted`, so the list behind a number holds exactly the rows that make it:
   - `counted: "all" | "in" | "out" | "leftOut" | "unapproved"`: rows the rule counts; with a part on that side; left out as above; counted, not approved and not
-    tracking. The page's "64 of 412 not approved" and its list both use the last, not `status: "review"`, which also holds approved rows with a question.
+    tracking. The page's "12 not approved, $340" and its list both use the last, not `status: "review"`, which also holds approved rows with a question.
   - `exactCategory: true` with `categoryIds` leaves out the categories below, for "Food, other".
   - With `counted`, `"uncategorized"` also finds splits that have a part with no category. The Uncategorized tab doesn't change.
   - A split row is listed whole, so the list can show more than the number, as with the category filter.
