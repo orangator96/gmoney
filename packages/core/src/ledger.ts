@@ -611,8 +611,13 @@ export class Ledger {
       ...w.params,
       ...w.params,
     );
-    const out: FacetOption[] = cats.map((r) => ({ id: r.id as string, n: r.n as number }));
-    const un = (q.get(this.db, `SELECT COUNT(*) AS n ${from} ${and(UNCATEGORIZED)}`, ...w.params) as Row).n as number;
+    // A list behind a total picks parts its own way (approved only, one side), so each count is that list's own.
+    const listed = (id: string) => {
+      const list = transactionWhere({ ...query, categoryIds: [id], exactCategory: true });
+      return (q.get(this.db, `SELECT COUNT(*) AS n ${from} ${list.sql}`, ...list.params) as Row).n as number;
+    };
+    const out: FacetOption[] = cats.map((r) => ({ id: r.id as string, n: query.counted ? listed(r.id as string) : (r.n as number) })).filter((o) => o.n > 0);
+    const un = query.counted ? listed("uncategorized") : ((q.get(this.db, `SELECT COUNT(*) AS n ${from} ${and(UNCATEGORIZED)}`, ...w.params) as Row).n as number);
     if (un > 0) out.push({ id: "uncategorized", n: un });
     const transfers = q.all(
       this.db,

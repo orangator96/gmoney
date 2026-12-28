@@ -7,7 +7,7 @@
 import { listCategories, READY_TO_ASSIGN, type CategoryNode } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { walk, type CardFlow, type CardStep, type EnvelopeStep, type Spending, type Walked, type WalkMove } from "./budget-walk.ts";
-import { walkRows } from "./report.ts";
+import { waitingFor, walkRows, type Waiting } from "./report.ts";
 import { addDays, monthEnd, monthStart } from "./report-dates.ts";
 import { CommandError } from "./types.ts";
 import { POSSIBLE_TRANSFER, SETTLED_TRANSFER } from "./txquery.ts";
@@ -535,6 +535,11 @@ export interface BudgetView {
   };
   /** What all cards owe beyond what is set aside for them. */
   cardDebt: number;
+  /**
+   * Rows waiting for approval, which no envelope has until then: from the budget's start (or the period's first day, if
+   * earlier) through the period's end, since Available runs on from earlier months.
+   */
+  unapproved: Waiting & { from: string };
   /** What is below zero today, whatever the period. */
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
   lines: BudgetLine[];
@@ -738,6 +743,7 @@ export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
     if (over > 0) negative.push({ categoryId: null, accountId: a.id, name: a.name, amount: over });
   }
   const cards = cardViews(f, w, from, to);
+  const since = f.startDate && f.startDate < from ? f.startDate : from;
   return {
     style: f.running ? "envelopes" : "none",
     startDate: f.startDate,
@@ -746,6 +752,7 @@ export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
     budgeting: f.budgetingOn !== null,
     toDistribute: { amount: toDistribute(f, w), onTheWay: f.held },
     cardDebt: total(cards, (c) => c.debt),
+    unapproved: { ...(f.running ? waitingFor(db, { dateFrom: since, dateTo: to }) : { count: 0, amount: 0 }), from: since },
     negative,
     lines: lines(f, w, from, to),
     cards,

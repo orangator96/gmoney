@@ -18,7 +18,7 @@ const report = (s: ReportSettings): MoneyReport => {
     intervals: [{ id: "month", allowed: true }],
     totals: { in: 100000, out: 5162, net: 94838 },
     periods: [{ ...range, in: 100000, out: 5162, running: 5162 }],
-    columns: [range], in: side, out: side, counted: 3, unapproved: 0, leftOut: { count: 0, amount: 0 },
+    columns: [range], in: side, out: side, counted: 3, unapproved: { count: 0, amount: 0 }, leftOut: { count: 0, amount: 0 },
   };
 };
 

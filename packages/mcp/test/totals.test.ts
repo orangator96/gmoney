@@ -34,6 +34,18 @@ describe("totals tools", () => {
     expect(ok("in_and_out", { dateFrom: "2026-12-01", dateTo: "2026-12-31" })).toMatchObject({ totals: { in: 300000, out: 9999, net: 290001, outText: "$99.99" } });
   });
 
+  it("counts an unapproved row as uncategorized in both tools, and says how much waits", () => {
+    const groceries = L.listCategories().find((c) => c.name === "Groceries")!.id;
+    L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: "a", date: "2026-12-03", amount: -700, description: "CORNER SHOP", pending: false }] }] });
+    const row = L.listTransactions({}).find((t) => t.bank_description === "CORNER SHOP")!;
+    L.execute({ type: "categorize", id: row.id, version: row.version, categoryId: groceries });
+    const waiting = { count: 1, amount: 700, amountText: "$7.00" };
+    for (const args of [{}, { categoryIds: [groceries] }]) expect(ok("spending_summary", args).notApproved).toEqual(waiting);
+    expect(ok("spending_summary", { categoryIds: [groceries] }).totals.out).toBe(0);
+    expect(ok("in_and_out", { dateFrom: "2026-12-01", dateTo: "2026-12-31" }).notApproved).toEqual(waiting);
+    expect(ok("in_and_out", { dateFrom: "2026-12-01", dateTo: "2026-12-31", categoryId: groceries }).notApproved).toEqual(waiting);
+  });
+
   it("counts splits by their own category", () => {
     const cats = L.listCategories();
     const groceries = cats.find((c) => c.name === "Groceries")!.id;

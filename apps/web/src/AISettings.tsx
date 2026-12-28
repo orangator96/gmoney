@@ -837,14 +837,15 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
 /** A permission being asked for: what Allow sends, and whether the sending starts with it. */
 type Permission = { feature: AiFeature; provider: AiProvider; body: Record<string, unknown>; now: boolean };
 
-const EXAMPLES = "Up to 40 payees you’ve categorized, as examples";
+const EXAMPLES = "Up to 40 payees and items you’ve categorized, as examples";
 
 /** Category guesses start with the rows already waiting, so their dialog says how many. */
 function permissionLead({ feature, provider, now }: Permission) {
   if (feature.id !== "categorize" || !now) return `${provider.name} runs outside your home. To work, this feature sends it:`;
-  const n = feature.guesses?.waiting ?? 0;
-  if (!n) return `${provider.name} runs outside your home. It sends this for new transactions as they arrive:`;
-  return `${provider.name} runs outside your home. It sends this for ${n.toLocaleString("en-US")} waiting transaction${n === 1 ? "" : "s"} now, then for new ones as they arrive:`;
+  const counted = (n: number, what: string) => (n ? [`${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`] : []);
+  const waiting = [...counted(feature.guesses?.waiting ?? 0, "waiting transaction"), ...counted(feature.guesses?.waitingItems ?? 0, "order item")].join(" and ");
+  if (!waiting) return `${provider.name} runs outside your home. It sends this for new transactions and order items as they arrive:`;
+  return `${provider.name} runs outside your home. It sends this for ${waiting} now, then for new ones as they arrive:`;
 }
 
 /** After a good connection test: how well this model suits each feature, in one line per rating. */
