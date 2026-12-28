@@ -98,10 +98,13 @@ export const HELP_TOPICS = {
   "budget": {
     title: "Budget with envelopes",
     text: [
-      "**Budget** in the sidebar shows what each category has this month. Nothing is budgeted until you press **Start budgeting** and type an amount under **Allocated** next to a category or a card; it saves when you press Enter or leave the box, and Undo takes it back.",
-      "**To distribute** is the money you haven't given to anything. **Spent** counts this month and **Available** is what is left, red when a category you budget has gone below zero. A card's Available is what is set aside to pay it. The arrow beside a category shows what is under it; there, **By subcategory** budgets each subcategory on its own, and **One envelope** puts them back together.",
+      "**Budget** in the sidebar shows what each category has. Nothing is budgeted until you press **Start budgeting** and type an amount under **Allocated** next to a category or a card; it saves when you press Enter or leave the box, and Undo takes it back.",
+      "**To distribute** is the money you haven't given to anything. **Spent** counts the period shown and **Available** is what is left, red when a category you budget has gone below zero. A card's Available is what is set aside to pay it. The arrow beside a category shows what is under it; there, **By subcategory** budgets each subcategory on its own, and **One envelope** puts them back together.",
       "A purchase comes out of its category once you approve it. Until then it comes out of **To distribute**, and the line under the top figures that says how many are not approved lists them.",
-      "Not built yet: goals, filling automatically, moving money between categories and looking at other periods.",
+      "The period's name (**December 2026**, say) opens **Show by**: week, month, quarter and so on. The arrows beside it step to earlier periods, which you can't change. **+ Add** makes a category.",
+      "**Move money** moves it between To distribute, categories and cards. A category below zero shows in a red banner with **Cover**. One that went over on a card shows a note with **Cover** and **OK**. Press a category or card's name for its details and latest transactions.",
+      "To budget nothing again, press the gear and **Stop budgeting**: the money goes back to To distribute.",
+      "Not built yet: goals, filling automatically and distributing a paycheck in one step.",
     ],
   },
   "reports": {

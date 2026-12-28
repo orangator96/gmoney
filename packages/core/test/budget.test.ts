@@ -1554,3 +1554,35 @@ it("keeps the budget in a gmoney file that can be opened again", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+describe("what the screen is told about habits and overages", () => {
+  const line = (id: string) => view().lines.find((l) => l.categoryId === id && l.kind === "envelope")!;
+
+  it("gives a usual month, how long the rest lasts, and nothing for one seldom bought from", () => {
+    goTo("2026-03-10");
+    const bank = account("Checking", "checking", 500_000);
+    const [food, rent] = [cat("Groceries"), cat("Rent")];
+    for (const month of ["09", "10", "11", "12"]) for (const d of ["02", "09", "16"]) add(bank, -10_000, food, `2025-${month}-${d}`);
+    for (const month of ["01", "02"]) for (const d of ["02", "09", "16"]) add(bank, -10_000, food, `2026-${month}-${d}`);
+    add(bank, -90_000, rent, "2026-02-01");
+    start();
+    distribute([[env(food), 60_000], [env(rent), 90_000]]);
+    expect(line(food)).toMatchObject({ usual: 30_000, everyday: true, days: 60 });
+    expect(line(rent)).toMatchObject({ everyday: false, days: null });
+  });
+
+  it("names an envelope that went over on a card this month, with the card", () => {
+    goTo("2026-03-10");
+    account("Checking", "checking", 500_000);
+    const visa = account("Visa", "credit");
+    const dining = cat("Dining out");
+    start();
+    distribute([[env(dining), 5_000]]);
+    nextDay();
+    expect(view().wentOver).toEqual([]);
+    add(visa, -8_000, dining);
+    expect(view().wentOver).toEqual([{ categoryId: dining, name: "Dining out", amount: 3_000, date: day, cards: [visa] }]);
+    goTo("2026-04-02");
+    expect(view().wentOver).toEqual([]);
+  });
+});

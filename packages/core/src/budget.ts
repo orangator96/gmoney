@@ -502,6 +502,22 @@ export interface BudgetLine extends BudgetAmounts {
   since: string | null;
   /** To send back when changing the level. */
   version: number;
+  /** A usual month of an envelope: the median of the last 6 full months. Null for a group or a part. */
+  usual: number | null;
+  /** Bought from at least 3 times in a usual month. */
+  everyday: boolean;
+  /** How long what is available lasts at the usual pace, for an everyday envelope with 3 full months behind it. */
+  days: number | null;
+}
+
+/** An envelope in use that went over on a card this month. */
+export interface WentOver {
+  categoryId: string;
+  name: string;
+  amount: number;
+  /** The last day it did, so that an OK can tell a new one from the one already seen. */
+  date: string;
+  cards: string[];
 }
 
 export interface BudgetCard {
@@ -542,6 +558,8 @@ export interface BudgetView {
   unapproved: Waiting & { from: string };
   /** What is below zero today, whatever the period. */
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
+  /** Over on a card this month, whatever the period. */
+  wentOver: WentOver[];
   lines: BudgetLine[];
   cards: BudgetCard[];
   lastMoveId: string | null;
@@ -561,6 +579,26 @@ const subtree = (f: BudgetFacts, id: string): CategoryNode[] => {
 
 const sum = (rows: Spend[]) => rows.reduce((n, s) => n + s.amount, 0);
 const total = <T>(list: T[], value: (x: T) => number) => list.reduce((n, x) => n + value(x), 0);
+
+/** What an envelope's rows say about its habits, whatever the period. */
+function habits(f: BudgetFacts, envelope: string): { usual: number; everyday: boolean } {
+  const ids = new Set(subtree(f, envelope).map((c) => c.id));
+  const counts = [1, 2, 3, 4, 5, 6].map((n) => {
+    const from = monthStart(f.today, -n);
+    const to = monthEnd(f.today, -n);
+    return (f.spends.get(envelope) ?? []).filter((s) => s.amount > 0 && s.date >= from && s.date <= to && ids.has(s.categoryId)).length;
+  });
+  counts.sort((a, b) => a - b);
+  return { usual: usualMonth(f, envelope, ids), everyday: (counts[2]! + counts[3]!) / 2 >= 3 };
+}
+
+/** Days of the usual pace that `available` covers, once there are 3 full months to go by. */
+function lasts(f: BudgetFacts, envelope: string, { usual, everyday }: { usual: number; everyday: boolean }, available: number | null): number | null {
+  if (!everyday || !usual || available === null || available <= 0) return null;
+  const before = monthStart(f.today, -2);
+  if (!(f.spends.get(envelope) ?? []).some((s) => s.date < before)) return null;
+  return Math.floor(available / (usual / 30.4));
+}
 
 /** One envelope over a window, with which of its rows the window counts. */
 export function envelopeWindow(f: BudgetFacts, w: Walked, envelope: string, from: string, to: string) {
@@ -632,8 +670,13 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
   const hasBalance = (id: string): boolean => (inUseSince(f, id) !== null && envelopeLeft(w, id) !== 0) || (isSplit(id) && kids(id).some((c) => hasBalance(c.id)));
   /** Ready to Assign is money to distribute, so what only holds it isn't listed. */
   const onlyIncome = (c: CategoryNode) => (f.children.get(c.id) ?? []).length > 0 && kids(c.id).length === 0 && !f.spends.has(c.id) && !inUseSince(f, c.id);
-  const envelope = (c: CategoryNode, depth: number, win: ReturnType<typeof envelopeWindow>, other: boolean): BudgetLine => ({
+  const envelope = (c: CategoryNode, depth: number, win: ReturnType<typeof envelopeWindow>, other: boolean): BudgetLine => {
+    const habit = habits(f, c.id);
+    return {
     ...base(c, depth),
+    usual: habit.usual,
+    everyday: habit.everyday,
+    days: win.usedFrom !== null && to >= f.today ? lasts(f, c.id, habit, win.amounts.available) : null,
     kind: "envelope",
     other,
     inUse: win.usedFrom !== null,
@@ -643,14 +686,15 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
     since: win.since,
     ownSpent: !other && kids(c.id).length ? sum(win.rows.filter((s) => s.categoryId === c.id)) : 0,
     ...win.amounts,
-  });
+    };
+  };
 
   const parts = (c: CategoryNode, depth: number, rows: Spend[]) => {
     for (const k of kids(c.id)) {
       if (!k.visible) continue;
       const ids = new Set(subtree(f, k.id).map((x) => x.id));
       out.push({
-        ...base(k, depth), kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
+        ...base(k, depth), usual: null, everyday: false, days: null, kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
         had: null, putIn: null, allocated: null, changed: 0, earlier: 0, onDebt: 0, toCard: 0, available: null,
         spent: sum(rows.filter((s) => ids.has(s.categoryId))),
         ownSpent: kids(k.id).length ? sum(rows.filter((s) => s.categoryId === k.id)) : 0,
@@ -680,7 +724,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string): BudgetLine[
     }
     for (const k of kids(c.id)) under.push(...list(k, depth + 1));
     out.splice(start, 0, {
-      ...base(c, depth), kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
+      ...base(c, depth), usual: null, everyday: false, days: null, kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
       inUse: under.some((l) => l.inUse), debtCards: [...new Set(under.flatMap((l) => l.debtCards))], ...addAmounts(under),
     });
     return under;
@@ -716,6 +760,19 @@ export function cardViews(f: BudgetFacts, w: Walked, from: string, to: string): 
     });
   }
   return out;
+}
+
+/** Envelopes that went over on a card since the first of the month. */
+function wentOver(f: BudgetFacts, w: Walked): WentOver[] {
+  if (!f.budgetingOn) return [];
+  const since = monthStart(f.today);
+  return usedEnvelopes(f).flatMap((id) => {
+    const steps = (w.envelopes.get(id) ?? []).filter((s) => s.date >= since && s.onDebt > 0);
+    const amount = total(steps, (s) => s.onDebt);
+    if (amount <= 0) return [];
+    const name = f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name;
+    return [{ categoryId: id, name, amount, date: steps.at(-1)!.date, cards: [...new Set(steps.flatMap((s) => s.debtCards))] }];
+  });
 }
 
 /** The window asked for, this month by default. */
@@ -754,6 +811,7 @@ export function budgetView(db: Db, opts: BudgetWindow): BudgetView {
     cardDebt: total(cards, (c) => c.debt),
     unapproved: { ...(f.running ? waitingFor(db, { dateFrom: since, dateTo: to }) : { count: 0, amount: 0 }), from: since },
     negative,
+    wentOver: wentOver(f, w),
     lines: lines(f, w, from, to),
     cards,
     lastMoveId: lastMoveId(db),

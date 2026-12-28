@@ -9,7 +9,7 @@ import { App } from "../src/App.tsx";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
-import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
+import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, BudgetSettings, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
@@ -61,10 +61,11 @@ const REPORT: MoneyReport = {
 };
 
 let report: MoneyReport;
+let budgetSettings: { for: string; settings: BudgetSettings };
 let savedReports: SavedReports;
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 200, version: 0 } as const;
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], since: null, version: 0, usual: 5500, everyday: true, days: null };
 const budget: BudgetView = {
-  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }] }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: ["visa"] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -113,6 +114,8 @@ function answer(path: string): unknown {
   if (path === "/batches") return batches;
   if (path === "/reports/settings") return savedReports;
   if (path === "/budget") return budget;
+  if (path === "/budget/settings") return budgetSettings;
+  if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }] };
   if (path === "/reports/in-and-out") return report;
   if (path === "/retail/orders") return listed;
   if (path === "/batches/b9/undo") return { result: { reverted: 1, kept: 0 } };
@@ -137,6 +140,7 @@ beforeEach(() => {
   state = full;
   report = REPORT;
   savedReports = { for: "home/u1", last: null, tiles: null };
+  budgetSettings = { for: "home/u1", settings: { showBy: "month", toggled: [], seen: {} } };
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -448,7 +452,9 @@ describe("main screens", () => {
     expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
     expect(screen.getByRole("alert").textContent).toContain("Groceries");
     expect(screen.getByText("$25.00 debt")).toBeTruthy();
-    expect(screen.getByText("Went $2.00 over, on card debt")).toBeTruthy();
+    expect(screen.getByText("$2.00 over, on Summit Card debt")).toBeTruthy();
+    expect(screen.getByText("Groceries went $2.00 over, on Summit Card debt")).toBeTruthy();
+    expect(screen.getByText("On the way to Summit Card $50.00")).toBeTruthy();
   });
 
   it("says how much waits for approval on Budget, and lists it from the budget's start", async () => {
@@ -481,6 +487,43 @@ describe("main screens", () => {
     fireEvent.change(field, { target: { value: "75.50" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(commands).toEqual([{ type: "setAllocated", to: { categoryId: "food" }, windowFrom: "2026-03-01", allocated: 7550, date: expect.any(String), lastMoveId: null }]));
+  });
+
+  const openBudget = async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    await screen.findByLabelText("Allocated to Groceries");
+  };
+
+  it("covers a negative envelope from To distribute, with all that is missing filled in", async () => {
+    await openBudget();
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Cover Groceries" }));
+    expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("10.00");
+    fireEvent.click(screen.getByRole("button", { name: "Cover" }));
+    await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { categoryId: "food" }, amount: 1000, date: expect.any(String), lastMoveId: null }]));
+  });
+
+  it("shows an envelope's details, and lists its transactions", async () => {
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries" }));
+    expect(await screen.findByText("Corner Market")).toBeTruthy();
+    expect(screen.getByText("Usually $55.00 a month")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Transactions ›" }));
+    await screen.findByText("In this report");
+  });
+
+  it("keeps the period picked, and shows an earlier one without fields", async () => {
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: /Quarter/ }));
+    await waitFor(() => expect(asked.findLast((u) => u.startsWith("/api/budget?"))).toMatch(/from=\d{4}-(01|04|07|10)-01/));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(screen.queryByLabelText("Allocated to Groceries")).toBeNull());
+  });
+
+  it("answers an overage on a card with OK, for good", async () => {
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "OK, Groceries" }));
+    await waitFor(() => expect(screen.queryByText(/Groceries went/)).toBeNull());
   });
 
   it("lists what's new in investment accounts, and tags those rows in the account", async () => {

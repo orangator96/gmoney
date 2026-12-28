@@ -1,0 +1,267 @@
+/** One envelope, group or card: what it has and why, and the ways to change it. */
+import { useEffect, useState, type ReactNode } from "react";
+import { api, money, type BudgetView, type CardDetail, type Category, type EnvelopeDetail } from "../api.ts";
+import { localToday, showDate } from "../dates.ts";
+import type { ReportList } from "../reports/ReportTable.tsx";
+import { Button } from "../ui/button.tsx";
+import { cn } from "../ui/cn.ts";
+import { LINK } from "../reports/common.tsx";
+import { ends, MoveForm } from "./MoveForm.tsx";
+import type { Selected } from "./BudgetList.tsx";
+import { availableTone, Bar, lineName, overNote, type Run } from "./parts.tsx";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export interface DetailsProps {
+  selected: Selected;
+  /** Opened by a Cover button: its form shows at once. */
+  cover?: boolean;
+  view: BudgetView;
+  seq: number;
+  run: Run;
+  categories: Category[];
+  /** Earlier periods and people who only view can't change anything. */
+  editable: boolean;
+  openList: (list: ReportList) => void;
+  onClose: () => void;
+}
+
+const Line = ({ label, value, strong, indent, tone }: { label: string; value: string; strong?: boolean; indent?: boolean; tone?: string }) => (
+  <div className={cn("tw:flex tw:justify-between tw:gap-3", strong && "tw:font-bold", indent && "tw:pl-3 tw:text-muted-foreground")}>
+    <span>{label}</span>
+    <span className={cn("tw:tabular-nums", tone)}>{value}</span>
+  </div>
+);
+
+const Row = ({ date, what, amount }: { date: string; what: string; amount: string }) => (
+  <div className="tw:flex tw:gap-2 tw:border-t tw:border-border tw:py-1.5">
+    <span className="tw:flex-none tw:text-muted-foreground tw:tabular-nums">{showDate(date)}</span>
+    <span className="tw:min-w-0 tw:flex-1 tw:truncate" title={what}>{what}</span>
+    <span className="tw:flex-none tw:tabular-nums">{amount}</span>
+  </div>
+);
+
+function Head({ title, big, tone, onClose, children }: { title: string; big: string; tone?: string; onClose: () => void; children?: ReactNode }) {
+  return (
+    <div className="tw:flex tw:items-start tw:gap-2">
+      <div className="tw:min-w-0 tw:flex-1">
+        <div className="tw:truncate tw:text-muted-foreground" title={title}>{title}</div>
+        <div className={cn("tw:text-xl tw:font-bold tw:tabular-nums", tone)}>{big}</div>
+        {children}
+      </div>
+      <Button variant="icon" size="icon" aria-label="Close" title="Close" onClick={onClose}>✕</Button>
+    </div>
+  );
+}
+
+/** What the server says about one envelope or card, asked again after every change. */
+function useDetail<T>(ask: () => Promise<T>, seq: number, key: string) {
+  const [state, setState] = useState<{ key: string; value?: T; failed?: string } | null>(null);
+  useEffect(() => {
+    let stale = false;
+    ask().then(
+      (value) => void (stale || setState({ key, value })),
+      (e: Error) => void (stale || setState({ key, failed: e.message })),
+    );
+    return () => {
+      stale = true;
+    };
+    // `key` says what `ask` asks for.
+  }, [seq, key]);
+  return state?.key === key ? state : null;
+}
+
+export function Details(p: DetailsProps) {
+  return p.selected.kind === "card" ? <CardDetails {...p} /> : <CategoryDetails {...p} />;
+}
+
+function CategoryDetails(p: DetailsProps) {
+  const { view } = p;
+  const id = p.selected.id;
+  const [form, setForm] = useState<"move" | "cover" | null>(p.cover ? "cover" : null);
+  const envelope = view.lines.find((l) => l.categoryId === id && l.kind === "envelope");
+  const group = view.lines.find((l) => l.categoryId === id && l.kind === "group");
+  const line = envelope ?? group;
+  const category = p.categories.find((c) => c.id === id);
+  const today = localToday();
+  const detail = useDetail<EnvelopeDetail | null>(() => (envelope ? api.budgetCategory(id, today, view.from, view.to) : Promise.resolve(null)), p.seq, `${id} ${view.from} ${view.to} ${!!envelope}`);
+  if (!line) return <Head title="" big="Gone" onClose={p.onClose} />;
+
+  const title = category ? category.path.join(" › ") + (line.other ? ", other" : "") : lineName(line);
+  const hasKids = p.categories.some((c) => c.parent_id === id && c.visible && c.role !== "ready_to_assign");
+  const split = !!group || line.other;
+  const level = view.lines.find((l) => l.categoryId === id && l.kind !== "part" && !l.other) ?? line;
+  const available = line.available ?? 0;
+  const negative = line.kind === "envelope" && line.inUse && available < 0;
+  const over = view.wentOver.find((w) => w.categoryId === id);
+  const d = detail?.value;
+  /** The envelope with the most available, one bought from often before any other. */
+  const source = [...view.lines]
+    .filter((l) => l.kind === "envelope" && l.categoryId !== id && (l.available ?? 0) > 0)
+    .sort((a, b) => Number(b.everyday) - Number(a.everyday) || b.available! - a.available!)[0];
+
+  const under: typeof view.lines = [];
+  if (group) {
+    for (const l of view.lines.slice(view.lines.indexOf(group) + 1)) {
+      if (l.depth <= group.depth) break;
+      if (l.depth === group.depth + 1 && l.kind !== "part") under.push(l);
+    }
+  }
+  const list = () => {
+    const ids = [id];
+    for (let i = 0; i < ids.length; i++) ids.push(...p.categories.filter((c) => c.parent_id === ids[i]).map((c) => c.id));
+    p.openList({ from: view.from, to: view.to, accountIds: [], categoryIds: line.other ? [id] : ids, counted: "all", exactCategory: line.other });
+  };
+
+  return (
+    <>
+      <Head title={title} big={`${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
+        {line.onDebt > 0 && <div className="tw:text-muted-foreground">{overNote(line.onDebt, line.debtCards, view.cards)}</div>}
+      </Head>
+      {p.editable && hasKids && (
+        <div className="tw:flex tw:gap-1" role="group" aria-label="Envelope level">
+          {[false, true].map((bySub) => (
+            <Button
+              key={String(bySub)}
+              variant={split === bySub ? "primary" : "outline"}
+              size="control"
+              aria-pressed={split === bySub}
+              onClick={() => split !== bySub && void p.run({ type: "setEnvelopeLevel", categoryId: id, split: bySub, version: level.version })}
+            >
+              {bySub ? "By subcategory" : "One envelope"}
+            </Button>
+          ))}
+        </div>
+      )}
+      {form ? (
+        <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
+          {form === "cover" && negative && (
+            <MoveForm view={view} run={p.run} from="td" to={`c:${id}`} amount={-available} short={-available} verb="Cover" choose={{ from: (e) => e.key !== `c:${id}` && (e.key === "td" || e.has > 0) }} onDone={() => setForm(null)} />
+          )}
+          {form === "cover" && !negative && over && (
+            <MoveForm
+              view={view}
+              run={p.run}
+              from={source ? `c:${source.categoryId}` : "td"}
+              to={`a:${over.cards[0]}`}
+              amount={over.amount}
+              verb="Cover"
+              choose={{ from: (e) => e.key === "td" || (e.key.startsWith("c:") && e.key !== `c:${id}` && e.has > 0), to: (e) => over.cards.includes(e.key.slice(2)) }}
+              onDone={() => setForm(null)}
+            />
+          )}
+          {form === "move" && (
+            <MoveForm view={view} run={p.run} from={available > 0 && line.kind === "envelope" ? `c:${id}` : "td"} to={available > 0 ? "td" : `c:${id}`} amount={0} verb="Move" choose={{ from: (e) => e.key === "td" || e.has > 0, to: () => true }} onDone={() => setForm(null)} />
+          )}
+        </div>
+      ) : (
+        p.editable && (
+          <div className="tw:flex tw:gap-2">
+            {(negative || (over && over.cards.length > 0)) && <Button variant="primary" size="control" onClick={() => setForm("cover")}>Cover</Button>}
+            {ends(view).some((e) => e.key === `c:${id}`) && <Button variant="outline" size="control" onClick={() => setForm("move")}>Move money</Button>}
+          </div>
+        )
+      )}
+      {group && (
+        <div>
+          {under.map((l) => (
+            <Line key={`${l.categoryId}${l.other}`} label={lineName(l)} value={money(l.available ?? 0)} tone={availableTone(l)} />
+          ))}
+        </div>
+      )}
+      {envelope && (
+        <div>
+          {envelope.had !== null && (
+            <>
+              <Line label={`Had on ${showDate(envelope.since ?? view.from)}`} value={money(envelope.had)} />
+              <Line label="Put in" value={money(envelope.putIn ?? 0)} />
+              <Line label="Allocated" value={money(envelope.allocated ?? 0)} strong />
+            </>
+          )}
+          {envelope.changed !== 0 && <Line label="Categories changed" value={money(envelope.changed)} />}
+          <Line label="Spent" value={money(-envelope.spent)} />
+          {!!d?.onCards && <Line label="On cards" value={money(-d.onCards)} indent />}
+          {envelope.earlier !== 0 && <Line label="Paid before" value={money(envelope.earlier)} />}
+          {envelope.onDebt !== 0 && <Line label="Added to card debt" value={money(envelope.onDebt)} />}
+          {envelope.toCard !== 0 && <Line label="Refunded to the card" value={money(-envelope.toCard)} />}
+          {envelope.available !== null && <Line label="Available" value={money(envelope.available)} strong tone={availableTone(envelope)} />}
+        </div>
+      )}
+      {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
+      {d && (
+        <>
+          <div>
+            <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">{d.usualMonth ? `Usually ${money(d.usualMonth)} a month` : "By month"}</div>
+            <div className="tw:flex tw:items-end tw:gap-2 tw:pt-2">
+              {d.months.map((m, i) => (
+                <div key={m.month} className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:items-center tw:gap-1 tw:text-xs" title={`${MONTHS[Number(m.month.slice(5)) - 1]}: ${money(m.spent)}`}>
+                  <div aria-hidden="true" className={cn("tw:w-full tw:rounded-t", i === d.months.length - 1 ? "tw:bg-warning" : "tw:bg-border")} style={{ height: `${Math.round((Math.max(m.spent, 0) / Math.max(...d.months.map((x) => x.spent), 1)) * 48)}px` }} />
+                  <span className="tw:text-muted-foreground">{MONTHS[Number(m.month.slice(5)) - 1]}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            {d.entries.slice(0, 3).map((e) => (
+              <Row key={e.transactionId} date={e.date} what={e.payee ?? e.account} amount={money(e.amount)} />
+            ))}
+            {d.entries.length > 0 && <button type="button" className={cn(LINK, "tw:text-sm")} onClick={list}>Transactions ›</button>}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function CardDetails(p: DetailsProps) {
+  const { view } = p;
+  const id = p.selected.id;
+  const [moving, setMoving] = useState(false);
+  const card = view.cards.find((c) => c.accountId === id);
+  const today = localToday();
+  const detail = useDetail<CardDetail>(() => api.budgetCard(id, today, view.from, view.to), p.seq, `${id} ${view.from} ${view.to}`);
+  if (!card) return <Head title="" big="Gone" onClose={p.onClose} />;
+  const d = detail?.value;
+  const rows = d
+    ? [
+        ...d.entries.map((e) => ({ key: e.transactionId, date: e.date, what: e.payee ?? (e.amount > 0 ? "Payment" : e.account), amount: e.amount })),
+        ...d.moves
+          .filter((m) => m.date >= view.from && m.date <= view.to && m.kind !== "adjust")
+          .map((m) => {
+            const into = !!m.to && "accountId" in m.to && m.to.accountId === id;
+            return { key: m.id, date: m.date, what: into ? "You put in" : "You took out", amount: into ? m.amount : -m.amount };
+          }),
+      ].sort((a, b) => b.date.localeCompare(a.date))
+    : [];
+
+  return (
+    <>
+      <Head title={card.name} big={card.balance > 0 ? `${money(card.balance)} owed` : "Paid"} onClose={p.onClose} />
+      <Bar value={card.available} of={card.balance} tone={card.available < 0 ? "negative" : "card"} />
+      {moving ? (
+        <div className="tw:rounded-lg tw:border tw:border-border tw:p-3">
+          <MoveForm view={view} run={p.run} from="td" to={`a:${id}`} amount={0} verb="Move" choose={{ from: (e) => e.key === "td" || e.has > 0, to: () => true }} onDone={() => setMoving(false)} />
+        </div>
+      ) : (
+        p.editable && (
+          <div>
+            <Button variant="outline" size="control" onClick={() => setMoving(true)}>Move money</Button>
+          </div>
+        )
+      )}
+      <div>
+        <Line label="Available" value={money(card.available)} strong tone={card.available < 0 ? "tw:text-destructive" : ""} />
+        {card.debt > 0 && <Line label="Debt" value={money(card.debt)} />}
+      </div>
+      {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
+      {rows.length > 0 && (
+        <div>
+          <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">Activity</div>
+          {rows.slice(0, 10).map((r) => (
+            <Row key={r.key} date={r.date} what={r.what} amount={money(r.amount)} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

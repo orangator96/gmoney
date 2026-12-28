@@ -1196,24 +1196,62 @@ export interface BudgetLine {
   kind: "envelope" | "group" | "part";
   other: boolean;
   inUse: boolean;
+  hidden: boolean;
+  had: number | null;
+  putIn: number | null;
   allocated: number | null;
+  changed: number;
   spent: number;
+  earlier: number;
   onDebt: number;
+  toCard: number;
   available: number | null;
+  debtCards: string[];
+  since: string | null;
   version: number;
+  usual: number | null;
+  everyday: boolean;
+  days: number | null;
 }
 
 export interface BudgetView {
   from: string;
   to: string;
   budgeting: boolean;
-  toDistribute: { amount: number };
+  toDistribute: { amount: number; onTheWay: { transactionId: string; account: string; amount: number; toAccountId: string | null }[] };
   cardDebt: number;
   unapproved: Waiting & { from: string };
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
+  wentOver: { categoryId: string; name: string; amount: number; date: string; cards: string[] }[];
   lines: BudgetLine[];
   cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
   lastMoveId: string | null;
+}
+
+export interface BudgetEntry {
+  transactionId: string;
+  date: string;
+  account: string;
+  payee: string | null;
+  amount: number;
+}
+
+export interface EnvelopeDetail {
+  months: { month: string; spent: number }[];
+  usualMonth: number;
+  onCards: number;
+  entries: BudgetEntry[];
+}
+
+export interface CardDetail {
+  entries: BudgetEntry[];
+  moves: { id: string; date: string; amount: number; kind: "distribute" | "move" | "auto" | "adjust"; to: { categoryId: string } | { accountId: string } | null }[];
+}
+
+export interface BudgetSettings {
+  showBy: "30-days" | "week" | "two-weeks" | "half-month" | "month" | "quarter" | "year";
+  toggled: string[];
+  seen: Record<string, { date: string; amount: number }>;
 }
 
 export const api = {
@@ -1263,7 +1301,11 @@ export const api = {
     if (detail) qs.set("detail", "1");
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
   },
-  budget: (today: string) => call<BudgetView>(`/budget?today=${today}`),
+  budget: (today: string, from: string, to: string) => call<BudgetView>(`/budget?today=${today}&from=${from}&to=${to}`),
+  budgetCategory: (id: string, today: string, from: string, to: string) => call<EnvelopeDetail>(`/budget/categories/${encodeURIComponent(id)}?today=${today}&from=${from}&to=${to}`),
+  budgetCard: (id: string, today: string, from: string, to: string) => call<CardDetail>(`/budget/cards/${encodeURIComponent(id)}?today=${today}&from=${from}&to=${to}`),
+  budgetSettings: () => call<{ for: string; settings: BudgetSettings }>("/budget/settings"),
+  saveBudgetSettings: (body: { for: string; settings: BudgetSettings }) => call<unknown>("/budget/settings", { method: "PUT", body: JSON.stringify(body) }),
   reportSettings: () => call<SavedReports>("/reports/settings"),
   /** Writes only what is sent. */
   saveReportSettings: (patch: { for: string; last?: ReportSettings; tiles?: ReportTile[] }) => call<unknown>("/reports/settings", { method: "PUT", body: JSON.stringify(patch) }),

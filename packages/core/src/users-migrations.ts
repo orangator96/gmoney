@@ -122,4 +122,10 @@ ALTER TABLE users ADD COLUMN removed_at TEXT;`,
     // `mcp` = on or off is whether outside assistants may connect; no row means nobody has used the switch.
     sql: `CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);`,
   },
+  {
+    version: 10,
+    // How each person looks at a household's budget: the period shown, rows opened, notices answered. JSON, shaped by
+    // the server.
+    sql: `ALTER TABLE report_settings ADD COLUMN budget TEXT;`,
+  },
 ];
