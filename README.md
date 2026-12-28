@@ -285,7 +285,7 @@ settings are saved for you in each household, so every device shows the same.
 ## On a phone
 
 Below 1024px wide, the sidebar is a menu behind the button at the top left, and Transactions is a list: tap a row for its
-details, or tap the check or the category to approve or categorize it in place. Search, filters and Add are in the bar.
+details, or tap the check to approve it, or the category to categorize it, in place. Search, filters and Add are in the bar.
 
 ## Keep an account by hand
 
@@ -296,7 +296,9 @@ or type + in the amount; - goes back to Out) and a cleared marker. The Add butto
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
-filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared. In the category
+filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared.
+Choosing a category never approves a row: approve it with A, Enter or its check. **Transfer** in the Category column
+goes to the other side. **Split between categories…** is at the foot of the category picker. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row. On a
 phone, the + beside a category does the same.
 
@@ -341,7 +343,7 @@ screen works from the keyboard (the keys are listed under the tree), and every c
 
 ## Undo and redo
 
-Every change you make can be undone: pick a category and approve, a bulk action over a whole search, a hand-entered
+Every change you make can be undone: pick a category, approve, a bulk action over a whole search, a hand-entered
 row you added or deleted, a transfer, a rule, a new account. The toast that confirms a change has an **Undo** button
 for a few seconds, and the keys work any time:
 
@@ -985,7 +987,8 @@ Key design points (see the design doc for the full reasoning):
   search and filters, each row still through its own version check (`POST /api/commands/batch`).
 - **Details panel.** Press **D** (or use the small details button at the end of a row) to see a transaction's details:
   your version, editable in place (payee, category, memo), next to exactly what each source downloaded, and a history
-  built only from the recorded events (`GET /api/transactions/:id/detail`). A click on a row only moves the cursor.
+  built only from the recorded events (`GET /api/transactions/:id/detail`). A click on a row only moves the cursor. On a window under 1400px wide the panel floats over the list unless you press
+  **Pin**.
   **Compare guesses** there shows what each way of guessing picks for the row and which one was used, without changing it
   (`GET /api/transactions/:id/guesses`).
 - **Clients stay in sync** with `GET /api/changes?since=<seq>` plus server-sent events on `/api/stream`.

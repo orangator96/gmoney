@@ -3,14 +3,15 @@ import { categoryLabel as pathOf, shortCategoryLabel, type Category } from "./ap
 import { Icon } from "./Icons.tsx";
 import { checkNewCategory, parentChoices, parseNewCategory, splitPath, underOptions, type NewCategory } from "./categoryPaths.ts";
 
-export type PickOpts = { approve: boolean; next?: boolean };
+/** `next`: go on to the next row. Picking never approves. */
+export type PickOpts = { next?: boolean };
 type PickerOption = { id: string | null; label: string; full: string; accountId?: string; /** A new category can go inside it. */ holds?: boolean };
 /** The accounts a row can be a transfer with, its direction, and what picking one does. */
 export type TransferChoice = { accounts: { id: string; name: string }[]; outflow: boolean; onPick: (accountId: string, opts: PickOpts) => void };
 
 /**
  * The "Under:" step of making a category from a picker: Top level or any visible category by path, type to filter,
- * starting on `parentId`. Enter creates and approves, Shift+Enter creates only, Tab creates, approves and moves on,
+ * starting on `parentId`. Enter creates, Tab creates and moves on,
  * Escape goes back. A refusal shows here, in the popover.
  */
 function NewCategoryStep(p: {
@@ -48,8 +49,8 @@ function NewCategoryStep(p: {
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") setHi(Math.min(options.length - 1, hi + 1));
           else if (e.key === "ArrowUp") setHi(Math.max(0, hi - 1));
-          else if (e.key === "Enter") go(hi, { approve: !e.shiftKey });
-          else if (e.key === "Tab" && !e.shiftKey) go(hi, { approve: true, next: true });
+          else if (e.key === "Enter") go(hi, {});
+          else if (e.key === "Tab" && !e.shiftKey) go(hi, { next: true });
           else if (e.key === "Escape") p.onBack();
           else return;
           e.preventDefault();
@@ -60,7 +61,7 @@ function NewCategoryStep(p: {
         {options.map((o, i) => (
           <li key={o.newParent ? "new" : (o.id ?? "top")} role="option" aria-selected={i === hi} className={`${i === hi ? "hi" : ""} ${o.id === null && !o.newParent ? "new-top" : ""} ${o.newParent ? "new" : ""}`} title={o.full} onMouseMove={() => setHi(i)} onMouseDown={(e) => {
             e.preventDefault();
-            go(i, { approve: true });
+            go(i, {});
           }}>
             {o.newParent ? <>+ New “<b>{o.newParent}</b>” at the top level</> : o.label}
           </li>
@@ -77,9 +78,9 @@ function NewCategoryStep(p: {
 /**
  * Type to filter, arrows to choose. Until something is typed or arrowed to, or the mouse moves over an option (a mouse resting where the list
  * opens doesn't count), nothing is chosen: Enter closes and
- * Tab goes on to the next row, so passing through approves nothing. Choosing "Uncategorized" never approves. Enter picks and approves. Tab writes the highlighted category's path into the box, ready
- * for a subcategory's name; Tab again picks, approves and goes to the next row (as does Tab on a choice with no path).
- * Shift+Enter picks without approving, Escape closes. When the typed text matches no category, the last row is
+ * Tab goes on to the next row. Nothing picked here approves a row. Enter picks. Tab writes the highlighted category's path into the box, ready
+ * for a subcategory's name; Tab again picks and goes to the next row (as does Tab on a choice with no path).
+ * Escape closes. When the typed text matches no category, the last row is
  * "+ New category": it asks "Under:" (unless a path like "Dining out › Lunch" names one parent) and hands the new
  * category to `onPick` as its third argument, so the caller can create and apply it as one action.
  */
@@ -94,6 +95,8 @@ export function CategoryPicker(p: {
   transfer?: TransferChoice;
   /** Leads to Settings, Categories. Only where the picker is changing a row. */
   manage?: () => void;
+  /** Opens the split editor on the row. Only where the row can be split. */
+  onSplit?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [hi, setHi] = useState(0);
@@ -155,14 +158,13 @@ export function CategoryPicker(p: {
     }
     const o = options[i];
     if (o?.accountId) p.transfer?.onPick(o.accountId, opts);
-    // Clearing a category never approves: the row still has to be looked at.
-    else if (o) p.onPick(o.id, o.id ? opts : { ...opts, approve: false });
+    else if (o) p.onPick(o.id, opts);
   };
   const tab = () => {
     const o = options[hi];
     const completed = o?.id && !o.accountId ? `${o.full} › ` : null;
     if (completed && query !== completed) setQuery(completed);
-    else choose(hi, { approve: true, next: true });
+    else choose(hi, { next: true });
   };
   const total = options.length + (canNew ? 1 : 0);
   if (step)
@@ -185,7 +187,7 @@ export function CategoryPicker(p: {
             // Down from the top goes to the first category; Up picks out "Uncategorized".
             setHi(e.key === "ArrowDown" ? Math.min(total - (p.manage ? 0 : 1), hi + 1) : Math.max(0, hi - 1));
             setMoved(true);
-          } else if (e.key === "Enter") untouched ? (p.onSkip ?? p.onClose)(false) : choose(hi, { approve: !e.shiftKey });
+          } else if (e.key === "Enter") untouched ? (p.onSkip ?? p.onClose)(false) : choose(hi, {});
           else if (e.key === "Tab" && !e.shiftKey) untouched ? (p.onSkip ?? p.onClose)(true) : tab();
           else if (e.key === "Escape") p.onClose();
           else return;
@@ -202,7 +204,7 @@ export function CategoryPicker(p: {
             )}
             <li role="option" aria-selected={!untouched && i === hi} className={`${!untouched && i === hi ? "hi" : ""} ${o.id === p.current ? "current" : ""}`} title={o.accountId ? `${o.full}: links the matching row there, or adds it` : o.full} onMouseMove={() => { setHi(i); setMoved(true); }} onMouseDown={(e) => {
               e.preventDefault();
-              choose(i, { approve: true });
+              choose(i, {});
             }}>
               {o.label}
               {/* A finger has no Tab: this writes the path into the box, ready for the subcategory's name. */}
@@ -229,7 +231,7 @@ export function CategoryPicker(p: {
         {canNew && parsed && (
           <li key="new" role="option" aria-selected={hi === options.length} className={`new ${hi === options.length ? "hi" : ""}`} title="Make a new category" onMouseMove={() => { setHi(options.length); setMoved(true); }} onMouseDown={(e) => {
             e.preventDefault();
-            choose(options.length, { approve: true });
+            choose(options.length, {});
           }}>
             + New category “{parsed.name}”{parsed.resolved && parsed.candidates[0] ? ` under ${shortCategoryLabel(parsed.candidates[0])}` : ""}
           </li>
@@ -237,6 +239,11 @@ export function CategoryPicker(p: {
         {total === 0 && <li className="none">No category matches</li>}
       </ul>
       {error && <div className="picker-error" role="alert">{error}</div>}
+      {p.onSplit && (
+        <button type="button" className="picker-manage" onClick={p.onSplit}>
+          Split between categories…
+        </button>
+      )}
       {p.manage && (
         <button type="button" className={hi === total ? "picker-manage hi" : "picker-manage"} onClick={p.manage}>
           <Icon name="settings" size={14} />
@@ -244,7 +251,7 @@ export function CategoryPicker(p: {
         </button>
       )}
       <div className="picker-keys">
-        <kbd>Enter</kbd> pick and approve · <kbd>Tab</kbd> complete, again for next row · <kbd>Shift</kbd>+<kbd>Enter</kbd> pick only
+        <kbd>Enter</kbd> pick · <kbd>Tab</kbd> complete, again for next row
       </div>
     </div>
   );

@@ -890,6 +890,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
+            onGoTo={openTransaction}
           />
         )}
         {view.kind === "orders" && (

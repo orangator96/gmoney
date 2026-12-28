@@ -40,6 +40,9 @@ export function TransactionDetail(p: {
   run: Run;
   batch: Batch;
   onClose: () => void;
+  onOtherSide: () => void;
+  /** Offered where the panel can be pinned beside the list instead of floating over it. */
+  pin?: { on: boolean; toggle: () => void };
   /** Open the Move dialog for this row. */
   onMove: () => void;
   onApprove: () => void;
@@ -157,6 +160,11 @@ export function TransactionDetail(p: {
           </div>
         </div>
         <div className={cn("tw:text-xl tw:font-bold tw:whitespace-nowrap tw:tabular-nums", t.amount < 0 ? "tw:text-destructive" : "tw:text-success")}>{money(t.amount)}</div>
+        {!p.full && p.pin && (
+          <Button variant="link" className="tw:self-center tw:text-xs" aria-pressed={p.pin.on} onClick={p.pin.toggle} title={p.pin.on ? "Let the panel float over the list again" : "Keep the panel beside the list"}>
+            {p.pin.on ? "Unpin" : "Pin"}
+          </Button>
+        )}
         {!p.full && close}
       </header>
 
@@ -177,7 +185,7 @@ export function TransactionDetail(p: {
             {(!t.tracking || t.transfer_peer_id || starting) && (
               <Field label="Category">
                 {canEdit ? (
-                  <CategoryField t={t} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} splitProposal={p.splitProposal} orderGuess={p.orderGuess} />
+                  <CategoryField t={t} onOtherSide={p.onOtherSide} categories={p.categories} accounts={p.accounts} run={run} batch={p.batch} onSplit={p.onSplit} splitProposal={p.splitProposal} orderGuess={p.orderGuess} />
                 ) : (
                   <span className="tw:px-2">
                     {t.is_starting_balance
@@ -380,13 +388,13 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
   useEffect(() => setEditing(false), [t.id]);
   const save = (payee: string) => {
     setEditing(false);
-    if (payee.trim() && payee !== t.payee)
+    if (payee.trim() && payee !== payeeName(t))
       run({ type: "setPayee", id: t.id, version: t.version, payee }, (res) => renamedNote(t.bank_description, res));
   };
   return (
     <Field label="Payee">
       {editing ? (
-        <PayeeInput key={t.id} current={t.payee ?? ""} onSave={save} onCancel={() => setEditing(false)} />
+        <PayeeInput key={t.id} current={payeeName(t) ?? ""} stored={t.payee} onSave={save} onCancel={() => setEditing(false)} />
       ) : readOnly ? (
         <span className="tw:px-2">{payeeName(t)}</span>
       ) : (
@@ -404,7 +412,7 @@ function PayeeField({ t, run, readOnly }: { t: Tx; run: Run; readOnly: boolean }
 }
 
 /** The category line: the existing picker, but picking here never approves the row. */
-function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProposal, orderGuess }: { t: Tx; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null; splitProposal?: ReviewProposal; orderGuess?: boolean }) {
+function CategoryField({ t, onOtherSide, categories, accounts, run, batch, onSplit, splitProposal, orderGuess }: { t: Tx; onOtherSide: () => void; categories: Category[]; accounts: Account[]; run: Run; batch: Batch; onSplit: (() => void) | null; splitProposal?: ReviewProposal; orderGuess?: boolean }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [t.id]);
   if (t.is_starting_balance) return <span className="tw:px-2 tw:text-muted-foreground">Starting balance</span>;
@@ -412,6 +420,9 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
     return (
       <span className="tw:px-2">
         Transfer · {t.transfer_account}{" "}
+        <button className="link" onClick={onOtherSide}>
+          Go to other side
+        </button>{" "}
         <button className="link" onClick={() => run({ type: "unlinkTransfer", id: t.id }, "Unlinked. Both rows now need a category.")} title="Not a transfer between these two: unlink both sides">
           Unlink
         </button>
@@ -440,10 +451,10 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
       </button>
     );
   const cat = categories.find((c) => c.id === t.category_id);
-  const guessed = t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
+  const guessed = !t.approved && t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <span className="cat-wrap tw:w-full">
-      <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
+      <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat || t.approved ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
         {guessed && <SourceMark source={markOf(t, orderGuess)} />}
         <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
       </button>
@@ -464,6 +475,14 @@ function CategoryField({ t, categories, accounts, run, batch, onSplit, splitProp
             if (id !== t.category_id || t.category_source !== "user") run({ type: "categorize", id: t.id, version: t.version, categoryId: id });
           }}
           onClose={() => setPicking(false)}
+          onSplit={
+            onSplit
+              ? () => {
+                  setPicking(false);
+                  onSplit();
+                }
+              : undefined
+          }
           manage={() => {
             setPicking(false);
             go({ kind: "settings", section: "categories", id: t.category_id ?? undefined });

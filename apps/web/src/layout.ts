@@ -10,6 +10,8 @@ export const PHONE = "(max-width: 1023px)";
 export const MID = "(min-width: 1280px)";
 /** Where the details panel fits beside the table; below this it floats over the list. */
 export const WIDE = "(min-width: 1400px)";
+/** Narrower than WIDE, the panel can be pinned beside a tighter table from here up. */
+export const PINNABLE = "(min-width: 1150px)";
 
 export function useMedia(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
