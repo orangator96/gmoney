@@ -40,6 +40,8 @@ rows of pasted pages (`source: "paste"`, one CSV the browser writes; `PASTE_COLU
   and local days; null when it isn't an order file, so it can be read as a bank file. **Errors:** a plain `Error` for a zip
   that can't be read, has no order files, holds two of one kind or lost a column amounts depend on, and for a file past
   the size limits. **Changes:** nothing.
+- A zip with no Amazon files but a YNAB register is null too; `FileImports.stage` then keeps only the register
+  (`isRegisterEntry`), so the rest of the service never sees a zip.
 - It reports what one file says. The extension's two files are halves of the same orders (totals in one, items in the
   other); joining them belongs to whoever stores them.
 - A paste's CSV holds every page of its preview, so it replaces the upload's earlier one; pages that overlap are
@@ -47,7 +49,7 @@ rows of pasted pages (`source: "paste"`, one CSV the browser writes; `PASTE_COLU
 - `raw` keeps only the columns read: the exports also hold names and addresses, which must never be stored.
 - An order with a row that can't be read is left out whole and listed in `skipped`: a partial total would be matched as
   if it were the charge.
-- A zip is untrusted: only the three named files are unpacked, one of each, within one size limit (`zip.ts`).
+- A zip is untrusted: only the named files (Amazon's three, or YNAB's register) are unpacked, one of each, within one size limit (`zip.ts`).
 - Memory: a CSV is held to 30 MB and a cell to 20,000 characters, and `parseCsvRows` takes cells as slices (adding a
   character at a time cost about 40 bytes of memory for each). One order number may have 1,000 rows and 100 refunds:
   storing them costs time with the square of the count, and the whole server waits. A paste may hold 20 pages of one

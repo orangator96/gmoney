@@ -47,6 +47,10 @@ import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
 
+/** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
+const isPicture = (file: File) => file.type.startsWith("image/");
+const NO_PICTURES = "gmoney can't read pictures. For a receipt, copy the order's page with its items open.";
+
 /** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
 function pageTitle(view: Route, state: State | null) {
   const account = view.kind === "transactions" ? state?.accounts.find((a) => a.id === view.accountId) : undefined;
@@ -592,6 +596,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const file = queue.current.shift();
     if (!file) return;
     try {
+      if (isPicture(file)) throw new Error(NO_PICTURES);
       setWorking({ name: file.name, size: file.size, step: "reading" });
       // A store's order files are told apart by what is in them. Ones dropped together make one import.
       let found: RetailPreview | null = /\.(zip|csv)$/i.test(file.name) && file.name !== PASTED_TABLE_NAME ? await api.uploadOrders(file) : null;
@@ -690,6 +695,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
       if (covered && !ordersRef.current && !choosingRef.current) return;
       const html = data.getData("text/html");
       const plain = data.getData("text/plain");
+      if (!plain.trim() && Array.from(data.files).some(isPicture)) {
+        e.preventDefault();
+        return notify(NO_PICTURES, "trouble");
+      }
       const costco = readCostcoPage(html, plain);
       const sams = costco ? null : readSamsPage(html, plain);
       const page = costco || sams ? null : readAmazonPage(html, plain);

@@ -78,7 +78,7 @@ describe("reading a YNAB register", () => {
   it("leaves other files alone, and names the wrong file of the export", () => {
     expect(parseYnab("Date,Description,Amount\n2024-01-02,Kiosk,-1.00")).toBeNull();
     expect(() => parseYnab('"Month","Category Group/Category","Category Group","Category","Assigned","Activity","Available"\n')).toThrow(/YNAB's plan/);
-    expect(() => parseYnab("PK\u0003\u0004rest")).toThrow(/Unzip/);
+    expect(() => parseYnab("PK\u0003\u0004rest")).toThrow(/no YNAB .Register. file/);
   });
 });
 

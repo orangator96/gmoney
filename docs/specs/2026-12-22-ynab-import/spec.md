@@ -226,7 +226,7 @@ One batch covers every account: `import_batches.source` is `history:<origin>`. I
 
 - `src/ynab.ts`: `parseYnab(text)` returns null when the header isn't a register, otherwise accounts, rows, categories with counts, the date formats that fit and notes. Pure.
   The plan file (`Month` and `Category Group/Category` headers) throws "This is YNAB's plan. Drop in the file that ends in “Register” instead." A
-  zip (`PK` at the start) throws "Unzip this file first, then drop in the one that ends in “Register”." A line with an unreadable date or amount is left out and
+  zip is read through: `FileImports.stage` keeps only its `…Register.csv` or `.tsv` entry, and one without it says it has no register. A line with an unreadable date or amount is left out and
   counted, as is a transaction of zero (a zero part inside a split is dropped after the split is put together).
 - `src/ynab-service.ts`: preview and commit, called by `FileImports` when `parseYnab` recognizes the file. No SQL of its own. `Preview` gains `ynab?: YnabPreview`, with
   `statements` empty, `format` `"ynab"` and `ready` always false, so the dialog always opens unless every row is known (then `ready` is true and the notice says nothing is new). Leftovers that were left out aren't known, so
