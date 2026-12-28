@@ -55,3 +55,22 @@ it("agrees with the server: a group's bill without a line, a negative one, one n
   expect(planTotal(shown, add_)).toBe(before.toDistribute.amount - view().toDistribute.amount);
   expect(takes(-3000, true, 1000)).toBe(0);
 });
+
+it("agrees on an \"other\" line refunded earlier in the month, seen by week", () => {
+  const chk = run({ type: "createAccount", name: "Everyday Checking", accountType: "checking", startingBalance: 1000000, startingDate: "2026-07-31" }).id as string;
+  const home = run({ type: "createCategory", parentId: null, name: "Test Home" }).id as string;
+  run({ type: "createCategory", parentId: home, name: "Test Repairs" });
+  run({ type: "setEnvelopeLevel", categoryId: home, split: true, version: 0 });
+  const add = (amount: number, date: string, payee: string) => run({ type: "addTransaction", accountId: chk, date, amount, categoryId: home, payee });
+  for (const month of ["09", "10", "11"]) add(-50000, `2026-${month}-20`, "Landlord");
+  goTo("2026-12-16");
+  add(3000, "2026-12-02", "Refund");
+  const view = () => L.budgetView({ today: "2026-12-16", from: "2026-12-14", to: "2026-12-20" });
+  const before = view();
+  const items = L.suggestSplit({ today: "2026-12-16" }).items;
+  expect(items.map((i) => i.categoryId)).toContain(home);
+  const shown = withSuggested(before, items);
+  const amounts = Object.fromEntries(items.map((i) => [planKey(i), i.amount]));
+  run({ type: "distribute", amounts: planAmounts(shown, amounts).map(({ to, amount }) => ({ to, amount })), date: "2026-12-16", lastMoveId: before.lastMoveId });
+  expect(planTotal(shown, amounts)).toBe(before.toDistribute.amount - view().toDistribute.amount);
+});

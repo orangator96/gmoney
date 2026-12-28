@@ -281,9 +281,11 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
     const row = rowById.get(r.id)!;
     const card = onCard.get(r.id);
     seen.add(r.id);
-    // Money into cash that To distribute gets (`came`). A transfer from another account of this kind only moves it.
+    // Money into cash that To distribute gets (`came`). A transfer from another bank account only moves it, and one from a
+    // card is set aside on that card.
     const peer = peerOf(row);
-    if (a.cash && running && r.amount > 0 && !heldIds.has(r.id) && !row.is_starting_balance && !(peer && accounts.get(peer.account_id as string)?.cash)) {
+    const from = peer ? accounts.get(peer.account_id as string) : undefined;
+    if (a.cash && running && r.amount > 0 && !heldIds.has(r.id) && !row.is_starting_balance && !from?.cash && !from?.card) {
       const amount = r.parts.reduce((n, p) => {
         const e = p.categoryId ? envelopeOf(facts, p.categoryId) : null;
         const usedFrom = e ? settings.get(e)?.usedFrom : null;
@@ -772,7 +774,8 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<s
     const under: BudgetLine[] = [];
     const own = envelopeWindow(f, w, c.id, from, to);
     const a = own.amounts;
-    if (own.rows.length || f.settings.get(c.id)?.goal || (own.usedFrom && (a.had || a.putIn || a.changed || a.available))) {
+    // Money or a lack counts also when the period has no rows of it: a refund or spending earlier in the month.
+    if (own.rows.length || f.settings.get(c.id)?.goal || a.available || (own.usedFrom && (a.had || a.putIn || a.changed))) {
       const line = envelope(c, depth + 1, own, true);
       out.push(line);
       under.push(line);

@@ -553,6 +553,19 @@ describe("money that came in since the last Distribute", () => {
     expect(td() - came()!.amount).toBe(-150000);
   });
 
+  it("counts a transfer from a tracking-only account, and none from a card", () => {
+    const { chk } = setUp();
+    const link = (from: string, amount: number) => {
+      const out = add(from, -amount, null, day, "Transfer");
+      add(chk, amount, null, day, "Transfer");
+      run({ type: "markTransfer", id: out, version: q.get(L.db, "SELECT version FROM transactions WHERE id = ?", out)!.version as number, accountId: chk });
+    };
+    link(account("Test Card", "credit"), 20000);
+    expect(came()).toBeNull();
+    link(account("Test Brokerage", "investment", 90000), 30000);
+    expect(came()?.amount).toBe(30000);
+  });
+
   it("counts a row not approved yet, not a starting balance, and takes the one added last on a day", () => {
     const { chk, food } = setUp();
     account("Test Second", "checking", 40000);

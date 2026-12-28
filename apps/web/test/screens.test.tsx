@@ -657,7 +657,12 @@ describe("main screens", () => {
     shownBudget = { ...budget, negative: [], wentOver: [] };
     await openBudget();
     fireEvent.click(screen.getByRole("button", { name: "Distribute" }));
-    await screen.findByDisplayValue("80.00");
+    const field = (await screen.findByDisplayValue("80.00")) as HTMLInputElement;
+    // Distributing only adds: less than it has stays as it is.
+    field.focus();
+    fireEvent.change(field, { target: { value: "10" } });
+    act(() => field.blur());
+    expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect((screen.getByLabelText("Allocated to Groceries") as HTMLInputElement).value).toBe("50.00");
     expect(commands).toEqual([]);

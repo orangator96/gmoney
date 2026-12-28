@@ -100,7 +100,8 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - A bill's item carries `due`, the earliest day one of its bills is expected; other items have null.
 - `toDistribute.came` (`cameIn` in `budget.ts`): money into cash accounts that To distribute got: whatever no envelope in
   use took (uncategorized, unapproved, Ready to Assign, a category not in use, a refund to one included), and transfers
-  from anywhere but another cash account. Not held on the way, not a starting balance, dated in the last 35 days and added
+  from anywhere but another cash account or an on-budget card (a card sets the same amount aside; what a card in credit
+  gives back reaches To distribute without being counted here, a known exception). Not held on the way, not a starting balance, dated in the last 35 days and added
   after the newest `distribute` move. The 35 days apply always, so history imported later isn't "money that just came in". An
   undone Distribute left no move. It words the Distribute step and picks the main button; it never limits an amount.
 
