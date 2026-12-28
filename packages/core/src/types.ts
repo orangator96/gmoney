@@ -98,6 +98,10 @@ export type Command =
   /** Only for a row typed in by hand with no bank record: the user owns its date and amount. */
   | { type: "editManualTransaction"; id: string; version: number; date?: string; amount?: number }
   | { type: "deleteManualTransaction"; id: string; version: number }
+  /** Hide rows for good: a later sync or import leaves them hidden unless it has news of them. */
+  | { type: "deleteTransactions"; rows: { id: string; version: number }[] }
+  /** Show a deleted row again, unapproved. */
+  | { type: "restoreTransaction"; id: string; version: number }
   /**
    * The account details panel. onBudget: part of the budget (true) or tracking only (false). subtype: one of
    * ACCOUNT_SUBTYPES for the type. closed hides it from the sidebar (closedOn defaults to today); reopening clears the

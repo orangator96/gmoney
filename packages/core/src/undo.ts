@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
-import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
+import { deleteRefusal, heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
 import { checkRedoneMoves, checkUndoCarried, stillFundedCheck } from "./budget-undo.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
@@ -202,6 +202,11 @@ function checkRedo(db: Db, events: { type: string; data: any }[]) {
   if (redone.some((e) => e.data.of === "transaction.moved")) throw cantUndo("A move can't be redone. Move them again instead.");
   for (const e of redone) {
     if (e.data.undo?.table !== "transactions") continue;
+    if (e.data.of === "transaction.deleted") {
+      const row = q.get(db, "SELECT * FROM transactions WHERE id = ?", e.data.undo.id);
+      const reason = row && deleteRefusal(row);
+      if (reason) throw cantUndo(reason);
+    }
     // Back through any chain of undos to the change the user made.
     let seq = e.data.undoes as number;
     for (let i = 0; i < 1000; i++) {
@@ -421,10 +426,12 @@ function checkReconciled(ledger: Ledger) {
  * An edit or a reconcile keeps a row when its import is undone, so taking that back is refused then.
  * Looks at every row the action touched or moved a record from or to.
  */
-function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
+function strandedRows(db: Db, events: { seq: number; type: string; data: any }[]): string[] {
   const ids = new Set<string>();
   const hid = new Set<string>();
   const since = Math.min(...events.map((e) => e.seq));
+  // Redoing a delete, or taking a "put back" back, hides a row a bank still reports, as the delete did.
+  const redeleted = new Set(events.filter((e) => ["transaction.deleted", "transaction.put_back"].includes(e.data?.of ?? e.type)).map((e) => e.data.undo?.id as string));
   for (const { data } of events) {
     const u = data?.undo;
     if (u?.table === "transactions") {
@@ -442,7 +449,7 @@ function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
     const undone = `NOT (${notUndone("imported_records")})`;
     // Only hiding the row again (a bank may have reported it since), or an undone import, makes this the undo's
     // business: others leave rows in these states on purpose, as does undoing a bank import of a row a history holds.
-    if (t.deleted) return records("gone = 0") && (hid.has(id) || records(undone));
+    if (t.deleted) return !redeleted.has(id) && records("gone = 0") && (hid.has(id) || records(undone));
     if (t.manual) return false;
     if (records(undone) && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id)) return true;
     // The change this takes back may be what kept the row when its import was undone after it.

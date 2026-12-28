@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { Ledger, openDb, type Command, type ImportTx } from "../src/index.ts";
+
+let L: Ledger;
+let acct: string;
+let food: string;
+const run = (c: Command) => L.execute(c, "user").result as any;
+const rows = () => L.listTransactions({ accountId: acct }).filter((t) => !t.is_starting_balance);
+const row = (id: string) => L.getTransaction(id)!;
+const balance = () => L.listTransactions({ accountId: acct }).filter((t) => !t.pending).reduce((n, t) => n + t.amount, 0);
+
+beforeEach(() => {
+  L = new Ledger(openDb(":memory:"));
+  acct = run({ type: "createAccount", name: "Checking" }).id;
+  const top = run({ type: "createCategory", parentId: null, name: "Things" }).id;
+  food = run({ type: "createCategory", parentId: top, name: "Meals" }).id;
+});
+
+const tx = (externalId: string | null, over: Partial<ImportTx> = {}): ImportTx => ({ externalId, date: "2026-11-05", amount: -1500, description: "CARD PAYMENT", pending: false, ...over });
+const send = (source: string, transactions: ImportTx[], extra: { balance?: number; balanceDate?: string; window?: { start: string; end: string } } = {}) =>
+  L.importBatch({ source, accounts: [{ accountId: acct, transactions, ...extra }] });
+const bank = (...transactions: ImportTx[]) => send("simplefin:1", transactions, { window: { start: "2026-10-01", end: "2026-12-01" } });
+const del = (...ids: string[]) => L.execute({ type: "deleteTransactions", rows: ids.map((id) => ({ id, version: row(id).version })) }, "user");
+
+describe("deleting a row from a bank or a file", () => {
+  it("stays deleted when the bank sends it again, or changes only its wording", () => {
+    bank(tx("a"));
+    del(rows()[0]!.id);
+    bank(tx("a"));
+    bank(tx("a", { description: "CARD PAYMENT 0001" }));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("stays deleted when the feed gives it a new id", () => {
+    bank(tx("a"));
+    del(rows()[0]!.id);
+    bank(tx("b"));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("lets an identical second charge in, under a new id beside a live twin", () => {
+    bank(tx("a"), tx("b"));
+    del(rows()[0]!.id);
+    bank(tx("a"), tx("b"));
+    expect(rows()).toHaveLength(1);
+    bank(tx("a"), tx("b"), tx("c", { date: "2026-11-25" }));
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("comes back unapproved, keeping its category, when the pending charge posts or the amount is corrected", () => {
+    bank(tx("a", { pending: true }));
+    const id = rows()[0]!.id;
+    run({ type: "categorize", id, version: row(id).version, categoryId: food });
+    run({ type: "approve", id, version: row(id).version });
+    del(id);
+    bank(tx("a", { pending: true }));
+    expect(rows()).toHaveLength(0);
+    bank(tx("a", { amount: -1800 }));
+    expect(row(id)).toMatchObject({ amount: -1800, pending: false, approved: false, category_id: food });
+    expect(rows()).toHaveLength(1);
+    del(id);
+    bank(tx("a", { amount: -1900 }));
+    expect(rows().map((t) => t.amount)).toEqual([-1900]);
+  });
+
+  it("is not brought back by the same file, and is by another source that reports it", () => {
+    send("file:csv:x", [tx(null)]);
+    const id = rows()[0]!.id;
+    del(id);
+    send("file:csv:x", [tx(null)]);
+    expect(rows()).toHaveLength(0);
+    bank(tx("a"));
+    expect(rows().map((t) => t.id)).toEqual([id]);
+  });
+
+  it("goes to a live twin first when another source reports the charge", () => {
+    bank(tx("a"), tx("b", { date: "2026-11-25" }));
+    const [first, second] = rows().sort((a, b) => a.date.localeCompare(b.date));
+    del(second!.id);
+    send("file:csv:x", [tx(null)]);
+    expect(rows().map((t) => t.id)).toEqual([first!.id]);
+  });
+
+  it("is deleted by undo and redo alike, and undo brings it back", () => {
+    bank(tx("a"));
+    const id = rows()[0]!.id;
+    const { actionId } = del(id);
+    const undone = L.execute({ type: "undoAction", actionId }, "user").actionId;
+    expect(rows()).toHaveLength(1);
+    L.execute({ type: "undoAction", actionId: undone }, "user");
+    expect(rows()).toHaveLength(0);
+    bank(tx("a"));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("can be put back later", () => {
+    bank(tx("a"));
+    const id = rows()[0]!.id;
+    del(id);
+    run({ type: "restoreTransaction", id, version: (L.db.prepare("SELECT version FROM transactions WHERE id = ?").get(id) as { version: number }).version });
+    expect(row(id)).toMatchObject({ approved: false });
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("refuses a reconciled row and a starting balance, and deletes the rest", () => {
+    bank(tx("a"), tx("b", { date: "2026-11-25" }));
+    const [a, b] = rows().map((t) => t.id);
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(a!);
+    expect(() => del(a!)).toThrow(/Reconciled/);
+    expect(del(a!, b!).result).toMatchObject({ deleted: 1, refused: [{ id: a }] });
+  });
+
+  it("lets the other side of a transfer wait again", () => {
+    const savings = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
+    bank(tx("a"));
+    L.importBatch({ source: "test:s", accounts: [{ accountId: savings, transactions: [tx("s", { amount: 1500, description: "DEPOSIT" })] }] });
+    const other = L.listTransactions({ accountId: savings })[0]!.id;
+    const id = rows()[0]!.id;
+    if (!row(id).transfer_peer_id) run({ type: "linkTransfer", id, otherId: other });
+    del(id);
+    expect(row(other).transfer_peer_id).toBeNull();
+  });
+});
+
+describe("the balance after a delete", () => {
+  const start = () => {
+    send("file:csv:x", [tx(null)]);
+    send("simplefin:1", [tx("s9", { date: "2026-12-03", amount: -100, description: "OTHER" })], { balance: 100000, balanceDate: "2026-12-05", window: { start: "2026-12-01", end: "2026-12-05" } });
+  };
+
+  it("is unchanged for a row dated before the bank's coverage: the starting balance takes it in", () => {
+    start();
+    expect(balance()).toBe(100000);
+    del(rows().find((t) => t.date === "2026-11-05")!.id);
+    expect(balance()).toBe(100000);
+  });
+
+  it("drops a duplicate that counted on top of the bank's balance", () => {
+    start();
+    send("simplefin:1", [tx("s9", { date: "2026-12-03", amount: -100, description: "OTHER" }), tx("d1", { date: "2026-12-06", amount: -300 }), tx("d2", { date: "2026-12-06", amount: -300 })], { window: { start: "2026-12-01", end: "2026-12-07" } });
+    expect(balance()).toBe(99400);
+    del(rows().find((t) => t.amount === -300)!.id);
+    expect(balance()).toBe(99700);
+  });
+
+  it("is unchanged for a row the starting balance was worked out from", () => {
+    send("simplefin:1", [tx("a", { date: "2026-12-02" })], { balance: 100000, balanceDate: "2026-12-05", window: { start: "2026-12-01", end: "2026-12-05" } });
+    del(rows()[0]!.id);
+    expect(balance()).toBe(100000);
+  });
+});
+
+describe("undoing an import around a delete", () => {
+  it("leaves a deleted row deleted", () => {
+    const batch = bank(tx("a")).batchId;
+    bank(tx("z", { amount: -7 }));
+    del(rows().find((t) => t.amount === -1500)!.id);
+    run({ type: "undoBatch", batchId: batch });
+    expect(rows().map((t) => t.amount)).toEqual([-7]);
+  });
+
+  it("takes away again a row that import brought back", () => {
+    send("file:csv:x", [tx(null)]);
+    del(rows()[0]!.id);
+    const batch = bank(tx("a")).batchId;
+    expect(rows()).toHaveLength(1);
+    run({ type: "undoBatch", batchId: batch });
+    expect(rows()).toHaveLength(0);
+  });
+});

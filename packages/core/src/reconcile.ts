@@ -3,6 +3,7 @@
 import { bankBalances } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { bankRecordCount } from "./history-records.ts";
+import { deletedByPerson } from "./delete.ts";
 import { dayDiff, shift } from "./match.ts";
 import { reportDay } from "./report.ts";
 import { inStartingBalance } from "./starting-balance.ts";
@@ -63,7 +64,7 @@ export type ReconcileCause =
   /** Pending rows add up to what the bank has and gmoney doesn't. */
   | { kind: "pending"; rows: ReconcileRow[] }
   /** A bank change waiting on a reconciled row, or a hidden or merged row. */
-  | { kind: "changed" | "removed"; rows: [ReconcileRow] }
+  | { kind: "changed" | "removed"; rows: [ReconcileRow]; /** A row the person deleted: `restoreTransaction` takes it. */ putBack?: { id: string; version: number } }
   /** A row of half the difference, or of all of it. */
   | { kind: "sign" | "size"; rows: [ReconcileRow] }
   /** Nothing explains it: a transaction of this amount is missing. */
@@ -196,7 +197,7 @@ export function reconcileReport(db: Db, accountId: string): ReconcileReport {
     add(
       all
         .filter((t) => t.deleted && !t.starting && t.amount === -x && (lastAgreed === null || inWindow(t)))
-        .map((t) => ({ ids: [t.id], cause: { kind: "removed" as const, rows: [slim(t)] as [ReconcileRow] } })),
+        .map((t) => ({ ids: [t.id], cause: { kind: "removed" as const, rows: [slim(t)] as [ReconcileRow], ...(deletedByPerson(db, t.id) && { putBack: { id: t.id, version: t.version } }) } })),
     );
     if (x % 2 === 0) add(suspectsFirst(posted.filter((t) => !t.starting && t.amount === x / 2)).map((t) => ({ ids: [t.id], cause: { kind: "sign" as const, rows: [slim(t)] as [ReconcileRow] } })));
     add(exact.map((t) => ({ ids: [t.id], cause: { kind: "size" as const, rows: [slim(t)] as [ReconcileRow] } })));
