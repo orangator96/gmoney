@@ -436,7 +436,7 @@ pnpm gmoney import-settings
 ### Moving from YNAB
 
 Connect your banks, and import any bank files, before YNAB's history: bank files imported afterwards may ask about duplicates.
-Then export your plan from YNAB's website and drop the file that ends in "Register" into gmoney (unzip the export first).
+Then export your plan from YNAB's website and drop the zip it downloads into gmoney, as it is.
 gmoney shows which account and category each of YNAB's names goes to, and what it would add. Rows you already have aren't
 doubled, older ones arrive approved with your YNAB categories, and account totals stay what your bank says. Transactions your
 bank doesn't have are left out unless you choose to review them. Import a newer export any time to add only what's new.
