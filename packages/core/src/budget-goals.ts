@@ -2,7 +2,7 @@
  * Goals, paydays and the suggested split (docs/specs/2026-12-24-envelopes, design/budgeting.md). All of it is
  * arithmetic on the rows; nothing is stored and nothing here writes.
  */
-import { atLevel, cardAt, envelopeLeft, envelopeOf, habits, inUseSince, loadBudget, toDistribute, walkBudget, type BudgetFacts, type LineGoal } from "./budget.ts";
+import { atLevel, cardAt, envelopeLeft, envelopeOf, envelopeWindow, habits, inUseSince, loadBudget, toDistribute, walkBudget, type BudgetFacts, type LineGoal } from "./budget.ts";
 import type { Walked } from "./budget-walk.ts";
 import { q, type Db } from "./db.ts";
 import { addDays, monthEnd, monthStart } from "./report-dates.ts";
@@ -68,11 +68,18 @@ interface Repeating {
 
 const middle = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]!;
 
-/** Rows of one payee as something that repeats: its last `gaps` gaps all between `min` and `max` days, `spread` apart. */
-function repeating(rows: { date: string; amount: number }[], gaps: number, min: number, max: number, spread: number): Repeating | null {
+/**
+ * Rows of one payee as something that repeats: its last `gaps` gaps all between `min` and `max` days, `spread` apart.
+ * Rows within `together` days of the first of them are one time: a paycheck that arrived twice.
+ */
+function repeating(rows: { date: string; amount: number }[], gaps: number, min: number, max: number, spread: number, together = 0): Repeating | null {
   const byDay = new Map<string, number>();
-  for (const r of rows) byDay.set(r.date, (byDay.get(r.date) ?? 0) + r.amount);
-  const dates = [...byDay.keys()].sort();
+  let first = "";
+  for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (!first || daysBetween(first, r.date) > together) first = r.date;
+    byDay.set(first, (byDay.get(first) ?? 0) + r.amount);
+  }
+  const dates = [...byDay.keys()];
   if (dates.length < gaps + 1) return null;
   const between = dates.slice(-gaps - 1).slice(1).map((d, i) => daysBetween(dates[dates.length - gaps - 1 + i]!, d));
   if (between.some((g) => g < min || g > max) || Math.max(...between) - Math.min(...between) > spread) return null;
@@ -100,7 +107,7 @@ export function paydays(db: Db, today: string): Paydays {
   const byPayee = new Map<string, { date: string; amount: number }[]>();
   for (const r of rows) (byPayee.get(r.payee as string) ?? byPayee.set(r.payee as string, []).get(r.payee as string)!).push({ date: r.date as string, amount: r.amount as number });
   const payers = [...byPayee.values()]
-    .map((list) => repeating(list, 3, 5, 35, 4))
+    .map((list) => repeating(list, 3, 5, 35, 4, 3))
     // One that missed two paydays has stopped.
     .filter((p): p is Repeating => !!p && daysBetween(p.last, today) <= 2 * p.gap);
   const next = payers.map((p) => upcoming(p, today)).sort()[0] ?? null;
@@ -182,7 +189,8 @@ export interface Suggestion {
   toDistribute: number;
   /**
    * The negative envelopes and cards first, each with all it is missing, which takes nothing from To distribute. Then what
-   * comes out of it. `missing` is the part of `amount` that only fills what is negative.
+   * comes out of it. `missing` is the part of `amount` that only fills what is negative, or what was already spent this
+   * month in a category not in use.
    */
   items: { categoryId: string | null; accountId: string | null; name: string; amount: number; missing: number; reason: SuggestReason }[];
   /** Debt not covered yet: listed, with no amount suggested. */
@@ -227,7 +235,10 @@ export function suggestSplit(db: Db, opts: { today: string; until?: string }): S
   const all = envelopes(f);
   const stored = goals(db);
   const name = (id: string) => (f.settings.get(id)?.split ? `${f.byId.get(id)!.name}, other` : f.byId.get(id)!.name);
-  const available = (id: string) => Math.max(leftIn(f, w, id), 0);
+  // What each would have if it were in use: for one that isn't, this month's spending and refunds count once money is in.
+  const month = monthStart(opts.today);
+  const would = new Map(all.map((id) => [id, envelopeWindow(f, w, id, month, opts.today).amounts.available ?? 0]));
+  const available = (id: string) => Math.max(would.get(id)!, 0);
 
   let left = Math.max(td, 0);
   const items = new Map<string, Suggestion["items"][number]>();
@@ -235,12 +246,16 @@ export function suggestSplit(db: Db, opts: { today: string; until?: string }): S
   const suggested = (id: string) => (items.get(id)?.amount ?? 0) - (items.get(id)?.missing ?? 0);
   const add = (id: string, want: number, reason: SuggestReason) => {
     if (want <= 0) return;
-    const amount = Math.min(Math.ceil(want / 500) * 500, left);
-    if (amount <= 0) return;
-    left -= amount;
     const item = items.get(id);
+    // The first money in a category not in use: what it already lacks takes nothing more, what was refunded to it does.
+    const fresh = !item && !inUseSince(f, id);
+    const comes = fresh ? Math.max(would.get(id)!, 0) : 0;
+    const missing = fresh ? Math.max(-would.get(id)!, 0) : 0;
+    const amount = Math.min(Math.ceil(want / 500) * 500, left - comes);
+    if (amount <= 0) return;
+    left -= amount + comes;
     if (item) item.amount += amount;
-    else items.set(id, { categoryId: id, accountId: null, name: name(id), amount, missing: 0, reason });
+    else items.set(id, { categoryId: id, accountId: null, name: name(id), amount: amount + missing, missing, reason });
   };
   for (const id of all) {
     const missing = -leftIn(f, w, id);
@@ -261,7 +276,8 @@ export function suggestSplit(db: Db, opts: { today: string; until?: string }): S
   }
   for (const id of open) {
     const g = stored.get(id)?.goal;
-    if (g?.kind === "every") add(id, g.amount, "goal");
+    // A bill already suggested is part of what goes in each time, not on top of it.
+    if (g?.kind === "every") add(id, g.amount - suggested(id), "goal");
   }
   for (const id of open) {
     const g = stored.get(id)?.goal;
@@ -273,7 +289,7 @@ export function suggestSplit(db: Db, opts: { today: string; until?: string }): S
     nextPayday: pay.next,
     toDistribute: td,
     // The negative ones first, then the list's order.
-    items: [...all.flatMap((id) => items.get(id) ?? []).filter((i) => i.missing), ...overCards, ...all.flatMap((id) => items.get(id) ?? []).filter((i) => !i.missing)],
+    items: [...all.flatMap((id) => items.get(id) ?? []).filter((i) => i.reason === "negative"), ...overCards, ...all.flatMap((id) => items.get(id) ?? []).filter((i) => i.reason !== "negative")],
     cards: accounts
       .map((a) => ({ accountId: a.id, name: a.name, notCovered: Math.max((f.owed.get(a.id) ?? 0) - cardAt(w, a.id).left, 0) }))
       .filter((c) => c.notCovered > 0),

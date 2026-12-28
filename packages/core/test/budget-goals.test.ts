@@ -396,3 +396,103 @@ describe("what a line says about its goal", () => {
     expect(left(food)).toBe(0);
   });
 });
+
+describe("filling never gives out more than there is, or twice", () => {
+  it("counts a refund that comes with putting a category in use", () => {
+    const { chk, food } = setUp(10000);
+    add(chk, 50000, food);
+    setGoal(food, every(100000, 7), true);
+    fill();
+    expect([left(food), td()]).toEqual([60000, 0]);
+  });
+
+  it("leaves no trace when a refund alone takes more than there is", () => {
+    const { chk, food } = setUp(10000);
+    const other = cat("Test Other");
+    add(chk, 17000, food);
+    move(other, 12000);
+    setGoal(food, every(1000, 7), true);
+    expect(fill()).toMatchObject({ filled: 0, actionId: null });
+    expect(goalRow(food).used_from).toBeNull();
+    expect(td()).toBe(15000);
+  });
+
+  it("covers a negative envelope once, however often it runs, and redoes it", () => {
+    const { chk, food } = setUp(100000);
+    const fun = cat("Test Fun");
+    move(food, 100);
+    add(chk, -40100, food);
+    add(chk, -49900);
+    expect(td()).toBe(10000);
+    setGoal(food, every(10000, 7), true);
+    setGoal(fun, every(10000, 7), true);
+    const { actionId } = fill();
+    for (let i = 0; i < 3; i++) expect(fill().filled).toBe(0);
+    expect([left(food), left(fun), td()]).toEqual([-30000, 10000, 0]);
+    undo(undo(actionId!));
+    expect([left(food), left(fun), td()]).toEqual([-30000, 10000, 0]);
+  });
+
+  it("doesn't fill a day again after filling is switched off and on or its rhythm changes", () => {
+    const { food } = setUp();
+    setGoal(food, every(1000, 7), true);
+    fill();
+    setGoal(food, every(1000, 7), false);
+    setGoal(food, every(1000, 7), true);
+    fill();
+    setGoal(food, every(1000, 14), true);
+    fill();
+    expect([left(food), autoMoves()]).toEqual([1000, 1]);
+    expect(goalRow(food).auto_next_on).toBe(addDays(day, 14));
+  });
+
+  it("fills once for a paycheck that arrived twice before the run", () => {
+    const { chk, food } = setUp();
+    salary(chk, 14);
+    setGoal(food, perPayday(1000), true);
+    goTo(addDays(day, 1));
+    add(chk, 100000, null, addDays(day, -1), "Acme Works");
+    add(chk, 100000, null, day, "Acme Works");
+    expect(fill().filled).toBe(1);
+    expect(fill().filled).toBe(0);
+  });
+
+  it("has nothing to undo when a spent goal's category was already hidden", () => {
+    const { chk, food } = setUp();
+    setGoal(food, byDate(1000, 1));
+    add(chk, -1000, food);
+    const version = L.listCategories().find((c) => c.id === food)!.version;
+    run({ type: "setCategoryHidden", id: food, version, hidden: true });
+    expect(fill()).toMatchObject({ actionId: null, spent: [food] });
+  });
+
+  it("spends a goal in a later month once money moved out leaves a purchase to empty it", () => {
+    const { chk, food } = setUp();
+    setGoal(food, byDate(30000, 0));
+    move(food, 20000);
+    goTo(addDays(day, 40));
+    takeOut(food, 19000);
+    expect(fill().spent).toEqual([]);
+    add(chk, -1000, food);
+    expect(fill().spent).toEqual([food]);
+  });
+});
+
+describe("the suggested split, on categories not in use", () => {
+  const suggest = () => L.suggestSplit({ today: day });
+
+  it("adds what was already spent this month, which takes nothing, and counts a bill once with its goal", () => {
+    const { chk } = setUp(1000000);
+    const rent = cat("Test Rent");
+    goTo("2026-12-28");
+    for (let m = 1; m <= 6; m++) add(chk, -50000, rent, addMonths("2026-12-05", -m), "Landlord");
+    add(chk, -50000, rent, "2026-12-05", "Landlord");
+    const item = suggest().items.find((i) => i.categoryId === rent)!;
+    expect(item).toMatchObject({ amount: 100000, missing: 50000, reason: "bill" });
+    move(rent, item.amount);
+    expect(left(rent)).toBe(50000);
+    takeOut(rent, 50000);
+    setGoal(rent, every(50000, 1, "month"));
+    expect(suggest().items.find((i) => i.categoryId === rent)).toMatchObject({ amount: 50000 });
+  });
+});

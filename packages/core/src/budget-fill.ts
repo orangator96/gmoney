@@ -8,6 +8,7 @@ import type { Walked } from "./budget-walk.ts";
 import { adjust, keepingEnvelopes, put, setCategory } from "./budget-commands.ts";
 import { addMonths, daysBetween, envelopes, goals, leftIn, paydays, stillShort, toPutIn, type Paydays, type StoredGoal } from "./budget-goals.ts";
 import { listCategories, setCategoryHidden } from "./categories.ts";
+import { q } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { addDays, monthStart } from "./report-dates.ts";
 
@@ -25,6 +26,13 @@ function isSpent(f: BudgetFacts, w: Walked, envelope: string, g: StoredGoal): bo
   if (!bought.length) return false;
   const total = bought.reduce((n, s) => n + s.amount, 0);
   return total * 10 >= g.goal.amount * 9 || (!!inUseSince(f, envelope) && leftIn(f, w, envelope) <= 0 && bought.some((s) => s.date >= (g.goal as { month: string }).month));
+}
+
+/** The day after `from` that is next on the goal's rhythm. */
+function following(goal: StoredGoal["goal"], from: string): string {
+  if (goal.kind === "by_date") return monthStart(from, 1);
+  if (goal.unit === "month") return addMonths(from, goal.n!);
+  return addDays(from, goal.n! * (goal.unit === "week" ? 7 : 1));
 }
 
 /** The newest payday income that may set off a fill: after the last one by at least half the usual gap. */
@@ -60,19 +68,18 @@ function due(ledger: Ledger, f: BudgetFacts, w: Walked, pay: Paydays, envelope: 
     }
   } else if (g.nextOn && today >= g.nextOn) {
     want = amount();
+    // Switched off and on, or its rhythm changed, on a day already filled: that day isn't filled twice.
+    const filled = q.get(ledger.db, "SELECT 1 FROM envelope_moves WHERE kind = 'auto' AND to_category_id = ? AND date >= ?", envelope, today);
+    if (filled) want = null;
     let next = g.nextOn;
     // Days missed fill once.
-    while (next <= today) {
-      if (goal.kind === "by_date") next = monthStart(next, 1);
-      else if (goal.unit === "month") next = addMonths(next, goal.n!);
-      else next = addDays(next, goal.n! * (goal.unit === "week" ? 7 : 1));
-    }
+    while (next <= today) next = following(goal, filled ? today : next);
     patch.auto_next_on = next;
   }
   const keeps = goal.kind === "every";
-  if (want !== null) {
+  if (want !== null || patch.auto_next_on) {
     // A new fill replaces what was still missing from the one before.
-    return { id: envelope, want, patch: { ...patch, auto_owed: 0, auto_move_id: null }, keeps };
+    return { id: envelope, want: want ?? 0, patch: want === null ? patch : { ...patch, auto_owed: 0, auto_move_id: null }, keeps };
   }
   return keeps && owed > 0 ? { id: envelope, want: owed, patch: {}, keeps } : null;
 }
@@ -83,7 +90,6 @@ export function runBudgetFill(ledger: Ledger, today: string): FillResult {
   return ledger.transaction(
     () => {
       const actionId = ledger.id();
-      let acted = false;
       const result: FillResult = { actionId: null, filled: 0, spent: [] };
       // What the run remembers is written outside the action, so undoing a fill doesn't fill the same day again.
       const remember = (id: string, patch: Record<string, string | number | null>) => {
@@ -92,7 +98,6 @@ export function runBudgetFill(ledger: Ledger, today: string): FillResult {
       };
       const act = () => {
         ledger.setAction(actionId);
-        acted = true;
       };
 
       let f = loadBudget(ledger.db, today);
@@ -101,16 +106,22 @@ export function runBudgetFill(ledger: Ledger, today: string): FillResult {
         if (!f.byId.has(id) || !isSpent(f, w, id, g) || g.goal.kind !== "by_date") continue;
         remember(id, { goal_done_on: today, auto_owed: 0, auto_move_id: null });
         result.spent.push(id);
-        act();
         // "Other" can't be hidden on its own: the goal goes, and what it has returns to To distribute.
         const other = !!f.settings.get(id)?.split;
-        if (g.goal.after === "again") setCategory(ledger, id, { goal_month: addMonths(g.goal.month, 12) });
-        else if (other) {
+        if (g.goal.after === "again") {
+          act();
+          setCategory(ledger, id, { goal_month: addMonths(g.goal.month, 12) });
+        } else if (other) {
+          act();
           adjust(ledger, { categoryId: id }, -Math.max(leftIn(f, w, id), 0), undefined, today);
           setCategory(ledger, id, { goal_kind: null, goal_amount: null, goal_month: null, goal_after: null, goal_since: null, auto: 0 });
         } else {
           const c = listCategories(ledger.db).find((x) => x.id === id)!;
-          if (c.visible) keepingEnvelopes(ledger, () => setCategoryHidden(ledger, { id, version: c.version, hidden: true }));
+          // Already hidden: nothing is written, so there is nothing to undo.
+          if (c.visible) {
+            act();
+            keepingEnvelopes(ledger, () => setCategoryHidden(ledger, { id, version: c.version, hidden: true }));
+          }
         }
         f = loadBudget(ledger.db, today);
         w = walkBudget(f);
@@ -125,24 +136,40 @@ export function runBudgetFill(ledger: Ledger, today: string): FillResult {
         if (!g?.auto || result.spent.includes(id)) continue;
         const d = due(ledger, f, w, pay, id, g);
         if (!d) continue;
-        const amount = Math.min(d.want, money);
-        const moveId = amount > 0 ? ledger.id() : null;
+        // What only covers a negative envelope takes nothing from To distribute, so it can all go in at once.
+        const missing = Math.max(-leftIn(f, w, id), 0);
+        let amount = money > 0 ? Math.min(d.want, money + missing) : 0;
+        let moveId: string | null = null;
+        // Putting a category in use can take more than the amount (a refund filed there this month), so look at what
+        // became of To distribute, and put in less if it went below zero.
+        while (amount > 0) {
+          ledger.db.exec("SAVEPOINT fill");
+          act();
+          const tried = ledger.id();
+          put(ledger, null, { categoryId: id }, amount, today, "auto", tried);
+          const short = -toDistribute(loadBudget(ledger.db, today));
+          if (short <= 0) {
+            ledger.db.exec("RELEASE fill");
+            moveId = tried;
+            break;
+          }
+          ledger.db.exec("ROLLBACK TO fill; RELEASE fill");
+          amount -= short;
+        }
         // A goal by a date keeps it only to say so: its later amounts rise by themselves.
-        const short = d.want - amount;
+        const short = d.want - Math.max(amount, 0);
         const patch = { ...d.patch };
         if (moveId) Object.assign(patch, { auto_owed: short, auto_move_id: short > 0 ? moveId : null });
         else if ("auto_owed" in patch) patch.auto_owed = short;
         if (Object.keys(patch).length) remember(id, patch);
         if (!moveId) continue;
-        act();
-        put(ledger, null, { categoryId: id }, amount, today, "auto", moveId);
         result.filled++;
         f = loadBudget(ledger.db, today);
         w = walkBudget(f);
         // Read again: what went into a negative envelope took nothing from it.
         money = Math.max(toDistribute(f, w), 0);
       }
-      result.actionId = acted ? actionId : null;
+      result.actionId = q.get(ledger.db, "SELECT 1 FROM events WHERE action_id = ? LIMIT 1", actionId) ? actionId : null;
       return result;
     },
     { actor: "system" },

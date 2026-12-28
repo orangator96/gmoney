@@ -14,15 +14,17 @@ const cantUndo = (message: string) => new CommandError(message, "cant_undo");
 /**
  * A redo of money a person moved checks the same limits as the command did: an envelope or card still has to have what
  * it gives, a card must not go further over on any day, and it can't get more than it can use. To distribute can give
- * more than it has, except for what was filled automatically, which never takes more. Read before anything is written.
+ * more than it has, except for what was filled automatically, which never takes more. Read before anything is written;
+ * the returned check runs after, when To distribute can be read as it has become (what only covers a negative envelope
+ * takes nothing from it).
  */
-export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
+export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]): () => void {
   // What the undo deleted and this brings back.
   const moves = events
     .filter((e) => e.type === "undo.applied" && e.data.undo?.table === "envelope_moves" && e.data.undo.op === "delete")
     .map((e) => e.data.undo.row as Row)
     .filter((m) => m.kind !== "adjust");
-  if (!moves.length) return;
+  if (!moves.length) return () => {};
   const f = loadBudget(ledger.db, ledger.now().slice(0, 10));
   const w = walkBudget(f);
   const end = (category: unknown, account: unknown): MoveEnd => (category ? { categoryId: category as string } : account ? { accountId: account as string } : null);
@@ -38,8 +40,6 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
     add(endKey(f, end(m.to_category_id, m.to_account_id), m.created_at as string), m.amount as number);
   }
   const gone = () => cantUndo("The money this moved isn't there any more.");
-  const filled = moves.reduce((n, m) => n + (m.kind === "auto" ? (m.amount as number) : 0), 0);
-  if (filled && filled > Math.max(toDistribute(f, w), 0)) throw gone();
   for (const { key, amount } of net.values()) {
     if (!key) continue;
     if ("envelope" in key) {
@@ -58,6 +58,11 @@ export function checkRedoneMoves(ledger: Ledger, events: UndoneEvent[]) {
   for (const [card, days] of walkBudget(f, extra).cards) {
     if (days.some((d) => d.over > cardAt(w, card, d.date).over)) throw gone();
   }
+  if (!moves.some((m) => m.kind === "auto")) return () => {};
+  const lowest = Math.min(toDistribute(f, w), 0);
+  return () => {
+    if (toDistribute(loadBudget(ledger.db, ledger.now().slice(0, 10))) < lowest) throw gone();
+  };
 }
 
 /**

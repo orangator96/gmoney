@@ -84,12 +84,16 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 
 - The daily run writes what it remembers (next day, payday, what is still owed) outside its action, so undoing a fill
   doesn't fill that day again. A missing part counts only while the move it belongs to still exists.
-- Redoing an `auto` move is refused when To distribute no longer has it, unlike money a person moved.
 - A goal by a date also writes `auto_owed` when a fill was short, only so the details can say so; it is never paid.
   Every payday it fills on is remembered, also when nothing was needed, so money taken out later doesn't bring an old
   payday back.
 - A line's `goal` comes from `lineGoals` (budget-goals.ts), which the ledger hands to `budgetView` and
   `envelopeDetail`: budget.ts can't import the file that imports it.
+- The run tries each fill in a savepoint and reads To distribute afterwards: putting a category in use also takes out
+  what was refunded to it this month. What only covers a negative envelope takes nothing, so it goes in at once.
+- A redo of a fill is checked after it is written, by what To distribute became.
+- A payer's rows within 3 days of each other are one payday, so a paycheck that arrives twice doesn't break the rhythm.
+- For a category not in use the split counts this month as if it were (`missing` for what it already lacks).
 - The suggested split lists what is negative first, and that part (`missing`) doesn't come out of To distribute.
 
 ## Why it's built this way
