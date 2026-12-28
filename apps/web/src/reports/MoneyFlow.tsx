@@ -13,8 +13,8 @@ import type { ReportList } from "./ReportTable.tsx";
 import type { Filter, Side } from "./ring.ts";
 import { useReport } from "./useReport.ts";
 
-/** The chart is this wide at least for the payees to stand as its last column. */
-const PAYEES_FROM = 1000;
+/** The chart is this wide at least for the payees to stand as its last column: the desktop layout's narrowest. */
+const PAYEES_FROM = 600;
 /** A line of the payees' column takes this much of the chart's height. */
 const PAYEE_LINE = 24;
 

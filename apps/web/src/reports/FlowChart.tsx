@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
-import { layout, type Flow, type Stream } from "./flow.ts";
+import { isUncategorized, layout, type Flow, type Stream } from "./flow.ts";
 import { pointing } from "./Ring.tsx";
 
 /** A bar's width, and a character of a label (px). */
@@ -67,6 +67,7 @@ export function FlowChart(p: {
 
   const stream = (s: Stream, path: string, bar: { x: number; y: number; h: number }, label: { x: number; room: number; anchor: "start" | "end" }, strength = 0.4) => {
     const button = chooses(s);
+    const color = isUncategorized(s) ? "var(--slice-uncategorized)" : COLOR[s.kind];
     return (
       <g
         key={s.key}
@@ -89,8 +90,8 @@ export function FlowChart(p: {
         {...(p.still ? {} : pointing(s.key, setOver))}
       >
         <title>{`${s.label}, ${money(s.cents)}`}</title>
-        <path d={path} fill={COLOR[s.kind]} opacity={dim(s) ? strength * 0.3 : strength} />
-        <rect x={bar.x} y={bar.y} width={BAR} height={bar.h} rx="2" fill={COLOR[s.kind]} opacity={dim(s) ? 0.3 : 1} />
+        <path d={path} fill={color} opacity={dim(s) ? strength * 0.3 : strength} />
+        <rect x={bar.x} y={bar.y} width={BAR} height={bar.h} rx="2" fill={color} opacity={dim(s) ? 0.3 : 1} />
         {text(label.x, bar.y + bar.h / 2, s, label.room, label.anchor)}
       </g>
     );

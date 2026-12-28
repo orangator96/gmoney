@@ -30,10 +30,11 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const month = (day: string) => MONTHS[Number(day.slice(5, 7)) - 1]!;
 const year = (day: string) => day.slice(0, 4);
 
-/** A table column: a month (with its year when the columns cross one), or a year. */
-export function columnLabel(c: DayRange, columns: DayRange[], byYear: boolean): string {
-  if (byYear) return year(c.from);
-  return year(columns[0]!.from) === year(columns[columns.length - 1]!.from) ? month(c.from) : `${month(c.from)} ${year(c.from)}`;
+/** A table column: its month, quarter or year, else its first day, with the year when the columns cross one. */
+export function columnLabel(c: DayRange, columns: DayRange[], interval: IntervalId): string {
+  if (interval === "year") return year(c.from);
+  const name = interval === "month" ? month(c.from) : interval === "quarter" ? `Q${Math.floor((Number(c.from.slice(5, 7)) - 1) / 3) + 1}` : `${month(c.from)} ${Number(c.from.slice(8, 10))}`;
+  return year(columns[0]!.from) === year(columns[columns.length - 1]!.from) ? name : `${name} ${year(c.from)}`;
 }
 
 /** An end of a range under a chart: the day within two months, else its month, with the year where the range crosses one. */

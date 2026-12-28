@@ -5,7 +5,7 @@ one bar per interval, split by category. Counting, dates, accounts, "By" and pin
 
 - **Where:** a switch above the bars, *In and out* (the default) or *Spending*, beside "By". The setting is `chart: "spending"`, `chart=spending` in the address, and `last` remembers it. The figures, ring and table don't change with it.
 - **The interval is the person's:** "By" with all its choices. A pair of bars becomes one, so the limits hold as they are: 62 intervals, and the next longer one is drawn when a bar would be under 8px.
-- **The pieces** are the ring's slices, with the same colors, the same "Other" in gray and Uncategorized hollow. They are worked out once for the whole range, so a category keeps its place and color in every bar: the largest at the
+- **The pieces** are the ring's slices, with the same colors, the same "Other" in gray and Uncategorized in its violet. They are worked out once for the whole range, so a category keeps its place and color in every bar: the largest at the
   bottom, then Other, then any category without a slice (below), Uncategorized always on top. The list beside the ring is the legend.
 - **Below zero:** a category with more refunds than spending in an interval hangs under the line there. One with no slice (below zero over the whole range) is a gray piece with its own name, between Other and Uncategorized, and isn't counted in Other.
 - **The bar's total** stands above it when it fits, and is the true net total, so with a refund it is a little less than the bar's height.
