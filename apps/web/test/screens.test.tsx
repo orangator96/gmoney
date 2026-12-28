@@ -57,14 +57,14 @@ const REPORT: MoneyReport = {
   periods: [{ from: "2026-03-01", to: "2026-03-31", in: 100000, out: 5162, running: 5162 }],
   columns: [{ from: "2026-03-01", to: "2026-03-31" }],
   in: side(100000, []), out: side(5162, [line("food", "Groceries", 5162)]),
-  counted: 3, unapproved: 2, leftOut: { count: 0, amount: 0 },
+  counted: 3, unapproved: { count: 2, amount: 4500 }, leftOut: { count: 0, amount: 0 },
 };
 
 let report: MoneyReport;
 let savedReports: SavedReports;
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope", other: false, inUse: true, allocated: 5000, spent: 6000, available: -1000, onDebt: 200, version: 0 } as const;
 const budget: BudgetView = {
-  from: "2026-03-01", budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
+  from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345 }, cardDebt: 0, negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
@@ -449,6 +449,15 @@ describe("main screens", () => {
     expect(screen.getByRole("alert").textContent).toContain("Groceries");
     expect(screen.getByText("$25.00 debt")).toBeTruthy();
     expect(screen.getByText("Went $2.00 over, on card debt")).toBeTruthy();
+  });
+
+  it("says how much waits for approval on Budget, and lists it from the budget's start", async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    const list = new URL(asked.findLast((u) => u.startsWith("/api/transactions?"))!, "http://x").searchParams;
+    expect(Object.fromEntries(list)).toMatchObject({ from: "2026-01-15", to: "2026-03-31", counted: "unapproved" });
   });
 
   it("saves a typed allocation once, and nothing for an unchanged, unreadable or cancelled one", async () => {
@@ -2097,12 +2106,21 @@ describe("report tiles on Today", () => {
     const card = within(await screen.findByRole("group", { name: /^Spending, / }));
     expect(await card.findByRole("img", { name: /: out \$51.62/ })).toBeTruthy();
     card.getByText("Food");
+    card.getByText("2 not approved, $45");
     // A quarter is drawn as a half.
     expect(screen.getByRole("group", { name: /^Spending, / }).className).toContain("tw:@min-[640px]:col-span-2");
     // The bars are a picture: a click on one goes to the link that covers the tile.
     expect(card.getByRole("img", { name: /: out \$51.62/ }).className).toContain("tw:pointer-events-none");
     expect(card.getByRole("link", { name: "Spending" }).getAttribute("href")).toBe("/reports/in-and-out?chart=spending");
     expect(reportAsked()[0]).toContain("detail=1");
+  });
+
+  it("leaves the line about approval off a tile that shows no categories", async () => {
+    savedReports = pinned("bars", "half");
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^In and out, / }));
+    await card.findAllByTitle("$51.62");
+    expect(card.queryByText(/not approved/)).toBeNull();
   });
 
   it("opens the drawing a tile shows after its visual was changed, both ways", async () => {
@@ -2293,6 +2311,21 @@ describe("report tiles on Today", () => {
     expect((await screen.findByRole("img", { name: /Not spent/ })).getAttribute("aria-label")).not.toContain("Acme Corp");
   });
 
+  it("says what waits for approval on a tile that shows categories, and nothing at zero", async () => {
+    await flowTile("half", { categoryId: "food" });
+    expect(await screen.findByText("2 not approved, $45")).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    expect(await screen.findByText("2 not approved, $45")).toBeTruthy();
+    cleanup();
+    await flowTile("half");
+    report.unapproved = { count: 0, amount: 0 };
+    cleanup();
+    render(<App />);
+    await screen.findByRole("img", { name: /Not spent/ });
+    expect(screen.queryByText(/not approved/)).toBeNull();
+  });
+
   it("names a tile pinned inside a category for it, with the three largest inside and Other", async () => {
     await flowTile("half", { categoryId: "food" });
     const card = within(await screen.findByRole("group", { name: /^Food, / }));
@@ -2457,7 +2490,7 @@ describe("the In and out report", () => {
     expect(location.pathname).toBe("/reports/in-and-out");
     const table = within(await screen.findByRole("table", { name: "By category" }));
     expect(table.getByRole("rowheader", { name: "Groceries" })).toBeTruthy();
-    screen.getByRole("button", { name: "2 of 3 not approved" });
+    screen.getByRole("button", { name: "2 not approved, $45" });
     fireEvent.click(table.getByRole("button", { name: "Groceries: $51.62" }));
     await screen.findByText("In this report");
     expect(location.pathname).toBe("/transactions/all");
@@ -2490,7 +2523,7 @@ describe("the In and out report", () => {
     ["In: $1,000.00", { counted: "in" }],
     ["Out: $51.62", { counted: "out" }],
     ["Difference: $948.38", { counted: "all" }],
-    ["2 of 3 not approved", { counted: "unapproved" }],
+    ["2 not approved, $45", { counted: "unapproved" }],
     ["1 possible transfer left out, $5", { counted: "leftOut" }],
     ["Food, other: $11.00", { counted: "out", category: "food", exact: "1" }],
     ["Retirement Fund: $7.00", { counted: "out", account: "ira" }],
@@ -2504,6 +2537,26 @@ describe("the In and out report", () => {
     fireEvent.click(screen.getAllByRole("button", { name })[0]!);
     await screen.findByText("In this report");
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it("lists what waits for a category from inside it, and says nothing at zero", async () => {
+    state = { ...full, categories: [category("food", "Food")] };
+    report = { ...REPORT, categoryId: "food", out: side(5162, [line("food", "Food", 5162)]) };
+    await openReport("?category=food");
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    expect(Object.fromEntries(listQuery())).toMatchObject({ counted: "unapproved", category: "food" });
+    cleanup();
+    report = { ...REPORT, unapproved: { count: 0, amount: 0 } };
+    await openReport();
+    await screen.findByRole("table", { name: "By category" });
+    expect(screen.queryByRole("button", { name: /not approved/ })).toBeNull();
+  });
+
+  it("says what waits on Money flow too", async () => {
+    history.replaceState(null, "", "/reports/money-flow");
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "2 not approved, $45" })).toBeTruthy();
   });
 
   it.each<[string, string[], string[], string, Record<string, string>]>([

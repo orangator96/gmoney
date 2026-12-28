@@ -15,6 +15,7 @@ import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
 import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
+import { waitingText } from "./common.tsx";
 import { RunningChart } from "./RunningChart.tsx";
 import { sliceColor } from "./Ring.tsx";
 import { levelItems, slices, stackPieces, type Side } from "./ring.ts";
@@ -290,6 +291,12 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
         <>
           <Drawn tile={tile} report={report} side={side} />
           {difference("tw:hidden tw:@max-[220px]:block")}
+          {/* Only where categories show: their amounts leave out what waits. */}
+          {(!!category || spending || tile.visual === "flow") && report.unapproved.count > 0 && (
+            <div className="tw:text-xs tw:text-muted-foreground" title={money(report.unapproved.amount)}>
+              {waitingText(report.unapproved)}
+            </div>
+          )}
         </>
       )}
       {/* As wide as the chart, drawn or not. */}

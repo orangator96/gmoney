@@ -20,9 +20,15 @@ const load = (accountId: string, ...rows: ImportTx[]) => L.importBatch({ source:
 let n = 0;
 const tx = (date: string, amount: number, description: string, pending = false): ImportTx => ({ externalId: `x${n++}`, date, amount, description, pending });
 const row = (description: string) => L.listTransactions({}).find((t) => t.bank_description === description)!;
+const approve = (description: string) => {
+  const t = row(description);
+  run({ type: "approve", id: t.id, version: t.version });
+};
+/** Chosen and approved, as a category has to be to count. */
 const categorize = (description: string, category: string) => {
   const t = row(description);
   run({ type: "categorize", id: t.id, version: t.version, categoryId: category });
+  approve(description);
 };
 const report = (settings: ReportSettings = LAST3, opts: { before?: boolean } = {}) => L.moneyReport(settings, { today: TODAY, ...opts });
 const counted = (description: string, settings: ReportSettings = LAST3) =>
@@ -61,6 +67,8 @@ function seed() {
   categorize("DINER REFUND", cat("Dining Out"));
   const big = row("BIG STORE");
   run({ type: "split", id: big.id, version: big.version, splits: [{ categoryId: cat("Groceries"), amount: -2000 }, { categoryId: cat("Dining Out"), amount: -1000 }] });
+  approve("BIG STORE");
+  approve("PAYROLL");
   const linked = row("CARD PAYMENT LINKED");
   if (!linked.transfer_peer_id) run({ type: "linkTransfer", id: linked.id, otherId: row("CARD CREDIT LINKED").id });
   categorize("ONLINE TRANSFER CHOSEN", cat("Groceries"));
@@ -218,7 +226,7 @@ describe("the list behind a number", () => {
     for (const side of ["in", "out"] as const)
       for (const t of r[side].tracking) expect(listedSum({ ...base, accountIds: [t.id!], counted: side }, side, null), t.name).toBe(t.total);
     for (const side of ["in", "out"] as const) expect(listedSum({ ...base, counted: side }, side, null)).toBe(r[side].total);
-    expect(L.pageTransactions({ ...base, counted: "unapproved" }).total).toBe(r.unapproved);
+    expect(L.pageTransactions({ ...base, counted: "unapproved" }).total).toBe(r.unapproved.count);
     const out = L.listTransactions({ ...base, counted: "leftOut" });
     expect(out.length).toBe(r.leftOut.count);
     expect(out.reduce((s, t) => s + Math.abs(t.amount), 0)).toBe(r.leftOut.amount);
@@ -228,6 +236,7 @@ describe("the list behind a number", () => {
     load(chk, tx("2026-11-11", -1000, "MIXED"));
     const t = row("MIXED");
     run({ type: "split", id: t.id, version: t.version, splits: [{ categoryId: rta(), amount: 500 }, { categoryId: cat("Groceries"), amount: -1500 }] });
+    approve("MIXED");
     const n2 = (query: TransactionQuery) => L.listTransactions(query).length;
     expect(n2({ counted: "in", categoryIds: [cat("Groceries")] })).toBe(0);
     expect(n2({ counted: "out", categoryIds: [cat("Groceries")] })).toBe(1);
@@ -251,7 +260,7 @@ describe("the detail a chart draws", () => {
     categorize("CAFE", cat("Dining Out"));
     L.db.prepare("UPDATE transactions SET payee_id = NULL WHERE id = ?").run(row("").id);
     const none = row("");
-    run({ type: "categorize", id: none.id, version: none.version, categoryId: cat("Groceries") });
+    categorize("", cat("Groceries"));
   }
 
   it("adds up to each side's total, to each category's and in every interval", () => {
@@ -396,5 +405,93 @@ describe("accounts and dates", () => {
     expect(parseReportSettings({ dates: "last-6-months", accounts: "on-budget", by: "week" })).toEqual({ dates: "last-6-months", accounts: "on-budget", by: "week" });
     expect(parseReportSettings({ dates: "2026-07-01..2026-09-15", accounts: "a,b", category: "c" })).toEqual({ dates: { from: "2026-07-01", to: "2026-09-15" }, accounts: ["a", "b"], categoryId: "c" });
     for (const raw of [{ dates: "soon" }, { dates: "2026-02-30..2026-03-01" }, { dates: "2026-03-02..2026-03-01" }, { by: "hour" }]) expect(() => parseReportSettings(raw), JSON.stringify(raw)).toThrow();
+  });
+});
+
+describe("rows not yet approved", () => {
+  const choose = (description: string, category: string) => {
+    const t = row(description);
+    run({ type: "categorize", id: t.id, version: t.version, categoryId: category });
+  };
+  const net = (r: MoneyReport) => r.totals.in - r.totals.out;
+  /** An approved row, a chosen one, a split one, a refund to checking and one on the card, all but the first waiting. */
+  function waiting() {
+    load(chk, tx("2026-11-03", -1000, "SETTLED"), tx("2026-11-04", -2000, "CHOSEN"), tx("2026-11-05", -3000, "SPLIT"), tx("2026-11-06", 500, "REFUND"));
+    load(card, tx("2026-11-07", 200, "CARD REFUND"));
+    categorize("SETTLED", cat("Groceries"));
+    choose("CHOSEN", cat("Groceries"));
+    const s = row("SPLIT");
+    run({ type: "split", id: s.id, version: s.version, splits: [{ categoryId: cat("Groceries"), amount: -1000 }, { categoryId: cat("Dining Out"), amount: -2000 }] });
+    choose("REFUND", cat("Dining Out"));
+    choose("CARD REFUND", cat("Dining Out"));
+  }
+
+  it("count as uncategorized until approved, on the side uncategorized money is", () => {
+    waiting();
+    const before = report();
+    expect(line(before, "out", "Groceries").total).toBe(1000);
+    expect(line(before, "out", "Uncategorized").total).toBe(2000 + 3000 - 200);
+    expect(line(before, "in", "Uncategorized").total).toBe(500);
+    expect(before.unapproved).toEqual({ count: 4, amount: 2000 + 3000 + 500 + 200 });
+    for (const d of ["CHOSEN", "SPLIT", "REFUND", "CARD REFUND"]) approve(d);
+    const after = report();
+    expect(line(after, "out", "Groceries").total).toBe(1000 + 2000 + 1000);
+    expect(line(after, "out", "Dining Out").total).toBe(2000 - 500 - 200);
+    expect(after.unapproved).toEqual({ count: 0, amount: 0 });
+    expect(net(after)).toBe(net(before));
+  });
+
+  it("are what waits for a category, by the saved one and only its parts", () => {
+    waiting();
+    const r = report({ ...LAST3, categoryId: cat("Dining Out") });
+    expect(r.unapproved).toEqual({ count: 3, amount: 2000 + 500 + 200 });
+    expect(r.counted).toBe(0);
+    const base = { dateFrom: r.from, dateTo: r.to, accountIds: r.accountIds };
+    expect(L.pageTransactions({ ...base, counted: "unapproved", categoryIds: [cat("Dining Out")] }).total).toBe(3);
+    expect(L.listTransactions({ ...base, counted: "all", categoryIds: [cat("Dining Out")] })).toHaveLength(0);
+    // All time starts early enough to hold what waits.
+    expect(report({ dates: "all-time", categoryId: cat("Dining Out") }).from).toBe("2026-11-05");
+  });
+
+  it("add up the same in the totals, filtered to a category or to uncategorized, with transfers too", () => {
+    waiting();
+    // One side of a transfer whose other side isn't there, and a linked pair.
+    load(chk, tx("2026-11-08", -900, "ONLINE TRANSFER AWAITING"), tx("2026-11-09", -400, "TO CARD"));
+    load(card, tx("2026-11-09", 400, "FROM CHECKING"));
+    const from = row("TO CARD");
+    if (!from.transfer_peer_id) run({ type: "linkTransfer", id: from.id, otherId: row("FROM CHECKING").id });
+    const r = report();
+    const query = { dateFrom: r.from, dateTo: r.to };
+    expect(L.summary(query).unapproved).toEqual(r.unapproved);
+    expect(L.summary(query, { groupBy: "month" }).groups.map((g) => [g.inflow, g.outflow])).toEqual(r.periods.filter((p) => p.in || p.out).map((p) => [p.in, p.out]));
+    expect(L.summary({ ...query, categoryIds: [cat("Groceries")] }).totals.outflow).toBe(1000);
+    const none = L.summary({ ...query, categoryIds: ["uncategorized"] });
+    const group = L.summary(query, { groupBy: "category" }).groups.find((g) => g.key === null)!;
+    expect([none.totals.outflow, none.totals.inflow]).toEqual([group.outflow, group.inflow]);
+    // Guessed rows are in that total, so they are in what it says is waiting.
+    expect(none.unapproved).toEqual(r.unapproved);
+    const all = L.summary({ ...query, categoryIds: ["uncategorized"] }, { includeTransfers: true });
+    // The possible transfer comes in; the linked pair isn't uncategorized money.
+    expect(all.totals.outflow).toBe(none.totals.outflow + 900);
+    expect(all.totals.inflow).toBe(none.totals.inflow);
+  });
+
+  it("counts each category option as the list it leads to, for every kind of list", () => {
+    waiting();
+    const s = row("SETTLED");
+    run({ type: "split", id: s.id, version: s.version, splits: [{ categoryId: rta(), amount: 500 }, { categoryId: cat("Groceries"), amount: -1500 }] });
+    approve("SETTLED");
+    for (const counted of ["all", "in", "out", "leftOut", "unapproved"] as const) {
+      const facets = L.transactionFacets({ counted }, "category");
+      for (const f of facets) expect(L.listTransactions({ counted, categoryIds: [f.id], exactCategory: true }).length, `${counted} ${f.id}`).toBe(f.n);
+    }
+  });
+
+  it("keeps the list's own filter on the saved category", () => {
+    waiting();
+    expect(L.listTransactions({ categoryIds: [cat("Groceries")] })).toHaveLength(3);
+    const facets = L.transactionFacets({ counted: "all" }, "category");
+    expect(facets.find((f) => f.id === cat("Groceries"))!.n).toBe(1);
+    expect(facets.find((f) => f.id === "uncategorized")!.n).toBe(4);
   });
 });

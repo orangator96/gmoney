@@ -1,6 +1,6 @@
 import { q, type Db } from "./db.ts";
 import { CommandError, type TransactionQuery } from "./types.ts";
-import { walkRows, type ReportPart, type ReportRow } from "./report.ts";
+import { waitingFor, walkRows, type ReportPart, type ReportRow, type Waiting } from "./report.ts";
 import { TRACKING } from "./txquery.ts";
 
 export type SummaryGroupBy = "category" | "payee" | "account" | "month";
@@ -19,6 +19,8 @@ export interface SummaryGroup {
 export interface Summary {
   groups: SummaryGroup[];
   totals: { outflow: number; inflow: number; net: number; count: number };
+  /** Rows in the query still waiting for approval, which count as uncategorized until then. */
+  unapproved: Waiting;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface Summary {
  * (`walkRows` in report.ts): a split counts by its splits, a refund lowers money out, starting balances and purchases
  * and sales in tracking-only investment accounts never count, and transfers, linked or only likely, are left out unless
  * asked (then they count by their sign). Tracking-only accounts are left out unless the query names accounts, and then
- * their rows count under no category. Read only; the AI features and MCP tools use this instead of letting a model add
+ * their rows count under no category. A row not yet approved counts as uncategorized. Read only; the AI features and MCP tools use this instead of letting a model add
  * up pages of rows.
  */
 export function summarize(db: Db, query: TransactionQuery, opts: { groupBy?: SummaryGroupBy; includeTransfers?: boolean } = {}): Summary {
@@ -44,10 +46,13 @@ export function summarize(db: Db, query: TransactionQuery, opts: { groupBy?: Sum
   };
   // A picked category includes everything under it; with splits, only the splits inside it count.
   const picked = (query.categoryIds ?? []).filter((id) => id !== "uncategorized" && !id.startsWith("transfer:"));
-  const only = picked.length && !(query.categoryIds ?? []).some((id) => id === "uncategorized" || id.startsWith("transfer:"));
+  const uncategorized = !!query.categoryIds?.includes("uncategorized");
+  // With "uncategorized" picked, only the parts without one: an approved split with one empty part has others.
+  const only = (picked.length || uncategorized) && !query.categoryIds?.some((id) => id.startsWith("transfer:"));
   const within = (id: string | null) => {
-    if (query.exactCategory) return !!id && picked.includes(id);
-    for (let at = id, n = 0; at && n < 50; n++) {
+    if (id === null) return uncategorized;
+    if (query.exactCategory) return picked.includes(id);
+    for (let at: string | null = id, n = 0; at && n < 50; n++) {
       if (picked.includes(at)) return true;
       at = cats.get(at)?.parent ?? null;
     }
@@ -104,5 +109,6 @@ export function summarize(db: Db, query: TransactionQuery, opts: { groupBy?: Sum
   if (groupBy && !["category", "payee", "account", "month"].includes(groupBy)) throw new CommandError("Group by category, payee, account or month.", "bad_query");
   const list = [...groups.values()];
   list.sort((a, b) => (groupBy === "month" ? String(a.key).localeCompare(String(b.key)) : Math.abs(b.outflow) + Math.abs(b.inflow) - (Math.abs(a.outflow) + Math.abs(a.inflow)) || a.label.localeCompare(b.label)));
-  return { groups: groupBy ? list : [], totals };
+  // Every row not approved is in the uncategorized total, whatever category is saved on it.
+  return { groups: groupBy ? list : [], totals, unapproved: waitingFor(db, uncategorized ? { ...query, categoryIds: undefined } : query) };
 }

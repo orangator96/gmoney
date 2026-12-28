@@ -31,7 +31,10 @@ export interface ReportRow {
   approved: boolean;
   /** `transfer` is settled (linked, or older than history); `leftOut` only looks like one side of a transfer. */
   kind: "counted" | "leftOut" | "transfer";
+  /** What totals add up. A row not yet approved is one part without a category. */
   parts: ReportPart[];
+  /** The parts as saved, approved or not. */
+  stored: { categoryId: string | null; amount: number }[];
 }
 
 /**
@@ -46,7 +49,7 @@ const sideOf = (categoryId: string | null, amount: number, owed: boolean, readyT
  * investment account), each with its parts. A part that isn't counted has its side by sign alone.
  */
 export function walkRows(db: Db, query: TransactionQuery, extra: string[] = []): ReportRow[] {
-  const w = transactionWhere(query);
+  const w = transactionWhere(query, undefined, true);
   const conditions = [REPORTABLE, ...extra].join(" AND ");
   const rows = q.all(
     db,
@@ -73,14 +76,16 @@ export function walkRows(db: Db, query: TransactionQuery, extra: string[] = []):
       amount: cents,
       side: kind === "counted" ? sideOf(categoryId, cents, owed, readyToAssign) : cents > 0 ? "in" : "out",
     });
-    let list: ReportPart[];
+    let stored: ReportRow["stored"];
     const own = tracking ? undefined : splits.get(r.id as string);
     if (own) {
-      list = own.map((s) => part(s.category_id, s.amount));
+      stored = own.map((s) => ({ categoryId: s.category_id, amount: s.amount }));
       // A bank change can leave the parts short of the row; the rest has no category, so in minus out still adds up.
       const rest = amount - own.reduce((sum, s) => sum + s.amount, 0);
-      if (rest !== 0) list.push(part(null, rest));
-    } else list = [part(tracking ? null : (r.category_id as string | null), amount)];
+      if (rest !== 0) stored.push({ categoryId: null, amount: rest });
+    } else stored = [{ categoryId: tracking ? null : (r.category_id as string | null), amount }];
+    // Only an approved category counts (docs/specs/2026-12-28-unapproved-uncategorized).
+    const list = r.approved || tracking ? stored.map((s) => part(s.categoryId, s.amount)) : [part(null, amount)];
     return {
       id: r.id as string,
       date: r.date as string,
@@ -93,6 +98,7 @@ export function walkRows(db: Db, query: TransactionQuery, extra: string[] = []):
       approved: !!r.approved,
       kind,
       parts: list,
+      stored,
     };
   });
 }
@@ -164,6 +170,29 @@ export function parseReportSettings(raw: Record<string, string | undefined>): Re
   return out;
 }
 
+/** Rows that wait for approval, and their amounts added without signs. */
+export interface Waiting {
+  count: number;
+  amount: number;
+}
+
+/**
+ * What waits in the query's rows: the list `counted: "unapproved"` shows, added up. With categories named, it is what
+ * waits for them, by the category saved on each row and only the parts in them.
+ */
+export function waitingFor(db: Db, query: TransactionQuery): Waiting {
+  const named = (query.categoryIds ?? []).filter((id) => id !== "uncategorized" && !id.startsWith("transfer:"));
+  const wanted = new Set(query.exactCategory ? named : named.flatMap((id) => subtreeIds(db, id)));
+  const none = !!query.categoryIds?.includes("uncategorized");
+  const out = { count: 0, amount: 0 };
+  for (const r of walkRows(db, { ...query, counted: "unapproved" })) {
+    const parts = query.categoryIds?.length ? r.stored.filter((p) => (p.categoryId === null ? none : wanted.has(p.categoryId))) : r.stored;
+    out.count++;
+    out.amount += Math.abs(parts.reduce((sum, p) => sum + p.amount, 0));
+  }
+  return out;
+}
+
 /** Signed so that money in is positive on the in side, and money out on the out side. One entry per table column. */
 export interface ReportLine {
   /** A category id, or an account id for a tracking line; null for uncategorized. */
@@ -220,9 +249,10 @@ export interface MoneyReport {
   columns: DayRange[];
   in: ReportSide;
   out: ReportSide;
-  /** Rows counted, and how many of them aren't approved (tracking rows need no approval). */
+  /** Rows counted. */
   counted: number;
-  unapproved: number;
+  /** Those not approved (tracking rows need no approval); with a category chosen, what waits for it. */
+  unapproved: Waiting;
   /** Possible transfers left out: rows, and their amounts added without signs. */
   leftOut: { count: number; amount: number };
   /** With `detail` and a category chosen: the whole report's money in and out, all categories. */
@@ -307,7 +337,10 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
   }
   let first: string | null = null;
   if (dates === "all-time") {
-    for (const r of reportRows(db, accountIds, {}, category)) if (r.kind === "counted" && (first === null || r.date < first)) first = r.date;
+    const days = reportRows(db, accountIds, {}, category).filter((r) => r.kind === "counted");
+    // What waits for the category isn't counted in it yet, and the note about it shouldn't miss any.
+    if (category && accountIds.length) days.push(...walkRows(db, { accountIds, categoryIds: [settings.categoryId!], counted: "unapproved" }));
+    for (const r of days) if (first === null || r.date < first) first = r.date;
   }
   const range = typeof dates === "string" ? presetRange(dates, opts.today, first) : dates;
   const by = settings.by ?? "auto";
@@ -339,7 +372,6 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
     return line;
   };
   let counted = 0;
-  let unapproved = 0;
   const leftOut = { count: 0, amount: 0 };
   for (const r of rows) {
     if (r.kind === "leftOut") {
@@ -348,7 +380,6 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
       continue;
     }
     counted++;
-    if (!r.approved && !r.tracking) unapproved++;
     const column = indexOf(columns, r.date);
     const period = opts.detail ? indexOf(drawn, r.date) : 0;
     for (const p of r.parts) {
@@ -416,7 +447,9 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
     in: inSide,
     out: outSide,
     counted,
-    unapproved,
+    unapproved: accountIds.length
+      ? waitingFor(db, { accountIds, dateFrom: range.from, dateTo: range.to, ...(settings.categoryId ? { categoryIds: [settings.categoryId] } : {}) })
+      : { count: 0, amount: 0 },
     leftOut,
   };
   if (opts.detail && category) {

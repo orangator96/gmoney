@@ -124,6 +124,9 @@ function reportLines(lines: ReportLine[], paths: Map<string, string>, only: Set<
 
 const both = <K extends string>(key: K, cents: number) => ({ [key]: cents, [`${key}Text`]: money(cents) }) as Record<K | `${K}Text`, number | string>;
 
+/** What waits for approval, which the totals hold as uncategorized. */
+const waiting = (w: MoneyReport["unapproved"]) => ({ count: w.count, ...both("amount", w.amount) });
+
 function projectReport(r: MoneyReport, withPeriods: boolean, tree: Category[], only: Set<string> | null) {
   const paths = new Map(tree.map((c) => [c.id, c.path.join(" > ")]));
   const side = (s: MoneyReport["out"]) => ({
@@ -140,7 +143,7 @@ function projectReport(r: MoneyReport, withPeriods: boolean, tree: Category[], o
     moneyIn: side(r.in),
     moneyOut: side(r.out),
     transactions: r.counted,
-    notApproved: r.unapproved,
+    notApproved: waiting(r.unapproved),
     ...(r.leftOut.count ? { possibleTransfersLeftOut: { count: r.leftOut.count, ...both("amount", r.leftOut.amount) } } : {}),
   };
 }
@@ -234,8 +237,8 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "spending_summary",
     title: "Spending summary",
     description:
-      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. In is money under Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so a category's out can be below zero). Split transactions count by their split categories. Starting balances are left out, and so are transfers between accounts, including rows that look like one side of a transfer whose other side isn't linked yet, unless includeTransfers is true. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them; their purchases and sales never count. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
-    shares: "totals of money in and out by category, payee, account or month, and how many transactions each covers",
+      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. In is money under Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so a category's out can be below zero). Split transactions count by their split categories. Starting balances are left out, and so are transfers between accounts, including rows that look like one side of a transfer whose other side isn't linked yet, unless includeTransfers is true. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them; their purchases and sales never count. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
+    shares: "totals of money in and out by category, payee, account or month, how many transactions each covers, and how much is not approved",
     dataClasses: ["amounts", "dates", "categories", "payees", "accounts"],
     inputSchema: { ...FILTERS, groupBy: z.enum(["category", "payee", "account", "month"]).optional().describe("Default category"), includeTransfers: z.boolean().optional(), limit: z.number().int().optional().describe(`Default ${GROUP_DEFAULT}, at most ${GROUP_MAX} groups, biggest first`) },
     handler: ({ ledger }, { groupBy, includeTransfers, limit, ...filters }) => {
@@ -247,6 +250,7 @@ const READ_TOOLS: readonly ToolDef[] = [
         groups: s.groups.slice(0, cap).map((g) => ({ key: g.key, label: maskNumbers(g.label), out: g.outflow, outText: money(g.outflow), in: g.inflow, inText: money(g.inflow), net: g.net, netText: money(g.net), transactions: g.count })),
         moreGroups: Math.max(0, s.groups.length - cap),
         totals: { out: s.totals.outflow, outText: money(s.totals.outflow), in: s.totals.inflow, inText: money(s.totals.inflow), net: s.totals.net, netText: money(s.totals.net), transactions: s.totals.count },
+        notApproved: waiting(s.unapproved),
       };
     },
   }),
@@ -254,7 +258,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "in_and_out",
     title: "Money in and out",
     description:
-      "The In and out report: money in, money out and the difference over a date range, by category, and by week, month or year when `by` is given. Use it for totals, for one category's spending and for how spending changed over time. Money in is Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so it can be below zero). Starting balances, transfers between accounts and rows that look like one side of a transfer are left out. A category's total includes the categories under it, so don't add a parent to its children. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. Accounts are the ones on budget unless `accounts` or `accountIds` says otherwise. Amounts are integer cents.",
+      "The In and out report: money in, money out and the difference over a date range, by category, and by week, month or year when `by` is given. Use it for totals, for one category's spending and for how spending changed over time. Money in is Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so it can be below zero). Starting balances, transfers between accounts and rows that look like one side of a transfer are left out. A category's total includes the categories under it, so don't add a parent to its children. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. Accounts are the ones on budget unless `accounts` or `accountIds` says otherwise. Amounts are integer cents.",
     shares: "totals of money in and out by category and by period, tracking account names with their totals, and how many transactions are counted, not approved or left out",
     dataClasses: ["amounts", "dates", "categories", "accounts"],
     inputSchema: {

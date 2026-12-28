@@ -11,7 +11,8 @@ import { linkProps, type Navigate } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
-import { LINK } from "../reports/common.tsx";
+import { LINK, waitingText } from "../reports/common.tsx";
+import type { ReportList } from "../reports/ReportTable.tsx";
 
 type Run = (cmd: Record<string, unknown>) => Promise<unknown>;
 type End = { categoryId: string } | { accountId: string };
@@ -22,7 +23,7 @@ const COLS = "tw:grid tw:grid-cols-3 tw:sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_
 const NUM = "tw:text-right tw:tabular-nums tw:truncate";
 const plain = (cents: number) => (cents / 100).toFixed(2);
 
-export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate }) {
+export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openList: (list: ReportList) => void }) {
   const [view, setView] = useState<BudgetView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
@@ -120,6 +121,13 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate }) {
         {figure(budgeting ? "To distribute" : "Available", td, td < 0)}
         {figure("Card debt", view.cardDebt, false)}
       </div>
+      {budgeting && view.unapproved.count > 0 && (
+        <div>
+          <button type="button" className={cn(LINK, "tw:text-sm")} title={money(view.unapproved.amount)} onClick={() => p.openList({ from: view.unapproved.from, to: view.to, accountIds: [], counted: "unapproved" })}>
+            {waitingText(view.unapproved)}
+          </button>
+        </div>
+      )}
       {budgeting && td < 0 && <div className="tw:text-destructive">You're over-allocated</div>}
       {budgeting && view.negative.length > 0 && (
         <div role="alert" className="tw:rounded-lg tw:border tw:border-destructive tw:p-3 tw:font-bold tw:text-destructive">

@@ -42,7 +42,7 @@ export const HELP_TOPICS = {
   "review-and-approve": {
     title: "Review and approve",
     text: [
-      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Choosing a category doesn't approve: select a row and press A or Enter, or use **Approve** in its details. To take an approval back, press U, the gray check or **Unapprove**. Click a column heading to sort the list (on a phone, **Filter**).",
+      "New transactions wait on **Transactions** in the **To review** tab. Guessed categories are marked. Choosing a category doesn't approve: select a row and press A or Enter, or use **Approve** in its details. To take an approval back, press U, the gray check or **Unapprove**. Until a transaction is approved, reports and the budget count it as uncategorized. Click a column heading to sort the list (on a phone, **Filter**).",
       "To do many at once, check the rows (X key), then use **Approve** or **Set category** in the bar that appears (not on a phone).",
       "Rows in the wrong account (typed or from a file, not from a bank connection) can be moved: check them and use **Move…** in the bar, or select one row and press **Account** in its details. A row that can't move says why.",
       "A row asking \"Same as …?\" may be a duplicate: **Merge** it or **Keep both**. An approved transaction can still be edited.",
@@ -100,6 +100,7 @@ export const HELP_TOPICS = {
     text: [
       "**Budget** in the sidebar shows what each category has this month. Nothing is budgeted until you press **Start budgeting** and type an amount under **Allocated** next to a category or a card; it saves when you press Enter or leave the box, and Undo takes it back.",
       "**To distribute** is the money you haven't given to anything. **Spent** counts this month and **Available** is what is left, red when a category you budget has gone below zero. A card's Available is what is set aside to pay it. The arrow beside a category shows what is under it; there, **By subcategory** budgets each subcategory on its own, and **One envelope** puts them back together.",
+      "A purchase comes out of its category once you approve it. Until then it comes out of **To distribute**, and the line under the top figures that says how many are not approved lists them.",
       "Not built yet: goals, filling automatically, moving money between categories and looking at other periods.",
     ],
   },
@@ -111,7 +112,7 @@ export const HELP_TOPICS = {
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",
       "**Pin to Today** adds a tile with what's on screen; Today starts with one for this month. The button in a tile's corner changes its dates, accounts and width, or removes it. **Show** there picks the two bars, **Over time** (bars for each interval) or **Running total** (money out adding up, with the period before in gray), and **By** picks the interval. **Reports** opens the report as you last left it.",
-      "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates.",
+      "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates. Transactions not approved count as uncategorized; the line beside the dates that says how many are not approved, and how much, opens them.",
     ],
   },
   "undo": {

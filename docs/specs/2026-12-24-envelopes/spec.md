@@ -69,7 +69,8 @@ Filling a few envelopes and leaving the rest in To distribute is a normal way to
 
 ### Which rows count
 
-- Money is `walkRows`' (`report.ts`), the calculation the reports use: a guessed category counts, splits count part by part, a refund
+- Money is `walkRows`' (`report.ts`), the calculation the reports use: only an approved row has a category
+  ([unapproved](../2026-12-28-unapproved-uncategorized/spec.md)), splits count part by part, a refund
   goes back to its category. Pending rows count, as they do in an account's balance.
 - `walkRows` leaves out transfers, which cards need, so a card's envelope reads all the card's rows itself.
 - **Starting.** `started_at` and `start_date` are stored. A row *counts* in an envelope when it is dated on or after `start_date`, was
