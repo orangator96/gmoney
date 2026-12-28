@@ -356,7 +356,8 @@ function checkSplits(db: Db, events: { data: any }[]) {
 function checkApproved(db: Db, actionId: string, events: { seq: number; type: string; data: any }[]) {
   for (const e of events) {
     // Other reversals (a bank change taken back) restore the whole state the person had approved.
-    const approval = e.type === "transaction.unapproved" || (e.type === "undo.applied" && e.data.of === "transaction.approved");
+    const of = e.type === "undo.applied" ? e.data.of : e.type;
+    const approval = e.type === "transaction.unapproved" || (e.type === "undo.applied" && (of === "transaction.approved" || of === "transaction.unapproved"));
     if (!approval) continue;
     const u = e.data?.undo;
     if (u?.table !== "transactions" || u.op !== "update" || u.before?.approved !== 1) continue;

@@ -67,6 +67,15 @@ describe("putting an approval back by undo", () => {
     expect(imported()).toMatchObject({ approved: false, amount: -5000 });
   });
 
+  it("is still refused after the unapprove was undone and redone", () => {
+    const actionId = approveThenUnapprove();
+    const undone = L.execute({ type: "undoAction", actionId }, "user").actionId;
+    const redone = L.execute({ type: "undoAction", actionId: undone }, "user").actionId;
+    bank(-5000, false);
+    expect(() => run({ type: "undoAction", actionId: redone })).toThrow(/bank changed/);
+    expect(imported().approved).toBe(false);
+  });
+
   it("refuses to redo an approval over a changed amount too", () => {
     bank(-1000, true);
     const approve = L.execute({ type: "approve", id: imported().id, version: imported().version }, "user").actionId;
