@@ -895,10 +895,11 @@ export function envelopeDetail(db: Db, categoryId: string, opts: BudgetWindow): 
   if (!envelope || !line) throw new CommandError("There's no envelope for that category", "not_found");
   const w = envelopeWindow(f, walked, envelope, from, to);
   const all = f.spends.get(envelope) ?? [];
-  // A split can have several parts on the group: one row, their sum.
-  const above = new Map<string, (typeof w.rows)[number]>();
+  // From all the rows, not the period's: they are flagged from the first of the month. A split can have several parts
+  // on the group: one row, their sum.
+  const above = new Map<string, (typeof all)[number]>();
   const flagged = new Set(line.aboveEnvelopes);
-  for (const s of w.rows) if (flagged.has(s.id)) above.set(s.id, { ...s, amount: s.amount + (above.get(s.id)?.amount ?? 0) });
+  for (const s of all) if (flagged.has(s.id)) above.set(s.id, { ...s, amount: s.amount + (above.get(s.id)?.amount ?? 0) });
   return {
     line,
     months: [5, 4, 3, 2, 1, 0].map((n) => {
