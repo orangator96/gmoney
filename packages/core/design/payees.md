@@ -63,7 +63,7 @@ real data. `test/payee-split.test.ts` pins the chooser's results; a change to a 
 
 Costs, accepted: a bank's name with few reviewed rows is slower to take a learned name. An odd purchase's amount can
 read as a pattern. Moving a steady bill to another category takes about one more correction. Money in, or another
-account, of exactly a known amount can get a bank-name payee once it has a few rows. A score is harder to explain than
+account, of exactly a known amount can get a bank-name payee once it has two rows. A score is harder to explain than
 "within 10%".
 
 Why the bank-name check stays: a bank's name with amounts of 90 and 520 looks to the numbers exactly like a store with
