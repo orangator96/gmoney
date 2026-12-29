@@ -123,8 +123,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
   /** `undo`: an action id, or for what isn't an action (an import), how to take it back. */
   const notify = useCallback((text: string, kind: Notice = "info", undo?: string | (() => void)) => {
     setToast({ text, kind, undo });
-    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 8000 : 4000);
+    toastTimers.current.push(window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 8000 : 4000));
   }, []);
+  // A toast's timer outliving the app sets state on nothing, which fails a test run that has already torn the page down.
+  const toastTimers = useRef<number[]>([]);
+  useEffect(() => () => toastTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
   const queryNow = (): TxQuery | null => {
     const v = viewRef.current;
