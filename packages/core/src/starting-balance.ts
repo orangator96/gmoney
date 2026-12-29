@@ -168,14 +168,17 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
     r.into_id = merge ? (JSON.parse(merge.data as string).into as string) : null;
   }
   const byId = new Map(rows.map((r) => [r.id as string, r]));
+  // Deleted by the person when the balance was worked out, so the figure took its money in. Treated as counted, once
+  // that money is taken back out: hidden, it goes back in like any counted row that is gone.
+  const absorbed = (r: Row) =>
+    r.first_seq < seq && r.was_deleted && r.was_account === accountId && !r.was_pending && r.was_date <= through &&
+    (["transaction.deleted", "transaction.put_back"].includes(r.hidden_by) || (r.hidden_by === "transaction.import_undone" && r.deleted_before));
   const counted = (r: Row) =>
-    r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
-  const absorbed = (r: Row) => !r.deleted && !r.pending && r.date >= from && (["transaction.deleted", "transaction.put_back"].includes(r.hidden_by) || (r.hidden_by === "transaction.import_undone" && r.deleted_before)) && r.reported && r.first_seq < seq && r.was_deleted && r.was_account === accountId && !r.was_pending && r.was_date <= through;
-  const takesPlaces = (r: Row | undefined): r is Row => !!r && !r.deleted && !r.pending && r.date >= from && !counted(r) && !absorbed(r);
+    absorbed(r) || (r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted));
+  const takesPlaces = (r: Row | undefined): r is Row => !!r && !r.deleted && !r.pending && r.date >= from && !counted(r);
 
   let amount = base;
   for (const r of rows) {
-    // Deleted when the balance was worked out, so the figure took its money in; shown again, it mustn't count twice.
     if (absorbed(r)) amount -= r.was_amount as number;
     if (r.deleted || r.pending || r.date >= from || counted(r)) continue;
     // A row entered by hand was never in the bank's balance (a later bank match moves nothing), except the other side

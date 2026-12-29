@@ -314,6 +314,29 @@ describe("the balance and open questions when a deleted row moves about", () => 
     expect(balance()).toBe(98500);
   });
 
+  it("counts once when a returned row is merged into a later one", () => {
+    send("file:csv:x", [inFile()]);
+    const id = rows()[0]!.id;
+    const action = del(id).actionId;
+    opening();
+    undoAction(action);
+    send("simplefin:1", [other, tx("n", { date: "2026-12-12" })], { window: { start: "2026-12-01", end: "2026-12-12" } });
+    const later = rows().find((t) => t.date === "2026-12-12")!.id;
+    run({ type: "mergeTransactions", keepId: later, keepVersion: version(later), dropId: id, dropVersion: version(id) });
+    expect(balance()).toBe(98500);
+  });
+
+  it("follows the bank when a returned row moves before its coverage with a new amount", () => {
+    const wide = { window: { start: "2026-11-20", end: "2026-12-05" } };
+    send("simplefin:1", [tx("a", { date: "2026-12-04" })], wide);
+    const id = rows()[0]!.id;
+    const action = del(id).actionId;
+    send("simplefin:1", [tx("a", { date: "2026-12-04" }), other], { balance: 98500, balanceDate: "2026-12-05", window });
+    undoAction(action);
+    send("simplefin:1", [tx("a", { date: "2026-11-25", amount: -1800 }), other], wide);
+    expect(balance()).toBe(98200);
+  });
+
   it("closes the transfer question when the import holding a brought-back row is undone", () => {
     const savings = run({ type: "createAccount", name: "Savings", accountType: "savings" }).id;
     const wording = { description: "ONLINE TRANSFER TO SAVINGS" };
