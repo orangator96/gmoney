@@ -1,6 +1,6 @@
 import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
-import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
+import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
 import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
@@ -328,6 +328,44 @@ const READ_TOOLS: readonly ToolDef[] = [
       if (accountId && !all.some((a) => a.id === accountId)) throw new CommandError("There's no open account with that id.", "not_found");
       return all.filter((a) => !accountId || a.id === accountId).map(projectBank);
     },
+  }),
+  tool({
+    name: "check_account",
+    title: "Check an account against its bank",
+    description:
+      "Why gmoney and the bank differ for one account, as the Reconcile panel works it out: the difference (gmoney's posted total less the bank's balance), the last day it matched and the first day it didn't, likely causes with their transactions, and what is still waiting for the bank. A cause is a lead to check, not a finding. For an account the bank gave no balance for, use check_statement. Amounts are integer cents. Each list holds at most 100 rows and gives the count.",
+    shares: `one account's difference from the bank, when it went off, and the transactions that may explain it (date, amount, payee, bank description); ${NEVER}`,
+    dataClasses: ["accounts", "balances", "dates", "amounts", "payees", "descriptions"],
+    inputSchema: { accountId: z.string() },
+    handler: (ctx, { accountId }) => {
+      const account = (ctx.ledger.listAccounts({ closed: true }) as Record<string, any>[]).find((a) => a.id === accountId);
+      if (!account) throw new CommandError("There's no account with that id.", "not_found");
+      if (!account.bank_check) {
+        const why = account.type === "investment" ? "An investment account's value moves with the market, so it can't be checked." : "The bank hasn't given a balance for this account. Ask the user for a statement's ending date and balance and use check_statement.";
+        return { accountId, canCheck: false as const, note: why };
+      }
+      return { canCheck: true as const, ...projectReconcile(ctx.ledger.reconcileReport(accountId)) };
+    },
+  }),
+  tool({
+    name: "check_statement",
+    title: "Check an account against a statement",
+    description:
+      "Whether an account's posted transactions add up to a statement's ending balance on its ending date. The balance is integer cents in gmoney's sign: money owed, as on a card or loan statement, is below zero. status is adds_up, off (difference is gmoney's total less the balance) or too_early (the date is before the account's first transaction or starting balance). notCounted lists transactions not yet cleared when it only adds up without them.",
+    shares: `whether one account adds up to a statement, gmoney's total on that date, and any uncleared transactions left out; ${NEVER}`,
+    dataClasses: ["accounts", "balances", "dates", "amounts", "payees", "descriptions"],
+    inputSchema: { accountId: z.string(), date: z.iso.date().describe("The statement's ending date, YYYY-MM-DD"), balance: z.number().int().describe("The ending balance, whole cents; money owed is below zero") },
+    handler: ({ ledger }, { accountId, date, balance }) => projectStatement(ledger.statementCheck(accountId, date, balance)),
+  }),
+  tool({
+    name: "find_duplicates",
+    title: "Find possible duplicates",
+    description:
+      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. At most 100 pairs a page; pass next as cursor. Nothing here changes anything, and there is no tool to remove a duplicate: tell the user which transactions to delete or merge in gmoney.",
+    shares: `pairs of look-alike transactions in one account (date, amount, payee, bank description, category, memo), their other sides, and which import or connection brought each; ${NEVER}`,
+    dataClasses: ["accounts", "dates", "amounts", "payees", "descriptions", "categories", "memos"],
+    inputSchema: { accountId: z.string(), dateFrom: z.iso.date().optional().describe("Only pairs with a transaction on or after this day"), dateTo: z.iso.date().optional().describe("Only pairs with a transaction on or before this day"), cursor: z.string().optional() },
+    handler: ({ ledger }, { accountId, dateFrom, dateTo, cursor }) => projectDuplicates(ledger.findDuplicates({ accountId, dateFrom, dateTo, cursor })),
   }),
   tool({
     name: "list_suggestions",

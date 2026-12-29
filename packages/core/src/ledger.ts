@@ -20,6 +20,7 @@ import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
+import { findDuplicates, type DuplicateQuery } from "./duplicates.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
@@ -420,6 +421,11 @@ export class Ledger {
   /** Whether an account's transactions add up to a statement's ending balance (see reconcile.ts). Read only. */
   statementCheck(accountId: string, date: string, balance: number) {
     return statementCheck(this.db, accountId, date, balance);
+  }
+
+  /** Pairs in one account that may be one transaction twice (see duplicates.ts). Read only. */
+  findDuplicates(query: DuplicateQuery) {
+    return findDuplicates(this, query);
   }
 
   /** Closed accounts, for Settings, where they can be reopened. */
