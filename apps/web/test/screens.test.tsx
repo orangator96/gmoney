@@ -2832,7 +2832,8 @@ describe("report tiles on Today", () => {
     expect(location.search).toContain("category=milk");
     expect(location.search).toContain("levels=1");
     // At the deepest level the streams are payees already.
-    await waitFor(() => expect(screen.queryByRole("switch", { name: "All levels" })).toBeNull());
+    expect(await screen.findByRole("button", { name: "Green Valley, $51.62" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "All levels" })).toBeNull();
   });
 
   it("offers All levels on a phone, where Payees isn't", async () => {
