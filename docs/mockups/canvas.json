@@ -645,6 +645,20 @@
       "w": 1440,
       "x": 13568,
       "y": 6500
+    },
+    "OrderDetails.dc.html": {
+      "h": 2764,
+      "title": "Store orders: an order, finding its transaction, attached",
+      "w": 1440,
+      "x": 106778,
+      "y": 0
+    },
+    "OrderDetailsPhone.dc.html": {
+      "h": 850,
+      "title": "Store orders: an order on a phone",
+      "w": 860,
+      "x": 108298,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -742,6 +756,8 @@
     "AmazonSplit.dc.html",
     "AmazonDetails.dc.html",
     "AmazonPhone.dc.html",
+    "OrderDetails.dc.html",
+    "OrderDetailsPhone.dc.html",
     "PayeeQuestion.dc.html",
     "Backups.dc.html",
     "BackupsStates.dc.html",

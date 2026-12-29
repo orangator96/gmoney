@@ -71,6 +71,7 @@ describe("web types match the core's", () => {
     fits<web.OrderItem, core.RetailOrderItem>();
     fits<web.OrderListing, core.RetailOrderListing>();
     fits<web.OrderCharge, core.RetailOrderCharge>();
+    fits<web.OrderTransaction, core.OrderTransaction>();
     fits<web.ReconcileReport, core.ReconcileReport>();
     fits<web.StatementCheck, core.StatementCheck>();
     fits<web.ReconcileRow, core.ReconcileRow>();

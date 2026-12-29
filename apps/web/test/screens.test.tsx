@@ -1974,6 +1974,39 @@ describe("the list of imported orders", () => {
     });
   }
 
+  for (const width of [390, 1440]) {
+    it(`opens an order at ${width}px, finds a transaction and attaches it`, async () => {
+      windowWidth(width);
+      listed = [listing("o2", "112-2", "Board game", 3851, [])];
+      history.replaceState(null, "", "/orders");
+      render(<App />);
+      const plain = globalThis.fetch;
+      const rows = [{ transactionId: "t5", version: 4, date: "2026-03-09", amount: -4000, payee: "Corner Shop", account: "Rewards Card", accountLast4: "1234" }];
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.startsWith("/api/retail/orders/o2/transactions") ? new Response(JSON.stringify(rows)) : plain(url, init)));
+      fireEvent.click(await screen.findByRole("button", { name: "Board game" }));
+      const panel = within(screen.getByRole(width === 390 ? "dialog" : "complementary", { name: "Order" }));
+      expect(panel.getByText("Total")).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Find transaction" }));
+      // The difference is said before anything is attached.
+      expect(await panel.findByText("$1.49 more than the order")).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Attach" }));
+      await vi.waitFor(() => expect(commands).toEqual([{ type: "matchOrder", orderId: "o2", transactionId: "t5", version: 4 }]));
+      expect(await screen.findByText("Order attached")).toBeTruthy();
+    });
+  }
+
+  it("takes a charge off from the order, and offers no second one while it has its own", async () => {
+    windowWidth(1440);
+    listed = [listing("o1", "112-1", "Dish soap", 4512, [{ ...charge("t1", "2026-03-08", -3336), chargeId: "c1", version: 2, state: "accepted" }])];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    fireEvent.click(await screen.findByText("$45.12"));
+    const panel = within(screen.getByRole("complementary", { name: "Order" }));
+    expect(panel.queryByRole("button", { name: "Find transaction" })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Not this order" }));
+    await vi.waitFor(() => expect(commands).toEqual([{ type: "dismissOrderMatch", chargeId: "c1", version: 2 }]));
+  });
+
   it("turns a closest match down, and asks again when that's refused", async () => {
     windowWidth(1440);
     const box = await openClosest();

@@ -68,7 +68,7 @@ function candidates(db: Db, names: string[], since: string): Tx[] {
      FROM transactions t JOIN accounts a ON a.id = t.account_id LEFT JOIN payees p ON p.id = t.payee_id
      WHERE t.deleted = 0 AND t.date >= ? AND t.is_starting_balance = 0 AND t.bank_description IS NOT NULL AND a.on_budget = 1
        AND t.transfer_peer_id IS NULL AND t.transfer_like = 0 AND COALESCE(t.transfer_state, 'none') IN ('none', 'declined')
-       AND NOT EXISTS (SELECT 1 FROM retail_charges c WHERE c.transaction_id = t.id AND c.state = 'accepted')`,
+       AND NOT EXISTS (SELECT 1 FROM retail_charges c WHERE c.transaction_id = t.id AND (c.state = 'accepted' OR (c.kind = 'hand' AND c.state = 'suggested')))`,
     since,
   );
   return rows.filter((t) => {
@@ -77,7 +77,8 @@ function candidates(db: Db, names: string[], since: string): Tx[] {
   }) as Tx[];
 }
 
-const decided = (t: Tx) => !!t.approved || !!t.has_splits || t.category_source === "user" || t.category_source === "system";
+/** A row the user has already dealt with: a match leaves it as it is. */
+export const decided = (t: Row) => !!t.approved || !!t.has_splits || t.category_source === "user" || t.category_source === "system";
 
 /** Each part's share of `total` by weight, to the cent (largest remainder), so the parts always add up. */
 export function shares(weights: number[], total: number): number[] {
@@ -174,7 +175,7 @@ export function suggestParts(db: Db, retailer: string, items: Row[], amount: num
  * What a charge should be filed as. One that names no items paid for part of an order, nobody knows which part: it
  * gets a category only when everything in the order has the same one, and teaches nothing.
  */
-function suggest(db: Db, retailer: string, itemIds: string[], orderIds: string[], amount: number, answers: Answers): OrderPart[] {
+export function suggest(db: Db, retailer: string, itemIds: string[], orderIds: string[], amount: number, answers: Answers): OrderPart[] {
   if (itemIds.length) return suggestParts(db, retailer, itemRows(db, itemIds), amount, answers);
   if (orderIds.length !== 1) return [];
   const all = q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", orderIds[0]);
@@ -327,7 +328,7 @@ function apply(ledger: Ledger, retailer: Retailer, plan: Planned[], answers: Ans
   const wanted = new Map(plan.map((p) => [key(p.state, p.tx.id, p.tx.amount, p.offer.orderIds, p.offer.itemIds), p]));
   const stale: Row[] = [];
   const kept: { charge: Row; tx: Tx }[] = [];
-  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state IN ('suggested', 'candidate')", retailer)) {
+  for (const c of q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND state IN ('suggested', 'candidate') AND kind != 'hand'", retailer)) {
     const k = key(c.state, c.transaction_id, c.amount, ordersOfCharge(db, c), chargeItemIds(db, c.id));
     const p = wanted.get(k);
     if (p && wanted.delete(k)) kept.push({ charge: c, tx: p.tx });
@@ -341,6 +342,9 @@ function apply(ledger: Ledger, retailer: Retailer, plan: Planned[], answers: Ans
 function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): AmbiguousMatch[] {
   const db = ledger.db;
   const { names, parts: inParts, daysBefore, latestWins } = RETAILERS[retailer];
+  keepHandMatches(ledger, retailer, answers);
+  /** Orders the user matched themselves: nothing else is looked for to pay them. Money back still is. */
+  const byHand = new Set(q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'hand' AND state = 'suggested'", retailer).flatMap((c) => ordersOfCharge(db, c)));
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
   const entries = new Map(listed.map((o) => [o.id as string, entriesOfOrder(db, o).filter((e) => e.paid_with === "card")]));
@@ -537,7 +541,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
     }
   }
 
-  const { sure, unsure } = settle(offers, (id) => byId.get(id)!.amount < 0);
+  const wanted = offers.filter((o) => byId.get(o.txId)!.amount > 0 || !o.orderIds.some((id) => byHand.has(id)));
+  const { sure, unsure } = settle(wanted, (id) => byId.get(id)!.amount < 0);
   for (const o of unsure) {
     const seen = ambiguous.find((a) => a.transactionId === o.txId);
     const ids = [...new Set([...(seen?.orderIds ?? []), ...o.orderIds])];
@@ -562,6 +567,33 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
   }
   apply(ledger, retailer, plan, answers);
   return ambiguous;
+}
+
+/**
+ * The user's own matches that still wait (retail-hand.ts). One follows its row when the bank changes the amount, takes
+ * the order's items again when a new copy replaced them, and has its suggestion redone like any other. It is let go only
+ * when the order can't hold it, which leaves the order with no match.
+ */
+function keepHandMatches(ledger: Ledger, retailer: Retailer, answers: Answers) {
+  const db = ledger.db;
+  for (const { id } of q.all(db, "SELECT id FROM retail_charges WHERE retailer = ? AND kind = 'hand' AND state = 'suggested'", retailer)) {
+    let c = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id)!;
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", c.transaction_id) as Tx;
+    const order = q.get(db, "SELECT * FROM retail_orders WHERE id = ?", c.order_id)!;
+    let items = chargeItemIds(db, c.id);
+    const fresh = !items.length;
+    if (fresh) items = q.all(db, "SELECT id FROM retail_items WHERE order_id = ? ORDER BY rowid", order.id).map((i) => i.id as string);
+    if (order.cancelled || !items.length || t.amount >= 0) {
+      releaseCharge(ledger, c);
+      continue;
+    }
+    if (fresh) for (const itemId of items) ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: c.id, item_id: itemId }, "retail_charge_item.added");
+    if (t.amount !== c.amount) {
+      ledger.updateRow("retail_charges", c.id, { amount: t.amount, date: t.date }, "retail_charge.updated");
+      c = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id)!;
+    }
+    refresh(ledger, retailer, c, t, answers);
+  }
 }
 
 /**

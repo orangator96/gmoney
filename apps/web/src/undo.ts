@@ -177,6 +177,7 @@ const LABELS: Record<string, string> = {
   applyChanges: "Applied changes from Glen",
   dismissOrderMatch: "Took off an order",
   attachOrder: "Attached an order",
+  matchOrder: "Attached an order",
   renamePayee: "Renamed a payee",
   mergePayees: "Merged payees",
   setPayeesHidden: "Changed payees' visibility",

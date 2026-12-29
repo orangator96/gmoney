@@ -105,8 +105,11 @@ const LET_GO = `
   SELECT t.id FROM transactions t WHERE t.deleted = 0 AND t.manual = 0 AND t.is_starting_balance = 0
     AND NOT EXISTS (SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id WHERE r.transaction_id = t.id AND b.undone = 0)`;
 
-/** One seeded run. `counting` sticks to what can't add or remove rows on purpose, and counts rows against purchases. */
-function play(seed: number, counting: boolean) {
+/**
+ * One seeded run. `counting` sticks to what can't add or remove rows on purpose, and counts rows against purchases.
+ * `byHand` adds orders the user matches themselves.
+ */
+function play(seed: number, counting: boolean, byHand = false) {
   const rng = random(seed);
   const { int, pick, chance } = rng;
   // Counted ids and times, from the start: the ledger makes its categories as it is created.
@@ -298,7 +301,17 @@ function play(seed: number, counting: boolean) {
       () => one(proposals, (p) => ({ type: "acceptProposal", id: p.id, version: p.version })),
       () => one(proposals, (p) => ({ type: "acceptProposal", id: p.id, version: p.version })),
     ];
-    const command = pick(counting ? safe : [...safe, ...reshaping])();
+    // An order matched to any spending row, whatever its amount.
+    const matching = byHand
+      ? [1, 2, 3].map(() => () => {
+          const orders = q.all(db, "SELECT id FROM retail_orders WHERE cancelled = 0");
+          const rows = q.all(db, "SELECT id, version FROM transactions WHERE deleted = 0 AND amount < 0");
+          if (!orders.length || !rows.length) return null;
+          const row = pick(rows);
+          return { type: "matchOrder", orderId: pick(orders).id, transactionId: row.id, version: row.version };
+        })
+      : [];
+    const command = pick(counting ? safe : [...safe, ...reshaping, ...matching])();
     return command && "type" in command ? command : null;
   }
 
@@ -580,6 +593,10 @@ describe("imports, transfers, orders, commands and undo in any order", () => {
 
   it("keeps the ledger consistent", () => {
     for (const seed of seeds) play(seed, false);
+  }, timeout);
+
+  it("keeps it consistent with orders matched by hand too", () => {
+    for (const seed of seeds) play(seed, false, true);
   }, timeout);
 
   it("loses no purchase and doubles none without asking", () => {

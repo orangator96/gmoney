@@ -119,6 +119,20 @@ describe("an order offered for an approved charge", () => {
   });
 });
 
+describe("matching an order by hand over HTTP", () => {
+  it("offers the rows it could be and attaches the picked one", async () => {
+    await importBoth();
+    const tx = bank(-3300);
+    const [order] = (await (await api.request("/retail/orders?status=open")).json()) as any[];
+    const found = (await (await api.request(`/retail/orders/${order.id}/transactions?q=amazon`)).json()) as any[];
+    expect(found).toMatchObject([{ transactionId: tx, amount: -3300, account: "Card" }]);
+    expect((await api.request("/retail/orders/nope/transactions")).status).toBe(404);
+    expect((await command({ type: "matchOrder", orderId: order.id, transactionId: tx, version: found[0].version + 1 })).status).toBe(409);
+    expect((await command({ type: "matchOrder", orderId: order.id, transactionId: tx, version: found[0].version })).status).toBe(200);
+    expect(L.transactionDetail(tx)!.order).toMatchObject({ state: "suggested" });
+  });
+});
+
 describe("what an upload is held to", () => {
   const header = ORDERS.split("\n")[0];
   const refused = async (name: string, body: string, status = 400) => {

@@ -7,7 +7,8 @@ import { matchRetail } from "./retail-match.ts";
 import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
-import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { matchOrderByHand } from "./retail-hand.ts";
+import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, handOutOfStep, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { mergeRows, mergeTransactions } from "./merge.ts";
@@ -312,6 +313,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         amountChanged(ledger, t.id);
         // An order suggested for the old amount no longer fits.
         dropDoubles(ledger, q.all(db, "SELECT id FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id).map((c) => c.id as string));
+        if (handOutOfStep(db)) matchRetail(ledger);
       }
       return ledger.getTransaction(t.id);
     }
@@ -661,6 +663,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       matchRetail(ledger);
       return r;
     }
+    case "matchOrder": {
+      const r = matchOrderByHand(ledger, cmd.orderId, cmd.transactionId, cmd.version);
+      // What was let go for this is free for another.
+      matchRetail(ledger);
+      return r;
+    }
     case "dismissOrderMatch": {
       const r = dismissOrderCharge(ledger, cmd.chargeId, cmd.version);
       // The charge and the order are free again: either may now have one other explanation.
@@ -698,7 +706,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       ).map((c) => c.id as string);
       dropDoubles(ledger, [...restored, ...standing]);
       dropStrandedOrderGuesses(ledger, ledger.actionId!);
-      if (crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
+      if (crowded(db, restored) || handOutOfStep(db) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }
 

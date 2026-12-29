@@ -51,8 +51,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   (`tw:pointer-events-none`): a tile's link covers it, and anything positioned would otherwise sit above the link.
 - `src/orders/` is the list of imported store orders (`/orders`), filtered in the browser. A row names its
   first item and counts the rest ("+2 more items"), since a long name fills the room by itself; a phone lists them on tap.
-  Its one change is answering a closest match (`ClosestMatch.tsx`: `attachOrder` or `dismissOrderMatch`, also used by the
-  details panel), which is never counted or searched as a match. The buttons stay off until new data arrives; a refused
+  A row opens the order (`OrderDetails.tsx`): docked beside the list from 1200px, else over it. Its changes are answering a
+  closest match (`ClosestMatch.tsx`: `attachOrder` or `dismissOrderMatch`, also used by the transaction's details panel),
+  attaching a transaction (`FindTransaction.tsx`: `matchOrder`; offered until the order has an accepted or hand-made charge)
+  and **Not this order**. A closest match is never counted or searched as a match. The buttons stay off until new data arrives; a refused
   command asks for it again, since `run` reloads nothing after a 404. `Charge.tsx` and `AccountName.tsx` draw a charge: the
   account's digits are never cut. The items are the list's flexible column, so the others give up room first: under 1280px
   every row shows the digits alone and compact rows drop the Order column (its link moves beside the items), and compact
