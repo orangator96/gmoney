@@ -1155,7 +1155,7 @@ describe("main screens", () => {
     it("asks again with a fix suggested between the two requests, so the numbers count what is ticked", async () => {
       const panel = await openFixes();
       const late = fix("f4", { kind: "cleared", reason: "The bank counts it", row: tx("d", "Gym", "GYM", -4500) });
-      fixes = (ids) => (ids === null ? outcome(ids) : { ...outcome(ids), fixes: [...all, late] });
+      fixes = (ids) => (!ids ? outcome(ids) : { ...outcome(ids), fixes: [...all, late] });
       fireEvent.click(panel.getAllByRole("checkbox")[1]!);
       expect(await panel.findByRole("button", { name: "Apply 2 fixes" })).toBeTruthy();
       await waitFor(() => expect((panel.getByRole("button", { name: "Apply 2 fixes" }) as HTMLButtonElement).disabled).toBe(false));
