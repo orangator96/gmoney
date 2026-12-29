@@ -890,7 +890,7 @@ it("leaves the panel open and says so when its row couldn't be deleted", async (
   expect(screen.getByRole("complementary", { name: "Transaction details" })).toBeTruthy();
 });
 
-it("offers no other side that is no longer linked to the row, and says when one can't be loaded", async () => {
+it("offers no other side that is no longer linked to the row", async () => {
   rows = [transfer("t1", "o1")];
   elsewhere = [otherSide("o1", "someone-else")];
   const asked: string[] = [];
