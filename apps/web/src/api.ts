@@ -1229,6 +1229,8 @@ export interface BudgetLine {
   goal: BudgetGoal | null;
   /** A group's "other" line: rows filed on it that no envelope pays for. */
   aboveEnvelopes: string[];
+  /** Set when this month's spending is ahead of the envelope's own past months. */
+  ahead: { heading: number; against: number; goal: boolean } | null;
 }
 
 export interface BudgetView {

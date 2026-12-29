@@ -100,4 +100,20 @@ describe("get_budget", () => {
     s.L.importBatch({ source: "test:bank", accounts: [{ accountId: s.checking, transactions: [{ externalId: "p1", date: today, amount: -3000, description: "SUMMIT CARD AUTOPAY", pending: false }] }] });
     expect(s.budget().onTheWay).toEqual([{ account: "Everyday Checking", otherCard: null, date: today, amount: -3000, amountText: "-$30.00" }]);
   });
+
+  it("passes on that an envelope is ahead of usual, with the screen's figures", () => {
+    const s = setUp();
+    const month = (back: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth() - back, 1)).toISOString().slice(0, 8);
+    const past = (date: string) => s.L.execute({ type: "addTransaction", accountId: s.checking, date, amount: -1000, payee: "Corner Shop", categoryId: s.food } as Command, "user");
+    for (let back = 1; back <= 6; back++) for (let i = 0; i < 3; i++) past(`${month(back)}01`);
+    s.allocate(50000);
+    const line = () => s.budget().lines.find((l: any) => l.categoryId === s.food);
+    expect(line()).not.toHaveProperty("aheadOfUsual");
+    s.add(s.checking, -9000);
+    const { ahead } = s.L.budgetView({ today }).lines.find((l) => l.categoryId === s.food)!;
+    expect(line().aheadOfUsual).toMatchObject({ headingFor: ahead!.heading, usualMonth: ahead!.against });
+    const version = s.L.budgetView({ today }).lines.find((l) => l.categoryId === s.food)!.version;
+    s.L.execute({ type: "setGoal", categoryId: s.food, goal: { kind: "every", amount: 4000, n: 1, unit: "month" }, auto: false, date: today, version } as Command, "user");
+    expect(line().aheadOfUsual).toMatchObject({ goal: 4000, goalText: "$40.00" });
+  });
 });
