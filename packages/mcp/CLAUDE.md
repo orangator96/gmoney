@@ -23,6 +23,8 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   means. An account id the report doesn't know is refused here, since the report itself would fall back to on budget.
 - `spending_summary` and `in_and_out` use the reports' rule (`packages/core/design/reports.md`): money out is net
   of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true. Both count a row not yet approved as uncategorized and give `notApproved`.
+- `check_account`, `check_statement` and `find_duplicates` only expose what core works out (`reconcile.ts`,
+  `duplicates.ts`). Change the answer there, not in the tool.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,

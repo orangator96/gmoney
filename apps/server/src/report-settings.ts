@@ -27,7 +27,7 @@ const text = (v: unknown, max = 100) => typeof v === "string" && v.length > 0 &&
 /** A report's settings as sent, held to what the report's own route takes. */
 function settings(value: unknown): ReportSettings {
   if (!isObject(value)) throw bad("A report's settings must be an object");
-  const { dates, accounts, by, categoryId, payees, chart } = value;
+  const { dates, accounts, by, categoryId, payees, levels, chart } = value;
   const list = Array.isArray(accounts) && accounts.every((a) => text(a) && !(a as string).includes(","));
   if (accounts !== undefined && !list && !["on-budget", "all", "tracking"].includes(accounts as string)) throw bad("accounts must be a preset or a list of ids");
   if (by !== undefined && !(BY_CHOICES as readonly string[]).includes(by as string)) throw bad(`by must be ${BY_CHOICES.join(", ")}`);
@@ -35,6 +35,7 @@ function settings(value: unknown): ReportSettings {
   if (categoryId !== undefined && !text(categoryId)) throw bad("categoryId must be a category's id");
   // Off is left out, so only the other value is sent.
   if (payees !== undefined && typeof payees !== "boolean") throw bad("payees must be true or false");
+  if (levels !== undefined && typeof levels !== "boolean") throw bad("levels must be true or false");
   if (chart !== undefined && chart !== "spending") throw bad("chart must be spending");
   return parseReportSettings({
     dates: isObject(dates) ? `${dates.from as string}..${dates.to as string}` : (dates as string | undefined),
@@ -42,6 +43,7 @@ function settings(value: unknown): ReportSettings {
     by: by as string | undefined,
     category: categoryId as string | undefined,
     payees: payees ? "1" : undefined,
+    levels: levels ? "1" : undefined,
     chart: chart as string | undefined,
   });
 }
@@ -52,9 +54,9 @@ function lastSettings(value: unknown): ReportSettings {
   return rest;
 }
 
-/** How a tile is drawn is its visual's to say, and it has no room for payees. */
+/** How a tile is drawn is its visual's to say, and it has no room for payees or every level. */
 function tileSettings(value: unknown): ReportSettings {
-  const { payees: _, chart: __, ...rest } = settings(value);
+  const { payees: _, levels: __, chart: ___, ...rest } = settings(value);
   return rest;
 }
 

@@ -1,4 +1,4 @@
-import type { BudgetLine, BudgetView, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
+import type { BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
 
 /** Replaces every run of 6 or more digits (an account number in a description or file name) with a mask. */
 export function maskNumbers(text: string): string {
@@ -216,4 +216,78 @@ export function projectBudget(v: BudgetView, paths: Map<string, string>) {
     })),
     cards: v.cards.map((c) => ({ name: maskNumbers(c.name), ...cents("balanceOwed", c.balance), ...cents("available", c.available), ...cents("debt", c.debt) })),
   };
+}
+
+/** At most this many rows of one list in a check of an account. */
+export const CHECK_ROWS = 100;
+
+function projectCheckRow(t: ReconcileRow) {
+  return { id: t.id, date: t.date, amount: t.amount, amountText: money(t.amount), payee: maskOrNull(t.payee), bankDescription: maskOrNull(t.description), cleared: t.cleared };
+}
+const checkRows = (rows: ReconcileRow[]) => ({ count: rows.length, rows: rows.slice(0, CHECK_ROWS).map(projectCheckRow) });
+
+const projectTyped = (p: TypedPair) => ({ typedByHand: projectCheckRow(p.hand), fromBank: projectCheckRow(p.bank), digitsSwapped: p.swapped });
+
+const CAUSE_TEXT: Record<ReconcileCause["kind"], string> = {
+  twice: "one transaction may be in twice",
+  typed: "a transaction typed by hand may be the same as one from the bank",
+  pending: "pending transactions add up to what the bank has",
+  changed: "the bank changed a reconciled transaction and it is waiting for the user",
+  removed: "a removed or merged transaction has this amount",
+  sign: "a transaction may have the wrong sign",
+  size: "a transaction of exactly the difference",
+  missing: "nothing explains it, so a transaction may be missing",
+};
+
+function projectCause(c: ReconcileCause) {
+  const base = { kind: c.kind, meaning: CAUSE_TEXT[c.kind] };
+  if (c.kind === "typed") return { ...base, ...projectTyped(c) };
+  if (c.kind === "missing") return { ...base, amount: c.amount, amountText: money(c.amount) };
+  return { ...base, rows: c.rows.map(projectCheckRow), ...(c.kind === "removed" && c.putBack ? { canBePutBackInTheApp: true } : {}) };
+}
+
+export function projectReconcile(r: ReconcileReport) {
+  return {
+    accountId: r.accountId,
+    agrees: r.check.agrees,
+    difference: r.check.difference,
+    differenceText: money(r.check.difference),
+    bankBalance: r.balance,
+    bankBalanceText: money(r.balance),
+    bankBalanceDate: r.balanceDate,
+    postedTotal: r.total,
+    postedTotalText: money(r.total),
+    lastDayItMatched: r.lastAgreed,
+    firstDayItDidNot: r.firstOff,
+    likelyCauses: r.causes.map(projectCause),
+    waitingForTheBank: checkRows(r.waiting),
+    typedByHandLooksLikeBank: r.typed.map(projectTyped),
+  };
+}
+
+export function projectStatement(s: StatementCheck) {
+  return {
+    accountId: s.accountId,
+    date: s.date,
+    balance: s.balance,
+    balanceText: money(s.balance),
+    status: s.status,
+    total: s.total,
+    totalText: money(s.total),
+    difference: s.difference,
+    differenceText: money(s.difference),
+    startsOn: s.startsOn,
+    notCounted: checkRows(s.notCounted),
+  };
+}
+
+const projectDuplicateSide = (s: DuplicateSide) => ({
+  transaction: projectRow(s.row),
+  otherSide: s.otherSide ? projectRow(s.otherSide) : null,
+  broughtBy: s.broughtBy.map((b) => ({ from: maskNumbers(b.label), at: b.at })),
+});
+
+export function projectDuplicates(p: DuplicatePage) {
+  // The total and the cursor come first: Ask Glen cuts a long answer short.
+  return { total: p.total, next: p.next, pairs: p.pairs.map((x) => ({ sameImport: x.sameImport, rows: x.rows.map(projectDuplicateSide) })) };
 }

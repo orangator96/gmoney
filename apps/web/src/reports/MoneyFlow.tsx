@@ -5,7 +5,7 @@ import type { Navigate, Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
-import { insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
+import { allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
 import { FlowChart } from "./FlowChart.tsx";
 import { accountsText, PRESET_LABELS, rangeText } from "./labels.ts";
 import { AccountsPicker, DatesPicker } from "./Pickers.tsx";
@@ -81,11 +81,17 @@ export function MoneyFlow(p: {
   const deepest = !!category && !!shown && !shown[side].categories.some((c) => c.parentId === category);
   const room = !phone && width >= PAYEES_FROM && !deepest;
   const within = shown && category ? insideFlow(shown, side) : undefined;
-  const flow: Flow | null | undefined = shown && (within ? within.flow : topFlow(shown));
+  const levels = !!p.settings.levels && !deepest;
+  const every = levels && shown ? allFlow(shown, side, !!category) : undefined;
+  const flow: Flow | null | undefined = shown && (levels ? every && { left: every.left, right: every.tree.map((b) => b.stream) } : within ? within.flow : topFlow(shown));
   const withPayees = room && !!p.settings.payees && !!flow;
-  const height = phone ? (category ? 240 : 480) : withPayees ? 620 : category ? 460 : 560;
-  const payees = withPayees ? payeeColumn(shown!, side, flow.right, Math.floor(height / PAYEE_LINE)) : [];
-  const all = flow ? [...flow.left, ...flow.right, ...payees] : [];
+  // With every level, this is the height of everything together: the chart grows from there.
+  const height = levels ? (phone ? 440 : 520) : phone ? (category ? 240 : 480) : withPayees ? 620 : category ? 460 : 560;
+  const streams = every ? branchStreams(every.tree) : (flow?.right ?? []);
+  // With every level, payees come off each branch's end, and the height makes room for them all.
+  const ends = every ? streams.filter((s) => !streams.some((c) => c.parent === s.key)) : (flow?.right ?? []);
+  const payees = withPayees ? payeeColumn(shown!, side, ends, every ? Infinity : Math.floor(height / PAYEE_LINE)) : [];
+  const all = flow ? [...flow.left, ...streams, ...payees] : [];
   // A phone draws no left side, so what only stands there is said in words.
   const unsaid = phone && !category ? (flow?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key.endsWith(":refunded")) : [];
 
@@ -146,6 +152,7 @@ export function MoneyFlow(p: {
           className="tw:max-lg:flex-1"
         />
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => change({ accounts: v })} className="tw:max-lg:flex-1" />
+        {!deepest && shown && <Switch label="All levels" on={levels} onChange={(on) => change({ levels: on || undefined })} />}
         {room && <Switch label="Payees" on={!!p.settings.payees} onChange={(on) => change({ payees: on || undefined })} />}
         {!phone && shown && (
           <div className="tw:ml-auto">
@@ -167,11 +174,11 @@ export function MoneyFlow(p: {
         )}
         {unsaid.length > 0 && listed(unsaid, "Also")}
         {/* Always there, so it has a width to measure before the report is in. */}
-        <div ref={measure} className="tw:min-w-0">
+        <div ref={measure} className={cn("tw:min-w-0", levels && "tw:overflow-x-auto")}>
           {shown && shown.counted === 0 ? (
             <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>
           ) : flow ? (
-            flow.right.length > 0 && <FlowChart flow={flow} payees={payees} width={width || 800} height={height} left={!phone || !!category} onChoose={choose} opened={opened} />
+            flow.right.length > 0 && <FlowChart flow={flow} tree={every?.tree} payees={payees} width={width || 800} height={height} left={!phone || !!category} onChoose={choose} opened={opened} />
           ) : (
             within && listed(within.lines, `Inside ${name}`)
           )}

@@ -20,7 +20,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 | `history-import.ts`, `history-records.ts` | [design/history-import.md](design/history-import.md), [design/import-undo.md](design/import-undo.md) |
 | Accounts, `balances.ts`, `bank-balances.ts`, `move.ts`, `as-of.ts`, tracking-only | [design/accounts.md](design/accounts.md) |
 | `starting-balance.ts` | [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/history-import.md](design/history-import.md) |
-| `reconcile.ts` | [design/reconciling.md](design/reconciling.md) |
+| `reconcile.ts`, `duplicates.ts` | [design/reconciling.md](design/reconciling.md) |
 | `report*.ts`, `summary.ts`, `investment-activity.ts`, `activity-kind.ts` | [design/reports.md](design/reports.md) |
 | `txquery.ts` | [design/reports.md](design/reports.md), [design/transfers.md](design/transfers.md), [design/accounts.md](design/accounts.md) |
 | `budget*.ts`, envelopes | [design/budgeting.md](design/budgeting.md) |

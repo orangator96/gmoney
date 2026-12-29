@@ -659,6 +659,13 @@
       "w": 860,
       "x": 108298,
       "y": 0
+    },
+    "ReconcileFixes.dc.html": {
+      "h": 1260,
+      "title": "Reconcile: fixes an assistant suggests",
+      "w": 1980,
+      "x": 109238,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -758,6 +765,7 @@
     "AmazonPhone.dc.html",
     "OrderDetails.dc.html",
     "OrderDetailsPhone.dc.html",
+    "ReconcileFixes.dc.html",
     "PayeeQuestion.dc.html",
     "Backups.dc.html",
     "BackupsStates.dc.html",

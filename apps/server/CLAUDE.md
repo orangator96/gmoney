@@ -67,12 +67,12 @@ streamed to disk (500 MB, a bundle 200 MB).
 SimpleFIN allows 24 requests a day. A request that failed leaves `last_sync_at`, so it is tried again every hour.
 
 **Reports:** `GET /api/reports/in-and-out` takes a report's settings as the page's address holds them (`dates`, `accounts`,
-`by`, `category`, `payees`, `chart`), plus the person's local `today` (else the server's day), `before=1` for the running total
+`by`, `category`, `payees`, `levels`, `chart`), plus the person's local `today` (else the server's day), `before=1` for the running total
 and `detail=1` for payees, amounts per interval and, inside a category, the whole report's totals. The list
 behind a number is `/api/transactions` with `counted` and `exact`. `GET` and `PUT /api/reports/settings`
 (`report-settings.ts`) keep the person's pinned tiles and last settings in `users.db`. The shape is checked both ways: a
 stored tile that can't be read isn't shown but survives every save. Each report has its own visuals (`VISUALS`); `last` is
-kept without a category and a tile without `payees` or `chart`. `PUT` writes only the fields sent, and names the
+kept without a category and a tile without `payees`, `levels` or `chart`. `PUT` writes only the fields sent, and names the
 household and person it read (`for`), so a tab left open on another household gets 409. A view-only member may save and
 an API token may not. `POST /api/ai/ask` takes the person's local `today` too, so "this month" in Glen's answer and in the
 report tile under it are the same month.
