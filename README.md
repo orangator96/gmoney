@@ -936,6 +936,9 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
 | `get_budget` | the envelope budget as the Budget screen shows it: to distribute, card debt, each envelope's allocated, spent, available, goal and whether it is ahead of usual, what is below zero, and each card |
 | `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |
+| `check_account` | why an account differs from its bank: the difference, when it went off, likely causes and what is waiting for the bank |
+| `check_statement` | whether an account adds up to a statement's ending balance on its ending date |
+| `find_duplicates` | pairs of look-alike transactions in one account, with their transfer's other side and which import brought each |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
 
