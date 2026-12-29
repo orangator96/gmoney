@@ -304,7 +304,7 @@ describe("the suggested split", () => {
     expect(s.until).toBe("2026-12-11");
     expect(s.nextPayday).toBe("2026-12-11");
     expect(s.items.map((i) => [i.categoryId, i.reason])).toEqual([[food, "everyday"], [rent, "bill"], [gift, "goal"], [trip, "goal_date"]].filter(([id]) => s.items.some((i) => i.categoryId === id)));
-    expect(of(rent)).toMatchObject({ amount: 50000, reason: "bill" });
+    expect(of(rent)).toMatchObject({ amount: 50000, reason: "bill", due: "2026-12-06" });
     expect(s.items.every((i) => i.amount % 500 === 0 || s.left === 0)).toBe(true);
     expect(s.items.reduce((n, i) => n + i.amount, 0) + s.left).toBe(s.toDistribute);
   });
@@ -503,5 +503,77 @@ describe("the suggested split, on categories not in use", () => {
     takeOut(rent, 50000);
     setGoal(rent, every(50000, 1, "month"));
     expect(suggest().items.find((i) => i.categoryId === rent)).toMatchObject({ amount: 50000 });
+  });
+});
+
+describe("money that came in since the last Distribute", () => {
+  const came = () => view().toDistribute.came;
+  const distribute = (categoryId: string, amount: number) => run({ type: "distribute", amounts: [{ to: { categoryId }, amount }], date: day, lastMoveId: view().lastMoveId });
+
+  it("adds up what To distribute got and names the newest, leaving out envelopes in use and transfers between bank accounts", () => {
+    const { chk, food } = setUp();
+    add(chk, 300000, null, addDays(day, -5), "Acme Works");
+    add(chk, 2000, null, addDays(day, -2), "Side Gig");
+    const salaryCategory = cat("Test Salary");
+    add(chk, 5000, salaryCategory, addDays(day, -3), "Acme Works");
+    move(food, 100);
+    add(chk, 500, food, day, "Refund Desk");
+    const savings = account("Test Savings", "savings", 50000);
+    const id = add(savings, -700, null, day, "Transfer");
+    add(chk, 700, null, day, "Transfer");
+    run({ type: "markTransfer", id, version: q.get(L.db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number, accountId: chk });
+    expect(came()).toEqual({ date: addDays(day, -2), payee: "Side Gig", amount: 307000, count: 3 });
+  });
+
+  it("starts over after a Distribute, and an undone one doesn't count", () => {
+    const { chk, food } = setUp();
+    add(chk, 300000, null, day, "Acme Works");
+    const action = distribute(food, 1000).actionId;
+    expect(came()).toBeNull();
+    undo(action);
+    expect(came()?.amount).toBe(300000);
+  });
+
+  it("leaves out money older than 35 days, however late it arrives, as old history imported later does", () => {
+    const { chk, food } = setUp();
+    move(food, 100);
+    goTo(addDays(day, 60));
+    distribute(food, 100);
+    add(chk, 900000, null, addDays(day, -40), "Acme Works");
+    expect(came()).toBeNull();
+    add(chk, 1000, null, addDays(day, -34), "Acme Works");
+    expect(came()?.amount).toBe(1000);
+  });
+
+  it("says what came in even when more than To distribute has", () => {
+    const { chk, food } = setUp(0);
+    add(chk, 100000, null, day, "Acme Works");
+    move(food, 150000);
+    expect(came()?.amount).toBe(100000);
+    expect(td() - came()!.amount).toBe(-150000);
+  });
+
+  it("counts a transfer from a tracking-only account, and none from a card", () => {
+    const { chk } = setUp();
+    const link = (from: string, amount: number) => {
+      const out = add(from, -amount, null, day, "Transfer");
+      add(chk, amount, null, day, "Transfer");
+      run({ type: "markTransfer", id: out, version: q.get(L.db, "SELECT version FROM transactions WHERE id = ?", out)!.version as number, accountId: chk });
+    };
+    link(account("Test Card", "credit"), 20000);
+    expect(came()).toBeNull();
+    link(account("Test Brokerage", "investment", 90000), 30000);
+    expect(came()?.amount).toBe(30000);
+  });
+
+  it("counts a row not approved yet, not a starting balance, and takes the one added last on a day", () => {
+    const { chk, food } = setUp();
+    account("Test Second", "checking", 40000);
+    expect(came()).toBeNull();
+    const id = add(chk, 1000, food, day, "First");
+    L.db.exec(`UPDATE transactions SET approved = 0 WHERE id = '${id}'`);
+    move(food, 100);
+    add(chk, 2000, null, day, "Second");
+    expect(came()).toEqual({ date: day, payee: "Second", amount: 3000, count: 2 });
   });
 });

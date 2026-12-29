@@ -5,6 +5,7 @@ import { localToday, showDate } from "../dates.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { goalSummary } from "./goals.ts";
+import type { Plan } from "./useDistribute.ts";
 import { availableTone, Bar, INPUT, lineBar, lineName, overNote, type Run } from "./parts.tsx";
 
 /** `other`: a group's own line, which shares the group's category. */
@@ -34,12 +35,35 @@ export function BudgetList(p: {
   asOf?: string;
   /** Nobody budgets yet: empty fields, with each category's usual month. */
   starting: boolean;
+  /** While distributing: amounts are changed here and nothing is saved. */
+  plan?: { add: Plan["add"]; items: Plan["items"]; until: string; set: (key: string, cents: number) => void };
   toggled: ReadonlySet<string>;
   toggle: (id: string) => void;
   selected: Selected | null;
   select: (s: Selected) => void;
 }) {
-  const { view } = p;
+  const { view, plan } = p;
+  const added = (key: string) => plan?.add[key] ?? 0;
+  /** What is being added to a line: its own, or all the envelopes under a group. */
+  const lineAdd = (line: BudgetLine) => {
+    if (line.kind === "envelope") return added(`c:${line.categoryId}`);
+    if (line.kind !== "group") return 0;
+    const at = view.lines.indexOf(line);
+    let sum = 0;
+    for (const l of view.lines.slice(at + 1)) {
+      if (l.depth <= line.depth) break;
+      if (l.kind === "envelope") sum += added(`c:${l.categoryId}`);
+    }
+    return sum;
+  };
+  const reason = (line: BudgetLine) => {
+    const item = plan?.items[`c:${line.categoryId}`];
+    if (!item) return "";
+    if (item.reason === "negative") return "to cover";
+    if (item.reason === "everyday") return `lasts until ${showDate(plan!.until)}`;
+    if (item.reason === "bill") return item.due ? `due ${showDate(item.due)}` : "";
+    return line.goal ? goalSummary(line.goal) : "";
+  };
   const allocate = (to: Record<string, string>, was: number) => async (input: HTMLInputElement) => {
     const typed = input.value.trim() === "" ? 0 : parseMoney(input.value);
     const reset = () => (input.value = p.starting && was === 0 ? "" : plain(was));
@@ -47,7 +71,7 @@ export function BudgetList(p: {
     const done = await p.run({ type: "setAllocated", to, windowFrom: p.from, allocated: typed, date: localToday(), lastMoveId: view.lastMoveId });
     if (done === undefined) reset();
   };
-  const field = (name: string, to: Record<string, string>, value: number) =>
+  const field = (name: string, to: Record<string, string>, stored: number, value = stored) =>
     !p.editable ? (
       <span className={NUM}>{money(value)}</span>
     ) : (
@@ -58,7 +82,14 @@ export function BudgetList(p: {
         defaultValue={p.starting && value === 0 ? "" : plain(value)}
         className={INPUT}
         onFocus={(e) => e.currentTarget.select()}
-        onBlur={(e) => void allocate(to, value)(e.currentTarget)}
+        onBlur={(e) => {
+          if (!plan) return void allocate(to, value)(e.currentTarget);
+          const typed = e.currentTarget.value.trim() === "" ? 0 : parseMoney(e.currentTarget.value);
+          // Distributing only adds: less than it has stays as it is.
+          const next = typed === null ? value : Math.max(typed, stored);
+          e.currentTarget.value = plain(next);
+          plan.set("accountId" in to ? `a:${to.accountId}` : `c:${to.categoryId}`, next - stored);
+        }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
           if (e.key === "Escape") e.currentTarget.value = p.starting && value === 0 ? "" : plain(value);
           if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
@@ -102,7 +133,8 @@ export function BudgetList(p: {
     envelope = line.kind === "envelope" ? line.categoryId : null;
     const next = view.lines[i + 1];
     if (line.kind === "group") {
-      const open = !p.toggled.has(line.categoryId);
+      // Distributing shows every envelope, so nothing is saved that can't be seen.
+      const open = !!plan || !p.toggled.has(line.categoryId);
       if (!open) closed = line.depth;
       rows.push({ line, open });
     } else {
@@ -123,8 +155,8 @@ export function BudgetList(p: {
 
   const firstCards = [...view.cards].sort((a, b) => Number(b.debt > 0 || b.available < 0) - Number(a.debt > 0 || a.available < 0));
   const many = view.cards.length > MANY_CARDS;
-  const cardsOpen = !many || p.toggled.has("cards");
-  const sum = (key: "allocated" | "balance" | "available") => view.cards.reduce((n, c) => n + c[key], 0);
+  const cardsOpen = !many || p.toggled.has("cards") || view.cards.some((c) => added(`a:${c.accountId}`) > 0);
+  const sum = (key: "allocated" | "balance" | "available") => view.cards.reduce((n, c) => n + c[key] + (key === "balance" ? 0 : added(`a:${c.accountId}`)), 0);
 
   return (
     <>
@@ -140,6 +172,9 @@ export function BudgetList(p: {
           const outside = flags.reduce((n, l) => n + l.aboveEnvelopes.length, 0);
           // A closed group that is flagged opens the flagged line's details, which list the rows.
           const target = group && flags.length ? flags[0]! : line;
+          const add = lineAdd(line);
+          const available = line.available === null ? null : line.available + add;
+          const allocated = line.allocated === null ? null : line.allocated + add;
           const select = () => p.select(part ? { kind: "category", id: parentEnvelope(view.lines, line.categoryId) ?? line.categoryId } : { kind: "category", id: target.categoryId, other: target.other });
           return (
             <div key={`${line.kind}:${line.categoryId}:${line.other}`} className={cn(COLS, group && "tw:bg-muted tw:font-bold", line.kind !== "part" && chosen("category", line.categoryId, line.other))}>
@@ -149,7 +184,12 @@ export function BudgetList(p: {
                   <button type="button" className={cn(PLAIN, "tw:block tw:max-w-full tw:truncate", group && "tw:font-bold", part && "tw:text-muted-foreground")} title={name} onClick={select}>
                     {name}
                   </button>
-                  {outside > 0 ? (
+                  {line.kind === "envelope" && add > 0 ? (
+                    <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">
+                      <span className="tw:font-semibold tw:text-foreground">+{money(add)}</span>
+                      {reason(line) && ` · ${reason(line)}`}
+                    </span>
+                  ) : outside > 0 ? (
                     <span className="tw:block tw:text-xs tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>{outside} not in an envelope</span>
                   ) : (
                     sub && <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{sub}</span>
@@ -157,9 +197,9 @@ export function BudgetList(p: {
                 </span>
               </span>
               <span className={BAR}>{line.kind === "envelope" && (saving !== null ? <Bar value={line.available ?? 0} of={saving} tone="card" /> : line.inUse && <Bar {...lineBar(line)} />)}</span>
-              {line.kind === "envelope" && line.allocated !== null ? field(name, { categoryId: line.categoryId }, line.allocated) : <span className={NUM}>{group && line.allocated !== null ? money(line.allocated) : ""}</span>}
+              {line.kind === "envelope" && line.allocated !== null ? field(name, { categoryId: line.categoryId }, line.allocated, allocated!) : <span className={NUM}>{group && allocated !== null ? money(allocated) : ""}</span>}
               <span className={cn(NUM, part && "tw:text-muted-foreground")}>{money(line.spent)}</span>
-              <span className={cn(NUM, "tw:font-bold", availableTone(line))}>{line.available === null ? "" : money(line.available)}</span>
+              <span className={cn(NUM, "tw:font-bold", availableTone({ available, inUse: line.inUse || add > 0 }))}>{available === null ? "" : money(available)}</span>
               {!part && line.onDebt > 0 && (
                 <span className="tw:col-span-full tw:text-right tw:text-xs tw:font-normal tw:text-muted-foreground">
                   {group ? `${money(line.onDebt)} over` : overNote(line.onDebt, line.debtCards, view.cards)}
@@ -191,14 +231,15 @@ export function BudgetList(p: {
                   <button type="button" className={cn(PLAIN, "tw:block tw:max-w-full tw:truncate")} title={c.name} onClick={() => p.select({ kind: "card", id: c.accountId })}>
                     {c.name}
                   </button>
+                  {added(`a:${c.accountId}`) > 0 && <span className="tw:block tw:text-xs tw:text-muted-foreground">+{money(added(`a:${c.accountId}`))} · to cover</span>}
                   {c.debt > 0 && <span className="tw:block tw:text-xs tw:text-muted-foreground">{money(c.debt)} debt</span>}
                 </span>
                 <span className={BAR}>
                   <Bar value={c.available} of={c.balance} tone={c.available < 0 ? "negative" : "card"} />
                 </span>
-                {field(c.name, { accountId: c.accountId }, c.allocated)}
+                {field(c.name, { accountId: c.accountId }, c.allocated, c.allocated + added(`a:${c.accountId}`))}
                 <span className={NUM}>{money(c.balance)}</span>
-                <span className={cn(NUM, "tw:font-bold", c.available < 0 && "tw:text-destructive")}>{money(c.available)}</span>
+                <span className={cn(NUM, "tw:font-bold", c.available + added(`a:${c.accountId}`) < 0 && "tw:text-destructive")}>{money(c.available + added(`a:${c.accountId}`))}</span>
               </div>
             ))}
         </Card>

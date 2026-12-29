@@ -107,7 +107,7 @@ export const HELP_TOPICS = {
       "To budget nothing again, press the gear and **Stop budgeting**: the money goes back to To distribute.",
       "**Set a goal**, in a category's details: an amount **Every** so many days, weeks or months or each paycheck, or an amount **By a date**, which you choose to hide or save again once spent. Press **Save**.",
       "**Fill automatically**, under a goal, puts the money in for you from To distribute, never more than it has, once a day and after a sync or import. Undo takes it back.",
-      "Not built yet: distributing a paycheck in one step.",
+      "**Distribute** fills suggested amounts into the list, bills and goals included, with the reason under each name. Change any of them, or **Make it last until** another day, then press **Distribute** with the total to save them all at once; one Undo takes them back. **Clear** puts the list back.",
     ],
   },
   "reports": {

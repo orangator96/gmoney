@@ -192,7 +192,7 @@ export interface Suggestion {
    * comes out of it. `missing` is the part of `amount` that only fills what is negative, or what was already spent this
    * month in a category not in use.
    */
-  items: { categoryId: string | null; accountId: string | null; name: string; amount: number; missing: number; reason: SuggestReason }[];
+  items: { categoryId: string | null; accountId: string | null; name: string; amount: number; missing: number; reason: SuggestReason; due: string | null }[];
   /** Debt not covered yet: listed, with no amount suggested. */
   cards: { accountId: string; name: string; notCovered: number }[];
   /** What stays in To distribute. */
@@ -203,21 +203,25 @@ export interface Suggestion {
 const LATE = 7;
 
 /** Bills of an envelope due before a day: one payee at gaps of 25 to 35 days, 3 times or more. */
-function billsDue(db: Db, f: BudgetFacts, envelope: string, today: string, until: string): number {
+function billsDue(db: Db, f: BudgetFacts, envelope: string, today: string, until: string): { amount: number; due: string | null } {
   const rows = (f.spends.get(envelope) ?? []).filter((s) => s.amount > 0 && s.date <= today);
   const byPayee = new Map<string, { date: string; amount: number }[]>();
   for (const s of rows) {
     const payee = q.get(db, "SELECT payee_id FROM transactions WHERE id = ?", s.id)?.payee_id as string | null;
     if (payee) (byPayee.get(payee) ?? byPayee.set(payee, []).get(payee)!).push(s);
   }
-  let due = 0;
+  let amount = 0;
+  let due: string | null = null;
   for (const list of byPayee.values()) {
     const bill = repeating(list, 2, 25, 35, 10);
     if (!bill) continue;
     const next = addDays(bill.last, bill.gap);
-    if (next < until && next >= addDays(today, -LATE)) due += bill.amount;
+    if (next < until && next >= addDays(today, -LATE)) {
+      amount += bill.amount;
+      if (!due || next < due) due = next;
+    }
   }
-  return due;
+  return { amount, due };
 }
 
 /** The envelopes a person can put money in, in the list's order. */
@@ -255,20 +259,25 @@ export function suggestSplit(db: Db, opts: { today: string; until?: string }): S
     if (amount <= 0) return;
     left -= amount + comes;
     if (item) item.amount += amount;
-    else items.set(id, { categoryId: id, accountId: null, name: name(id), amount: amount + missing, missing, reason });
+    else items.set(id, { categoryId: id, accountId: null, name: name(id), amount: amount + missing, missing, reason, due: null });
   };
   for (const id of all) {
     const missing = -leftIn(f, w, id);
-    if (missing > 0) items.set(id, { categoryId: id, accountId: null, name: name(id), amount: missing, missing, reason: "negative" });
+    if (missing > 0) items.set(id, { categoryId: id, accountId: null, name: name(id), amount: missing, missing, reason: "negative", due: null });
   }
   const accounts = [...f.accounts.values()].filter((a) => a.card);
   const overCards = accounts.flatMap((a) => {
     const { over } = cardAt(w, a.id);
-    return over > 0 ? [{ categoryId: null, accountId: a.id, name: a.name, amount: over, missing: over, reason: "negative" as const }] : [];
+    return over > 0 ? [{ categoryId: null, accountId: a.id, name: a.name, amount: over, missing: over, reason: "negative" as const, due: null }] : [];
   });
   // One filled automatically is left out.
   const open = all.filter((id) => !stored.get(id)?.auto);
-  for (const id of open) add(id, billsDue(db, f, id, opts.today, until) - available(id), "bill");
+  for (const id of open) {
+    const bills = billsDue(db, f, id, opts.today, until);
+    add(id, bills.amount - available(id), "bill");
+    const item = items.get(id);
+    if (item?.reason === "bill") item.due = bills.due;
+  }
   for (const id of open) {
     if (stored.has(id)) continue;
     const { usual, everyday } = habits(f, id);
