@@ -3,7 +3,7 @@ import { useCanEdit } from "./access.ts";
 import { accountLabel } from "./accountLabel.ts";
 import { api, money, num, type Account, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
-import { FixBar, FixList, rowsInFixes, useFixes } from "./ReconcileFixes.tsx";
+import { FixBar, FixList, rowsInFixes, rowsSettled, useFixes } from "./ReconcileFixes.tsx";
 import { Heading, Line } from "./reconcileParts.tsx";
 import { StatementCheck } from "./StatementCheck.tsx";
 import type { Batch, Run } from "./transactions/index.ts";
@@ -45,7 +45,7 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
   };
 
   const list = fixes && <FixList fixes={fixes} canEdit={canEdit} open={p.open} />;
-  const body = { ...p, busy, act, fixes: list, fixed: rowsInFixes(fixes) };
+  const body = { ...p, canEdit, busy, act, fixes: list, fixed: rowsInFixes(fixes), settled: rowsSettled(fixes) };
   return (
     <Modal label={`${bank ? "Reconcile" : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
@@ -75,7 +75,7 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
   );
 }
 
-type Body = { r: ReconcileReport; account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void; busy: boolean; act: (work: () => Promise<unknown>) => void; fixes: ReactNode; fixed: ReadonlySet<string> };
+type Body = { r: ReconcileReport; account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void; busy: boolean; act: (work: () => Promise<unknown>) => void; fixes: ReactNode; fixed: ReadonlySet<string>; settled: ReadonlySet<string>; canEdit: boolean };
 
 /** The causes and typed pairs still to show: one about a row that a fix changes is said by the fix already. */
 const rowsOf = (c: ReconcileCause) => (c.kind === "typed" ? [c.hand, c.bank] : c.kind === "missing" ? [] : c.rows);
@@ -92,7 +92,7 @@ function Title(p: { title: string; glen: string; children: ReactNode }) {
   );
 }
 
-function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed }: Body) {
+function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed, canEdit }: Body) {
   const typed = r.typed.filter((pair) => !fixed.has(pair.hand.id) && !fixed.has(pair.bank.id));
   const through = r.check.through!;
   return (
@@ -102,7 +102,7 @@ function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed }: Bod
         {r.balanceDate && ` as of ${showDate(r.balanceDate)}`}
       </Title>
       {fixes}
-      <Button
+      {canEdit && <Button
         variant="primary"
         size="control"
         disabled={busy}
@@ -114,12 +114,12 @@ function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed }: Bod
         }
       >
         Reconcile
-      </Button>
+      </Button>}
       {typed.length > 0 && (
         <section className="tw:flex tw:flex-col tw:gap-2">
           <Heading>Typed differently?</Heading>
           {typed.map((pair) => (
-            <Typed key={pair.hand.id} pair={pair} run={run} open={open} busy={busy} act={act} />
+            <Typed key={pair.hand.id} pair={pair} run={run} open={open} busy={busy} act={act} canEdit={canEdit} />
           ))}
         </section>
       )}
@@ -135,10 +135,10 @@ function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed }: Bod
   );
 }
 
-function Off({ r, run, batch, open, busy, act, fixes, fixed }: Body) {
+function Off({ r, run, batch, open, busy, act, fixes, fixed, settled, canEdit }: Body) {
   const causes = r.causes.filter((c) => !rowsOf(c).some((t) => fixed.has(t.id)));
-  // A row a fix marks cleared isn't waiting for the bank.
-  const unmarked = r.waiting.filter((t) => !fixed.has(t.id));
+  // A row a ticked fix marks cleared or removes isn't waiting for the bank.
+  const unmarked = r.waiting.filter((t) => !settled.has(t.id));
   // The posted total matches, and only rows not marked cleared are in the way.
   const markOnly = r.check.difference === 0;
   return (
@@ -153,7 +153,7 @@ function Off({ r, run, batch, open, busy, act, fixes, fixed }: Body) {
           {unmarked.map((t) => (
             <Line key={t.id} t={t} open={open} />
           ))}
-          <Button
+          {canEdit && <Button
             variant="primary"
             size="control"
             disabled={busy}
@@ -166,7 +166,7 @@ function Off({ r, run, batch, open, busy, act, fixes, fixed }: Body) {
             }
           >
             Mark cleared
-          </Button>
+          </Button>}
         </section>
       ) : (
         <>
@@ -175,7 +175,7 @@ function Off({ r, run, batch, open, busy, act, fixes, fixed }: Body) {
             <section className="tw:flex tw:flex-col tw:gap-2">
               <Heading>Most likely causes</Heading>
               {causes.map((cause, i) => (
-                <Cause key={i} cause={cause} first={i === 0} run={run} open={open} busy={busy} act={act} />
+                <Cause key={i} cause={cause} first={i === 0} run={run} open={open} busy={busy} act={act} canEdit={canEdit} />
               ))}
               <Checked causes={r.causes} />
             </section>
@@ -231,7 +231,7 @@ function WentOff({ r }: { r: ReconcileReport }) {
   );
 }
 
-type Acts = Pick<Body, "run" | "open" | "busy" | "act">;
+type Acts = Pick<Body, "run" | "open" | "busy" | "act" | "canEdit">;
 
 const Card = (p: { first?: boolean; children: ReactNode }) => (
   <div className={`tw:flex tw:flex-col tw:gap-1.5 tw:rounded-xl tw:border tw:bg-card tw:p-3 ${p.first ? "tw:border-2 tw:border-primary" : "tw:border-border"}`}>{p.children}</div>
@@ -256,7 +256,7 @@ function Compare({ rows, open }: { rows: [ReconcileRow, ReconcileRow]; open: (id
   );
 }
 
-function Typed({ pair, first, run, open, busy, act }: Acts & { pair: TypedPair; first?: boolean }) {
+function Typed({ pair, first, run, open, busy, act, canEdit }: Acts & { pair: TypedPair; first?: boolean }) {
   const { hand, bank } = pair;
   return (
     <Card first={first}>
@@ -266,7 +266,7 @@ function Typed({ pair, first, run, open, busy, act }: Acts & { pair: TypedPair; 
         {!pair.canMerge && ` It's part of the starting balance, so deleting it changes the total by ${money(Math.abs(hand.amount))}.`}
       </Says>
       {pair.canMerge ? (
-        <Button
+        canEdit && <Button
           variant="outline"
           size="inline"
           className="tw:self-start"
@@ -313,7 +313,7 @@ function Cause({ cause: c, first, ...acts }: Acts & { cause: ReconcileCause; fir
     <Card first={first}>
       <Line t={c.rows[0]} open={c.kind === "removed" ? undefined : open} />
       <Says>{why}</Says>
-      {c.kind === "removed" && c.putBack && (
+      {c.kind === "removed" && c.putBack && acts.canEdit && (
         <Button
           variant="outline"
           size="inline"

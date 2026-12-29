@@ -33,9 +33,14 @@ export function useFixes(account: Account): { fixes: FixesState | null; error: s
     let stale = false;
     (async () => {
       // Which to ask for is every fix but the unticked ones, so their ids are needed first.
-      let ids: string[] | undefined;
-      if (unticked.size) ids = (await api.fixes(account.id, [])).fixes.map((f) => f.id).filter((id) => !unticked.has(id));
-      const data = await api.fixes(account.id, ids);
+      const wanted = (list: Fixes) => list.fixes.map((f) => f.id).filter((id) => !unticked.has(id));
+      let ids = unticked.size ? wanted(await api.fixes(account.id, [])) : undefined;
+      let data = await api.fixes(account.id, ids);
+      // One suggested between the two requests is listed and ticked but not in the numbers, so ask with it.
+      while (!stale && ids && wanted(data).some((id) => !ids!.includes(id))) {
+        ids = wanted(data);
+        data = await api.fixes(account.id, ids);
+      }
       if (!stale) {
         setAnswer({ data, unticked });
         setError(null);
@@ -63,6 +68,10 @@ export function useFixes(account: Account): { fixes: FixesState | null; error: s
 /** The ids of the rows that a fix in the list would change, so a cause about one isn't shown a second time. */
 export const rowsInFixes = (f: FixesState | null) =>
   new Set((f?.data.fixes ?? []).filter((x) => !x.stale).flatMap((x) => [x.remove, x.keep, x.row, x.removeOther, x.keepOther].flatMap((t) => (t ? [t.id] : []))));
+
+/** The rows the ticked fixes mark cleared or remove. A kept copy stays as it is, so it isn't one. */
+export const rowsSettled = (f: FixesState | null) =>
+  new Set((f?.ticked ?? []).flatMap((x) => [x.row, x.remove, x.removeOther].flatMap((t) => (t ? [t.id] : []))));
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const bankText = (t: Tx) => t.bank_description ?? (t.payee ? `${t.payee} (typed by hand)` : "Typed by hand");

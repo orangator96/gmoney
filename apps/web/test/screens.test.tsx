@@ -1131,6 +1131,63 @@ describe("main screens", () => {
       await waitFor(() => expect(commands).toContainEqual({ type: "dismissProposals", ids: ["f1"] }));
     });
 
+    it("keeps both buttons off until the numbers for the ticks arrive, whatever order answers come in", async () => {
+      const panel = await openFixes();
+      const held: (() => void)[] = [];
+      const real = fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const res = await real(url, init);
+        if (/fixes\?ids=f/.test(url)) await new Promise<void>((go) => held.push(go));
+        return res;
+      });
+      const off = () => ["Apply", "Dismiss"].map((name) => (panel.getByRole("button", { name: new RegExp(`^${name}`) }) as HTMLButtonElement).disabled);
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      expect(off()).toEqual([true, true]);
+      await waitFor(() => expect(held).toHaveLength(1));
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      // The second tick asks for all of them again; the first answer, late, is dropped.
+      await waitFor(() => expect(off()).toEqual([false, false]));
+      await act(async () => held[0]!());
+      expect(panel.getByRole("button", { name: "Apply 2 fixes" })).toBeTruthy();
+      expect(panel.getByText("Agrees")).toBeTruthy();
+    });
+
+    it("dismisses the out-of-date ones when nothing else is left to tick", async () => {
+      const stale = { fixes: [{ ...all[2]!, id: "f3" }], accounts: outcome(null).accounts };
+      fixes = () => stale;
+      state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 612000, bank_check: off, fixes: 1 })] };
+      reconcile = { balance: 612000, balanceDate: null, total: 612900, check: off, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [] };
+      await open();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Reconcile/ }));
+      const panel = within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+      expect((await panel.findByRole("button", { name: "Apply 0 fixes" })).hasAttribute("disabled")).toBe(true);
+      fireEvent.click(panel.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(commands).toContainEqual({ type: "dismissProposals", ids: ["f3"] }));
+    });
+
+    it("keeps a duplicate's kept row in Waiting for the bank", async () => {
+      const uncleared = (id: string) => ({ ...line(id, -6420, `Row ${id}`), cleared: "uncleared" });
+      const panel = await openFixes({ waiting: [uncleared("a"), uncleared("b"), uncleared("c")], causes: [] });
+      expect(panel.getByText(/Row b/)).toBeTruthy();
+      expect(panel.queryByText(/Row a|Row c/)).toBeNull();
+    });
+
+    it("shows someone who can only view the fixes, with nothing to press", async () => {
+      role = "view-only";
+      fixes = outcome;
+      state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 612000, bank_check: { agrees: true, through: "2026-12-04", difference: 0 }, fixes: 3 })] };
+      reconcile = { balance: 612000, balanceDate: null, total: 612000, check: { agrees: true, through: "2026-12-04", difference: 0 }, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [] };
+      await open();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Reconcile/ }));
+      const panel = within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+      expect(await panel.findByRole("heading", { name: /Glen suggests 3 fixes/ })).toBeTruthy();
+      expect(panel.queryByRole("checkbox")).toBeNull();
+      expect(panel.queryByRole("button", { name: /^(Apply|Dismiss|Reconcile)/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Account details" })).toBeNull();
+    });
+
     it("shows the count on the account's link and on Today, also for an account that agrees", async () => {
       fixes = outcome;
       state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: true, through: null, difference: 0 }, fixes: 3 })] };
