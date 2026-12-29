@@ -1,4 +1,4 @@
-import type { ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
+import type { BudgetLine, BudgetView, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
 
 /** Replaces every run of 6 or more digits (an account number in a description or file name) with a mask. */
 export function maskNumbers(text: string): string {
@@ -144,5 +144,75 @@ export function projectProposal(p: ProposalView) {
     outOfDate: p.stale !== null,
     createdAt: p.createdAt,
     resolvedAt: p.resolvedAt,
+  };
+}
+
+const amount = (cents: number) => ({ amount: cents, amountText: money(cents) });
+/** A field and its `...Text` twin; null where the period says nothing (before the envelope was put in use). */
+const cents = <K extends string>(key: K, value: number | null) =>
+  ({ [key]: value, [`${key}Text`]: value === null ? null : money(value) }) as Record<K, number | null> & Record<`${K}Text`, string | null>;
+
+const EVERY = { day: "day", week: "week", month: "month", payday: "paycheck" } as const;
+
+function projectGoal(g: NonNullable<BudgetLine["goal"]>) {
+  const { goal } = g;
+  const n = goal.kind === "every" ? (goal.n ?? 1) : 1;
+  return {
+    text:
+      goal.kind === "by_date"
+        ? `${money(goal.amount)} by the end of ${goal.month.slice(0, 7)}`
+        : `${money(goal.amount)} every ${n > 1 ? `${n} ${EVERY[goal.unit]}s` : EVERY[goal.unit]}`,
+    filledAutomatically: g.auto,
+    ...(g.each === null ? {} : { ...cents("putInNow", g.each), per: g.per }),
+    ...(g.overdue ? { overdue: true } : {}),
+  };
+}
+
+/**
+ * The budget as an assistant sees it. Someone who never allocated money has one number and no envelopes, as on the
+ * Budget screen. `paths` names each category in full.
+ */
+export function projectBudget(v: BudgetView, paths: Map<string, string>) {
+  const card = new Map(v.cards.map((c) => [c.accountId, maskNumbers(c.name)]));
+  const top = {
+    period: { from: v.from, to: v.to },
+    cardDebt: amount(v.cardDebt),
+    notApproved: { count: v.unapproved.count, ...amount(v.unapproved.amount), since: v.unapproved.from },
+    // The row's own account: a negative amount left it, a positive one arrived there.
+    onTheWay: v.toDistribute.onTheWay.map((h) => ({ account: maskNumbers(h.account), otherCard: h.toAccountId ? (card.get(h.toAccountId) ?? null) : null, date: h.date, ...amount(h.amount) })),
+  };
+  if (!v.budgeting) return { budgeting: false as const, available: amount(v.toDistribute.amount), ...top };
+  // A part only repeats what its envelope spent, which spending_summary and in_and_out answer. A hidden category with
+  // nothing to say is left out, as on the screen.
+  const lines = v.lines.filter((l) => l.kind !== "part" && !(l.hidden && !l.available && !l.spent && !l.allocated));
+  // Only a budgeted line leaves out spending from before it counts; one never given money lists the whole period's.
+  // The core dates no group, so a group takes the latest day of the envelopes under it.
+  const countsFrom = (l: BudgetLine, i: number) => {
+    if (l.kind !== "group") return l.inUse ? l.since : null;
+    const end = lines.findIndex((x, k) => k > i && x.depth <= l.depth);
+    return lines.slice(i + 1, end < 0 ? undefined : end).reduce<string | null>((latest, x) => (x.kind === "envelope" && x.inUse && x.since && (!latest || x.since > latest) ? x.since : latest), null);
+  };
+  return {
+    budgeting: true as const,
+    toDistribute: amount(v.toDistribute.amount),
+    ...top,
+    belowZero: v.negative.map((n) => ({ name: maskNumbers(n.name), isCard: n.accountId !== null, ...cents("short", n.amount) })),
+    wentOverOnCardsThisMonth: v.wentOver.map((w) => ({ name: maskNumbers(w.name), ...amount(w.amount), date: w.date, cards: w.cards.map((c) => card.get(c.accountId) ?? null) })),
+    lines: lines.map((l, i) => ({
+      categoryId: l.categoryId,
+      category: maskNumbers((paths.get(l.categoryId) ?? l.name) + (l.other && l.kind === "envelope" ? ", other" : "")),
+      kind: l.kind === "group" ? ("group, the sum of the envelopes under it" as const) : ("envelope" as const),
+      budgeted: l.inUse,
+      ...(countsFrom(l, i) ? { countsFrom: countsFrom(l, i)! } : {}),
+      ...cents("allocated", l.allocated),
+      ...cents("spent", l.spent),
+      ...cents("available", l.available),
+      ...(l.onDebt ? cents("becameCardDebt", l.onDebt) : {}),
+      ...(l.usual ? cents("usualMonth", l.usual) : {}),
+      ...(l.days === null ? {} : { daysLeftAtUsualPace: l.days }),
+      ...(l.goal ? { goal: projectGoal(l.goal) } : {}),
+      ...(l.aboveEnvelopes.length ? { transactionsNotInAnEnvelope: l.aboveEnvelopes.length } : {}),
+    })),
+    cards: v.cards.map((c) => ({ name: maskNumbers(c.name), ...cents("balanceOwed", c.balance), ...cents("available", c.available), ...cents("debt", c.debt) })),
   };
 }

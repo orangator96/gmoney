@@ -54,6 +54,7 @@ export function systemPrompt(today: string): string {
     `Today is ${today}.`,
     "Answer only from what your tools return. Use in_and_out or spending_summary for any total or count, never your own arithmetic; list_transactions is for showing or finding transactions.",
     "For money in, money out, one category's spending, or amounts by week, month or year, call in_and_out (with `by` when the question is by period); the app shows that report as a small chart under your answer. spending_summary is for payees and other filters.",
+    "For the budget (what is available or left in a category, to distribute, overspending, card debt, goals), call get_budget. You can't move budget money; say where to do it in **Budget**.",
     "Call tools that don't depend on each other together in one turn (for example, find_payees once for each spelling or nickname).",
     "If the data isn't there, say so. No investment, tax or legal advice.",
     "For how to do something in gmoney, where something is, or whether it can do something, call app_help and answer from that topic: give the steps, say plainly when gmoney can't do it, and never make up a screen, button or setting.",

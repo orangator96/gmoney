@@ -37,6 +37,7 @@ describe("read-only", () => {
       get_transaction: { id: tx },
       get_account_balance_history: { accountId: acct, dateFrom: "2026-11-01", dateTo: "2026-12-31" },
       get_bank_balance: {},
+      get_budget: {},
       spending_summary: { groupBy: "payee", dateFrom: "2026-11-01" },
       in_and_out: { dateFrom: "2026-11-01", dateTo: "2026-12-31", by: "month" },
     };

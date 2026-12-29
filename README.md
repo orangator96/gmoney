@@ -923,6 +923,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month, and how much is not approved (counted as uncategorized) |
 | `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
+| `get_budget` | the envelope budget as the Budget screen shows it: to distribute, card debt, each envelope's allocated, spent, available and goal, what is below zero, and each card |
 | `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |

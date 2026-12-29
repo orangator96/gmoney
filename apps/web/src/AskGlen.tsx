@@ -31,6 +31,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_bank_balance: "the bank's balance",
   spending_summary: "spending totals",
   in_and_out: "money in and out",
+  get_budget: "your budget",
   propose_changes: "the changes to suggest",
   app_help: "gmoney's help",
 };
