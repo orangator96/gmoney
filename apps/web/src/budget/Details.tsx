@@ -1,6 +1,6 @@
 /** One envelope, group or card: what it has and why, and the ways to change it. */
 import { useEffect, useState, type ReactNode } from "react";
-import { api, money, type BudgetView, type CardDetail, type Category, type EnvelopeDetail } from "../api.ts";
+import { api, money, type BudgetView, type CardActivity, type CardDetail, type Category, type EnvelopeDetail } from "../api.ts";
 import { localToday, showDate } from "../dates.ts";
 import type { ReportList } from "../reports/ReportTable.tsx";
 import { Button } from "../ui/button.tsx";
@@ -38,11 +38,11 @@ const Line = ({ label, value, strong, indent, tone }: { label: string; value: st
   </div>
 );
 
-const Row = ({ date, what, amount }: { date: string; what: string; amount: string }) => (
+const Row = ({ date, what, amount, tone }: { date: string; what: string; amount: string; tone?: string }) => (
   <div className="tw:flex tw:gap-2 tw:border-t tw:border-border tw:py-1.5">
     <span className="tw:flex-none tw:text-muted-foreground tw:tabular-nums">{showDate(date)}</span>
     <span className="tw:min-w-0 tw:flex-1 tw:truncate" title={what}>{what}</span>
-    <span className="tw:flex-none tw:tabular-nums">{amount}</span>
+    <span className={cn("tw:flex-none tw:tabular-nums", tone)}>{amount}</span>
   </div>
 );
 
@@ -260,18 +260,17 @@ function CardDetails(p: DetailsProps) {
   const today = localToday();
   const detail = useDetail<CardDetail>(() => api.budgetCard(id, today, view.from, view.to), p.seq, `${id} ${view.from} ${view.to}`);
   if (!card) return <Head title="" big="Gone" onClose={p.onClose} />;
-  const d = detail?.value;
-  const rows = d
-    ? [
-        ...d.entries.map((e) => ({ key: e.transactionId, date: e.date, what: e.payee ?? (e.amount > 0 ? "Payment" : e.account), amount: e.amount })),
-        ...d.moves
-          .filter((m) => m.date >= view.from && m.date <= view.to && m.kind !== "adjust")
-          .map((m) => {
-            const into = !!m.to && "accountId" in m.to && m.to.accountId === id;
-            return { key: m.id, date: m.date, what: into ? "You put in" : "You took out", amount: into ? m.amount : -m.amount };
-          }),
-      ].sort((a, b) => b.date.localeCompare(a.date))
-    : [];
+  const activity = detail?.value?.activity ?? [];
+  const what = (a: CardActivity) => {
+    const whole = (name: string) => (a.of === null ? name : `${name}, ${money(a.of)}`);
+    if (a.kind === "put") return "You put in";
+    if (a.kind === "took") return whole("You took out");
+    if (a.kind === "payment") return whole("Payment");
+    if (a.kind === "from-card") return `From ${a.other ?? "another card"}`;
+    if (a.kind === "to-card") return `To ${a.other ?? "another card"}`;
+    if (a.kind === "returned") return "Back to To distribute";
+    return whole(a.payee ?? (a.kind === "refund" ? "Refund" : "Purchase"));
+  };
 
   return (
     <>
@@ -295,14 +294,15 @@ function CardDetails(p: DetailsProps) {
       )}
       <div>
         <Line label="Available" value={money(card.available)} strong tone={card.available < 0 ? "tw:text-destructive" : ""} />
+        {card.available < 0 && card.setAside > 0 && <Line label="Set aside since" value={money(card.setAside)} />}
         {card.debt > 0 && <Line label="Debt" value={money(card.debt)} />}
       </div>
       {detail?.failed && <div role="alert" className="tw:text-destructive">{detail.failed}</div>}
-      {rows.length > 0 && (
+      {activity.length > 0 && (
         <div>
-          <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">Activity</div>
-          {rows.slice(0, 10).map((r) => (
-            <Row key={r.key} date={r.date} what={r.what} amount={money(r.amount)} />
+          <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">In and out of this envelope</div>
+          {activity.slice(0, 10).map((a) => (
+            <Row key={a.key} date={a.date} what={what(a)} amount={`${a.amount < 0 ? "" : "+"}${money(a.amount)}`} tone={a.amount > 0 ? "tw:text-success" : ""} />
           ))}
         </div>
       )}

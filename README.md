@@ -282,7 +282,8 @@ payees around it.
 (or **More out than in**) so both sides add up. Click a category to go inside it, and anything else to open its
 transactions. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
 
-**Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. A tile's
+**Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. While you
+budget, Today also shows what is left in your everyday envelopes (**Available to spend**) and what needs covering. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
 the period before), the interval and its width (quarter, half or full; quarter is for the two bars), or removes it. A Money flow tile is half or full width
 (full adds who paid). Tiles and the report's last

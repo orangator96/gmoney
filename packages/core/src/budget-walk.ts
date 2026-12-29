@@ -18,6 +18,8 @@ export interface WalkEnvelope {
 
 /** A purchase (positive) or refund (negative) of an envelope that is in use. */
 export interface Spending extends At {
+  /** The transaction. */
+  id: string;
   envelope: string;
   account: string;
   amount: number;
@@ -25,6 +27,7 @@ export interface Spending extends At {
 
 /** What a card's rows do apart from envelopes in use. */
 export interface CardFlow extends At {
+  id: string;
   card: string;
   /** `brought`: spending To distribute paid. `refund`: its refunds. `payment`: money that lowers the card's balance. */
   kind: "brought" | "refund" | "payment";
@@ -87,6 +90,16 @@ export interface CardStep {
   paid: number;
   put: number;
   changed: number;
+  /** For the card's details. By envelope: what its purchases and refunds here changed of what is set aside, and what of its purchases became debt. */
+  envelopes: Map<string, { set: number; debt: number }>;
+  /** What refunds of spending To distribute paid took from what is set aside. */
+  refunded: number;
+  /** What each balance transfer brought (positive) or took. */
+  transfers: { id: string; other: string; amount: number }[];
+  /** Paid or moved out on a day up to budgeting's first that the envelope didn't have: To distribute paid. */
+  dropped: number;
+  /** What went back to To distribute because the card owed less than was set aside. */
+  returned: number;
 }
 
 export interface Walked {
@@ -147,7 +160,11 @@ export function walk(input: WalkInput): Walked {
       day.get(id) ?? day.set(id, { date, left: 0, put: 0, changed: 0, spent: 0, onDebt: 0, toCard: 0, debtCards: [], debtByCard: new Map() }).get(id)!;
     const cardDay = new Map<string, CardStep>();
     const card = (id: string) =>
-      cardDay.get(id) ?? cardDay.set(id, { date, left: 0, over: 0, filled: 0, paid: 0, put: 0, changed: 0 }).get(id)!;
+      cardDay.get(id) ?? cardDay.set(id, { date, left: 0, over: 0, filled: 0, paid: 0, put: 0, changed: 0, envelopes: new Map(), refunded: 0, transfers: [], dropped: 0, returned: 0 }).get(id)!;
+    const share = (account: string, envelope: string) => {
+      const by = card(account).envelopes;
+      return by.get(envelope) ?? by.set(envelope, { set: 0, debt: 0 }).get(envelope)!;
+    };
     const has = (id: string) => left.get(id) ?? 0;
     const add = (id: string, amount: number) => left.set(id, has(id) + amount);
 
@@ -207,6 +224,7 @@ export function walk(input: WalkInput): Walked {
         spare.set(account, spare.get(account)! - back);
         add(id, back);
         bring(returned, account, back);
+        share(account, id).set -= back;
         env(id).toCard += refund - back;
       }
     }
@@ -221,7 +239,9 @@ export function walk(input: WalkInput): Walked {
         add(id, -taken);
         bring(brought, account, taken);
         const rest = net - taken;
+        share(account, id).set += taken;
         if (rest) {
+          share(account, id).debt += rest;
           const by = debt.get(id) ?? debt.set(id, new Map()).get(id)!;
           by.set(account, (by.get(account) ?? 0) + rest);
           env(id).onDebt += rest;
@@ -245,13 +265,16 @@ export function walk(input: WalkInput): Walked {
       const taken = Math.min(out, s.left);
       s.left -= taken;
       // Up to the day budgeting began, To distribute has paid and there is nothing to cover.
-      if (input.budgetingOn !== null && date > input.budgetingOn) s.over += out - taken;
+      const owes = input.budgetingOn !== null && date > input.budgetingOn;
+      if (owes) s.over += out - taken;
       const refunds = slot.flows.filter((f) => f.card === c && f.kind === "refund").reduce((n, f) => n + f.amount, 0);
       const fromMoney = Math.min(refunds, Math.max(s.left - (returned.get(c) ?? 0), 0));
       const back = (returned.get(c) ?? 0) + fromMoney;
       s.left -= Math.min(back, s.left);
       if (fill || out || put || back) {
         const d = card(c);
+        d.refunded += fromMoney;
+        if (!owes) d.dropped += out - taken;
         d.filled += fill;
         d.paid += (payments.get(c) ?? 0) + back;
       }
@@ -262,8 +285,8 @@ export function walk(input: WalkInput): Walked {
       const moved = Math.min(paid.left, t.amount);
       paid.left -= moved;
       cardAt.get(t.from)!.left += moved;
-      card(t.to);
-      card(t.from);
+      card(t.to).transfers.push({ id: t.id, other: t.from, amount: -moved });
+      card(t.from).transfers.push({ id: t.id, other: t.to, amount: moved });
     }
     // 6. Never more than is owed: the rest pays off what it is over, then goes back to To distribute.
     for (const o of slot.owed) cardAt.get(o.card)!.owed += o.amount;
@@ -272,8 +295,9 @@ export function walk(input: WalkInput): Walked {
       const extra = s.left - Math.max(s.owed, 0);
       if (extra <= 0) continue;
       s.left -= extra;
-      s.over -= Math.min(extra, s.over);
-      card(c);
+      const repaid = Math.min(extra, s.over);
+      s.over -= repaid;
+      card(c).returned += extra - repaid;
     }
     // Debt that was paid off is gone for good.
     for (const by of debt.values()) {

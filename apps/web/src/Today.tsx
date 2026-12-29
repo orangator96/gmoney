@@ -3,6 +3,9 @@ import { UserContext } from "./auth.ts";
 import { api, money, type Account, type InvestmentNews, type State } from "./api.ts";
 import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
 import { useCanEdit } from "./access.ts";
+import { Alerts } from "./budget/Alerts.tsx";
+import { useTodayBudget, type TodayBudget } from "./budget/today.ts";
+import type { Navigate } from "./route.ts";
 import { checkedAgainstBank, offFromBank } from "./AccountsNav.tsx";
 import { daysAgo, localToday, relativeDay, showDate } from "./dates.ts";
 import { importedText, mostOverdue, needsFile } from "./freshness.ts";
@@ -13,15 +16,26 @@ import { cn } from "./ui/cn.ts";
 
 /**
  * Today, the home screen (docs/mockups/TodayInvestments.dc.html). What needs the user now: the review queue, accounts whose
- * total doesn't agree with the bank, and how fresh each bank connection and file is. The mockup's budget and
- * "coming up" cards wait for the budget engine, and "Ask about your money" for the AI features.
+ * total doesn't agree with the bank, and how fresh each bank connection and file is. The budget's banner and
+ * card come from `budget/`; the mockup's "coming up" card isn't built.
  */
-export function Today(p: { state: State; news: InvestmentNews[]; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; openBackups: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean; /** The reports pinned here. */ tiles?: ReactNode }) {
+export function Today(p: { state: State; news: InvestmentNews[]; review: () => void; openAccount: (id: string) => void; settings: () => void; pickFile: () => void; openBackups: () => void; /** Ask Glen's panel is open and shows him, so the greeting doesn't. */ hideGlen?: boolean; /** What is pinned here, given the budget. */ tiles?: (budget: TodayBudget) => ReactNode; seq: number; navigate: Navigate }) {
   const { state } = p;
   const now = new Date();
   const failed = state.sources.filter((s) => s.last_error);
+  const canEdit = useCanEdit();
+  const { budget, failed: budgetFailed, retry } = useTodayBudget(p.seq);
   return (
     <div className="tw:flex tw:max-w-[1120px] tw:flex-col tw:gap-4">
+      {budgetFailed && (
+        <div role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-destructive">
+          Couldn't load the budget. {budgetFailed}
+          <Button variant="ghost" size="control" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {budget && <Alerts view={budget.view} notices={budget.notices} canEdit={canEdit} onCover={(cover) => p.navigate({ kind: "budget", cover })} onOk={budget.ok} />}
       <header className="tw:flex tw:flex-wrap tw:items-end tw:gap-4">
         <div className="tw:flex-[1_1_320px]">
           <div className="tw:text-muted-foreground">
@@ -43,7 +57,7 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
         <MatchCard accounts={state.accounts} openAccount={p.openAccount} />
       </section>
 
-      {p.tiles}
+      {p.tiles?.(budget)}
 
       <InvestmentNewsCard news={p.news} openAccount={p.openAccount} />
 

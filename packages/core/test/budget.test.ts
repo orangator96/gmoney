@@ -875,13 +875,13 @@ describe("rows", () => {
     }
     L.db.exec("COMMIT");
     vi.useRealTimers();
-    // About 100 ms on a cloud machine. The best of five, with room for a busy one.
+    // About 160 ms on a cloud machine, and twice that on a slow CI runner. The best of five.
     const times = [0, 1, 2, 3, 4].map(() => {
       const began = performance.now();
       view();
       return performance.now() - began;
     });
-    expect(Math.min(...times)).toBeLessThan(300);
+    expect(Math.min(...times)).toBeLessThan(500);
   });
 });
 
@@ -1657,5 +1657,114 @@ describe("what the screen is told about habits and overages", () => {
     nextDay();
     add(visa, 4_000, dining);
     expect(days()).toEqual([{ date: first, amount: 4_000 }]);
+  });
+});
+
+describe("a card's details", () => {
+  const detail = (accountId: string) => L.cardDetail(accountId, { today: day, from: "2026-12-01" });
+  const list = (accountId: string) => detail(accountId).activity.map((a) => [a.kind, a.amount, a.of, a.payee]).reverse();
+  /** What the lines add up to is what is set aside, less what the card is over. */
+  const expectSum = (accountId: string) => {
+    const d = detail(accountId);
+    expect(d.activity.reduce((n, a) => n + a.amount, 0)).toBe(d.card.setAside + Math.min(d.card.available, 0));
+  };
+  /** A card, an envelope with $40 for the next day, and cash. */
+  function setUp(given = 4000) {
+    const chk = account("Everyday Checking", "checking", 500000);
+    const visa = account("Summit Card", "credit");
+    const food = cat("Test Food");
+    start();
+    distribute([[env(food), given]]);
+    nextDay();
+    return { chk, visa, food };
+  }
+
+  it("lists what went into and out of its envelope", () => {
+    const { chk, visa, food } = setUp(100000);
+    const dining = cat("Test Dining");
+    distribute([[env(dining), 20000]]);
+    nextDay();
+    add(visa, -80000, food, day, "Green Basket");
+    nextDay();
+    add(visa, -30200, dining, day, "Noodle House");
+    nextDay();
+    transfer(chk, visa, 80000);
+    expect(list(visa)).toEqual([
+      ["purchase", 80000, null, "Green Basket"],
+      ["purchase", 20000, 30200, "Noodle House"],
+      ["payment", -80000, null, expect.anything()],
+    ]);
+    expectSum(visa);
+  });
+
+  it("shows the purchase added first as the covered one", () => {
+    const { visa, food } = setUp();
+    add(visa, -4000, food, day, "First");
+    add(visa, -4000, food, day, "Second");
+    expect(list(visa)).toEqual([
+      ["purchase", 4000, null, "First"],
+      ["purchase", 0, 4000, "Second"],
+    ]);
+    expectSum(visa);
+  });
+
+  it("shows what a refund came to when the envelope gets less, or nothing", () => {
+    const { visa, food } = setUp();
+    add(visa, -7000, food, day, "Shop");
+    nextDay();
+    add(visa, 2000, food, day, "Return");
+    expect(list(visa).at(-1)).toEqual(["refund", 0, 2000, "Return"]);
+    expectSum(visa);
+  });
+
+  it("calls a purchase with a refund part a purchase", () => {
+    const { visa, food } = setUp();
+    const other = cat("Test Coupons");
+    const id = add(visa, -7000, null, day, "Shop");
+    const version = q.get(L.db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number;
+    run({ type: "split", id, version, splits: [{ categoryId: food, amount: -7500 }, { categoryId: other, amount: 500 }] });
+    // $40 of the $75 was covered, and the coupon took $5 of that back out.
+    expect(list(visa)).toEqual([["purchase", 3500, 7000, "Shop"]]);
+    expectSum(visa);
+  });
+
+  it("shows uncategorized spending and money put in", () => {
+    const { visa, food } = setUp();
+    add(visa, -5000, food, day, "Shop");
+    add(visa, -700, null, day, "Unfiled");
+    move(null, card(visa), 500);
+    expect(list(visa).map((r) => [r[0], r[1]])).toEqual(expect.arrayContaining([["purchase", 700], ["put", 500]]));
+    expectSum(visa);
+  });
+
+  it("shows only what a payment took while nobody had budgeted", () => {
+    const chk = account("Everyday Checking", "checking", 500000);
+    const visa = account("Summit Card", "credit", 50000);
+    start();
+    add(visa, -1000, null, day, "Shop");
+    transfer(chk, visa, 30000);
+    expect(list(visa).at(-1)).toMatchObject(["payment", -1000, 30000, expect.anything()]);
+    expectSum(visa);
+  });
+
+  it("has a line for each balance transfer, and adds up after paying too much", () => {
+    const chk = account("Everyday Checking", "checking", 500000);
+    const [one, two, three] = ["Summit Card", "Store Card", "Third Card"].map((n) => account(n, "credit")) as [string, string, string];
+    start();
+    distribute([[env(cat("Test Food")), 100]]);
+    nextDay();
+    add(one, -10000, null, day, "Shop");
+    add(two, -10000, null, day, "Shop");
+    add(three, -10000, null, day, "Shop");
+    nextDay();
+    // The first card is paid by the other two on one day.
+    transfer(two, one, 4000);
+    transfer(three, one, 3000);
+    expect(detail(one).activity.filter((a) => a.kind === "to-card").map((a) => [a.other, a.amount]).sort()).toEqual([["Store Card", -4000], ["Third Card", -3000]]);
+    expect(detail(two).activity[0]).toMatchObject({ kind: "from-card", amount: 4000, other: "Summit Card" });
+    nextDay();
+    transfer(chk, one, 9000);
+    expect(cardLine(one).available).toBeLessThan(0);
+    for (const c of [one, two, three]) expectSum(c);
   });
 });

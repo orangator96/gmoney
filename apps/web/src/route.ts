@@ -13,7 +13,7 @@ const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 
 export type Route =
   | { kind: "today" }
-  | { kind: "budget" }
+  | { kind: "budget"; /** Opens Cover on this once: `c:` a category, `a:` a card. Not part of the address. */ cover?: `c:${string}` | `a:${string}` }
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
   /** `id`: the payee or category to show, on those two sections. */

@@ -334,12 +334,14 @@ export interface ReportSettings {
   /** Stacked spending bars in place of money in and out. */
   chart?: "spending";
 }
-export type TileVisual = "bars" | "over-time" | "running-total" | "stacked" | "flow";
+export type TileVisual = "bars" | "over-time" | "running-total" | "stacked" | "flow" | "available";
 export type TileWidth = "quarter" | "half" | "full";
 /** A report pinned to Today: its own settings, how it's drawn and how wide. */
+export type ReportName = "in-and-out" | "money-flow";
 export interface ReportTile {
   id: string;
-  report: "in-and-out" | "money-flow";
+  /** A report, or "budget": the "Available to spend" card. */
+  report: ReportName | "budget";
   settings: ReportSettings;
   visual: TileVisual;
   width: TileWidth;
@@ -1244,7 +1246,7 @@ export interface BudgetView {
   negative: { categoryId: string | null; accountId: string | null; name: string; amount: number }[];
   wentOver: { categoryId: string; name: string; amount: number; date: string; cards: { accountId: string; amount: number; days: { date: string; amount: number }[] }[] }[];
   lines: BudgetLine[];
-  cards: { accountId: string; name: string; allocated: number; available: number; balance: number; debt: number }[];
+  cards: BudgetCard[];
   lastMoveId: string | null;
 }
 
@@ -1268,6 +1270,17 @@ export interface BudgetSuggestion {
   left: number;
 }
 
+export interface BudgetCard {
+  accountId: string;
+  name: string;
+  allocated: number;
+  available: number;
+  /** What purchases have set aside, also while the card is over. */
+  setAside: number;
+  balance: number;
+  debt: number;
+}
+
 export interface BudgetEntry {
   transactionId: string;
   date: string;
@@ -1285,9 +1298,21 @@ export interface EnvelopeDetail {
   above: (BudgetEntry & { version: number })[];
 }
 
+export interface CardActivity {
+  key: string;
+  date: string;
+  kind: "purchase" | "refund" | "payment" | "put" | "took" | "from-card" | "to-card" | "returned";
+  /** What it changed in the card's envelope. */
+  amount: number;
+  /** What the row or move came to, when it changed the envelope by another figure. */
+  of: number | null;
+  payee: string | null;
+  other: string | null;
+}
+
 export interface CardDetail {
-  entries: BudgetEntry[];
-  moves: { id: string; date: string; amount: number; kind: "distribute" | "move" | "auto" | "adjust"; to: { categoryId: string } | { accountId: string } | null }[];
+  card: BudgetCard;
+  activity: CardActivity[];
 }
 
 export interface BudgetSettings {

@@ -289,7 +289,7 @@ Applying a category scheme and importing categories go through the same commands
 
 **Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute (on the way, filled automatically), the total card debt, whether anything is in use, the tree with had, put in, allocated, spent, on card debt and available for
 each envelope, sums for the groups above and Spent for what is below, the rows above the envelopes, and each card with balance, available and debt; `envelopeDetail` adds months, entries and how much was spent on cards; `suggestSplit(db, { today, until })`. Everything the screens, Today and assistants show
-comes from these. A household with 20,000 rows since the start answers in about 100 ms; the test allows three times that, so a busy machine doesn't fail it.
+comes from these. A household with 20,000 rows since the start answers in about 160 ms; the test allows about three times that, so a busy machine doesn't fail it.
 
 **Server.** `GET /api/budget`, `GET /api/budget/categories/:id`, `GET /api/budget/cards/:accountId`, `GET /api/budget/suggestion`. Commands go through `/api/commands` and need the right to edit.
 
@@ -320,7 +320,7 @@ comes from these. A household with 20,000 rows since the start answers in about 
 - **Distribute** (`BudgetMoneyIn`): no dialog. The first press fills the suggested amounts into the list, with "+$150" and the reason under each name, and To distribute shows what came in, what was there and what stays. The button then says
   "Distribute $2,770" and saves them all as one action; Clear puts the list back. Until then nothing is saved, typed amounts included.
 - **Goals, levels and settings** (`BudgetEdit`). Settings has Stop budgeting, and Style once there is a second one.
-- **Today** (`BudgetToday`): the banner and the notice, and an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places the card like a report tile (`report_settings`).
+- **Today** (`BudgetToday`): the banner and the notice, and an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places the card like a report tile (`report_settings`): it is first to begin with, and **Pin to Today** on Budget puts a removed one back.
 - **Phone:** the same parts in one column: To distribute, the list with name, bar and available, details as a full screen, Distribute with its button in a bar at the bottom. A board comes with the screen's step.
 - Loading and errors as in Reports. View-only people see everything without the buttons. Undo after every change.
 

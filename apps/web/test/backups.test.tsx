@@ -102,7 +102,7 @@ describe("Today", () => {
   const today = (serverOwner: boolean) =>
     render(
       <UserContext.Provider value={{ id: "u", name: "Alex", serverOwner } as any}>
-        <Today state={state} news={[]} review={() => {}} openAccount={() => {}} settings={() => {}} pickFile={() => {}} openBackups={() => {}} />
+        <Today state={state} news={[]} review={() => {}} openAccount={() => {}} settings={() => {}} pickFile={() => {}} openBackups={() => {}} seq={1} navigate={() => {}} />
       </UserContext.Provider>,
     );
 
@@ -114,7 +114,8 @@ describe("Today", () => {
     calls = [];
     today(false);
     expect(screen.queryByText("The last backup failed.")).toBeNull();
-    expect(calls).toEqual([]);
+    // Today asks for the budget whoever is looking.
+    expect(calls.filter((c) => !c.url.startsWith("/api/budget"))).toEqual([]);
   });
 
   it("tells whoever runs the server that the last backup left a household out", async () => {
