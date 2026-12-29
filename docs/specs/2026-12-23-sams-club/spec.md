@@ -49,7 +49,7 @@ Only the part from the order's date to its last total or payment is read. By sha
 
 - **An item's price** on the page is the dollar amount written without a point, read as cents. Unit prices (`1.5¢/ea`,
   `$1.99/lb`) have a point and are skipped, and so is the amount after `Was`. An item with none left, or with two different ones, can't be read.
-- **Names that aren't links** (seen on a purchase in the club) are read by lines: the name, then the unit price and `Qty` or
+- **Names that aren't links** (seen on a purchase in the club) are read by lines: the name (only the line right before the rest, so nothing further up joins it), then the unit price and `Qty` or
   the weight, then the price without its point, which ends the item. The plain text of the copy is read this way too when the
   HTML can't be.
 - **Quantity** is the number after `Qty`, and the price covers the whole line. Something sold by weight is stored as 1, since

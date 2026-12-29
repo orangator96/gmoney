@@ -227,7 +227,7 @@ const WEIGHED = /\blb\s*\d+(?:\.\d+)?\s*lb\b/;
 const NOT_NAME = /^(Add to Cart|Reorder|Start a return|Discount price|Was\b)|from promo code/i;
 
 /**
- * The items where names aren't links, as for a purchase in the club: the name's lines, then its unit price and `Qty` or
+ * The items where names aren't links, as for a purchase in the club: the name's line, then its unit price and `Qty` or
  * weight, then what was paid. Null when one of them can't be read.
  */
 function textItems(section: string): Read["items"] | null {
@@ -248,7 +248,10 @@ function textItems(section: string): Read["items"] | null {
     else if (/[$¢]|\bQty\b/.test(line) || WEIGHED.test(line)) {
       // Before a name, it is the price a discounted item had.
       if (name.length) details.push(line);
-    } else if (!details.length) name.push(line);
+    }
+    // The name is the one line right before the unit price or quantity: anything further up (a heading, a badge, a
+    // status, an address) isn't part of it.
+    else if (!details.length) name = [line];
   }
   return details.length ? null : items;
 }
