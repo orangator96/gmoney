@@ -371,7 +371,25 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
   if (applicable.length) {
     ledger.transaction(
       () => {
-        for (const { p } of applicable) runFix(db, p, run);
+        // Each on what the ones before it left, as `applyFixes` does. One they got in the way of is taken back whole and
+        // shown as unusable, so "after" holds exactly what can be applied together.
+        for (const { p } of applicable) {
+          db.exec("SAVEPOINT fix");
+          let problem = staleFix(db, p);
+          if (!problem) {
+            try {
+              runFix(db, p, run);
+            } catch (e) {
+              if (!(e instanceof CommandError)) throw e;
+              problem = e.message;
+            }
+          }
+          if (problem) {
+            db.exec("ROLLBACK TO fix");
+            fixes.find((f) => f.id === p.id)!.stale = "another fix changes the same transactions";
+          }
+          db.exec("RELEASE fix");
+        }
         after = new Map(touched.map((id) => [id, accountState(db, id)]));
       },
       { dryRun: true },

@@ -263,6 +263,33 @@ describe("fixes", () => {
     expect(L.listProposals({})).toHaveLength(1);
   });
 
+  it("still loads when two open fixes come to want the same row, and counts only one of them", () => {
+    const { L, checking } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const b = type(L, checking, "2026-03-01", -1000, "B");
+    const c = type(L, checking, "2026-03-01", -1000, "C");
+    suggest(L, dup(a, b));
+    const gone = L.execute({ type: "deleteManualTransaction", id: a, version: L.getTransaction(a)!.version } as Command);
+    expect(suggest(L, dup(c, b))[0]).toMatchObject({ status: "created" });
+    L.execute({ type: "undoAction", actionId: gone.actionId } as Command);
+    const f = open(L);
+    expect(f.fixes.map((x) => !!x.stale)).toEqual([false, true]);
+    expect(f.accounts[0]!.after.total).toBe(-2000);
+    const usable = f.fixes.filter((x) => !x.stale).map((x) => ({ id: x.id, version: x.version }));
+    L.execute({ type: "applyFixes", fixes: usable, expected: f.accounts.map((x) => ({ accountId: x.accountId, total: x.after.total })) } as Command);
+    expect(rows(L, checking).map((t) => t.id)).toEqual([a, c]);
+  });
+
+  it("won't let the typing of a kept row be undone once its fix removed the other copy", () => {
+    const { L, checking } = setup();
+    const added = L.execute({ type: "addTransaction", accountId: checking, date: "2026-03-01", amount: -1000, payee: "A" } as Command);
+    const b = type(L, checking, "2026-03-01", -1000, "B");
+    suggest(L, dup((added.result as { id: string }).id, b));
+    apply(L);
+    expect(() => L.execute({ type: "undoAction", actionId: added.actionId } as Command)).toThrow(/changed since/);
+    expect(rows(L, checking)).toHaveLength(1);
+  });
+
   it("drops an open add with its deleted account", () => {
     const { L, checking, card } = setup();
     suggest(L, { kind: "add", accountId: checking, date: "2026-03-09", amount: -700, payee: "Water", reason: "x" });

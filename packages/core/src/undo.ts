@@ -221,13 +221,14 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
 
 /**
  * A fix an assistant suggested (fixes.ts) points at its rows, and must not stop the person undoing what added one: it goes
- * with the row, in this action, so a redo brings both back.
+ * with the row, in this action, so a redo brings both back. An applied one stays and so refuses the undo: taking back the
+ * row that was kept would leave neither copy.
  */
 function releaseFixes(ledger: Ledger, events: { data: any }[]) {
   for (const e of events) {
     const u = e.data?.undo;
     if (u?.table !== "transactions" || u.op !== "insert") continue;
-    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared') AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
+    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared') AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
     for (const p of fixes) ledger.deleteRow("proposals", p.id as string, "proposal.released");
   }
 }
