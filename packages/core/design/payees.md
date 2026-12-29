@@ -29,6 +29,14 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    waits for a count on real data. A CSV's extra columns aren't read, only its description.
    A name read from a description stops where a spelled-out ACH entry's labels begin.
 
+- A description that is only a bank's name (some banks and files say no more than that) covers bills, card
+   payments and transfers alike. It counts as one when the whole cleaned description is an account's institution, or
+   stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like one a
+   person named or approved: the same account, the same direction, an amount within 10%. Any other row keeps the plain
+   bank name. This takes the place of the split-description chooser for these, which would give an unlike row the
+   usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
+   named for a store makes that store's name count too, so a rename of it reaches near amounts only.
+
 ## Rules and traps
 
 **Payees the bank states** (`bankPayeeName` in `payee.ts`, `bankPayee` in `categorize.ts`)
@@ -44,6 +52,20 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   arrived under it (`followsBank`). Don't widen that without the count on real data.
 - `nameAtmWithdrawals` runs after every import, in its own action outside the batch, so undoing an import leaves the
   names. Rows a person named or typed in are never renamed.
+
+**A description that names a bank** (`PayeeLookup` in `payee-split.ts`)
+- `find` answers with the payee most of the near rows have (the most recent on a tie), marked `split`, so a row's history
+  is its own payee's. `heldBack` says that something was learned but not for this row: name it from the description
+  itself, never by `resolvePayee`'s prefix match.
+- A re-guess takes a learned name back off a waiting row that isn't near (`payeeWasLearned` in `undo.ts`). A payee a
+  person typed, merged or brought from another app stays. The server's refresh at each start does this for rows named
+  by an earlier version.
+- A rename of the bank's own payee (`bank:` alias) is neither learned nor followed when the stated name is a bank's:
+  it would reach every amount. `renamedSince` follows a whole payee renamed or merged instead.
+- Undo of a rename doesn't refuse a row whose name a later refresh already took back (`nameTakenBack` in `undo.ts`); the
+  category the rename's action replaced goes back with it, so a reopened suggestion still fits the row.
+- Other split descriptions keep the chooser: its amounts vary by design (wages, repaid expenses), and 10% would leave
+  most of them unnamed.
 
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the
@@ -77,4 +99,5 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 | Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. Changing one row back covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
 | An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
 | Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
+| Treating any one-word description renamed to a longer name as a bank's | A store renamed to its full name has amounts that vary, and the rename would stop reaching them. |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |

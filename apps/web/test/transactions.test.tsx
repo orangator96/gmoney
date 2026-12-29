@@ -306,12 +306,13 @@ it("adds a transaction by hand from the add row", async () => {
 
 it("opens the details panel with D, names a transfer's payee there and on the row, and closes it with Escape", async () => {
   rows[0] = { ...rows[0]!, transfer_peer_id: "t9", transfer_account: "Rainy Day" };
-  render(<App />);
-  await screen.findByText("Transfer to Rainy Day", { selector: "button" });
+  await open();
+  expect(row("Corner Grocer").getByRole("button", { name: "To Rainy Day" })).toBeTruthy();
   press("j");
   press("d");
   const panel = await screen.findByRole("complementary", { name: "Transaction details" });
-  expect(panel.textContent).toContain("Transfer to Rainy Day");
+  expect(panel.textContent).toContain("Corner Grocer");
+  expect(panel.textContent).toContain("Rainy Day");
   expect(panel.textContent).toContain("03/09/2025");
   press("Escape");
   expect(screen.queryByRole("complementary", { name: "Transaction details" })).toBeNull();
@@ -706,13 +707,18 @@ it("draws no box around the category of an approved row", async () => {
 });
 
 it("starts renaming from the name on screen, and saves the stored one if it is typed", async () => {
-  rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Card Payment", -650, { transfer_peer_id: "p", transfer_account: "Rainy Day", category_id: null })];
+  rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Card Payment", -650, { payee: null, bank_description: null, transfer_peer_id: "p", transfer_account: "Rainy Day", category_id: null })];
   await open();
   fireEvent.click(screen.getByText("Transfer to Rainy Day", { selector: "button" }));
   const box = screen.getByRole("combobox", { name: "Payee" }) as HTMLInputElement;
   expect(box.value).toBe("Transfer to Rainy Day");
-  fireEvent.change(box, { target: { value: "Card Payment" } });
-  fireEvent.keyDown(box, { key: "Enter" });
+  // With nothing but the move to show, the category cell doesn't say it twice.
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(row("Transfer to Rainy Day").getByRole("button", { name: "Transfer" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Transfer to Rainy Day", { selector: "button" }));
+  const again = screen.getByRole("combobox", { name: "Payee" });
+  fireEvent.change(again, { target: { value: "Card Payment" } });
+  fireEvent.keyDown(again, { key: "Enter" });
   await sent({ type: "setPayee", id: "t2", payee: "Card Payment" });
 });
 
@@ -727,7 +733,7 @@ it("opens the split editor from the category picker", async () => {
 it("goes to the other side of a transfer", async () => {
   rows = [tx("t1", "Corner Grocer", -4512, { transfer_peer_id: "t9", transfer_account: "Rainy Day", category_id: null, payee_by_user: true })];
   await open();
-  fireEvent.click(row("Corner Grocer").getByRole("button", { name: "Transfer" }));
+  fireEvent.click(row("Corner Grocer").getByRole("button", { name: "To Rainy Day" }));
   // The stand-in's detail answers with the first row, so the page it lands on is that row's account.
   await vi.waitFor(() => expect(location.pathname).toBe("/accounts/chk"));
 });
@@ -904,4 +910,14 @@ it("offers no other side that is no longer linked to the row", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Delete this transaction?" });
   await vi.waitFor(() => expect(asked).toContain("/api/transactions/o1/detail"));
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
+});
+
+it("says the move once however the payee is cased, and says which way the money came", async () => {
+  rows = [
+    tx("t1", "Corner Grocer", 650, { transfer_peer_id: "p", transfer_account: "Rainy Day", category_id: null }),
+    tx("t2", "Transfer To Rainy Day", -650, { transfer_peer_id: "q", transfer_account: "Rainy day", category_id: null }),
+  ];
+  await open();
+  expect(row("Corner Grocer").getByRole("button", { name: "From Rainy Day" })).toBeTruthy();
+  expect(row("Transfer To Rainy Day").getByRole("button", { name: "Transfer" })).toBeTruthy();
 });

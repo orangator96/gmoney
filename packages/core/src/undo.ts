@@ -73,6 +73,28 @@ export function payeeChosenByUser(ledger: Ledger, id: string): boolean {
   return payeeSetByUser(ledger, id) || hasHistoryRecord(ledger.db, id);
 }
 
+/**
+ * Whether a row's payee is one gmoney put there from a learned rename: not one a person typed, merged or put back.
+ */
+export function payeeWasLearned(ledger: Ledger, id: string): boolean {
+  const types = ["transaction.imported", "transaction.reimported", "transaction.payee_set", "transaction.reguessed", "transaction.bank_updated", "transaction.payee_restored", "transaction.payee_merged"];
+  let by: unknown;
+  for (const e of standingEvents(ledger.db, id, types)) {
+    const data = e.data ? JSON.parse(e.data) : {};
+    if (e.type === "transaction.imported" ? data.payee_id : data.after?.payee_id) by = data.payee_by;
+  }
+  return by === "alias" || by === "learned";
+}
+
+/**
+ * Whether a re-guess's new payee has already gone back to the earlier one, on a row still waiting that only gmoney's own
+ * re-guesses have written since (a learned name that no longer reaches it).
+ */
+function nameTakenBack(db: Db, seq: number, cur: Row, after: Row, before: Row): boolean {
+  if (!("payee_id" in after) || cur.approved || cur.deleted || cur.payee_id === after.payee_id || cur.payee_id !== before.payee_id) return false;
+  return !q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND seq > ? AND (type != 'transaction.reguessed' OR actor IS NOT 'system') LIMIT 1", cur.id, seq);
+}
+
 /** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
 export function payeeSetByUser(ledger: Ledger, id: string): boolean {
   return eventStands(ledger.db, id, "transaction.payee_set");
@@ -138,10 +160,13 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
     if (u.table === "payee_aliases" && u.op !== "delete" && cur?.split_at && !("split_at" in written)) flag();
     else if (u.op === "update") {
       const after: Row = e.data.after ?? {};
+      // gmoney has since taken this row's name back off itself, and may have redone its guess: what the action held
+      // before still goes back, so a suggestion it superseded matches the row when it reopens.
+      const takenBack = e.type === "transaction.reguessed" && !!cur && nameTakenBack(db, e.seq, cur, after, u.before ?? {});
       if (!cur) flag();
       // (A category or payee merge also moves rows that were already deleted; those can be put back.)
       else if (u.table === "transactions" && cur.deleted && !deletedHere.has(u.id) && !MERGE_MOVES.has(e.type === "undo.applied" ? e.data.of : e.type)) flag();
-      else if (Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
+      else if (!takenBack && Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
       else if (Object.keys(u.before ?? {}).length || u.table === "transactions" || u.table === "accounts") {
         try {
           ledger.updateRow(u.table, u.id, u.before ?? {}, "undo.applied", { extra: meta, pk });

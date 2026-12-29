@@ -30,7 +30,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - The list, paging, the window refresh (`through`) and the CSV all take their order from it. Newest first keeps the plain
   cursor; another order's cursor names its column and direction, and one from another order is `bad_cursor`. Apps don't build
   cursors: a page's `end` is the one to send back.
-- A column sorts on what its cell shows, so a linked transfer the user hasn't renamed sorts as "Transfer to …". Text
+- A column sorts on what its cell shows, so a linked transfer sorts by its payee, and in the category column by "To …"
+  or "From …" the other account. Text
   compares without case for plain letters only. Equal values list newest first.
 - Sorting by anything but date reads the whole match for each page; there is no index, and 30,000 rows take milliseconds.
 

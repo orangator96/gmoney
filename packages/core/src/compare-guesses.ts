@@ -42,7 +42,7 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
 
   // The payee and imported category as `reguessWaiting` works them out.
   const description = String(t.bank_description);
-  const alias = new PayeeLookup(ledger).find({ id, description, date: t.date, amount: t.amount });
+  const alias = new PayeeLookup(ledger).find({ id, accountId: t.account_id, description, date: t.date, amount: t.amount });
   const payeeId = alias?.split && payeeChosenByUser(ledger, id) ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
   const stated = !alias && !t.manual && bankPayeeOf(db, id, t.amount) !== null;
   const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, accountId: t.account_id, onePayee: alias?.split, stated };
