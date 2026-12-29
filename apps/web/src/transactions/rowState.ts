@@ -38,7 +38,7 @@ export const ruleRow = (t: Tx, inSuggestion: boolean): SelectionRow => ({
   category_source: t.category_source,
   has_splits: t.splits.length > 0,
   in_suggestion: inSuggestion,
-  change_waiting: !!t.change_waiting,
+  change_id: t.change_id ?? null,
   tracking: !!t.tracking,
 });
 /** A row a category can be set on without a decision first. */
@@ -49,7 +49,9 @@ export const pickable = (t: SelectionRow) => canCategorize(t) && !t.has_splits &
  */
 export const needsApprove = (t: SelectionRow) => (!t.approved && !t.tracking) || t.changed_by_bank || t.needs_review === "pending_disappeared";
 /** What A and Approve on several rows act on: an approval, or a suggested change, which they answer with Change. */
-export const approveAnswers = (t: SelectionRow) => needsApprove(t) || !!t.change_waiting;
+export const approveAnswers = (t: SelectionRow) => needsApprove(t) || !!t.change_id;
+/** The approval A, Approve and bulk Approve send: it takes the suggested change the row shows. */
+export const approval = (t: SelectionRow) => ({ type: "approve" as const, id: t.id, version: t.version, ...(t.change_id ? { changeId: t.change_id } : {}) });
 /** Can't be approved until something is fixed first (the server refuses and says what). */
 export const blocked = (t: SelectionRow) => t.needs_review === "split_mismatch" || t.needs_review === "reconciled_changed";
 /** Approved, with nothing waiting: the approval can be taken back. */

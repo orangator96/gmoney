@@ -61,11 +61,11 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       const t = tx(cmd.id);
       if (t.needs_review === "split_mismatch") throw new CommandError("The splits no longer add up to the amount. Fix the split first.");
       if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
-      // Approving answers a suggested change on the row with Change (changes.ts).
-      const change = waitingChange(db, t.id);
+      // A, Approve and bulk Approve also take the suggested change they were shown (changes.ts); nothing else does.
       let version = cmd.version;
-      if (change) {
-        if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (cmd.changeId) {
+        const change = waitingChange(db, t.id);
+        if (t.version !== cmd.version || change?.id !== cmd.changeId) throw new ConflictError(ledger.getTransaction(t.id));
         applyChange(ledger, change, (c) => applyCommand(ledger, c));
         version = tx(t.id).version as number;
       }

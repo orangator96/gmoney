@@ -466,10 +466,8 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
     return made;
   }
   if (p.kind === "change") {
+    // Change alone approves nothing: a waiting row stays waiting.
     applyChange(ledger, p, run);
-    // On a waiting row, taking the change approves it too.
-    const t = q.get(db, "SELECT approved, version, account_id FROM transactions WHERE id = ?", p.transaction_id)!;
-    if (!t.approved && !isTracking(db, t.account_id)) run({ type: "approve", id: p.transaction_id, version: t.version });
     return ledger.getTransaction(p.transaction_id);
   }
   const version = () => q.get(db, "SELECT version FROM transactions WHERE id = ?", p.transaction_id)!.version as number;

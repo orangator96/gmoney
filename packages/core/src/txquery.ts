@@ -26,6 +26,8 @@ export function onBudgetByDefault(type: string): boolean {
  * values it would replace, and a category can still go on it.
  */
 export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.deleted = 0
+  AND ((p.category_id IS NOT NULL AND p.category_id IS NOT x.category_id)
+    OR (p.name IS NOT NULL AND lower(p.name) != lower(COALESCE((SELECT y.name FROM payees y WHERE y.id = x.payee_id), ''))))
   AND (p.name IS NULL OR x.payee_id IS json_extract(p.parts, '$.payee_id'))
   AND (p.category_id IS NULL OR (x.category_id IS json_extract(p.parts, '$.category_id') AND x.transfer_peer_id IS NULL
     AND x.account_id NOT IN (SELECT id FROM accounts WHERE on_budget = 0)
@@ -33,8 +35,9 @@ export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.delet
     AND NOT EXISTS (WITH RECURSIVE up(id) AS (SELECT p.category_id UNION SELECT c.parent_id FROM categories c JOIN up ON c.id = up.id)
       SELECT 1 FROM up JOIN categories c ON c.id = up.id WHERE c.hidden = 1))))`;
 
-/** A row with such a change waiting. */
-export const CHANGE_WAITING = `t.id IN (SELECT p.transaction_id FROM proposals p JOIN transactions x ON x.id = p.transaction_id WHERE ${CHANGE_LIVE})`;
+/** The id of such a change waiting on the row `t`, or null. Looked up by the row's own index, so reading one row stays cheap. */
+export const CHANGE_ID = `(SELECT p.id FROM proposals p INDEXED BY idx_proposals_tx JOIN transactions x ON x.id = p.transaction_id WHERE p.transaction_id = t.id AND ${CHANGE_LIVE} LIMIT 1)`;
+export const CHANGE_WAITING = `${CHANGE_ID} IS NOT NULL`;
 
 /**
  * Waiting for the user: not approved yet (tracking rows don't need that), or needing a decision (a possible duplicate or transfer pair, a row the

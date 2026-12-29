@@ -288,7 +288,7 @@ it("answers a possible duplicate, a look-alike payee and a rule idea", async () 
 });
 
 it("asks an assistant's change under an approved row, and A answers it", async () => {
-  rows[0] = { ...rows[0]!, approved: true, change_waiting: true };
+  rows[0] = { ...rows[0]!, approved: true, change_id: "p1" };
   review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: "Corner Market", categoryPath: "Home: Insurance", reason: "The receipt says so", stale: null, version: 2, origin: { name: "Assistant", model: "m1" } }] as unknown as Review["proposals"];
   await open();
   const line = () => within(screen.getByText("Rename to Corner Market and move to Home: Insurance?").closest("div")!);
@@ -300,7 +300,7 @@ it("asks an assistant's change under an approved row, and A answers it", async (
   press("j");
   press("k");
   press("a");
-  await sent({ type: "acceptProposal" }, { type: "dismissProposals" }, { type: "approve", id: "t1" });
+  await sent({ type: "acceptProposal" }, { type: "dismissProposals" }, { type: "approve", id: "t1", changeId: "p1" });
 });
 
 it("asks what to do about a bank change to a reconciled row", async () => {

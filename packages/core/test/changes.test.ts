@@ -13,6 +13,8 @@ const tx = (externalId: string, amount: number, description: string): ImportTx =
 const open = () => L.listProposals({});
 const review = () => L.listTransactions({ show: "review" }).map((t) => t.bank_description).sort();
 const approve = (desc: string) => run({ type: "approve", id: row(desc).id, version: row(desc).version });
+/** What A and Approve send: the approval with the change the row shows. */
+const approveWith = (desc: string) => run({ type: "approve", id: row(desc).id, version: row(desc).version, changeId: row(desc).change_id! });
 const file = (desc: string, category: string) => run({ type: "categorize", id: row(desc).id, version: row(desc).version, categoryId: cat(category) });
 const accept = (actionId?: string) => run({ type: "acceptProposal", id: open()[0]!.id, version: open()[0]!.version }, actionId);
 const change = (desc: string, extra: { payee?: string; categoryId?: string }): ProposalItem => ({ kind: "change", transactionId: row(desc).id, reason: "The receipt says so", ...extra });
@@ -35,7 +37,7 @@ describe("suggested changes", () => {
     expect(code(suggest([change("CITY UTIL 4411", { payee: "City Water", categoryId: cat("Dining Out") })])[0]!)).toBe("created");
     expect(rows()).toBe(before);
     expect(review()).toContain("CITY UTIL 4411");
-    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_waiting: true, to_review: true });
+    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: true });
     expect(open()[0]).toMatchObject({ kind: "change", name: "City Water", categoryId: cat("Dining Out"), parts: null, stale: null });
     expect(L.reviewCounts()).toMatchObject({ proposals: 1 });
   });
@@ -45,7 +47,7 @@ describe("suggested changes", () => {
     const names = JSON.stringify(aliases());
     suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
     accept("act-1");
-    expect(row("CITY UTIL 4411")).toMatchObject({ payee: "City Water", approved: true, change_waiting: false, to_review: false });
+    expect(row("CITY UTIL 4411")).toMatchObject({ payee: "City Water", approved: true, change_id: null, to_review: false });
     expect(JSON.stringify(aliases())).toBe(names);
     expect(open()).toEqual([]);
     run({ type: "undoAction", actionId: "act-1" });
@@ -55,19 +57,85 @@ describe("suggested changes", () => {
     expect(review()).toContain("CITY UTIL 4411");
   });
 
-  it("Approve answers it, on an approved row and on a waiting one", () => {
+  it("Approve with the change takes it, on an approved row and on a waiting one", () => {
     suggest([change("CITY UTIL 4411", { categoryId: cat("Dining Out") }), change("CORNER CAFE", { payee: "Corner Coffee" })]);
-    approve("CITY UTIL 4411");
-    approve("CORNER CAFE");
+    approveWith("CITY UTIL 4411");
+    approveWith("CORNER CAFE");
     expect(row("CITY UTIL 4411")).toMatchObject({ category_id: cat("Dining Out"), approved: true });
     expect(row("CORNER CAFE")).toMatchObject({ payee: "Corner Coffee", approved: true });
     expect(open()).toEqual([]);
   });
 
-  it("Change on a waiting row approves it too", () => {
+  it("leaves it waiting for any other approval", () => {
+    suggest([change("CORNER CAFE", { payee: "Corner Coffee" })]);
+    approve("CORNER CAFE");
+    expect(row("CORNER CAFE")).toMatchObject({ payee: "Corner Cafe", approved: true, change_id: open()[0]!.id });
+    // A list of changes someone previewed applies only what it showed.
+    suggest([change("BOOK SHOP", { payee: "Book Nook" })]);
+    run({ type: "applyChanges", changes: [{ id: row("BOOK SHOP").id, categoryId: { from: null, to: cat("Gas") }, approve: true }] });
+    expect(row("BOOK SHOP")).toMatchObject({ payee: "Book Shop", category_id: cat("Gas"), approved: true });
+    expect(open()).toHaveLength(2);
+  });
+
+  it("refuses an approval carrying a change that was replaced", () => {
+    suggest([change("CORNER CAFE", { payee: "Corner Coffee" })]);
+    const old = row("CORNER CAFE");
+    suggest([change("CORNER CAFE", { payee: "Corner Roasters" })]);
+    expect(() => run({ type: "approve", id: old.id, version: old.version, changeId: old.change_id! })).toThrow();
+    expect(row("CORNER CAFE")).toMatchObject({ payee: "Corner Cafe", approved: false });
+  });
+
+  it("Change on a waiting row leaves it waiting", () => {
     suggest([change("CORNER CAFE", { payee: "Corner Coffee" })]);
     accept();
-    expect(row("CORNER CAFE")).toMatchObject({ payee: "Corner Coffee", approved: true });
+    expect(row("CORNER CAFE")).toMatchObject({ payee: "Corner Coffee", approved: false });
+  });
+
+  it("asks nothing once the row would not change", () => {
+    const gone = (name: string, mergeInto?: string) => {
+      const c = L.listCategories().find((x) => x.name === name)!;
+      run({ type: "deleteCategory", id: c.id, version: c.version, ...(mergeInto ? { mergeInto } : {}) } as Command);
+    };
+    suggest([change("CITY UTIL 4411", { categoryId: cat("Dining Out") })]);
+    gone("Dining Out");
+    expect(review()).not.toContain("CITY UTIL 4411");
+    suggest([change("CITY UTIL 4411", { categoryId: cat("Gas") })]);
+    gone("Gas", cat("Groceries"));
+    expect(review()).not.toContain("CITY UTIL 4411");
+    suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
+    const payee = L.listPayees().find((p) => p.name === row("CITY UTIL 4411").payee)!;
+    L.db.prepare("UPDATE payees SET name = 'City Water' WHERE id = ?").run(payee.id);
+    expect(review()).not.toContain("CITY UTIL 4411");
+    expect(L.reviewCounts().proposals).toBe(0);
+  });
+
+  it("skips a category on a transfer, a split, a tracking row and a hidden category", () => {
+    const account = (name: string, extra: object = {}) => (run({ type: "createAccount", name, ...extra } as Command).result as { id: string }).id;
+    const typed = (accountId: string, amount: number) => {
+      const id = (run({ type: "addTransaction", accountId, date: "2026-11-06", amount, payee: "Typed" } as Command).result as { id: string }).id;
+      return id;
+    };
+    const out = typed(acct, -700);
+    run({ type: "linkTransfer", id: out, otherId: typed(account("Card"), 700) } as Command);
+    const split = typed(acct, -900);
+    run({ type: "split", id: split, version: L.getTransaction(split)!.version, splits: [{ categoryId: cat("Gas"), amount: -400 }, { categoryId: cat("Groceries"), amount: -500 }] } as Command);
+    const tracked = typed(account("Brokerage", { accountType: "investment" }), -100);
+    L.db.prepare("UPDATE categories SET hidden = 1 WHERE id = ?").run(cat("Dining Out"));
+    const results = suggest([
+      { kind: "change", transactionId: out, categoryId: cat("Gas") },
+      { kind: "change", transactionId: split, categoryId: cat("Gas") },
+      { kind: "change", transactionId: tracked, categoryId: cat("Gas") },
+      change("CITY UTIL 4411", { categoryId: cat("Dining Out") }),
+    ]);
+    expect(results.map(code)).toEqual(["transfer", "has_splits", "tracking_account", "bad_category"]);
+  });
+
+  it("is released when the add of its hand-entered row is undone", () => {
+    const made = run({ type: "addTransaction", accountId: acct, date: "2026-11-06", amount: -700, payee: "Typed" } as Command, "act-add").result as { id: string };
+    suggest([{ kind: "change", transactionId: made.id, payee: "Typed Twice" }]);
+    run({ type: "undoAction", actionId: "act-add" });
+    expect(L.getTransaction(made.id)).toBeFalsy();
+    expect(open()).toEqual([]);
   });
 
   it("Keep dismisses, and the same change isn't suggested again", () => {
@@ -150,7 +218,7 @@ describe("suggested changes", () => {
   it("marks the rows a bulk approval over a whole list has to answer", () => {
     suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
     const picked = L.resolveSelection({ show: "review" });
-    expect(picked.find((r) => r.id === row("CITY UTIL 4411").id)).toMatchObject({ approved: true, change_waiting: true });
+    expect(picked.find((r) => r.id === row("CITY UTIL 4411").id)).toMatchObject({ approved: true, change_id: open()[0]!.id });
     expect(L.pageTransactions({ show: "review" }).approvable).toBe(3);
   });
 });

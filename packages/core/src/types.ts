@@ -56,7 +56,8 @@ export interface ImportSummary {
 }
 
 export type Command =
-  | { type: "approve"; id: string; version: number }
+  /** `changeId` is the suggested change the person saw and takes with this approval; without it a change is left waiting. */
+  | { type: "approve"; id: string; version: number; changeId?: string }
   // Takes an approval back: the row waits for review again. Category, payee, splits and links stay.
   | { type: "unapprove"; id: string; version: number }
   | { type: "categorize"; id: string; version: number; categoryId: string | null }
@@ -422,8 +423,8 @@ export interface SelectionRow {
   category_source: string | null;
   has_splits: boolean;
   in_suggestion: boolean;
-  /** An assistant's suggested change waits on the row, so approving answers it. */
-  change_waiting: boolean;
+  /** An assistant's suggested change waiting on the row, which approving takes. */
+  change_id: string | null;
   /** In a tracking-only account, which takes no category. */
   tracking: boolean;
 }

@@ -31,8 +31,11 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - For approved rows; on a row still waiting it is a payee only, since a category there is a guess written on the row. Nothing
   is written until the person answers: `name` and `category_id` hold what's asked, `parts` what it would replace.
 - Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one puts its row in To review and counts
-  as approvable, so `A`, Approve on several rows and the `approve` command answer it with Change. A sync or a category merge
-  that moves a value on leaves it out of date with no write, and undo brings it back.
+  as approvable. It is live only while something would still differ, so a deleted or merged category or a renamed payee can
+  end it with no write, and undo brings it back.
+- `A`, Approve and bulk Approve take it by sending its id as `approve`'s `changeId`. Every other approval (Ask Glen's
+  preview, keeping a dropped pending charge, a bank change) leaves it waiting: a person takes only what they were shown.
+  The Change button applies it and approves nothing.
 - One is open on a row at a time. A person's own edit of a value it would replace closes it (`settleProposals`); an edit of
   the other field leaves it.
 - Accepting marks it accepted first, then runs `applyChanges` with `learn: false`: only the rows listed are renamed, and no

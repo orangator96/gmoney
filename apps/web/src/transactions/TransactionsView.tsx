@@ -23,7 +23,7 @@ import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
-import { approveAnswers, blocked, canCategorize, canUnapprove, pickable, ruleRow } from "./rowState.ts";
+import { approval, approveAnswers, blocked, canCategorize, canUnapprove, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
@@ -325,8 +325,8 @@ export function TransactionsView(p: {
     const moved = reviewList && cursor === t.id;
     advanceFrom(t.id);
     // The cursor moves on at once. A refused approval brings it back, so "try again" means this row.
-    return p.run({ type: "approve", id: t.id, version: t.version }).then((r) => {
-      if (r === undefined && moved) setCursor(t.id);
+    return p.run(approval(r)).then((res) => {
+      if (res === undefined && moved) setCursor(t.id);
     });
   };
 
