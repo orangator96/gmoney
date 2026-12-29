@@ -2801,6 +2801,49 @@ describe("report tiles on Today", () => {
     expect(await screen.findByRole("button", { name: "Green Valley, $51.62" })).toBeTruthy();
   });
 
+  /** Food with Milk under it, each bought at Green Valley. */
+  const nested = () => {
+    insideFood();
+    const payees = [line("p1", "Green Valley", 5162)];
+    report = { ...report, out: { ...side(5162, [{ ...line("food", "Food", 5162), payees: [] }, { ...line("milk", "Milk", 5162), parentId: "food", payees }]), payees } };
+  };
+  const milk = () => screen.queryByRole("button", { name: "Milk, $51.62" });
+
+  it("draws every level on Money flow once All levels is on, with payees off the branch ends", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
+    nested();
+    await flowAt();
+    expect(screen.getByRole("switch", { name: "All levels" }).getAttribute("aria-checked")).toBe("false");
+    expect(milk()).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "All levels" }));
+    expect(location.search).toBe("?levels=1");
+    await waitFor(() => expect(milk()).toBeTruthy());
+    fireEvent.click(screen.getByRole("switch", { name: "Payees" }));
+    expect(await screen.findByRole("button", { name: "Green Valley, $51.62" })).toBeTruthy();
+    // Pinned, the tile has neither.
+    fireEvent.click(screen.getByRole("button", { name: "Pin to Today" }));
+    const tiles = () => puts.filter((x) => x.tiles).at(-1)?.tiles;
+    await waitFor(() => expect(tiles()?.at(-1)?.report).toBe("money-flow"));
+    const pinned = tiles()!.at(-1)!;
+    expect(pinned).toMatchObject({ report: "money-flow", settings: {} });
+    expect(pinned.settings).not.toHaveProperty("levels");
+    report = { ...report, categoryId: "milk" };
+    fireEvent.click(milk()!);
+    expect(location.search).toContain("category=milk");
+    expect(location.search).toContain("levels=1");
+    // At the deepest level the streams are payees already.
+    await waitFor(() => expect(screen.queryByRole("switch", { name: "All levels" })).toBeNull());
+  });
+
+  it("offers All levels on a phone, where Payees isn't", async () => {
+    windowWidth(390);
+    nested();
+    await flowAt("?levels=1");
+    expect(screen.getByRole("switch", { name: "All levels" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("switch", { name: "Payees" })).toBeNull();
+    expect(milk()).toBeTruthy();
+  });
+
   it("says in words on a phone what only the left side would show", async () => {
     windowWidth(390);
     insideFood();

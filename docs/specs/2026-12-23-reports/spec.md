@@ -29,7 +29,7 @@ One rule for the page, the tiles and Glen. Whole cents everywhere; screens show 
 
 ## Settings of a report
 
-`{ dates, accounts, by, categoryId?, against?, payees?, chart? }` (`against` only for What changed, step 8; `payees` from step 6, [ring.md](ring.md); `chart` from step 6b, [stacked-bars.md](stacked-bars.md)), the same shape for the page, a tile and Glen.
+`{ dates, accounts, by, categoryId?, against?, payees?, levels?, chart? }` (`against` only for What changed, step 8; `payees` from step 6, [ring.md](ring.md); `levels` is All levels, [money-flow.md](money-flow.md); `chart` from step 6b, [stacked-bars.md](stacked-bars.md)), the same shape for the page, a tile and Glen.
 
 - **Dates:** This month (the default), Last month, Last 3, 6 and 12 months (this month and the ones before it), Year to date, This year, Last year, All, or
   From and To. Year to date (`year-to-date`) ends today, and its period before is 01/01 to the same day last year (02/28 for 02/29); This year runs to 12/31, so its columns don't move. A preset is stored as a preset, so it moves with the calendar. All (`all-time`) starts at

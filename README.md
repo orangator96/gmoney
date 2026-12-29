@@ -281,7 +281,8 @@ payees around it.
 
 **Money flow** draws where money came from and where it went: who paid, then the top-level categories, with **Not spent**
 (or **More out than in**) so both sides add up. Click a category to go inside it, and anything else to open its
-transactions. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
+transactions. **All levels** shows every level of categories at once, on a phone too; where the chart is wider than the
+screen, swipe it sideways. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
 
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. While you
 budget, Today also shows what is left in your everyday envelopes (**Available to spend**) and what needs covering. A tile's
