@@ -367,4 +367,14 @@ describe("fixes", () => {
     L.execute({ type: "deleteAccount", id: checking, version: L.getAccount(checking)!.version, confirm: "Everyday Checking" } as Command);
     expect(L.listProposals({ status: "all" })).toEqual([]);
   });
+
+  it("says what brought each copy of a duplicate", () => {
+    const { L, checking } = setup();
+    load(L, "file:one", checking, [row("a", "2026-03-05", -700, "SHOP WEB PMT")]);
+    const typed = type(L, checking, "2026-03-06", -700, "Shop");
+    suggest(L, dup(byText(L, "SHOP WEB PMT").id as string, typed));
+    const [f] = open(L).fixes;
+    expect(f!.brought!.remove).toEqual([]);
+    expect(f!.brought!.keep).toHaveLength(1);
+  });
 });

@@ -24,8 +24,8 @@ The board is approved. Sonnet builds; Opus reviews each pull request, since they
 
 ## 3. The panel (web)
 
-- [ ] Fixes in `ReconcilePanel.tsx` (its own file), the bottom bar, and the ways in from the account and Today.
-- [ ] Screen tests, screenshots against the board, `packages/mcp/src/help.ts` (the reconcile topic), `README.md`, the board's row in `docs/mockups/README.md`.
+- [x] Fixes in `ReconcilePanel.tsx` (its own file), the bottom bar, and the ways in from the account and Today.
+- [x] Screen tests, screenshots against the board, `packages/mcp/src/help.ts` (the reconcile topic), `README.md`, the board's row in `docs/mockups/README.md`.
 
 ## 4. Ask Glen suggests too (mcp, ai, server, web)
 

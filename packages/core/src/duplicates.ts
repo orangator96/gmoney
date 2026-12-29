@@ -71,6 +71,9 @@ function importsOf(ledger: Ledger, transactionId: string) {
   return { listed, broughtBy: [...brought.values()] };
 }
 
+/** Each import or connection that brought a row, oldest first. */
+export const broughtBy = (ledger: Ledger, transactionId: string) => importsOf(ledger, transactionId).broughtBy;
+
 /** Whether one import listed both rows, which usually means two real purchases. */
 export function listedTogether(ledger: Ledger, a: string, b: string): boolean {
   const theirs = importsOf(ledger, b).listed;

@@ -17,6 +17,8 @@ export interface Account {
   /** Whether it agrees with the bank; null when the bank can't vouch for it (no balance, or an investment). */
   bank_check: { agrees: boolean; through: string | null; difference: number } | null;
   unapproved: number;
+  /** Fixes an assistant suggested that wait in this account's Reconcile. */
+  fixes?: number;
   /** 1 when a bank connection (SimpleFIN) keeps the account up to date */
   synced: number;
   /** When its bank connection last synced (a date or a moment), for a synced account */
@@ -1179,6 +1181,39 @@ export interface StatementCheck {
   startsOn: string | null;
 }
 
+export interface Brought {
+  label: string;
+  at: string;
+}
+export interface FixView {
+  id: string;
+  version: number;
+  kind: "duplicate" | "cleared" | "add";
+  /** The assistant's words; fixes are grouped by it. */
+  reason: string;
+  origin: { kind: string; name: string; model: string | null };
+  /** Why it can't be applied, or null. */
+  stale: string | null;
+  remove: Tx | null;
+  keep: Tx | null;
+  row: Tx | null;
+  removeOther: Tx | null;
+  keepOther: Tx | null;
+  brought: { remove: Brought[]; keep: Brought[] } | null;
+  add: { accountId: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
+  accountIds: string[];
+}
+export interface AccountOutcome {
+  accountId: string;
+  name: string;
+  now: { total: number; check: Account["bank_check"] };
+  after: { total: number; check: Account["bank_check"] };
+}
+export interface Fixes {
+  fixes: FixView[];
+  accounts: AccountOutcome[];
+}
+
 export interface ReconcileReport {
   balance: number;
   balanceDate: string | null;
@@ -1339,6 +1374,8 @@ export interface BudgetSettings {
 }
 
 export const api = {
+  /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
+  fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
   statementCheck: (accountId: string, date: string, balance: number) => call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}`),
   backups: () => call<Backups>("/backups"),
