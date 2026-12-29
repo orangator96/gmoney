@@ -1302,7 +1302,7 @@ export interface CardActivity {
   kind: "purchase" | "refund" | "payment" | "put" | "took" | "from-card" | "to-card" | "returned";
   /** What it changed in the card's envelope. */
   amount: number;
-  /** The whole purchase, when not all of it was set aside. */
+  /** What the row or move came to, when it changed the envelope by another figure. */
   of: number | null;
   payee: string | null;
   other: string | null;

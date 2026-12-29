@@ -129,7 +129,10 @@ function answer(path: string): unknown {
   if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
   if (path === "/budget/suggestion") return suggestion;
-  if (path === "/budget/cards/visa") return { activity: [] };
+  if (path === "/budget/cards/visa") return { card: (shownBudget ?? budget).cards[0], activity: [
+    { key: "a1", date: "2026-03-09", kind: "purchase", amount: 2000, of: 3020, payee: "Noodle House", other: null },
+    { key: "a2", date: "2026-03-08", kind: "to-card", amount: -500, of: null, payee: null, other: "Store Card" },
+  ] };
   if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [], above: homeAbove };
   if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }], above: [] };
   if (path === "/reports/in-and-out") return report;
@@ -522,6 +525,23 @@ describe("main screens", () => {
     expect((await screen.findByLabelText("Amount") as HTMLInputElement).value).toBe("10.00");
     fireEvent.click(screen.getByRole("button", { name: "Cover" }));
     await waitFor(() => expect(commands).toEqual([{ type: "moveMoney", from: null, to: { categoryId: "food" }, amount: 1000, date: expect.any(String), lastMoveId: null }]));
+  });
+
+  it("shows what went into and out of a card's envelope, and what was set aside while it is over", async () => {
+    shownBudget = { ...budget, wentOver: [], negative: [], cards: [{ ...budget.cards[0]!, available: -700, setAside: 300 }] };
+    await openBudget();
+    fireEvent.click(screen.getByRole("button", { name: "Summit Card" }));
+    expect(await screen.findByText("Noodle House, $30.20")).toBeTruthy();
+    expect(screen.getByText("+$20.00")).toBeTruthy();
+    expect(screen.getByText("To Store Card")).toBeTruthy();
+    expect(screen.getByText("Set aside since")).toBeTruthy();
+  });
+
+  it("puts the total debt on the line many cards fold into", async () => {
+    shownBudget = { ...budget, wentOver: [], negative: [], cards: ["a", "b", "c", "d", "e", "f"].map((n) => ({ ...budget.cards[0]!, accountId: n, name: `Card ${n}`, debt: 1000 })) };
+    await openBudget();
+    expect(screen.getByText("6 cards")).toBeTruthy();
+    expect(screen.getByText("$60.00 debt")).toBeTruthy();
   });
 
   it("shows an envelope's details, and lists its transactions", async () => {

@@ -262,14 +262,14 @@ function CardDetails(p: DetailsProps) {
   if (!card) return <Head title="" big="Gone" onClose={p.onClose} />;
   const activity = detail?.value?.activity ?? [];
   const what = (a: CardActivity) => {
+    const whole = (name: string) => (a.of === null ? name : `${name}, ${money(a.of)}`);
     if (a.kind === "put") return "You put in";
-    if (a.kind === "took") return "You took out";
-    if (a.kind === "payment") return "Payment";
+    if (a.kind === "took") return whole("You took out");
+    if (a.kind === "payment") return whole("Payment");
     if (a.kind === "from-card") return `From ${a.other ?? "another card"}`;
     if (a.kind === "to-card") return `To ${a.other ?? "another card"}`;
     if (a.kind === "returned") return "Back to To distribute";
-    const name = a.payee ?? (a.kind === "refund" ? "Refund" : "Purchase");
-    return a.of === null ? name : `${name}, ${money(a.of)}`;
+    return whole(a.payee ?? (a.kind === "refund" ? "Refund" : "Purchase"));
   };
 
   return (
