@@ -1,13 +1,13 @@
 # Fixes an assistant suggests for an account that doesn't match its bank
 
-Status: **drawn, waiting for the user's approval. Not built.** Board: `docs/mockups/ReconcileFixes.dc.html`.
+Status: **approved, not built.** Board: `docs/mockups/ReconcileFixes.dc.html`.
 
 Builds on the suggest tools (`docs/specs/2026-12-17-mcp-suggestions`), Reconcile (`docs/specs/2026-12-23-reconcile`) and the statement
 check (`docs/specs/2026-12-24-statement-check`).
 
 ## Goal
 
-An assistant connected over MCP finds why an account is off, across many rows and accounts, and suggests the fixes with its reasons.
+An assistant, connected over MCP or Ask Glen, finds why an account is off, across many rows and accounts, and suggests the fixes with its reasons.
 The person sees them in the Reconcile panel with what each account will come to, and applies them in one action with one Undo.
 Nothing changes before that.
 
@@ -44,7 +44,8 @@ Three new read tools. Two only expose what the app already works out.
 
 Each pair from `find_duplicates` has both rows (as `list_transactions` gives them), each one's other side if it is a linked transfer,
 which import or connection brought each (label and time), and `sameImport`: one import listed both, which usually means two real
-purchases. Pairs the person chose to keep apart are left out. At most 100 pairs a page, and the total.
+purchases. Pairs the person chose to keep apart are left out. `limit` is 25 pairs a page by default and at most 100, with the total: Ask Glen
+cuts a tool's answer at 24,000 characters, so a larger default would lose pairs without a word.
 
 `check_account` answers in words for an account with no bank balance ("use check_statement"). Outputs are built field by field, with long
 numbers masked and no record or bank ids.
@@ -106,6 +107,30 @@ The Reconcile panel, as drawn. No new screen: suggestions stay where the thing t
 - View only: the fixes show without ticks or buttons. Phone: the panel fills the screen; buttons are 44px.
 - Reuse: `ReconcilePanel`, `Line`, `Button`, `SourceMark`, `run` for the toast.
 
+## Ask Glen
+
+Glen gets the same tools, so a question like "Why doesn't my checking match the bank?" can end in fixes. They wait in the same panel, and
+only the person applies them.
+
+- **Reading** comes by itself: a feature's tools are every read tool (`toolsFor`). Add their names to `TOOL_LABEL`.
+- **Suggesting** has to be let in on purpose. A feature runs with the `read` scope and no `propose`, and must keep that. A short list in
+  `packages/mcp` (`FEATURE_SUGGESTS`: `ask` may use `suggest_fixes`, nothing else) is checked by both `toolsFor` and `callTool`, so another feature,
+  or another suggest tool, isn't let in with it. The server's ask route hands `ask()` a `propose` for the household, with the asking person as actor.
+- **View only:** a person who can't edit gets no `propose`, and the tool isn't offered to the model.
+- **Consent:** the new tools return kinds of data Ask Glen already has permission for (accounts, balances, dates, amounts, payees,
+  descriptions; the name of an import is already in `get_transaction`). So `ASK_CLASSES` and the manifest version don't change and nobody is asked again. A test
+  holds that. `suggest_fixes` gives the model ids, statuses and the accounts' differences: declare `accounts`, `amounts`, `balances`.
+- **From the answer to the panel:** the tool's result carries `forUser: { fixes: [{ accountId, count }] }`, which `ask.ts` takes out before the
+  model sees it, as it does for a report. The app shows one button per account under the answer, **Review 6 fixes in Northwind Checking**, which
+  opens that account's Reconcile panel (on a phone, Ask Glen closes first). No second list of the fixes in the chat. Once none are
+  waiting the button is gone.
+- **Prompt:** one line. For an account that doesn't match its bank, call `check_account`, then `find_duplicates`; suggest only what
+  they back up; say that the fixes wait in Reconcile, never that they're done.
+- **Limits:** 8 lookups a question stay. Origin `feature` / `ask` uses the existing cap for gmoney's own features.
+- **Statements:** Glen reads typed text only, so a person types the statement's date and balance. An outside assistant that reads
+  PDFs can take them from the file.
+- **Tests:** the case under Goal joins the made-up household's Ask questions, graded on the fixes left waiting, so a model that can't do it shows in its rating.
+
 ## Edge cases
 
 - **Two real purchases that look alike:** `sameImport` and "kept apart" stop the clear cases. For the rest the person sees both bank
@@ -122,11 +147,11 @@ The Reconcile panel, as drawn. No new screen: suggestions stay where the thing t
 | Item | In this design? |
 | --- | --- |
 | Comparing line by line with a statement | Partly. An assistant can read a statement the person gives it, compare it with `list_transactions` and suggest the fixes. The in-app version without an assistant stays in the backlog |
-| An adjustment row | No. It adds money that no bank reported, so it needs its own decisions first. It can become a third kind later |
+| An adjustment row | Not here. It adds money that no bank reported, so it gets its own design and approval, then becomes a third kind |
 | Locking an account with no bank balance | No. It changes what the lock means, and an assistant doesn't lock |
 
 Also not included: adding missing transactions, changing amounts or dates, unlinking transfers, bringing deleted rows back (the panel
-already offers it), and in-app Glen suggesting fixes (the same tools allow it later).
+already offers it).
 
 ## Acceptance criteria
 
@@ -140,4 +165,5 @@ already offers it), and in-app Glen suggesting fixes (the same tools allow it la
 7. To review's count and list don't change when fixes are suggested.
 8. The debug bundle, export, backup and history cover the new column and kinds.
 9. The scorecard stays at zero errors at `--every 1/2/3/5`.
-10. The panel matches the board at 1440 and 390px, light and dark, and by keyboard.
+10. Ask Glen can use `suggest_fixes` and no other suggest tool; category guesses can use none; a view-only person's question can't leave a fix.
+11. The panel matches the board at 1440 and 390px, light and dark, and by keyboard.
