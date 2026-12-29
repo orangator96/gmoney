@@ -600,28 +600,34 @@ function keepHandMatches(ledger: Ledger, retailer: Retailer, answers: Answers) {
 }
 
 /**
- * Whether a waiting match of the user's is left wrong: its amount is behind its row, another match has its order or
- * row, or its row is decided. What the matcher has to run for after an undo, and no more: a run it didn't need would be
- * part of the undo, and a redo wouldn't give back what was there.
+ * Whether a waiting match of the user's is left wrong: its amount is behind its row, its row can't hold it or is
+ * decided, or another match has its order or row. The ledger runs the matcher for this after every command, so no
+ * command leaves one behind for its undo and redo to differ over; and runs it for nothing else, since a run a command
+ * didn't need would be part of that command.
  */
 export const handUnsettled = (db: Db) =>
   q.all(db, "SELECT * FROM retail_charges WHERE kind = 'hand' AND state = 'suggested'").some((c) => {
     const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", c.transaction_id)!;
-    return t.amount !== c.amount || overtaken(db, c) || settled(db, t);
+    return t.amount !== c.amount || !holds(db, t) || rivals(db, c).length > 0 || settled(db, t);
   });
 
 /** Whether a row can still carry a match the user made: live spending that counts, in no transfer. */
 const holds = (db: Db, t: Row) =>
   !t.deleted && t.amount < 0 && !t.is_starting_balance && !t.transfer_peer_id && !isWaiting(t.transfer_state) && !isTracking(db, t.account_id);
 
+/** The other live purchase charges on a match's order or row. Money back is no rival. */
+const rivals = (db: Db, mine: Row) =>
+  [...chargesOfOrder(db, mine.order_id), ...q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted')", mine.transaction_id)].filter(
+    (c) => c.id !== mine.id && c.amount < 0,
+  );
+
 /**
  * Whether another match took this one's order or row, which an undo or redo can bring about: an accepted one stands, and
  * of two the user made the one made later does.
  */
 function overtaken(db: Db, mine: Row): boolean {
-  const others = [...chargesOfOrder(db, mine.order_id), ...q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted')", mine.transaction_id)];
   const later = (c: Row) => c.created_at > mine.created_at || (c.created_at === mine.created_at && c.id > mine.id);
-  return others.some((c) => c.id !== mine.id && c.amount < 0 && (c.state === "accepted" || (c.kind === "hand" && later(c))));
+  return rivals(db, mine).some((c) => c.state === "accepted" || (c.kind === "hand" && later(c)));
 }
 
 /** Decided in a way that keeps something: clearing a category doesn't accept a match. */

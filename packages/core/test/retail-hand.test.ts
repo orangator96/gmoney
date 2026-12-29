@@ -223,6 +223,54 @@ describe("matching an order by hand", () => {
     expect(paidOrder(t.s, t.a)).toBe("112-1");
   });
 
+  it("drops the automatic guess an undo brings back beside a match by hand", () => {
+    for (const release of ["delete", "dismiss"]) {
+      const s = setup();
+      s.orders([order("112-1", 3000, LAMP)]);
+      const guessed = s.bank(-3000, { description: "AMAZON MKTPL" });
+      const right = s.bank(-3050);
+      const gone = release === "delete" ? act(s, { type: "deleteTransactions", rows: [{ id: guessed, version: version(s, guessed) }] }) : notThis(s);
+      s.match(right);
+      undo(s, gone);
+      expect(on(s)).toEqual([[right, "suggested"]]);
+      expect(proposal(s.l, guessed)).toBeUndefined();
+    }
+  });
+
+  it("keeps a refund the user accepted, through an undo and redo too", () => {
+    const s = setup();
+    const refund = s.bank(500, { description: "AMAZON MKTPL" });
+    importRetailOrders(s.l, { retailer: "amazon", orders: [order("112-1", 3000, LAMP)], refunds: [{ orderRef: "112-1", date: "2026-03-04", amount: 500 }] });
+    act(s, { type: "categorize", id: refund, version: version(s, refund), categoryId: s.category("Home") });
+    act(s, { type: "approve", id: refund, version: version(s, refund) });
+    const accepted = () => q.all(s.l.db, "SELECT transaction_id FROM retail_charges WHERE state = 'accepted' AND amount > 0").map((c) => c.transaction_id);
+    expect(accepted()).toEqual([refund]);
+    const id = s.bank(-3100);
+    const matched = s.match(id).actionId;
+    expect(accepted()).toEqual([refund]);
+    const back = undo(s, matched);
+    expect(accepted()).toEqual([refund]);
+    undo(s, back);
+    expect(accepted()).toEqual([refund]);
+  });
+
+  it("lets go of a match whose account leaves the budget, also by a redo, and undo brings it back", () => {
+    const s = setup();
+    s.orders([order("112-1", 3000, LAMP)]);
+    const id = s.bank(-3100);
+    const card = () => q.get(s.l.db, "SELECT version FROM accounts WHERE id = ?", s.account)!.version as number;
+    const tracking = () => act(s, { type: "updateAccount", id: s.account, version: card(), onBudget: false });
+    const off = tracking();
+    const back = undo(s, off);
+    s.match(id);
+    const redone = undo(s, back);
+    expect(on(s)).toEqual([]);
+    undo(s, redone);
+    expect(on(s)).toEqual([[id, "suggested"]]);
+    tracking();
+    expect(on(s)).toEqual([]);
+  });
+
   it("accepts a waiting match when a redo leaves its row approved", () => {
     const { s, a } = two();
     const approved = act(s, { type: "approve", id: a, version: version(s, a) });

@@ -96,7 +96,11 @@ export function matchOrderByHand(ledger: Ledger, orderId: string, txId: string, 
   if (q.get(db, "SELECT 1 FROM retail_charges WHERE transaction_id = ? AND state = 'accepted'", t.id)) throw new CommandError("This transaction already has an order.");
   if (!q.get(db, `SELECT 1 ${ALLOWED} AND t.id = ?`, t.id)) throw new CommandError("An order can only be attached to spending.");
 
-  const guessed = [...chargesOfOrder(db, order.id, { candidates: true }), ...q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id)];
+  // Guesses only: what the user accepted, a refund among them, stays.
+  const guessed = [
+    ...chargesOfOrder(db, order.id, { candidates: true }).filter((c) => c.state !== "accepted" && c.amount < 0),
+    ...q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id),
+  ];
   for (const c of new Map(guessed.map((c) => [c.id as string, c])).values()) releaseCharge(ledger, c);
   for (const c of q.all(db, "SELECT id FROM retail_charges WHERE state = 'dismissed' AND order_id = ? AND transaction_id = ?", order.id, t.id)) {
     ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
