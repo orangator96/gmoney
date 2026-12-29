@@ -14,7 +14,7 @@ Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b 
 - [x] **3. The Budget screen** (built ahead of step 2, without what needs goals: setting a goal, its bar and line, and "filled automatically"; the built-in Ready to Assign keeps its name. No phone board was drawn: the phone keeps the typed amounts in the list and opens details full screen. Was: To distribute, card debt, the tree with typing amounts, cards, negatives, not budgeting): the columns on `report_settings` (users database), not budgeting, first time, the tree, typing amounts, Show by, details with goals and levels, move money, negatives with their banner, the notice for cards, settings; a phone board first
 - [x] **4. Above the envelopes:** the flag and its three choices
 - [x] **5. Distribute**
-- [ ] **6. Cards in the list and details,** on the way
+- [x] **6. Cards in the list and details,** on the way (the list and "on the way" came with step 3; this added what went into and out of a card's envelope, and the folded list's total debt)
 - [ ] **7. Today:** the banner, the notice and Available to spend
 - [ ] **8. Speaking up when ahead** (core, Opus review, then the two screens)
 - [ ] **9. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`

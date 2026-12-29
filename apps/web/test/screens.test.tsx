@@ -79,7 +79,7 @@ let homeAbove: { transactionId: string; version: number; date: string; account: 
 const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, aboveEnvelopes: [] as string[], since: null, version: 0, usual: 5500, everyday: true, days: null, goal: null as BudgetView["lines"][number]["goal"] };
 const budget: BudgetView = {
   from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }], filled: null, came: null }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
-  lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, debt: 2500 }], lastMoveId: null,
+  lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, setAside: 0, debt: 2500 }], lastMoveId: null,
 };
 const ai: AiState = { providers: [], features: [], neverSent: [], settings: {}, serverOwner: true };
 const hardware: AiHardware = {
@@ -129,7 +129,7 @@ function answer(path: string): unknown {
   if (path === "/budget") return periodStuck ? shownBudget : { ...shownBudget, ...askedPeriod() };
   if (path === "/budget/settings") return budgetSettings;
   if (path === "/budget/suggestion") return suggestion;
-  if (path === "/budget/cards/visa") return { entries: [], moves: [] };
+  if (path === "/budget/cards/visa") return { activity: [] };
   if (path === "/budget/categories/home") return { months: [], usualMonth: 0, onCards: 0, entries: [], above: homeAbove };
   if (path === "/budget/categories/food") return { months: [{ month: "2026-02", spent: 5500 }, { month: "2026-03", spent: 6000 }], usualMonth: 5500, onCards: 0, entries: [{ transactionId: "t1", date: "2026-03-10", account: "Everyday Checking", payee: "Corner Market", amount: -6000 }], above: [] };
   if (path === "/reports/in-and-out") return report;

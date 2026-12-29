@@ -156,6 +156,7 @@ export function BudgetList(p: {
   const firstCards = [...view.cards].sort((a, b) => Number(b.debt > 0 || b.available < 0) - Number(a.debt > 0 || a.available < 0));
   const many = view.cards.length > MANY_CARDS;
   const cardsOpen = !many || p.toggled.has("cards") || view.cards.some((c) => added(`a:${c.accountId}`) > 0);
+  const debt = view.cards.reduce((n, c) => n + c.debt, 0);
   const sum = (key: "allocated" | "balance" | "available") => view.cards.reduce((n, c) => n + c[key] + (key === "balance" ? 0 : added(`a:${c.accountId}`)), 0);
 
   return (
@@ -216,7 +217,10 @@ export function BudgetList(p: {
             <div className={cn(COLS, "tw:bg-muted tw:font-bold")}>
               <span className={cn(NAME, "tw:flex tw:items-center tw:gap-1")}>
                 {arrow("cards", "Cards", cardsOpen)}
-                {view.cards.length} cards
+                <span className="tw:min-w-0">
+                  <span className="tw:block">{view.cards.length} cards</span>
+                  {debt > 0 && <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{money(debt)} debt</span>}
+                </span>
               </span>
               <span className={BAR} />
               <span className={NUM}>{money(sum("allocated"))}</span>
