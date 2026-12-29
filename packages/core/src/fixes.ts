@@ -95,6 +95,9 @@ export function planFix(ledger: Ledger, item: FixItem): Refusal | { plan: FixPla
         return refuse("refused", "Both are linked as transfers, and their other sides don't look like copies of each other.");
       }
       if (losesMemo(drop, keep) || losesMemo(dropPeer, keepPeer)) return refuse("refused", "The one to remove has a memo the other lacks. Suggest it the other way round.");
+      // Removing this pair removes the other sides too, so what rules them out rules this out.
+      if (keptApart(db, keepPeer.id as string, dropPeer.id as string)) return refuse("kept_apart", "The user chose to keep the two other sides apart.");
+      if (listedTogether(ledger, keepPeer.id as string, dropPeer.id as string)) return refuse("same_import", "One import listed both other sides, which usually means two real purchases.");
       rows.push(dropPeer, keepPeer);
     } else {
       // The other side of the linked one is shown and watched, though merging writes it only by relinking.
@@ -114,8 +117,8 @@ export function planFix(ledger: Ledger, item: FixItem): Refusal | { plan: FixPla
         otherId: keep.id as string,
         parts: { rows: rows.map(seen) },
         reason,
-        // Either way round is the same fix.
-        identity: [drop.id as string, keep.id as string].sort(),
+        // Either way round, and from either side of a linked pair, is the same fix.
+        identity: (pair ? rows : [drop, keep]).map((t) => t.id as string).sort(),
       },
     };
   }
@@ -148,7 +151,8 @@ export function planFix(ledger: Ledger, item: FixItem): Refusal | { plan: FixPla
       name: payee,
       categoryId,
       reason,
-      identity: [account.id as string, item.date, String(item.amount), payee.toLowerCase()],
+      // The payee is wording: the same amount on the same day is the same fix.
+      identity: [account.id as string, item.date, String(item.amount)],
     },
   };
 }
@@ -174,7 +178,9 @@ const nearbyRow = (db: Db, accountId: string, amount: number, date: string) =>
 /** Whether a row or a new amount of this plan is in an open fix already. */
 export function inAnotherFix(db: Db, plan: FixPlan): boolean {
   const mine = new Set(plan.parts.rows.map((r) => r.id));
-  return q.all(db, "SELECT parts FROM proposals WHERE status = 'open' AND kind IN ('duplicate', 'cleared', 'add')").some((p) => {
+  // One that is out of date can't be applied, so it blocks nothing.
+  return openFixes(db).some((p) => {
+    if (staleFix(db, p)) return false;
     const other = parseFixParts(p.parts);
     if (other.rows.some((r) => mine.has(r.id))) return true;
     const [a, b] = [plan.parts.add, other.add];
@@ -234,8 +240,9 @@ export function runFix(db: Db, p: Row, run: Run): void {
 /** The accounts whose totals a fix can change. */
 export function fixAccounts(db: Db, p: Row): string[] {
   const parts = parseFixParts(p.parts);
-  if (parts.add) return [parts.add.accountId];
-  const ids = parts.rows.map((r) => q.get(db, "SELECT account_id FROM transactions WHERE id = ?", r.id)?.account_id as string | undefined);
+  const ids = parts.add
+    ? [q.get(db, "SELECT id FROM accounts WHERE id = ?", parts.add.accountId)?.id as string | undefined]
+    : parts.rows.map((r) => q.get(db, "SELECT account_id FROM transactions WHERE id = ?", r.id)?.account_id as string | undefined);
   return [...new Set(ids.filter((id): id is string => !!id))];
 }
 
@@ -304,7 +311,7 @@ function accountState(db: Db, id: string) {
   return { name: a.name as string, total: a.posted_balance as number, check: bankCheck(a) };
 }
 
-/** The open fixes, newest first; a fix whose removed or cleared row is hidden is nobody's to answer (ANSWERABLE). */
+/** The open fixes, oldest first; a fix whose removed or cleared row is hidden is nobody's to answer (ANSWERABLE). */
 export const openFixes = (db: Db) =>
   q.all(
     db,
@@ -387,6 +394,7 @@ export function applyFixes(ledger: Ledger, cmd: Extract<Command, { type: "applyF
   if (!Array.isArray(cmd.fixes) || !cmd.fixes.length || cmd.fixes.length > PROPOSAL_LIMITS.dismissMax || !Array.isArray(cmd.expected)) {
     throw new CommandError("Choose the fixes to apply.");
   }
+  if (cmd.fixes.some((f) => typeof f?.id !== "string") || cmd.expected.some((e) => typeof e?.accountId !== "string")) throw new CommandError("Choose the fixes to apply.");
   if (new Set(cmd.fixes.map((f) => f.id)).size !== cmd.fixes.length) throw new CommandError("The same fix is listed twice.");
   const touched = new Set<string>();
   for (const { id, version } of cmd.fixes) {

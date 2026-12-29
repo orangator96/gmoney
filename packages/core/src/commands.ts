@@ -949,7 +949,7 @@ function deleteAccount(ledger: Ledger, cmd: Extract<Command, { type: "deleteAcco
     ledger.deleteRow("match_suggestions", s.id, "suggestion.deleted_with_account");
   }
   for (const t of q.all(db, inAccount, a.id)) releaseTransaction(ledger, t.id);
-  for (const p of q.all(db, `SELECT id FROM proposals WHERE transaction_id IN (${inAccount}) OR other_transaction_id IN (${inAccount})`, a.id, a.id)) ledger.deleteRow("proposals", p.id, "proposal.deleted_with_account");
+  for (const p of q.all(db, `SELECT id FROM proposals WHERE transaction_id IN (${inAccount}) OR other_transaction_id IN (${inAccount}) OR (kind = 'add' AND json_extract(parts, '$.add.accountId') = ?)`, a.id, a.id, a.id)) ledger.deleteRow("proposals", p.id, "proposal.deleted_with_account");
   for (const s of q.all(db, `SELECT id FROM splits WHERE transaction_id IN (${inAccount})`, a.id)) ledger.deleteRow("splits", s.id, "split.deleted_with_account");
   // Records of this account, and any record elsewhere that a row here had absorbed (none expected; the FK needs it gone).
   for (const r of q.all(db, `SELECT id FROM imported_records WHERE account_id = ? OR transaction_id IN (${inAccount})`, a.id, a.id)) ledger.deleteRow("imported_records", r.id, "record.deleted_with_account");

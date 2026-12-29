@@ -51,12 +51,14 @@ function proposeFix(ledger: Ledger, origin: CleanOrigin, item: FixItem): Proposa
   const { plan } = planned;
   const key = fixKey(plan);
   const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
-  if (same) return { status: "already_suggested", id: same.id as string };
+  if (same && !staleFix(db, q.get(db, "SELECT * FROM proposals WHERE id = ?", same.id)!)) return { status: "already_suggested", id: same.id as string };
   if (q.get(db, "SELECT 1 FROM proposals WHERE dedupe_key = ? AND status = 'dismissed' LIMIT 1", key)) return skip("dismissed_before", "The user dismissed this fix.");
   if (inAnotherFix(db, plan)) return skip("in_another_fix", "A transaction of this is in another fix that is still open. Suggest it again once that one is applied.");
   if (overLimit(ledger, origin, false)) return skip("limit_reached", LIMIT_MESSAGE);
 
   const now = ledger.now();
+  // The same fix, out of date: the new one takes its place.
+  if (same) ledger.updateRow("proposals", same.id as string, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
   const id = ledger.id();
   const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
   ledger.insertRow(

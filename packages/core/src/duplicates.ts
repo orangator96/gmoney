@@ -71,10 +71,6 @@ function importsOf(ledger: Ledger, transactionId: string) {
   return { listed, broughtBy: [...brought.values()] };
 }
 
-/**
- * Pairs in one account with the same amount, at most `DUPLICATE_APART` days apart, newest first. Deleted rows,
- * starting balances and pairs the person chose to keep apart are left out.
- */
 /** Whether one import listed both rows, which usually means two real purchases. */
 export function listedTogether(ledger: Ledger, a: string, b: string): boolean {
   const theirs = importsOf(ledger, b).listed;
@@ -86,6 +82,10 @@ export function keptApart(db: Ledger["db"], a: string, b: string): boolean {
   return !!q.get(db, "SELECT 1 FROM match_suggestions WHERE kind = 'duplicate' AND status = 'rejected' AND ((transaction_id = ? AND other_transaction_id = ?) OR (transaction_id = ? AND other_transaction_id = ?))", a, b, b, a);
 }
 
+/**
+ * Pairs in one account with the same amount, at most `DUPLICATE_APART` days apart, newest first. Deleted rows,
+ * starting balances and pairs the person chose to keep apart are left out.
+ */
 export function findDuplicates(ledger: Ledger, { accountId, dateFrom, dateTo, cursor, limit }: DuplicateQuery): DuplicatePage {
   const db = ledger.db;
   if (!q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accountId)) throw new CommandError("There's no account with that id.", "not_found");

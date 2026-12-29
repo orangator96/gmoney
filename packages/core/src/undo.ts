@@ -145,6 +145,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   const changed = new Set<string>();
   let undone = 0;
   let reversible = 0;
+  releaseFixes(ledger, events);
   for (const e of events) {
     const u = e.data?.undo;
     if (!u || !u.table) continue;
@@ -216,6 +217,19 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   ledger.appendEvent("action.undone", "action", actionId, { events: undone });
   // The caller works their starting balances out again, in this same action.
   return { undone, movedAccounts: [...new Set(moves.flatMap((e) => [e.data.from as string, e.data.to as string]))] };
+}
+
+/**
+ * A fix an assistant suggested (fixes.ts) points at its rows, and must not stop the person undoing what added one: it goes
+ * with the row, in this action, so a redo brings both back.
+ */
+function releaseFixes(ledger: Ledger, events: { data: any }[]) {
+  for (const e of events) {
+    const u = e.data?.undo;
+    if (u?.table !== "transactions" || u.op !== "insert") continue;
+    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared') AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
+    for (const p of fixes) ledger.deleteRow("proposals", p.id as string, "proposal.released");
+  }
 }
 
 const cantUndo = (message: string) => new CommandError(message, "cant_undo");

@@ -60,6 +60,8 @@ interface change.
   `Ledger.wroteSince` answers whether events of given types came after a point. `guessTestRows` picks the rows a model is
   tested on, `modelRows` gives any rows as a model is asked about them, and `similarGuessesWithoutPayee` (`similar.ts`) is the
   comparison, with each row's payee left out of what is learned.
+- **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
+  dry run); the command `applyFixes` is the only way they are applied.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.

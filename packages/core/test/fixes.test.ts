@@ -177,7 +177,7 @@ describe("fixes", () => {
     const out3 = type(L, checking, "2026-03-07", -50000, "Third");
     const in3 = type(L, card, "2026-04-25", 50000, "Third in");
     link(L, out3, in3);
-    expect(suggest(L, dup(t.out1, out3))[0]).toMatchObject({ status: "skipped" });
+    expect(suggest(L, dup(t.out1, out3))[0]).toMatchObject({ code: "refused", message: expect.stringContaining("don't look like copies") });
   });
 
   it("writes nothing when a pair was reconciled, a total differs or a fix is out of date", () => {
@@ -216,6 +216,115 @@ describe("fixes", () => {
     L.execute({ type: "unapprove", id: b, version: t.version } as Command);
     L.execute({ type: "approve", id: b, version: (t.version as number) + 1 } as Command);
     expect(L.listProposals({})).toHaveLength(1);
+  });
+
+  it("won't remove a pair whose other sides were listed together or kept apart, from either side", () => {
+    const { L, checking, card } = setup();
+    load(L, "simplefin:a", card, [row("c1", "2026-03-05", 50000, "PAYMENT RECEIVED"), row("c2", "2026-03-05", 50000, "PAYMENT RECEIVED")]);
+    const [in1, in2] = rows(L, card).map((t) => t.id as string);
+    const out1 = type(L, checking, "2026-03-05", -50000, "Blue Card");
+    const out2 = type(L, checking, "2026-03-05", -50000, "Blue Card copy");
+    link(L, out1, in1!);
+    link(L, out2, in2!);
+    expect(suggest(L, dup(out1, out2))[0]).toMatchObject({ code: "same_import" });
+    const k = setup();
+    const t = doubled(k);
+    q.run(k.L.db, "INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, status, created_at) VALUES ('k', 'duplicate', ?, ?, 1, 'rejected', '2026-12-10')", t.in1, t.in2);
+    expect(suggest(k.L, dup(t.out1, t.out2))[0]).toMatchObject({ code: "kept_apart" });
+  });
+
+  it("remembers a dismissed pair from its other side", () => {
+    const s = setup();
+    const t = doubled(s);
+    const [r] = suggest(s.L, dup(t.out1, t.out2));
+    s.L.execute({ type: "dismissProposals", ids: [(r as { id: string }).id] } as Command);
+    expect(suggest(s.L, dup(t.in1, t.in2))[0]).toMatchObject({ code: "dismissed_before" });
+  });
+
+  it("lets a new fix in once the row an open one removes is deleted by hand", () => {
+    const { L, checking } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const b = type(L, checking, "2026-03-01", -1000, "B");
+    const c = type(L, checking, "2026-03-01", -1000, "C");
+    suggest(L, dup(a, b));
+    L.execute({ type: "deleteManualTransaction", id: b, version: L.getTransaction(b)!.version } as Command);
+    expect(suggest(L, dup(a, c))[0]).toMatchObject({ status: "created" });
+  });
+
+  it("goes with a row the person's undo takes back, and returns with a redo", () => {
+    const { L, checking } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const added = L.execute({ type: "addTransaction", accountId: checking, date: "2026-03-01", amount: -1000, payee: "B" } as Command);
+    const b = (added.result as { id: string }).id;
+    suggest(L, dup(a, b));
+    const undone = L.execute({ type: "undoAction", actionId: added.actionId } as Command);
+    expect(L.listProposals({ status: "all" })).toEqual([]);
+    L.execute({ type: "undoAction", actionId: undone.actionId } as Command);
+    expect(L.listProposals({})).toHaveLength(1);
+  });
+
+  it("drops an open add with its deleted account", () => {
+    const { L, checking, card } = setup();
+    suggest(L, { kind: "add", accountId: checking, date: "2026-03-09", amount: -700, payee: "Water", reason: "x" });
+    L.execute({ type: "deleteAccount", id: checking, version: L.getAccount(checking)!.version, confirm: "Everyday Checking" } as Command);
+    expect(L.listProposals({ status: "all" })).toEqual([]);
+    expect(open(L)).toEqual({ fixes: [], accounts: [] });
+    expect(suggest(L, { kind: "add", accountId: card, date: "2026-03-09", amount: -700, payee: "Water", reason: "x" })[0]).toMatchObject({ status: "created" });
+  });
+
+  it("brings two doubled imports into line with the bank, and importing again changes nothing", () => {
+    const { L, checking, card } = setup();
+    const feed = [row("1", "2026-03-05", -50000, "PAYMENT TO BLUE CARD")];
+    const feedCard = [row("2", "2026-03-05", 50000, "PAYMENT THANK YOU")];
+    load(L, "simplefin:a", checking, feed, -50000);
+    load(L, "simplefin:a", card, feedCard, 50000);
+    const out2 = type(L, checking, "2026-03-07", -50000, "Copy");
+    const in2 = type(L, card, "2026-03-07", 50000, "Copy in");
+    link(L, out2, in2);
+    const [out1, in1] = [byText(L, "PAYMENT TO BLUE CARD").id as string, byText(L, "PAYMENT THANK YOU").id as string];
+    if (!byText(L, "PAYMENT TO BLUE CARD").transfer_peer_id) link(L, out1, in1);
+    expect(suggest(L, dup(out1, out2))[0]).toMatchObject({ status: "created" });
+    apply(L);
+    const agree = () => [checking, card].map((id) => L.reconcileReport(id).check.agrees);
+    expect(agree()).toEqual([true, true]);
+    load(L, "simplefin:a", checking, feed, -50000);
+    load(L, "simplefin:a", card, feedCard, 50000);
+    expect([rows(L, checking).length, rows(L, card).length]).toEqual([1, 1]);
+  });
+
+  it("adds the difference so a statement adds up, and undoes", () => {
+    const { L, checking } = setup();
+    type(L, checking, "2026-03-01", -1000, "A");
+    suggest(L, { kind: "add", accountId: checking, date: "2026-03-31", amount: -250, payee: "Adjustment", reason: "Statement difference" });
+    const { actionId } = apply(L);
+    expect(L.statementCheck(checking, "2026-03-31", -1250).status).toBe("adds_up");
+    L.execute({ type: "undoAction", actionId } as Command);
+    expect(L.statementCheck(checking, "2026-03-31", -1250).status).toBe("off");
+    expect(L.listProposals({})).toHaveLength(1);
+  });
+
+  it("skips pending rows, starting balances and more than the limit", () => {
+    const { L, checking } = setup();
+    L.db.exec("UPDATE accounts SET starting_balance_from = NULL");
+    L.execute({ type: "createAccount", name: "Jar", startingBalance: 100, startingDate: "2026-01-01" } as Command);
+    load(L, "simplefin:a", checking, [{ ...row("p", "2026-03-01", -800, "HOLD"), pending: true }]);
+    const start = q.get(L.db, "SELECT id FROM transactions WHERE is_starting_balance = 1");
+    const held = byText(L, "HOLD").id as string;
+    expect(suggest(L, { kind: "cleared", transactionId: held, reason: "x" })[0]).toMatchObject({ code: "pending" });
+    expect(start).toBeTruthy();
+    expect(suggest(L, { kind: "cleared", transactionId: start!.id as string, reason: "x" })[0]).toMatchObject({ code: "starting_balance" });
+    const many = Array.from({ length: 51 }, (_, i): FixItem => ({ kind: "add", accountId: checking, date: "2026-04-01", amount: -1 - i, payee: "x", reason: "x" }));
+    expect(suggest(L, ...many).at(-1)).toMatchObject({ code: "limit_reached" });
+  });
+
+  it("leaves a fix open through an undone import", () => {
+    const { L, checking } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const batch = load(L, "file:csv:a", checking, [row("1", "2026-03-02", -1000, "B COPY")]);
+    suggest(L, dup(a, byText(L, "B COPY").id as string));
+    L.execute({ type: "undoBatch", batchId: batch.batchId } as Command);
+    expect(open(L).fixes).toEqual([]);
+    expect(L.listAccounts().find((x) => x.id === checking)!.fixes).toBe(0);
   });
 
   it("refuses a dry run inside another transaction", () => {
