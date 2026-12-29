@@ -160,12 +160,13 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
     if (u.table === "payee_aliases" && u.op !== "delete" && cur?.split_at && !("split_at" in written)) flag();
     else if (u.op === "update") {
       const after: Row = e.data.after ?? {};
-      // gmoney has since taken this row's name back off itself: there is nothing left to reverse on it.
-      if (e.type === "transaction.reguessed" && cur && nameTakenBack(db, e.seq, cur, after, u.before ?? {})) continue;
+      // gmoney has since taken this row's name back off itself, and may have redone its guess: what the action held
+      // before still goes back, so a suggestion it superseded matches the row when it reopens.
+      const takenBack = e.type === "transaction.reguessed" && !!cur && nameTakenBack(db, e.seq, cur, after, u.before ?? {});
       if (!cur) flag();
       // (A category or payee merge also moves rows that were already deleted; those can be put back.)
       else if (u.table === "transactions" && cur.deleted && !deletedHere.has(u.id) && !MERGE_MOVES.has(e.type === "undo.applied" ? e.data.of : e.type)) flag();
-      else if (Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
+      else if (!takenBack && Object.keys(after).some((c) => !same(cur[c], after[c]))) flag();
       else if (Object.keys(u.before ?? {}).length || u.table === "transactions" || u.table === "accounts") {
         try {
           ledger.updateRow(u.table, u.id, u.before ?? {}, "undo.applied", { extra: meta, pk });

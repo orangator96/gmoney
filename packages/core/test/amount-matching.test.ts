@@ -170,6 +170,32 @@ describe("waiting rows after an upgrade", () => {
     expect([tx(first).payee, tx(far).payee]).toEqual([BANK, BANK]);
   });
 
+  it("puts an assistant's suggestion back with that undo, ready to accept, and redoes", () => {
+    const first = sync("2026-07-27", -9000);
+    const far = sync("2026-07-20", -41000);
+    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Test" }, items: [{ kind: "category", transactionId: far, categoryId: storage }] } as Command);
+    const renamed = name(first, LANDLORD);
+    // As an older version did: in the rename's action the unlike row got the name and a guess over the suggestion.
+    const proposal = l.listProposals().find((p) => p.transactionId === far)!.id;
+    l.transaction(
+      () => {
+        l.updateRow("transactions", far, { payee_id: tx(first).payee_id, category_id: rent, category_source: "history", category_confidence: 1 }, "transaction.reguessed", { extra: { payee_by: "alias" } });
+        l.updateRow("proposals", proposal, { status: "superseded", resolved_at: l.now() }, "proposal.superseded", { extra: { by: "guess" } });
+      },
+      { actor: "user", actionId: renamed.actionId },
+    );
+    l.refreshWaiting();
+    const undone = run({ type: "undoAction", actionId: renamed.actionId } as Command);
+    expect(tx(far)).toMatchObject({ payee: BANK, category_id: storage, category_source: "model" });
+    // Redo goes back to what was there before the undo: the plain name, and no guess.
+    const redone = run({ type: "undoAction", actionId: undone.actionId } as Command);
+    expect([tx(first).payee, tx(far).payee, tx(far).category_id]).toEqual([LANDLORD, BANK, null]);
+    run({ type: "undoAction", actionId: redone.actionId } as Command);
+    expect(tx(far)).toMatchObject({ payee: BANK, category_id: storage, category_source: "model" });
+    run({ type: "approve", id: far, version: tx(far).version });
+    expect(tx(far)).toMatchObject({ category_id: storage, approved: true });
+  });
+
   it("keeps a typed payee and a picked category", () => {
     twoBills();
     const typed = sync("2026-09-20", -52000);

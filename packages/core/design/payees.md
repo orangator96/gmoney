@@ -62,7 +62,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   by an earlier version.
 - A rename of the bank's own payee (`bank:` alias) is neither learned nor followed when the stated name is a bank's:
   it would reach every amount. `renamedSince` follows a whole payee renamed or merged instead.
-- Undo of a rename passes over a row whose name a later refresh already took back (`nameTakenBack` in `undo.ts`).
+- Undo of a rename doesn't refuse a row whose name a later refresh already took back (`nameTakenBack` in `undo.ts`); the
+  category the rename's action replaced goes back with it, so a reopened suggestion still fits the row.
 - Other split descriptions keep the chooser: its amounts vary by design (wages, repaid expenses), and 10% would leave
   most of them unnamed.
 
