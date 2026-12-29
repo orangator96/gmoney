@@ -26,6 +26,8 @@ const tx = (id: string, payee: string, amount: number, extra: Partial<Tx> = {}):
 });
 
 let rows: Tx[];
+/** Rows in other accounts, which the list doesn't show. */
+let elsewhere: Tx[];
 let review: Review;
 let commands: Record<string, any>[];
 let detailHistory: object[];
@@ -56,7 +58,7 @@ function answer(path: string, body: any): unknown {
   if (path === "/reports/settings") return { for: "home/u1", last: null, tiles: [] };
   if (path === "/transactions") return { rows, total: rows.length + unloaded.length, approvable: rows.length, next: unloaded.length ? "more" : null, end: "end" };
   if (path === "/accounts/chk/detail") return { account: state.accounts[0], connections: [], files: [], transactions: rows.length, firstDate: null, lastDate: null, balance: 0 };
-  if (path.endsWith("/detail")) return { transaction: rows[0], mergedInto: null, records: [], history: detailHistory };
+  if (path.endsWith("/detail")) return { transaction: elsewhere.find((t) => path === `/transactions/${t.id}/detail`) ?? rows[0], mergedInto: null, records: [], history: detailHistory };
   if (path === "/review") return review;
   if (path === "/transactions/counts") return { review: rows.length, uncategorized: 0 };
   if (path === "/transactions/move-preview") {
@@ -80,6 +82,7 @@ function answer(path: string, body: any): unknown {
 
 beforeEach(() => {
   rows = [tx("t1", "Corner Grocer", -4512), tx("t2", "Riverside Coffee", -650)];
+  elsewhere = [];
   review = { suggestions: [], unapproved: 2, proposals: [] };
   commands = [];
   detailHistory = [];
@@ -821,4 +824,84 @@ it("deletes the checked rows in one go once confirmed", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Delete 2 transactions?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
   await sent({ type: "deleteTransactions", rows: [{ id: "t1", version: 1 }, { id: "t2", version: 1 }] });
+});
+
+const transfer = (id: string, other: string, extra: Partial<Tx> = {}) => tx(id, id === "t1" ? "Corner Grocer" : "Riverside Coffee", -650, { transfer_state: "linked", transfer_peer_id: other, category_id: null, category: null, ...extra });
+const otherSide = (id: string, peer: string, extra: Partial<Tx> = {}) => tx(id, `From checking ${id}`, 650, { account_id: "sav", account: "Rainy Day", transfer_state: "linked", transfer_peer_id: peer, version: 3, ...extra });
+
+it("offers to delete the other side of a transfer too, off unless ticked", async () => {
+  commandResult = { deleted: 1, refused: [] };
+  rows = [transfer("t1", "o1")];
+  elsewhere = [otherSide("o1", "t1")];
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Delete transaction" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete this transaction?" });
+  const box = await within(dialog).findByRole("checkbox", { name: "Also delete the other side of the transfer in Rainy Day" });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(box);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await sent({ type: "deleteTransactions", rows: [{ id: "t1", version: 1 }] }, { type: "deleteTransactions", rows: [{ id: "o1", version: 3 }] });
+});
+
+it("deletes the checked rows' other sides too when asked, and says which stay", async () => {
+  commandResult = { deleted: 2, refused: [] };
+  rows = [transfer("t1", "o1"), transfer("t2", "o2")];
+  elsewhere = [otherSide("o1", "t1"), otherSide("o2", "t2", { cleared: "reconciled" })];
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete 2 transactions?" });
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: "Also delete the other side of the transfer in Rainy Day" }));
+  expect(dialog.textContent).toContain("One other side is reconciled or a starting balance, so it stays.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await sent({ type: "deleteTransactions", rows: [{ id: "t1", version: 1 }, { id: "t2", version: 1 }] }, { type: "deleteTransactions", rows: [{ id: "o1", version: 3 }] });
+});
+
+it("keeps the other side of a row that couldn't be deleted", async () => {
+  commandResult = { deleted: 1, refused: [{ id: "t1", reason: "It changed since you looked." }] };
+  rows = [transfer("t1", "o1"), transfer("t2", "o2")];
+  elsewhere = [otherSide("o1", "t1"), otherSide("o2", "t2")];
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete 2 transactions?" });
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: /other side of 2 transfers/ }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await sent({ type: "deleteTransactions" }, { type: "deleteTransactions", rows: [{ id: "o2", version: 3 }] });
+});
+
+it("leaves the panel open and says so when its row couldn't be deleted", async () => {
+  commandResult = { deleted: 0, refused: [{ id: "t1", reason: "It changed since you looked." }] };
+  rows = [transfer("t1", "o1")];
+  elsewhere = [otherSide("o1", "t1")];
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Delete transaction" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete this transaction?" });
+  fireEvent.click(await within(dialog).findByRole("checkbox", { name: /other side/ }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await screen.findByText(/1 couldn't be deleted; 1 other side stayed/);
+  expect(commands).toHaveLength(1);
+  expect(screen.getByRole("complementary", { name: "Transaction details" })).toBeTruthy();
+});
+
+it("offers no other side that is no longer linked to the row", async () => {
+  rows = [transfer("t1", "o1")];
+  elsewhere = [otherSide("o1", "someone-else")];
+  const asked: string[] = [];
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (asked.push(url), answered(url, init)));
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Delete transaction" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete this transaction?" });
+  await vi.waitFor(() => expect(asked).toContain("/api/transactions/o1/detail"));
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
 });

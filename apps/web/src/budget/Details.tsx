@@ -10,7 +10,7 @@ import { AboveRows } from "./AboveRows.tsx";
 import { GoalForm } from "./GoalForm.tsx";
 import { ends, MoveForm } from "./MoveForm.tsx";
 import type { Selected } from "./BudgetList.tsx";
-import { availableTone, Bar, lineName, overNote, type Run } from "./parts.tsx";
+import { availableTone, Bar, lineName, aheadDetail, overNote, type Run } from "./parts.tsx";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -136,6 +136,7 @@ function CategoryDetails(p: DetailsProps) {
       <Head title={title} big={saving !== null ? `${money(available)} of ${money(saving)}` : `${money(available)} available`} tone={availableTone(line)} onClose={p.onClose}>
         {flagged && <div className="tw:font-semibold tw:text-warning"><span aria-hidden="true">⚠ </span>Not in an envelope</div>}
         {line.onDebt > 0 && <div className="tw:text-muted-foreground">{overNote(line.onDebt, line.debtCards, view.cards)}</div>}
+        {line.ahead && <div className="tw:text-warning">{aheadDetail(line.ahead)}</div>}
       </Head>
       {saving !== null && <Bar value={available} of={saving} tone="card" />}
       {p.editable && hasKids && (

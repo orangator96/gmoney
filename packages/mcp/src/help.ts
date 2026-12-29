@@ -36,7 +36,7 @@ export const HELP_TOPICS = {
     title: "Add, edit or delete a transaction by hand",
     text: [
       "On **Transactions**, press **Add** or the N key, fill in the row and press Enter.",
-      "A row you typed can have its date and amount edited (click them, or press E) and can be deleted from its details with **Delete transaction**. For rows from the bank, date and amount belong to the bank, and they can be deleted too: from the details, or **Delete…** for checked rows. A later sync leaves them deleted unless the charge posts or changes.",
+      "A row you typed can have its date and amount edited (click them, or press E) and can be deleted from its details with **Delete transaction**. For rows from the bank, date and amount belong to the bank, and they can be deleted too: from the details, or **Delete…** for checked rows. A later sync leaves them deleted unless the charge posts or changes. For a transfer, the confirmation offers to delete the other side too.",
     ],
   },
   "review-and-approve": {
@@ -109,6 +109,7 @@ export const HELP_TOPICS = {
       "**Fill automatically**, under a goal, puts the money in for you from To distribute, never more than it has, once a day and after a sync or import. Undo takes it back.",
       "While you budget, **Today** has **Available to spend**: what is left in the categories you buy from often. The button in its corner changes its width or removes it; **Pin to Today** on Budget puts it back. Today also shows the red banner and the over-on-a-card notes, each with **Cover**.",
       "**Distribute** fills suggested amounts into the list, bills and goals included, with the reason under each name. Change any of them, or **Make it last until** another day, then press **Distribute** with the total to save them all at once; one Undo takes them back. **Clear** puts the list back.",
+      "**Ahead of usual** under a category you buy from often means more is spent by this day of the month than in any recent month, and it is heading over its goal or usual month; press the name to see by how much. **Today** shows it too.",
       "**Ask Glen** and connected assistants can read the budget and answer questions about it. They can't move money in it.",
     ],
   },

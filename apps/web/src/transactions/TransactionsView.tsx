@@ -662,6 +662,10 @@ export function TransactionsView(p: {
       accounts={p.accounts}
       run={rowRun}
       batch={detailsBatch}
+      onDeleteBoth={async (others) => {
+        const r = await remove([cursorRow], others);
+        return !!r && !r.left.has(cursorRow.id);
+      }}
       onClose={() => setDetailOpen(false)}
       onMove={() => setMoving({ ids: [cursorRow.id], fromSelection: false })}
       onApprove={() => approveOne(cursorRow)}
@@ -829,7 +833,7 @@ export function TransactionsView(p: {
         />
       )}
 
-      {deleting && <DeleteDialog count={deleting.length} row={deleting.length === 1 ? rows.find((t) => t.id === deleting[0]!.id) : undefined} onDelete={() => remove(deleting)} onClose={() => setDeleting(null)} />}
+      {deleting && <DeleteDialog rows={deleting} row={deleting.length === 1 ? rows.find((t) => t.id === deleting[0]!.id) : undefined} onDelete={(others) => remove(deleting, others)} onClose={() => setDeleting(null)} />}
 
       {merging && <MergeDialog rows={merging} run={p.run} onClose={() => setMerging(null)} onMerged={() => setSel(NO_SELECTION)} />}
 

@@ -47,7 +47,7 @@ export { listRetailOrders, transactionOrder, retailChargesToReview, type Transac
 export { matchRetail, type AmbiguousMatch } from "./retail-match.ts";
 export { RETAILERS, isRetailer, type Retailer, type Store } from "./retail-stores.ts";
 export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailEntry, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
-export { budgetView, envelopeDetail, cardDetail, HELD_DAYS, type BudgetView, type BudgetLine, type LineGoal, type BudgetCard, type BudgetAmounts, type BudgetWindow, type BudgetMove, type BudgetEntry, type WentOver, type EnvelopeDetail, type CardDetail, type CardActivity, type MoveEnd, type MoveKind } from "./budget.ts";
+export { budgetView, envelopeDetail, cardDetail, HELD_DAYS, type BudgetView, type BudgetLine, type LineGoal, type Ahead, type BudgetCard, type BudgetAmounts, type BudgetWindow, type BudgetMove, type BudgetEntry, type WentOver, type EnvelopeDetail, type CardDetail, type CardActivity, type MoveEnd, type MoveKind } from "./budget.ts";
 export { investmentActivity, activityKind, type InvestmentActivity, type ActivityKind } from "./investment-activity.ts";
 export { BULK_MAX } from "./bulk-edit.ts";
 export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPassword, MAX_LENGTH, ARGON } from "./passwords.ts";
