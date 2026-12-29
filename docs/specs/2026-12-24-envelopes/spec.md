@@ -289,7 +289,7 @@ Applying a category scheme and importing categories go through the same commands
 
 **Reads** (`budget.ts`, plain functions, no writes): `budgetView(db, { today, from, to })` gives To distribute (on the way, filled automatically), the total card debt, whether anything is in use, the tree with had, put in, allocated, spent, on card debt and available for
 each envelope, sums for the groups above and Spent for what is below, the rows above the envelopes, and each card with balance, available and debt; `envelopeDetail` adds months, entries and how much was spent on cards; `suggestSplit(db, { today, until })`. Everything the screens, Today and assistants show
-comes from these. A household with 20,000 rows since the start answers in about 100 ms; the test allows three times that, so a busy machine doesn't fail it.
+comes from these. A household with 20,000 rows since the start answers in about 160 ms; the test allows about three times that, so a busy machine doesn't fail it.
 
 **Server.** `GET /api/budget`, `GET /api/budget/categories/:id`, `GET /api/budget/cards/:accountId`, `GET /api/budget/suggestion`. Commands go through `/api/commands` and need the right to edit.
 
