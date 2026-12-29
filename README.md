@@ -919,7 +919,7 @@ install; the Claude desktop app doesn't add it. `--scope user` makes the connect
 claude mcp add --transport http --scope user gmoney https://<host>/mcp --header "Authorization: Bearer <token>"
 ```
 
-The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` proposes removing duplicates, marking rows cleared or adding a missing one; those wait with the account's Reconcile, not in To review. Another household: add `?household=<id or name>` to the address
+The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` proposes removing duplicates, marking rows cleared or adding a missing one; those wait with the account's Reconcile, not in To review. `suggest_changes` asks for another payee or category on a transaction you already approved: the row joins To review with a ✦ question, **Change** (or A, or Approve on several) and **Keep**, and nothing is written until you answer. It renames only the rows it lists. Another household: add `?household=<id or name>` to the address
 (or send an `x-gmoney-household` header); a token made for one household only reaches that one.
 
 The older shared `GMONEY_MCP_TOKEN` (24 or more characters, for example from `openssl rand -base64 32`) still works as
@@ -950,6 +950,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `find_duplicates` | pairs of look-alike transactions in one account, with their transfer's other side and which import brought each |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
+| `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
 
 Amounts come as whole cents plus a display text. Never returned: bank access URLs or any stored credential, account

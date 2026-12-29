@@ -27,6 +27,20 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess. A later
   re-guess of the payee can still change or clear a guessed category, as on any row waiting. Assistants can't do it.
 
+**Changes to a payee or category** (`changes.ts`, kind `change`, the MCP tool `suggest_changes`)
+- For approved rows; on a row still waiting it is a payee only, since a category there is a guess written on the row. Nothing
+  is written until the person answers: `name` and `category_id` hold what's asked, `parts` what it would replace.
+- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one puts its row in To review and counts
+  as approvable, so `A`, Approve on several rows and the `approve` command answer it with Change. A sync or a category merge
+  that moves a value on leaves it out of date with no write, and undo brings it back.
+- One is open on a row at a time. A person's own edit of a value it would replace closes it (`settleProposals`); an edit of
+  the other field leaves it.
+- Accepting marks it accepted first, then runs `applyChanges` with `learn: false`: only the rows listed are renamed, and no
+  name is taught to a bank description or bank payee. A name already known keeps its own capitals, so naming one row never
+  respells a payee everywhere. Why: a name learned for a whole description is how a wrong one spreads.
+- Kept (dismissed) values are not suggested again for that row, field by field. Ask Glen doesn't get the tool, because
+  `propose_changes` has its own preview.
+
 **Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
 features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
 a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.

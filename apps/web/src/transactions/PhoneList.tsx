@@ -63,6 +63,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
   /** The row's open category guess came from a store order. */
   orderGuess?: boolean;
   lookalike?: ReviewProposal;
+  change?: ReviewProposal;
   picking: boolean;
   splitting: boolean;
   h: RowHandlers;

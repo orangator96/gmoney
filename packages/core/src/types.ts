@@ -161,7 +161,8 @@ export type Command =
    * Each field carries what the preview showed (`from`) and the new value (`to`). A row where any field no longer
    * matches its `from` is left alone and reported, never overwritten; a field already at `to` is skipped.
    */
-  | { type: "applyChanges"; changes: BulkChange[] }
+  /** `learn: false` renames only the rows listed: no name is taught to their bank description. */
+  | { type: "applyChanges"; changes: BulkChange[]; learn?: boolean }
   /** Merge a payee into another: its rows, aliases and rules move, its descriptions are learned (payee-merge.ts). */
   | { type: "mergePayees"; id: string; version: number; intoId: string }
   /** The payees page (docs/specs/2026-12-23-payees). Refused with `payee_exists` when another payee has the name. */
@@ -276,6 +277,7 @@ export type ProposalItem =
   | { kind: "category"; transactionId: string; categoryId: string; confidence?: number | null; reason?: string | null }
   | { kind: "split"; transactionId: string; parts: { categoryId: string; amount: number; memo?: string | null }[]; reason?: string | null }
   | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null }
+  | { kind: "change"; transactionId: string; payee?: string | null; categoryId?: string | null; reason?: string | null }
   | FixItem;
 
 /** A fix an assistant suggests for an account that doesn't match its bank (fixes.ts). */
@@ -297,6 +299,8 @@ export type ProposalSkipCode =
   | "transfer"
   | "has_splits"
   | "has_category"
+  | "no_difference"
+  | "use_suggest_categories"
   | "uncategorized_on_purpose"
   | "already_proposed"
   | "bad_category"
@@ -418,6 +422,8 @@ export interface SelectionRow {
   category_source: string | null;
   has_splits: boolean;
   in_suggestion: boolean;
+  /** An assistant's suggested change waits on the row, so approving answers it. */
+  change_waiting: boolean;
   /** In a tracking-only account, which takes no category. */
   tracking: boolean;
 }
@@ -453,7 +459,7 @@ export type HistoryBody =
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string; retailer?: string } }
-  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge" | "duplicate" | "cleared"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
+  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge" | "duplicate" | "cleared" | "change"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
   | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }

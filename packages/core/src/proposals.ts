@@ -6,6 +6,7 @@ import type { Ledger } from "./ledger.ts";
 import { dismissOrderSuggestion, settleRetail } from "./retail-settle.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
+import { applyChange, changeKey, changeLive, planChange, staleChange, type ChangeItem } from "./changes.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
 import { mergePayees } from "./payee-merge.ts";
@@ -90,6 +91,7 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   const db = ledger.db;
   if (item?.kind === "rule") return proposeRule(ledger, origin, item);
   if (item && isFixKind(item.kind)) return proposeFix(ledger, origin, item as FixItem);
+  if (item?.kind === "change") return proposeChange(ledger, origin, item);
   if (!item || (item.kind !== "category" && item.kind !== "split") || typeof item.transactionId !== "string") return skip("invalid", "That suggestion isn't a category, a split or a rule.");
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", item.transactionId);
   if (!t) return skip("not_found", "There's no transaction with that id.");
@@ -164,6 +166,46 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (categoryId) {
     ledger.updateRow("transactions", t.id, { category_id: categoryId, category_source: "model", category_confidence: confidence }, "transaction.suggested", { extra: { proposal_id: id, ...stamp } });
   }
+  return { status: "created", id };
+}
+
+/** Another payee or category for a row (changes.ts). One is open on a row at a time, and nothing is written on it. */
+function proposeChange(ledger: Ledger, origin: CleanOrigin, item: ChangeItem): ProposalResult {
+  const db = ledger.db;
+  const planned = planChange(db, item, cleanProposalText(item.payee, PROPOSAL_LIMITS.payeeMax) || null);
+  if ("code" in planned) return skip(planned.code, planned.message);
+  const key = changeKey(planned);
+  const open = q.all(db, "SELECT * FROM proposals WHERE kind = 'change' AND transaction_id = ? AND status = 'open'", planned.transactionId);
+  const live = open.filter((p) => changeLive(db, p.id));
+  const same = live.find((p) => p.dedupe_key === key);
+  if (same) return { status: "already_suggested", id: same.id as string };
+  if (live.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested a change to this transaction.");
+  if (overLimit(ledger, origin, live.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
+
+  const now = ledger.now();
+  // A newer one takes the place of this assistant's own, and of one the row has moved past.
+  for (const old of open) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
+  const id = ledger.id();
+  const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
+  ledger.insertRow(
+    "proposals",
+    {
+      id,
+      kind: "change",
+      status: "open",
+      transaction_id: planned.transactionId,
+      name: planned.name,
+      category_id: planned.categoryId,
+      parts: JSON.stringify(planned.was),
+      reason: cleanProposalText(item.reason, PROPOSAL_LIMITS.reasonMax) || null,
+      dedupe_key: key,
+      ...stamp,
+      created_at: now,
+      updated_at: now,
+    },
+    "proposal.created",
+    { kind: "change", transaction_id: planned.transactionId, ...stamp },
+  );
   return { status: "created", id };
 }
 
@@ -368,6 +410,7 @@ export function staleReason(ledger: Ledger, p: Row): string | null {
     return null;
   }
   if (isFixKind(p.kind)) return staleFix(db, p);
+  if (p.kind === "change") return staleChange(db, p);
   if (p.kind !== "category" && p.kind !== "split") return null;
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
   if (!t || t.deleted) return "the transaction is gone";
@@ -421,6 +464,13 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
     const made = run({ type: "createRule", pattern: p.pattern, matchType: p.match_type, categoryId: p.category_id ?? null, payee: p.name ?? null }) as { id: string; applied: number };
     ledger.updateRow("proposals", p.id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted", { extra: { rule_id: made.id } });
     return made;
+  }
+  if (p.kind === "change") {
+    applyChange(ledger, p, run);
+    // On a waiting row, taking the change approves it too.
+    const t = q.get(db, "SELECT approved, version, account_id FROM transactions WHERE id = ?", p.transaction_id)!;
+    if (!t.approved && !isTracking(db, t.account_id)) run({ type: "approve", id: p.transaction_id, version: t.version });
+    return ledger.getTransaction(p.transaction_id);
   }
   const version = () => q.get(db, "SELECT version FROM transactions WHERE id = ?", p.transaction_id)!.version as number;
   if (p.kind === "split") {
@@ -490,9 +540,11 @@ export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
     );
   };
   for (const p of open) {
+    // A change stays while the row still holds what it would replace.
+    if (p.kind === "change" && what.how !== "gone" && changeLive(db, p.id)) continue;
     // A look-alike payee question is only answered by approving (superseded), going away, or renaming the row's payee.
     if (p.kind === "payee_merge" && (what.how === "categorize" || what.how === "split")) continue;
-    if (what.how === "payee" && p.kind !== "payee_merge") continue;
+    if (what.how === "payee" && p.kind !== "payee_merge" && p.kind !== "change") continue;
     const agrees =
       (what.how === "approve" && !unseen && p.kind === "category" && t?.category_id === p.category_id) ||
       (what.how === "categorize" && p.kind === "category" && what.categoryId === p.category_id) ||
@@ -504,7 +556,8 @@ export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
 /** Opens a superseded proposal again, unless an open one is in its way: the same suggestion, or another category or split for its row. */
 export function reopenProposal(ledger: Ledger, p: Row): boolean {
   const rowTaken = p.kind === "category" || p.kind === "split" ? p.transaction_id : null;
-  if (q.get(ledger.db, "SELECT 1 FROM proposals WHERE status = 'open' AND (dedupe_key = ? OR (transaction_id = ? AND kind IN ('category', 'split')))", p.dedupe_key, rowTaken)) return false;
+  const changeTaken = p.kind === "change" ? p.transaction_id : null;
+  if (q.get(ledger.db, "SELECT 1 FROM proposals WHERE status = 'open' AND (dedupe_key = ? OR (transaction_id = ? AND kind IN ('category', 'split')) OR (transaction_id = ? AND kind = 'change'))", p.dedupe_key, rowTaken, changeTaken)) return false;
   ledger.updateRow("proposals", p.id, { status: "open", resolved_at: null }, "proposal.reopened");
   return true;
 }
@@ -578,7 +631,7 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
-    parts: p.parts && !isFixKind(p.kind) ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
+    parts: p.parts && !isFixKind(p.kind) && p.kind !== "change" ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
     pattern: p.pattern ?? null,
     matchType: p.match_type ?? null,
     name: p.name ?? null,

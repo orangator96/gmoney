@@ -188,6 +188,8 @@ export interface Tx {
   tracking?: boolean;
   /** In the To review list; on a tracking row that means something needs a decision. */
   to_review?: boolean;
+  /** An assistant's suggested change waits on the row: approving answers it. */
+  change_waiting?: boolean;
 }
 
 /** One thing a source downloaded for a transaction, as stored (the server's DetailRecord). */
@@ -490,6 +492,7 @@ export interface SelectionRow {
   category_source: string | null;
   has_splits: boolean;
   in_suggestion: boolean;
+  change_waiting?: boolean;
   tracking: boolean;
 }
 

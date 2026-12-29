@@ -3,6 +3,7 @@ import { api, money, type HistoryEntry, type ReviewProposal, type Suggestion, ty
 import { useCanEdit } from "../access.ts";
 import { showDate } from "../dates.ts";
 import { Button } from "../ui/button.tsx";
+import { SourceMark } from "./SourceMark.tsx";
 import type { Run } from "./types.ts";
 
 export const reasonsTitle = (s: Suggestion) => [...s.reasons, `confidence ${Math.round(s.score * 100)}%`].join(" · ");
@@ -73,6 +74,25 @@ export function LookalikeQuestion({ proposal, run }: { proposal: ReviewProposal;
       </Button>
       <Button variant="outline" size="inline" onClick={() => run({ type: "dismissProposals", ids: [proposal.id] }, "Kept separate")}>
         Keep separate
+      </Button>
+    </QuestionLine>
+  );
+}
+
+/** "✦ Rename to City Water?": an assistant's change to a row. Change takes it, Keep turns it down for good. */
+export function ChangeQuestion({ proposal, run }: { proposal: ReviewProposal; run: Run }) {
+  const rename = proposal.name ? `Rename to ${proposal.name}` : null;
+  const move = proposal.categoryPath ? `${rename ? "move" : "Move"} to ${proposal.categoryPath}` : null;
+  const by = proposal.origin.model || proposal.origin.name;
+  return (
+    <QuestionLine>
+      <SourceMark source="model" label={[proposal.reason, `Suggested by ${by}`].filter(Boolean).join(" · ")} />
+      <span>{[rename, move].filter(Boolean).join(" and ")}?</span>
+      <Button variant="primary" size="inline" onClick={() => run({ type: "acceptProposal", id: proposal.id, version: proposal.version }, "Changed")}>
+        Change
+      </Button>
+      <Button variant="outline" size="inline" onClick={() => run({ type: "dismissProposals", ids: [proposal.id] }, "Kept as it was")}>
+        Keep
       </Button>
     </QuestionLine>
   );
@@ -153,6 +173,7 @@ export function rowAsks(p: {
   suggestion?: Suggestion;
   pointedAt?: Suggestion;
   lookalike?: ReviewProposal;
+  change?: ReviewProposal;
   run: Run;
   h: { split: (id: string) => void; find: (t: Tx) => void };
 }): { questions: ReactNode; decision: ReactNode } {
@@ -165,13 +186,15 @@ export function rowAsks(p: {
   const decision = canEdit ? decisionFor(t, run, () => p.h.split(t.id)) : null;
   const notes = rowNotes(t, !!s, s ? undefined : p.pointedAt, !!decision && !t.needs_review);
   const lookalike = canEdit && p.lookalike && !t.approved ? p.lookalike : null;
-  if (!asks && !lookalike && !waiting(t) && !notes.length) return { questions: null, decision };
+  const change = canEdit ? p.change : null;
+  if (!asks && !lookalike && !change && !waiting(t) && !notes.length) return { questions: null, decision };
   return {
     decision,
     questions: (
       <>
         {asks && (s.kind === "transfer" ? <TransferQuestion s={s} other={other!} run={run} /> : <DuplicateQuestion s={s} other={other!} run={run} />)}
         {lookalike && <LookalikeQuestion proposal={lookalike} run={run} />}
+        {change && <ChangeQuestion proposal={change} run={run} />}
         <RowNotes t={t} notes={notes} run={run} onFind={() => p.h.find(t)} />
       </>
     ),

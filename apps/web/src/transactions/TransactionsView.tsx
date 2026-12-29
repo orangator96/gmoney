@@ -23,7 +23,7 @@ import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
-import { blocked, canCategorize, canUnapprove, needsApprove, pickable, ruleRow } from "./rowState.ts";
+import { approveAnswers, blocked, canCategorize, canUnapprove, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
@@ -244,6 +244,12 @@ export function TransactionsView(p: {
     for (const pr of p.review?.proposals ?? []) if (pr.kind === "payee_merge" && pr.transactionId && !pr.stale && pr.otherPayee) m.set(pr.transactionId, pr);
     return m;
   }, [p.review]);
+  // An assistant's open, current change per row, asked under it.
+  const changes = useMemo(() => {
+    const m = new Map<string, ReviewProposal>();
+    for (const pr of p.review?.proposals ?? []) if (pr.kind === "change" && pr.transactionId && !pr.stale) m.set(pr.transactionId, pr);
+    return m;
+  }, [p.review]);
   // An assistant's open, current split proposal per row: shown in the category cell as the split, accepted by approving.
   const splitProposals = useMemo(() => {
     const m = new Map<string, ReviewProposal>();
@@ -308,7 +314,7 @@ export function TransactionsView(p: {
   const approveOne = (t: Tx) => {
     const r = ruleOf(t);
     if (blocked(r)) return p.run({ type: "approve", id: t.id, version: t.version }); // the server says what to fix first
-    if (!needsApprove(r)) return Promise.resolve();
+    if (!approveAnswers(r)) return Promise.resolve();
     // An order's split with a part that has no category yet can't be approved: fill it in first.
     if (splitGuess(t, splitProposals.get(t.id))?.unfilled) {
       if (phone) setDetailOpen(false);
@@ -627,6 +633,7 @@ export function TransactionsView(p: {
     splitProposal: splitProposals.get(t.id),
     orderGuess: orderGuesses.has(t.id),
     lookalike: lookalikes.get(t.id),
+    change: changes.get(t.id),
     picking: picking === t.id,
     splitting: splitting === t.id,
     h: handlers,

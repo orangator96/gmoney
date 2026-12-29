@@ -37,7 +37,7 @@ The board is approved. Sonnet builds; Opus reviews each pull request, since they
 
 ## 5. Payee or category of an approved row (core, server, MCP, web; its own pull request)
 
-- [ ] Proposal kind `change`: creating, out of date, accepting through `applyChanges`, settling, To review's count and list.
-- [ ] MCP: `suggest_changes`, for outside assistants only.
-- [ ] Web: the question in `RowQuestions.tsx` (table and phone), and Approve answering it.
-- [ ] `packages/core/design/suggestions.md`, `help.ts`.
+- [x] Proposal kind `change`: creating, out of date, accepting through `applyChanges`, settling, To review's count and list.
+- [x] MCP: `suggest_changes`, for outside assistants only.
+- [x] Web: the question in `RowQuestions.tsx` (table and phone), and Approve answering it.
+- [x] `packages/core/design/suggestions.md`, `help.ts`.

@@ -53,6 +53,7 @@ export const Row = memo(function Row(p: {
   /** The row's open category guess came from a store order. */
   orderGuess?: boolean;
   lookalike?: ReviewProposal;
+  change?: ReviewProposal;
   cursor: boolean;
   checked: boolean;
   picking: boolean;

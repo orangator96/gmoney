@@ -3,7 +3,7 @@ import { ApiError, api, num, type BatchResult, type Review, type SelectionRow, t
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { newActionId, recordAction } from "../undo.ts";
 import type { OtherSide } from "./otherSides.ts";
-import { blocked, canUnapprove, needsApprove, pickable } from "./rowState.ts";
+import { approveAnswers, blocked, canUnapprove, pickable } from "./rowState.ts";
 
 /**
  * What is selected: rows checked by hand (loaded rows only), or the whole current list (every row the search and
@@ -87,7 +87,7 @@ export function useBulkActions(p: {
       const resolved = await resolve(s);
       if (!resolved) return;
       if ("approve" in action) {
-        const todo = resolved.filter((r) => needsApprove(r) && !blocked(r));
+        const todo = resolved.filter((r) => approveAnswers(r) && !blocked(r));
         if (s.kind === "ids") keep(todo.map((r) => r.id)); // hand-picked rows stay put; a whole list goes
         const res = tally(await runChunks("Approving", todo.map((r) => ({ type: "approve", id: r.id, version: r.version })), act));
         setSel(NO_SELECTION);
