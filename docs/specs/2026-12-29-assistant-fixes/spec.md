@@ -134,8 +134,8 @@ These don't change a balance, so they aren't in the Reconcile panel. They show w
 - Stored as a proposal of kind `change`: `name`, `category_id`, and in `parts` the values it would replace. It is out of date once either is
   different. Nothing is written on the row.
 - The row joins To review while it is open: "✦ Rename to City Water?", "✦ Move to Home: Insurance?", or both in one line, with **Change** and **Keep**.
-  The reason is in the ✦'s tooltip. A, and Approve on several selected rows, answer Change. The row stays approved throughout and keeps
-  counting as it is.
+  The reason is in the ✦'s tooltip. A, and Approve on several selected rows, answer Change. An approved row stays approved
+  throughout and keeps counting as it is. On a waiting row, Approve makes the change and approves it.
 - Change runs `applyChanges` through `acceptProposal`: one action, one undo. The proposal is marked accepted first, or the `categorize` inside would
   supersede it, and a row that comes back in `skipped` refuses the whole change. Keep dismisses it, and it isn't suggested again.
 - **It renames only the rows listed.** It teaches no name to the bank description or the bank's payee: a name learned for a
