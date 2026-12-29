@@ -54,6 +54,7 @@ interface Spend {
   categoryId: string;
   accountId: string;
   id: string;
+  payee: string | null;
   /** Dated and added after the budget started and not on the way, so it is in the budget. */
   counts: boolean;
 }
@@ -301,7 +302,7 @@ export function loadBudget(db: Db, today: string, { asJoined, without }: { asJoi
         if (card) unfiled(card, p.amount);
         continue;
       }
-      const s = { date: r.date, createdAt: row.created_at as string, amount: -p.amount, categoryId: p.categoryId!, accountId: r.accountId, id: r.id, counts: inBudget };
+      const s = { date: r.date, createdAt: row.created_at as string, amount: -p.amount, categoryId: p.categoryId!, accountId: r.accountId, id: r.id, payee: r.payeeId, counts: inBudget };
       (spends.get(e) ?? spends.set(e, []).get(e)!).push(s);
       if (!inBudget) continue;
       const set = settings.get(e);
@@ -668,32 +669,54 @@ function monthly(goal: Goal | undefined): number | null {
   return Math.round(goal.unit === "month" ? goal.amount / n : (goal.amount * 30.4) / (n * (goal.unit === "week" ? 7 : 1)));
 }
 
+/** Each payee's purchases in some rows, as transaction ids, earliest first. A split row is one purchase. */
+function purchases(rows: Spend[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const s of [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))) {
+    if (!s.payee || s.amount <= 0) continue;
+    const ids = out.get(s.payee) ?? out.set(s.payee, []).get(s.payee)!;
+    if (!ids.includes(s.id)) ids.push(s.id);
+  }
+  return out;
+}
+
 /**
  * Whether an everyday envelope is ahead this month, by its own past months and never by an even pace: more spent by this
- * day than in any of the last 6 with history, at least 3, and heading more than 5% over its goal or usual month. Bills
- * early in a month are in the past months by that day too, so they don't set it off.
+ * day than in any of the last 6 full months with history, at least 3, and heading more than 5% over its goal or usual month. Bills
+ * early in a month are in the past months by that day too, so they don't set it off; one that comes sooner than usual
+ * isn't expected a second time.
  */
 export function aheadOfUsual(f: BudgetFacts, envelope: string, goal: Goal | undefined): Ahead | null {
   const ids = new Set(subtree(f, envelope).map((c) => c.id));
   const rows = (f.spends.get(envelope) ?? []).filter((s) => ids.has(s.categoryId) && s.date <= f.today);
   if (!rows.length) return null;
   const first = monthStart(rows.reduce((d, s) => (s.date < d ? s.date : d), f.today));
-  const between = (from: string, to: string) => sum(rows.filter((s) => s.date >= from && s.date <= to));
+  const within = (from: string, to: string) => rows.filter((s) => s.date >= from && s.date <= to);
+  const between = (from: string, to: string) => sum(within(from, to));
   const lastDay = f.today === monthEnd(f.today);
   const months = [1, 2, 3, 4, 5, 6]
-    .filter((n) => monthStart(f.today, -n) >= first)
+    // The month it starts in may be a part one, so it isn't compared.
+    .filter((n) => monthStart(f.today, -n) > first)
     .map((n) => {
       const from = monthStart(f.today, -n);
       const end = monthEnd(f.today, -n);
       // The same day of that month, its last when this is this month's last or that month is shorter.
       const day = addDays(from, Number(f.today.slice(8)) - 1);
       const by = lastDay || day > end ? end : day;
-      return { total: between(from, end), by: between(from, by) };
+      const all = within(from, end);
+      return { total: sum(all), by: between(from, by), later: all.filter((s) => s.date > by), bought: purchases(all) };
     });
   if (months.length < 3) return null;
-  const spent = between(monthStart(f.today), f.today);
+  const thisMonth = within(monthStart(f.today), f.today);
+  const spent = sum(thisMonth);
   if (spent <= Math.max(...months.map((m) => m.by))) return null;
-  const heading = spent + Math.max(median(months.map((m) => m.total - m.by)), 0);
+  // A payee paid once or twice a month is a bill: what of it has come this month doesn't still follow.
+  const paid = [...purchases(thisMonth)].filter(([payee]) => months.every((m) => (m.bought.get(payee)?.length ?? 0) <= 2));
+  const follows = (m: (typeof months)[number]) => {
+    const came = new Set(paid.flatMap(([payee, ids]) => m.bought.get(payee)?.slice(0, ids.length) ?? []));
+    return sum(m.later.filter((s) => !came.has(s.id) || s.amount <= 0));
+  };
+  const heading = spent + Math.max(median(months.map(follows)), 0);
   const target = monthly(goal);
   const against = target ?? median(months.map((m) => m.total));
   return against > 0 && heading * 100 > against * 105 ? { heading, against, goal: target !== null } : null;

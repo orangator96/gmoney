@@ -15,7 +15,7 @@ const run = (cmd: Command) => {
 };
 const account = (name: string, accountType = "checking") => run({ type: "createAccount", name, accountType, startingBalance: accountType === "credit" ? 0 : 1_000_000, startingDate: day } as Command).id as string;
 const cat = (name: string) => run({ type: "createCategory", parentId: null, name }).id as string;
-const add = (accountId: string, amount: number, categoryId: string, date = day) => run({ type: "addTransaction", accountId, date, amount, payee: "Corner Shop", categoryId });
+const add = (accountId: string, amount: number, categoryId: string, date = day, payee = "Corner Shop") => run({ type: "addTransaction", accountId, date, amount, payee, categoryId });
 const view = (window: { from?: string; to?: string } = {}) => L.budgetView({ today: day, ...window });
 const line = (categoryId: string, window?: { from?: string; to?: string }) => view(window).lines.find((l) => l.categoryId === categoryId)!;
 const allocate = (categoryId: string, allocated: number) =>
@@ -57,10 +57,15 @@ describe("ahead of usual", () => {
     expect(line(s.food).ahead).toMatchObject({ heading: 3151 });
   });
 
-  it("takes a usual month from the months with history, three being enough", () => {
-    const s = setUp(3, 20000, 2);
+  it("needs three full months after the one the history starts in", () => {
+    const short = setUp(3, 20000, 2);
+    add(short.checking, -5000, short.food);
+    expect(line(short.food).ahead).toBeNull();
+    goTo("2026-12-01");
+    L = new Ledger(openDb(":memory:"));
+    // The row's "usual", over all 6 months, would be less than this one.
+    const s = setUp(4, 20000, 2);
     add(s.checking, -5000, s.food);
-    // The row's "usual", over all 6 months, would be half of this.
     expect(line(s.food).ahead).toEqual({ heading: 7000, against: 6000, goal: false });
   });
 
@@ -110,5 +115,47 @@ describe("ahead of usual", () => {
     expect(line(s.food).ahead).toBeNull();
     add(s.checking, -500, s.food);
     expect(line(s.food).ahead).toMatchObject({ heading: 3500 });
+  });
+
+  describe("bills in an everyday envelope", () => {
+    const PAST = ["06", "07", "08", "09", "10", "11"];
+    /** Three $10 purchases at a shop in each past month, the bills given, and the day of December to look from. */
+    function billed(today: string, bills: [string, number][]) {
+      const s = setUp(6, 100000);
+      for (const m of PAST) for (const [d, amount] of bills) add(s.checking, -amount, s.food, `2026-${m}-${d}`, "Water Co");
+      goTo(today);
+      const pay = (amount: number) => add(s.checking, -amount, s.food, day, "Water Co");
+      return { ...s, pay };
+    }
+
+    it("doesn't expect a bill again that came early", () => {
+      const s = billed("2026-12-01", [["03", 10000]]);
+      s.pay(10000);
+      // Past months had nothing by the 1st, so only the bill's own money makes it stand out.
+      expect(line(s.food).ahead).toBeNull();
+    });
+
+    it("still expects the second of two bills when the first is early, and neither when both are", () => {
+      const s = billed("2026-12-01", [["03", 10000], ["20", 10000]]);
+      s.pay(10000);
+      add(s.checking, -4000, s.food);
+      // $140 spent, then the second bill and the shop's $30: the $10 bought on the 5th, 10th and 25th.
+      expect(line(s.food).ahead).toMatchObject({ heading: 27000, against: 23000 });
+      s.pay(10000);
+      expect(line(s.food).ahead).toMatchObject({ heading: 27000, against: 23000 });
+    });
+
+    it("leaves a bill out at its old price", () => {
+      const s = billed("2026-12-01", [["03", 10000]]);
+      s.pay(13000);
+      // $130 and the shop's usual $30 against $130 usually: over by the price step, without a second bill on top.
+      expect(line(s.food).ahead).toMatchObject({ heading: 16000, against: 13000 });
+    });
+
+    it("leaves a shop bought from often as it is", () => {
+      const s = setUp();
+      add(s.checking, -2500, s.food);
+      expect(line(s.food).ahead).toMatchObject({ heading: 3500 });
+    });
   });
 });
