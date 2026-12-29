@@ -1,4 +1,4 @@
-// Which payee a bank description means, when it covers more than one (docs/specs/2026-12-22-payee-learning).
+// Which payee a bank description means, when it covers more than one (docs/specs/2026-12-22-payee-learning, design/payees.md).
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
@@ -106,6 +106,32 @@ interface Candidate extends Sample {
   id: string;
 }
 
+interface BankRow {
+  id: string;
+  payee: string;
+  accountId: string;
+  cents: number;
+}
+
+/** How far from a row a person named or approved an amount may be, for a description that names a bank. */
+export const NEAR_AMOUNT = 0.1;
+
+/** Same direction, and within `NEAR_AMOUNT` of `known`. */
+export function nearAmount(cents: number, known: number): boolean {
+  return Math.sign(cents) === Math.sign(known) && Math.abs(cents - known) <= Math.abs(known) * NEAR_AMOUNT;
+}
+
+const nameWords = (name: string) => ` ${name.toUpperCase().split(/[^A-Z0-9&]+/).filter(Boolean).join(" ")} `;
+
+/** What `find` needs to know about a row. */
+export interface LookupRow {
+  id?: string;
+  accountId: string;
+  description: string;
+  date: string;
+  amount: number;
+}
+
 /**
  * The one lookup from a bank description to its payee. Make one per batch or re-guess run: the rows of split
  * descriptions are read in a single pass the first time one is asked for, and never when there is none.
@@ -116,17 +142,25 @@ export class PayeeLookup {
   private rows: Map<string, Row[]> | null = null;
   private candidates = new Map<string, Candidate[]>();
   private trusted = new Map<string, Sample[]>();
+  private bankNames: { institutions: Set<string>; accounts: string[] } | null = null;
+  private bankRows = new Map<string, BankRow[]>();
 
   constructor(ledger: Ledger) {
     this.ledger = ledger;
   }
 
-  find(row: { id?: string; description: string; date: string; amount: number }): (PayeeChoice & { split: boolean }) | undefined {
+  find(row: LookupRow): (PayeeChoice & { split: boolean }) | undefined {
     const db = this.ledger.db;
     const key = descriptionKey(row.description);
-    const alias = q.get(db, "SELECT a.payee_id, a.split_at, p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", key);
+    const alias = this.alias(key);
     if (!alias) return undefined;
     const usual = alias.payee_id as string;
+    // A description that is only a bank's name covers whatever that bank sends, so what was learned for it reaches
+    // only rows like one a person named or approved. It's read as split, so each row's history is its own payee's.
+    if (this.namesBank(key)) {
+      const id = this.nearPayee(key, row);
+      return id ? { id, name: this.payeeName(id), by: "learned", split: true } : undefined;
+    }
     if (!alias.split_at) return { id: usual, name: alias.name, by: "alias", split: false };
     const all = this.evidence(key, alias.split_at, usual);
     const own = row.id ? all.findIndex((c) => c.id === row.id) : -1;
@@ -139,8 +173,54 @@ export class PayeeLookup {
     }
     const x: Sample = { payee: "", day: dayOf(row.date), cents: row.amount, words: wordsOf(row.description) };
     const id = pickPayee(trusted, x, usual);
-    const name = id === usual ? alias.name : (q.get(db, "SELECT name FROM payees WHERE id = ?", id)!.name as string);
+    const name = id === usual ? alias.name : this.payeeName(id);
     return { id, name, by: "learned", split: true };
+  }
+
+  /** Whether something was learned for the description, but not for a row like this one: it keeps the plain bank name. */
+  heldBack(row: LookupRow): boolean {
+    const key = descriptionKey(row.description);
+    return !!this.alias(key) && this.namesBank(key) && !this.nearPayee(key, row);
+  }
+
+  private alias(key: string): Row | undefined {
+    return q.get(this.ledger.db, "SELECT a.payee_id, a.split_at, p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", key);
+  }
+
+  private payeeName(id: string): string {
+    return q.get(this.ledger.db, "SELECT name FROM payees WHERE id = ?", id)!.name as string;
+  }
+
+  /** Whether the whole description is an account's institution, or words in an account's name. */
+  private namesBank(key: string): boolean {
+    if (!this.bankNames) {
+      const accounts = q.all(this.ledger.db, "SELECT name, institution FROM accounts");
+      this.bankNames = { institutions: new Set(accounts.flatMap((a) => (a.institution ? [nameWords(a.institution)] : []))), accounts: accounts.map((a) => nameWords(a.name)) };
+    }
+    const words = nameWords(key);
+    return words.trim() !== "" && (this.bankNames.institutions.has(words) || this.bankNames.accounts.some((a) => a.includes(words)));
+  }
+
+  /**
+   * The payee of the rows a person named or approved that are like this one: the same account and direction, and an
+   * amount within `NEAR_AMOUNT`. The one most of them have, the most recent on a tie; null when there is no such row.
+   */
+  private nearPayee(key: string, row: LookupRow): string | null {
+    let rows = this.bankRows.get(key);
+    if (!rows) {
+      rows = (this.splitRows().get(key) ?? [])
+        .filter((t) => t.approved || payeeChosenByUser(this.ledger, t.id))
+        .map((t) => ({ id: t.id, payee: t.payee_id, accountId: t.account_id, cents: t.amount }));
+      this.bankRows.set(key, rows);
+    }
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      if (r.id !== row.id && r.accountId === row.accountId && nearAmount(row.amount, r.cents)) counts.set(r.payee, (counts.get(r.payee) ?? 0) + 1);
+    }
+    let best: string | null = null;
+    // Most recent first, so the first of an equal count stays.
+    for (const [payee, n] of counts) if (!best || n > counts.get(best)!) best = payee;
+    return best;
   }
 
   /**
@@ -165,8 +245,9 @@ export class PayeeLookup {
   private splitRows(): Map<string, Row[]> {
     if (this.rows) return this.rows;
     const db = this.ledger.db;
-    const rows = new Map<string, Row[]>(q.all(db, "SELECT key FROM payee_aliases WHERE split_at IS NOT NULL").map((a) => [a.key as string, []]));
-    for (const t of q.all(db, "SELECT id, bank_description, date, amount, payee_id, approved, created_at FROM transactions WHERE deleted = 0 AND bank_description IS NOT NULL AND payee_id IS NOT NULL ORDER BY date DESC, created_at DESC, rowid DESC")) {
+    const keys = q.all(db, "SELECT key, split_at FROM payee_aliases").filter((a) => a.split_at || this.namesBank(a.key));
+    const rows = new Map<string, Row[]>(keys.map((a) => [a.key as string, []]));
+    for (const t of q.all(db, "SELECT id, account_id, bank_description, date, amount, payee_id, approved, created_at FROM transactions WHERE deleted = 0 AND bank_description IS NOT NULL AND payee_id IS NOT NULL ORDER BY date DESC, created_at DESC, rowid DESC")) {
       rows.get(descriptionKey(t.bank_description))?.push(t);
     }
     return (this.rows = rows);

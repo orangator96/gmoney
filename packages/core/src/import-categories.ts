@@ -142,7 +142,7 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   const db = ledger.db;
   // A tracking row gets no guess, and keeps the one stored from before.
   if (isTracking(db, t.account_id)) return false;
-  const alias = payees.find({ id: t.id, description: t.bank_description, date: t.date, amount: t.amount });
+  const alias = payees.find({ id: t.id, accountId: t.account_id, description: t.bank_description, date: t.date, amount: t.amount });
   const named = payeeChosenByUser(ledger, t.id);
   const stated = alias || t.manual ? null : bankPayeeOf(db, t.id, t.amount);
   const payee = alias?.split && named ? t.payee_id : stated ? (named ? t.payee_id : bankPayee(db, stated).id) : (alias?.id ?? null);

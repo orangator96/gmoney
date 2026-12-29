@@ -1,0 +1,150 @@
+// A description that is only a bank's name, and one payee billed twice: the amount and the account count (design/payees.md).
+import { beforeEach, describe, expect, it } from "vitest";
+import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
+
+const BANK = "Harbor";
+const LANDLORD = "Harbor Property";
+
+let l: Ledger;
+let checking: string;
+let savings: string;
+let rent: string;
+let storage: string;
+let n = 0;
+
+const run = (cmd: Command) => l.execute(cmd, "user", `act-${++n}`);
+const made = (cmd: Command) => (run(cmd).result as { id: string }).id;
+const sync = (date: string, amount: number, description = BANK, accountId = checking) => {
+  const externalId = `x${++n}`;
+  l.importBatch({ source: "test", accounts: [{ accountId, transactions: [{ externalId, date, amount, description, pending: false } satisfies ImportTx] }] });
+  return q.get(l.db, "SELECT transaction_id AS id FROM imported_records WHERE external_id = ?", externalId)!.id as string;
+};
+const tx = (id: string) => l.getTransaction(id)!;
+const name = (id: string, payee: string) => run({ type: "setPayee", id, version: tx(id).version, payee });
+const file = (id: string, categoryId: string) => {
+  run({ type: "categorize", id, version: tx(id).version, categoryId });
+  run({ type: "approve", id, version: tx(id).version });
+};
+
+beforeEach(() => {
+  n = 0;
+  l = new Ledger(openDb(":memory:"));
+  checking = made({ type: "createAccount", name: "Harbor Checking" } as Command);
+  savings = made({ type: "createAccount", name: "Harbor Savings" } as Command);
+  rent = made({ type: "createCategory", name: "Rent", parentId: null } as Command);
+  storage = made({ type: "createCategory", name: "Extra storage", parentId: null } as Command);
+});
+
+/** Two monthly bills from one payee, filed apart, with a small step in the price of the second. */
+function twoBills() {
+  for (const [month, b] of [["06", -6000], ["07", -6000], ["08", -6300]] as const) {
+    const first = sync(`2026-${month}-27`, -9000);
+    name(first, LANDLORD);
+    file(first, rent);
+    const second = sync(`2026-${month}-28`, b);
+    name(second, LANDLORD);
+    file(second, storage);
+  }
+}
+
+describe("a description that is only a bank's name", () => {
+  it("gets the learned payee only near a row a person named, in the same account and direction", () => {
+    twoBills();
+    const near = sync("2026-09-27", -9000);
+    const card = sync("2026-09-20", -52000);
+    const moneyIn = sync("2026-09-21", 9000);
+    const elsewhere = sync("2026-09-22", -9000, BANK, savings);
+    expect(tx(near).payee).toBe(LANDLORD);
+    for (const id of [card, moneyIn, elsewhere]) expect(tx(id).payee).toBe(BANK);
+    for (const id of [card, elsewhere]) expect(tx(id).category_id).toBeNull();
+  });
+
+  it("keeps each of two payments in its own category, across a price step", () => {
+    twoBills();
+    expect(tx(sync("2026-09-27", -9000)).category_id).toBe(rent);
+    expect(tx(sync("2026-09-28", -6300)).category_id).toBe(storage);
+    expect(tx(sync("2026-09-29", -6500)).category_id).toBe(storage);
+  });
+
+  it("counts an account's institution as the bank's name", () => {
+    q.run(l.db, "UPDATE accounts SET name = 'Everyday', institution = 'Harbor'");
+    const first = sync("2026-08-27", -9000);
+    name(first, LANDLORD);
+    expect(tx(sync("2026-09-20", -52000)).payee).toBe(BANK);
+  });
+
+  it("leaves other one-word descriptions following their rename at any amount", () => {
+    const first = sync("2026-08-01", -4000, "Bigmart");
+    name(first, "Bigmart Wholesale");
+    expect(tx(sync("2026-09-01", -23000, "Bigmart")).payee).toBe("Bigmart Wholesale");
+  });
+
+  it("a rename follows to near rows only, and undo puts everything back", () => {
+    const first = sync("2026-07-27", -9000);
+    const near = sync("2026-08-27", -9000);
+    const far = sync("2026-08-20", -52000);
+    const renamed = name(first, LANDLORD);
+    expect([tx(near).payee, tx(far).payee]).toEqual([LANDLORD, BANK]);
+    run({ type: "undoAction", actionId: renamed.actionId } as Command);
+    expect([tx(first).payee, tx(near).payee, tx(far).payee]).toEqual([BANK, BANK, BANK]);
+  });
+});
+
+describe("waiting rows after an upgrade", () => {
+  /** What an older version left: the learned name on any row, and one category for both payments. */
+  const old = (id: string, categoryId: string) => {
+    const payee = q.get(l.db, "SELECT id FROM payees WHERE name = ?", LANDLORD)!.id as string;
+    l.transaction(() => l.updateRow("transactions", id, { payee_id: payee, category_id: categoryId, category_source: "history" }, "transaction.reguessed", { extra: { payee_by: "alias" } }), { actor: "system" });
+  };
+
+  it("takes a learned name back off and corrects the guess, once", () => {
+    twoBills();
+    const card = sync("2026-09-20", -52000);
+    const second = sync("2026-09-28", -6300);
+    const approved = sync("2026-09-21", -41000);
+    old(card, rent);
+    old(second, rent);
+    old(approved, rent);
+    run({ type: "approve", id: approved, version: tx(approved).version });
+    l.refreshWaiting();
+    expect(tx(card)).toMatchObject({ payee: BANK, category_id: null });
+    expect(tx(second)).toMatchObject({ payee: LANDLORD, category_id: storage });
+    expect(tx(approved)).toMatchObject({ payee: LANDLORD, category_id: rent });
+    expect(l.refreshWaiting()).toBe(0);
+  });
+
+  it("keeps a typed payee and a picked category", () => {
+    twoBills();
+    const typed = sync("2026-09-20", -52000);
+    name(typed, LANDLORD);
+    run({ type: "categorize", id: typed, version: tx(typed).version, categoryId: storage });
+    l.refreshWaiting();
+    expect(tx(typed)).toMatchObject({ payee: LANDLORD, category_id: storage });
+  });
+});
+
+describe("the category by amount", () => {
+  const paid = (amount: number, categoryId: string, date: string) => file(sync(date, amount, "MERIDIAN WATER"), categoryId);
+  const next = (amount: number) => tx(sync("2026-09-01", amount, "MERIDIAN WATER")).category_id;
+
+  it("keeps the usual one when the near rows disagree with each other", () => {
+    paid(-5000, rent, "2026-03-01");
+    paid(-5100, storage, "2026-04-01");
+    paid(-20000, rent, "2026-05-01");
+    paid(-30000, rent, "2026-06-01");
+    expect(next(-5050)).toBe(rent);
+  });
+
+  it("goes by one row of exactly the amount, not by one that is only near", () => {
+    paid(-5000, storage, "2026-03-01");
+    paid(-20000, rent, "2026-04-01");
+    paid(-30000, rent, "2026-05-01");
+    expect(next(-5000)).toBe(storage);
+    expect(next(-5200)).toBe(rent);
+  });
+
+  it("gives a store that sells all sorts nothing", () => {
+    for (let i = 1; i <= 3; i++) file(sync(`2026-0${i}-01`, -5000, "COSTCO"), rent);
+    expect(tx(sync("2026-09-01", -5000, "COSTCO")).category_id).toBeNull();
+  });
+});

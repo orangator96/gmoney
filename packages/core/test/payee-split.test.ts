@@ -318,7 +318,7 @@ describe("what a split leaves alone", () => {
     sync(tx("2026-11-05", 7525));
     name("2026-11-05", EXPENSES);
     const t = on("2026-11-05");
-    const row = { description: DESC, date: t.date, amount: t.amount };
+    const row = { accountId: acct, description: DESC, date: t.date, amount: t.amount };
     expect(new PayeeLookup(L).find(row)!.name).toBe(EXPENSES);
     expect(new PayeeLookup(L).find({ ...row, id: t.id })!.name).toBe(PAY);
   });

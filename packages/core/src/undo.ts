@@ -73,6 +73,19 @@ export function payeeChosenByUser(ledger: Ledger, id: string): boolean {
   return payeeSetByUser(ledger, id) || hasHistoryRecord(ledger.db, id);
 }
 
+/**
+ * Whether a row's payee is one gmoney put there from a learned rename: not one a person typed, merged or put back.
+ */
+export function payeeWasLearned(ledger: Ledger, id: string): boolean {
+  const types = ["transaction.imported", "transaction.reimported", "transaction.payee_set", "transaction.reguessed", "transaction.bank_updated", "transaction.payee_restored", "transaction.payee_merged"];
+  let by: unknown;
+  for (const e of standingEvents(ledger.db, id, types)) {
+    const data = e.data ? JSON.parse(e.data) : {};
+    if (e.type === "transaction.imported" ? data.payee_id : data.after?.payee_id) by = data.payee_by;
+  }
+  return by === "alias" || by === "learned";
+}
+
 /** Whether the user named this row's payee themselves (a `transaction.payee_set` in its history, not undone since). */
 export function payeeSetByUser(ledger: Ledger, id: string): boolean {
   return eventStands(ledger.db, id, "transaction.payee_set");
