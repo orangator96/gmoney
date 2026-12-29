@@ -84,8 +84,8 @@ export function useSavedReports(look: boolean, notify: Notify) {
     pin(report: ReportName, settings: ReportSettings, visual?: TileVisual) {
       if (now().filter((t) => t.report !== "budget").length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       const pinned = REPORTS[report].pinned;
-      // A tile has no room for payees, and its visual says how it's drawn.
-      const { payees: _, chart: __, ...kept } = settings;
+      // A tile has no room for payees or every level, and its visual says how it's drawn.
+      const { payees: _, levels: __, chart: ___, ...kept } = settings;
       const tile: ReportTile = { ...pinned, visual: visual ?? (report === "in-and-out" && settings.chart === "spending" ? "stacked" : pinned.visual), id: newActionId(), report, settings: kept };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));

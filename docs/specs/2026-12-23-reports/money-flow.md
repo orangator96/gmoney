@@ -4,7 +4,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 `ReportsFlowShort`, `ReportsFlowPhone`. The second report. Counting, dates, accounts, the address
 (`/reports/money-flow?…`), lists behind numbers and pinning are those of [spec.md](spec.md).
 
-- **Streams, left to right:** who the money came from, everything together, and the top-level categories. Nothing deeper is drawn to begin with. Payees join as the last column when their switch is on. Widths are on one scale.
+- **Streams, left to right:** who the money came from, everything together, and the top-level categories. Nothing deeper is drawn to begin with (All levels draws it, below). Payees join as the last column when their switch is on. Widths are on one scale.
 - **Going inside:** a click on a category opens it, as on In and out: `category=<id>`, the same setting, so it stays when switching between the two, with the same row and ways back out ([ring.md](ring.md)). Then the left is the category, the next column the
   categories directly inside it, or its payees when there are none, and the figures are its total and its share of money out. A click on one of those goes one level further. Payers and "Not spent" aren't drawn there. A Transactions link opens the category's list.
 - **Not spent** is its own stream when more came in than went out. When more went out, a red stream "More out than in" joins on the left, so both sides
@@ -21,6 +21,15 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
 - **Payees, the last column,** are drawn when the switch Payees is on (off to begin with; the setting `payees` of [ring.md](ring.md)) and the chart is at least 600px wide, which every desktop-width window gives (it is 620px high then). Under that width the switch isn't shown, nor where the streams are payees already. A category's payees are added up by payee over it and every category under it; those of "Food, other" only over its own rows. Up to 3 lines each: all of them, or the two largest and "2 more", by net amount. The column holds a line per 24px of height; when there are more, the categories with the least
   money out go without payees until the rest fit. Not spent, Other and Uncategorized have none, nor a tracking account, nor a category where a payee is below zero. A payee paid in two categories stands in both.
   A click opens its transactions in that category (`payeeIds` and `categoryIds`, with `exactCategory` only for "Food, other"); "2 more" opens a list of them in place.
+- **All levels** (a switch beside Payees, off to begin with; the setting `levels`, remembered like `payees`; designed by
+  Claude Opus 5.6, approved by the owner 12/29/2026). Every category at every depth has its own column, after everything
+  together, and no category is grouped into Other (payers still are). A parent's own rows are "Food, other". A branch
+  with no children stops at its column; with Payees on its flow goes on to the payees' column, up to 3 lines per category
+  and no limit on the column. A category with a line below zero directly in it stops there, since its parts can't be
+  streams: going inside lists them. Everything together is 520px high (440 on a phone) and each branch keeps its own band,
+  so nothing crosses and the chart grows as tall as it needs. Columns are at least 180px (165 on a phone); past the
+  chart's width it scrolls sideways inside its card. Offered on phones too (Payees still isn't), and inside a category,
+  where it shows everything below; not offered where the streams are payees already. Tiles never draw it.
 - **Accounts aren't in the picture.** The Accounts setting already shows one account's flow, and splitting each category by account would repeat the same names on thin streams.
 - **Phone:** everything together, then categories, and going inside as above. The left side isn't drawn, here or
   in the half tile; when it has "More out than in" or a refunded category, the page lists those with their amounts under the figures. The tile leaves them out.

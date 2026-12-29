@@ -90,6 +90,37 @@ describe("a description that is only a bank's name", () => {
   });
 });
 
+describe("two payees behind a bank's name", () => {
+  it("never names a row with no reviewed amount near it, however much a payee's amounts vary", () => {
+    const amounts = [-2600, -14100, -5200, -9800, -3900, -21000, -7300, -11800, -6100, -13000, -4500, -8600, -24000, -3200, -10500, -5700];
+    for (const [i, cents] of amounts.entries()) name(sync(`2026-0${1 + (i >> 1)}-${i % 2 ? 26 : 10 + (i >> 1)}`, cents), "Harbor Goods");
+    expect(tx(sync("2026-09-14", -17000)).payee).toBe(BANK);
+    expect(tx(sync("2026-09-15", -13500)).payee).toBe("Harbor Goods");
+  });
+
+  it("keeps the plain name where most of the near rows kept it", () => {
+    for (const m of ["05", "06", "07"]) run({ type: "approve", id: sync(`2026-${m}-10`, -9100) } as unknown as Command);
+    name(sync("2026-08-01", -9000), LANDLORD);
+    expect(tx(sync("2026-09-10", -9100)).payee).toBe(BANK);
+  });
+
+  it("tells apart amounts 8% apart, and leaves an unlike row plain", () => {
+    for (const m of ["04", "05", "06", "07", "08"]) {
+      name(sync(`2026-${m}-03`, -31000), "Harbor Loans");
+      name(sync(`2026-${m}-16`, -28500), "Harbor Life");
+    }
+    expect(tx(sync("2026-09-03", -31000)).payee).toBe("Harbor Loans");
+    expect(tx(sync("2026-09-16", -28500)).payee).toBe("Harbor Life");
+    expect(tx(sync("2026-09-10", -120000)).payee).toBe(BANK);
+  });
+
+  it("follows one named row a little up or down, not far", () => {
+    name(sync("2026-07-27", -9000), LANDLORD);
+    expect(tx(sync("2026-08-27", -9540)).payee).toBe(LANDLORD);
+    expect(tx(sync("2026-08-28", -10350)).payee).toBe(BANK);
+  });
+});
+
 describe("a bank's name the bank states itself", () => {
   const stated = (date: string, amount: number) => {
     const externalId = `s${++n}`;

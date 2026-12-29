@@ -37,6 +37,7 @@ export function reportParams(s: ReportSettings): URLSearchParams {
   if (s.by && s.by !== "auto") qs.set("by", s.by);
   if (s.categoryId) qs.set("category", s.categoryId);
   if (s.payees) qs.set("payees", "1");
+  if (s.levels) qs.set("levels", "1");
   if (s.chart) qs.set("chart", s.chart);
   return qs;
 }
@@ -63,6 +64,7 @@ function parseReport(search: string): ReportSettings {
   const category = qs.get("category");
   if (category && category.length <= 100) out.categoryId = category;
   if (qs.get("payees") === "1") out.payees = true;
+  if (qs.get("levels") === "1") out.levels = true;
   if (qs.get("chart") === "spending") out.chart = "spending";
   return out;
 }

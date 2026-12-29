@@ -33,9 +33,25 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    payments and transfers alike. It counts as one when the whole cleaned description is an account's institution, or
    stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like one a
    person named or approved: the same account, the same direction, an amount within 10%. Any other row keeps the plain
-   bank name. This takes the place of the split-description chooser for these, which would give an unlike row the
-   usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
+   bank name. A row whose near rows mostly kept the bank's name keeps it. When several learned payees have near rows, the
+   scorer picks among them (below). This takes the place of the split-description chooser for these, which would give an
+   unlike row the usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
    named for a store makes that store's name count too, so a rename of it reaches near amounts only.
+
+## Several payees behind a bank's name
+
+The amount rule decides whether a row gets a learned name at all: it needs a reviewed row of the same account and
+direction within 10%. The scorer (`score.ts`) only chooses between payees when more than one has such a row, so two bills
+a few percent apart keep their names. It never names a row that has no near one: a wrong name is worse than a plain one.
+
+It scores each of those payees on how common it is, amount, schedule, words, and account and direction. A payee whose
+amounts repeat is held to near amounts. A payee with fewer rows gets no more for account or words than one with more
+that matches as well.
+
+Known cost: two payees behind one bank name with the same varied amounts, one replacing the other or taking turns, are
+told apart a little worse than by counting near rows.
+
+A learned payee whose name also appears in an account's name counts as a bank's name, so the scorer never picks it.
 
 ## Rules and traps
 
@@ -54,8 +70,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   names. Rows a person named or typed in are never renamed.
 
 **A description that names a bank** (`PayeeLookup` in `payee-split.ts`)
-- `find` answers with the payee most of the near rows have (the most recent on a tie), marked `split`, so a row's history
-  is its own payee's. `heldBack` says that something was learned but not for this row: name it from the description
+- `find` answers with the payee of the near rows, the scorer's pick when several have one (`bankNamed`), marked `split`,
+  so a row's history is its own payee's. `heldBack` says that something was learned but not for this row: name it from the description
   itself, never by `resolvePayee`'s prefix match.
 - A re-guess takes a learned name back off a waiting row that isn't near (`payeeWasLearned` in `undo.ts`). A payee a
   person typed, merged or brought from another app stays. The server's refresh at each start does this for rows named
@@ -100,4 +116,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 | An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
 | Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
 | Treating any one-word description renamed to a longer name as a bank's | A store renamed to its full name has amounts that vary, and the rename would stop reaching them. |
+| The scorer for categories too, in place of the amount rule | A category with one or two rows kept beating a well-supported usual one: at a far amount, on a new card, at a branch named in the description. |
+| Reviewed rows voting on top of the amount rule for categories | Slower than the amount rule to follow a changed category: after 40 weekly rows of 6.00 moved to another one, the fifth was still guessed the old way. |
+| The scorer's account clue and repeat amounts for split descriptions | A steady payee lost its name after a price rise: six rows of 150.00, then 168.00, went to the usual payee. A new account also cost a little. |
+| Naming a bank's rows by the scorer alone, without the near amounts | It learned a payee more slowly, or gave more of the bank's other rows a wrong name. |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |

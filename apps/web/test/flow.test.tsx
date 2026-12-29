@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MoneyReport, ReportLine } from "../src/api.ts";
-import { insideFlow, layout, payeeColumn, SLOT, THIN, tileFlow, topFlow, total, type Stream } from "../src/reports/flow.ts";
+import { allFlow, branchStreams, insideFlow, layout, layoutTree, payeeColumn, SLOT, THIN, tileFlow, topFlow, total, type Stream } from "../src/reports/flow.ts";
 import { FlowChart } from "../src/reports/FlowChart.tsx";
 
 afterEach(cleanup);
@@ -164,6 +164,71 @@ describe("money flow's streams", () => {
     const at = layout({ left: [], right, payees }, 200);
     at.payees.forEach((b, i) => i && expect(b.y).toBeGreaterThanOrEqual(at.payees[i - 1]!.y + at.payees[i - 1]!.h));
     expect(at.payees.at(-1)!.y + at.payees.at(-1)!.h).toBeLessThanOrEqual(at.height);
+  });
+});
+
+describe("every level of money flow", () => {
+  const under = (id: string, name: string, cents: number, parentId: string | null = null, more: Partial<ReportLine> = {}) => line(id, name, cents, { parentId, payees: [line(`p-${id}`, `P ${name}`, cents)], ...more });
+  const categories = [
+    under("home", "Home", 100000, null, { own: { amounts: [], total: 1000 }, payees: [line("h", "Hardware", 1000)] }),
+    under("bills", "Utilities", 9000, "home"),
+    under("water", "Water", 3000, "bills"),
+    under("power", "Power", 6000, "bills"),
+    under("loan", "Mortgage", 90000, "home"),
+    under("med", "Medical", 200),
+    ...Array.from({ length: 12 }, (_, i) => under(`s${i}`, `Small ${String(i).padStart(2, "0")}`, 10)),
+  ];
+  const r = report({ payers: [acme], categories, outUncategorized: 70 });
+
+  it("has every category under its parent, none in Other, and each parent the sum of its own", () => {
+    const flow = allFlow(r, "out", false)!;
+    const streams = branchStreams(flow.tree);
+    expect(keys(streams).filter((l) => l.startsWith("Other"))).toEqual([]);
+    expect(keys(streams.filter((s) => !s.parent))).toHaveLength(15);
+    expect(keys(streams.filter((s) => !s.parent)).slice(0, 3)).toEqual(["Home", "Medical", "Small 00"]);
+    expect(keys(streams.filter((s) => !s.parent)).at(-1)).toBe("Uncategorized");
+    expect(keys(streams.filter((s) => s.parent === "home"))).toEqual(["Mortgage", "Utilities", "Home, other"]);
+    expect(keys(streams.filter((s) => s.parent === "bills"))).toEqual(["Power", "Water"]);
+    for (const s of streams) {
+      const inside = streams.filter((c) => c.parent === s.key);
+      if (inside.length) expect(total(inside)).toBe(s.cents);
+    }
+  });
+
+  it("shows everything below a chosen category", () => {
+    const flow = allFlow({ ...r, categoryId: "home" }, "out", true)!;
+    expect(flow.left).toEqual([]);
+    expect(keys(branchStreams(flow.tree))).toEqual(["Mortgage", "Utilities", "Power", "Water", "Home, other"]);
+  });
+
+  it("stops at a category that has a line below zero directly in it", () => {
+    const refunded = categories.map((c) => (c.id === "water" ? under("water", "Water", -3000, "bills") : c));
+    const streams = branchStreams(allFlow(report({ categories: refunded }), "out", false)!.tree);
+    expect(streams.some((s) => s.parent === "home")).toBe(true);
+    expect(streams.some((s) => s.parent === "bills")).toBe(false);
+  });
+
+  it("lays out branches and payees without two names on each other, early ends going on to the payees", () => {
+    const flow = allFlow(r, "out", false)!;
+    const streams = branchStreams(flow.tree);
+    const ends = streams.filter((s) => !streams.some((c) => c.parent === s.key));
+    const payees = payeeColumn(r, "out", ends, Infinity);
+    const at = layoutTree({ left: flow.left, tree: flow.tree, payees }, 500);
+    expect(at.columns).toBe(4);
+    expect(at.placed).toHaveLength(streams.length + payees.length);
+    expect(at.placed.find((n) => n.stream.parent === "med")!.column).toBe(3);
+    for (let column = 0; column < at.columns; column++) {
+      const bars = at.placed.filter((n) => n.column === column).map((n) => n.bar).sort((a, b) => a.y - b.y);
+      bars.forEach((b, i) => i && expect(b.y + b.h / 2 - (bars[i - 1]!.y + bars[i - 1]!.h / 2)).toBeGreaterThanOrEqual(SLOT));
+      for (const b of bars) expect(b.y + b.h).toBeLessThanOrEqual(at.height);
+    }
+  });
+
+  it("is wider than the room when the levels need it, with a button for every category", () => {
+    const flow = allFlow(r, "out", false)!;
+    const { container } = render(<FlowChart flow={{ left: flow.left, right: flow.tree.map((b) => b.stream) }} tree={flow.tree} width={320} height={440} onChoose={vi.fn()} />);
+    expect(Number(container.querySelector("svg")!.getAttribute("width"))).toBeGreaterThan(320);
+    expect(screen.getByRole("button", { name: "Water, $30.00" })).toBeTruthy();
   });
 });
 
