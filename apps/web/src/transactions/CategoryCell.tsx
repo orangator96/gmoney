@@ -1,3 +1,4 @@
+import { transferLabel } from "./rowState.ts";
 import { categoryLabel as pathOf, money, shortCategoryLabel, type Account, type Category, type ReviewProposal, type Suggestion, type Tx } from "../api.ts";
 import { useCanEdit } from "../access.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
@@ -45,7 +46,7 @@ export function CategoryCell(p: {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="tw:flex-none">
           <path d="M4 8h15l-4-4M20 16H5l4 4" />
         </svg>
-        Transfer
+        <span className="tw:truncate">{transferLabel(t)}</span>
       </button>
     );
   const cat = p.categories.find((c) => c.id === t.category_id);
