@@ -6,7 +6,7 @@ import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { goalSummary } from "./goals.ts";
 import type { Plan } from "./useDistribute.ts";
-import { availableTone, Bar, INPUT, lineBar, lineName, overNote, type Run } from "./parts.tsx";
+import { availableTone, Bar, INPUT, lineBar, lineName, AHEAD_NOTE, overNote, type Run } from "./parts.tsx";
 
 /** `other`: a group's own line, which shares the group's category. */
 export type Selected = { kind: "category"; id: string; other?: boolean } | { kind: "card"; id: string };
@@ -119,7 +119,7 @@ export function BudgetList(p: {
   /** The depth of the closed group whose rows are being left out. */
   let closed: number | null = null;
   /** What is filed on a parent itself has a line of its own under it. */
-  const own = (line: BudgetLine): BudgetLine => ({ ...line, kind: "part", other: true, depth: line.depth + 1, spent: line.ownSpent, available: null, allocated: null, onDebt: 0, days: null, goal: null, usual: null, ownSpent: 0 });
+  const own = (line: BudgetLine): BudgetLine => ({ ...line, kind: "part", other: true, depth: line.depth + 1, spent: line.ownSpent, available: null, allocated: null, onDebt: 0, days: null, goal: null, usual: null, ahead: null, ownSpent: 0 });
   view.lines.forEach((line, i) => {
     if (closed !== null && line.depth > closed) return;
     closed = null;
@@ -206,6 +206,8 @@ export function BudgetList(p: {
                   {group ? `${money(line.onDebt)} over` : overNote(line.onDebt, line.debtCards, view.cards)}
                 </span>
               )}
+              {/* Money being typed or distributed may cover it, so it goes by what the row shows. */}
+              {line.ahead && (available ?? 0) >= 0 && <span className="tw:col-span-full tw:text-right tw:text-xs tw:font-normal tw:text-warning">{AHEAD_NOTE}</span>}
             </div>
           );
         })}

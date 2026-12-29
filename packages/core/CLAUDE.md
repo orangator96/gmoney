@@ -63,7 +63,8 @@ interface change.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
-- **Budgeting** (`budget.ts`, read only): `ledger.budgetView({ today, from, to })`, `envelopeDetail` and `cardDetail`.
+- **Budgeting** (`budget.ts`, read only): `ledger.budgetView({ today, from, to })`, `envelopeDetail` and `cardDetail`. A line's `ahead` says this month's
+  spending is ahead of its own past months, with the figures.
   Changes are the commands `stopBudget`, `setEnvelopeLevel`, `moveMoney`, `setAllocated`, `distribute`, `settleRows` and `setGoal`
   (`budget-commands.ts`). All that move money take the newest move's id (`lastMoveId`) and answer 409 on a stale one. The
   ledger writes the budget's start itself when a household is first opened; there is no command for it. `ledger.suggestSplit`

@@ -12,6 +12,10 @@ export function overNote(amount: number, cardIds: string[], cards: BudgetView["c
   return `${money(amount)} over, on ${name ?? "card"} debt`;
 }
 
+/** Under an envelope that is spending faster than its own past months (core's `ahead`). */
+export const AHEAD_NOTE = "Ahead of usual";
+export const aheadDetail = (a: NonNullable<BudgetLine["ahead"]>) => `Heading for ${money(a.heading)}, ${a.goal ? "goal" : "usually"} ${money(a.against)}`;
+
 export function Bar({ value, of, tone }: { value: number; of: number; tone: "spent" | "negative" | "card" }) {
   const width = tone === "negative" ? 100 : of > 0 ? Math.max(0, Math.min(100, (value / of) * 100)) : 0;
   return (
