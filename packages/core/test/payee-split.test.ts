@@ -14,6 +14,7 @@ const sample = (payee: string, day: number, cents: number, word = ""): Sample =>
   payee,
   day: Math.floor(day),
   cents: Math.round(cents),
+  account: "A",
   words: new Set(["ACH", ...(word ? [word] : [])]),
 });
 
@@ -52,7 +53,7 @@ describe("the chooser", () => {
   // The spec's table: others found with all labels right, then with the old half unsorted.
   it.each([
     ["steady pay, uneven repayments", 0.84, 0.74, 0],
-    ["varying pay, uneven repayments", 0.64, 0.58, 0],
+    ["varying pay, uneven repayments", 0.69, 0.63, 0],
     ["same amounts, another sender id", 0.96, 0.89, 0],
     ["rent and small bills", 0.99, 0.78, 0],
     ["nothing tells them apart", 0.02, 0.02, 0.05],

@@ -45,7 +45,7 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   const alias = new PayeeLookup(ledger).find({ id, accountId: t.account_id, description, date: t.date, amount: t.amount });
   const payeeId = alias?.split && payeeChosenByUser(ledger, id) ? t.payee_id : (alias?.id ?? t.payee_id ?? null);
   const stated = !alias && !t.manual && bankPayeeOf(db, id, t.amount) !== null;
-  const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, accountId: t.account_id, onePayee: alias?.split, stated };
+  const input = { description, key: descriptionKey(description), payeeId, amount: t.amount, date: t.date, accountId: t.account_id, onePayee: alias?.split, stated };
   const ids = merchantIds(db, input);
   const rule = matchingRule(db, input.description, input.key);
   const hint = importedHint(db, id);

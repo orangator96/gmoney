@@ -23,7 +23,7 @@ const fileRow = (description: string, text: string | null, amount = -2500): Impo
 const load = (rows: ImportTx[]) => L.importBatch({ source: `file:csv:${chk}`, accounts: [{ accountId: chk, transactions: rows }] });
 const row = (description: string) => L.listTransactions({ accountId: chk }).find((t) => t.bank_description === description)!;
 const guess = (description: string, imported: { key: string; text: string } | null, amount = -2500) =>
-  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, accountId: chk, imported });
+  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, date: "2026-12-01", accountId: chk, imported });
 const mapMode = (pairs: [string, string | null][] = [["Dining", cat("Dining Out")]]) => run({ type: "setImportCategories", key: KEY, label: "Empower", mode: "map", map: map(...pairs) });
 
 beforeEach(() => {

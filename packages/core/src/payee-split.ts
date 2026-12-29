@@ -2,6 +2,7 @@
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
+import { dayOf, EVIDENCE_MAX, score, wordsOf, type Asked, type Evidence } from "./score.ts";
 import { payeeChosenByUser } from "./undo.ts";
 
 /** One past row as the chooser sees it. `old`: from before the split, so its name may never have been looked at. */
@@ -10,6 +11,7 @@ export interface Sample {
   /** whole days since 1970 */
   day: number;
   cents: number;
+  account: string;
   words: Set<string>;
   old?: boolean;
 }
@@ -21,57 +23,19 @@ export interface PayeeChoice {
   by: "alias" | "learned";
 }
 
-const EVIDENCE_MAX = 300;
 /** A payee wins on at least this share of the total score. */
 const SURE = 0.8;
 /** With this many confirmed rows of the usual payee, old rows aren't needed. */
 const ENOUGH_CONFIRMED = 6;
+/** For a bank's name: how common a row of no learned payee is taken to be, in rows. */
+const SOMETHING_ELSE = 2;
 
-const bell = (x: number, width: number) => Math.exp((-x * x) / (2 * width * width)) / (width * Math.sqrt(2 * Math.PI));
-const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
-const logAmount = (cents: number) => Math.log(Math.max(1, Math.abs(cents)));
-const dayOf = (date: string) => Math.floor(Date.parse(date) / 86_400_000);
-/** Words of the raw description, digits kept: the cleaned one drops the ids that tell two senders apart. */
-const wordsOf = (description: string) => new Set(description.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
-
-function amountFit(own: Sample[], x: Sample) {
-  const logs = own.map((r) => logAmount(r.cents));
-  const m = mean(logs);
-  const wide = Math.max(0.15, Math.sqrt(mean(logs.map((l) => (l - m) ** 2))));
-  const at = logAmount(x.cents);
-  return 0.9 * mean(logs.map((l) => (bell(at - l, 0.03) + bell(at - l, wide)) / 2)) + 0.015;
-}
-
-/** 0.9 when the date fits the payee's rhythm, 0.1 when it doesn't, 0.5 when it has none. */
-function scheduleFit(own: Sample[], x: Sample) {
-  const days = [...new Set(own.map((r) => r.day))].sort((a, b) => a - b);
-  if (days.length < 4) return 0.5;
-  const gaps = days.slice(1).map((d, i) => d - days[i]);
-  const gap = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
-  if (gap < 6 || gaps.filter((g) => Math.abs(g - gap) <= 2).length / gaps.length < 0.7) return 0.5;
-  const away = Math.min(...days.map((d) => Math.abs(d - x.day)));
-  const steps = Math.round(away / gap);
-  return steps >= 1 && Math.abs(away - steps * gap) <= 2 ? 0.9 : 0.1;
-}
+const evidenceOf = ({ payee, day, cents, account, words }: Sample): Evidence => ({ label: payee, day, cents, account, words });
+const asked = ({ day, cents, account, words }: Sample): Asked => ({ day, cents, account, words });
 
 /** Every payee's share of the total score for one row, best first. */
 function shares(evidence: Sample[], x: Sample): { payee: string; n: number; share: number }[] {
-  const by = new Map<string, Sample[]>();
-  for (const r of evidence) by.set(r.payee, [...(by.get(r.payee) ?? []), r]);
-  const telling = [...x.words].filter((w) => {
-    const known = evidence.filter((r) => r.words.has(w)).length;
-    return known >= 2 && known < evidence.length;
-  });
-  const side = Math.sign(x.cents);
-  const scores = [...by].map(([payee, own]) => {
-    let s = Math.log((own.length + 1) / (evidence.length + by.size)) + Math.log(amountFit(own, x)) + Math.log(scheduleFit(own, x));
-    for (const w of telling) s += Math.log((own.filter((r) => r.words.has(w)).length + 0.5) / (own.length + 1));
-    s += Math.log((own.filter((r) => Math.sign(r.cents) === side).length + 0.5) / (own.length + 1));
-    return { payee, s, n: own.length };
-  });
-  const top = Math.max(...scores.map((s) => s.s));
-  const total = scores.reduce((a, s) => a + Math.exp(s.s - top), 0);
-  return scores.map((s) => ({ payee: s.payee, n: s.n, share: Math.exp(s.s - top) / total })).sort((a, b) => b.share - a.share);
+  return score(evidence.map(evidenceOf), asked(x)).map((s) => ({ payee: s.label!, n: s.n, share: s.share }));
 }
 
 /**
@@ -104,21 +68,6 @@ export function pickPayee(trusted: Sample[], x: Sample, usual: string): string {
 
 interface Candidate extends Sample {
   id: string;
-}
-
-interface BankRow {
-  id: string;
-  payee: string;
-  accountId: string;
-  cents: number;
-}
-
-/** How far from a row a person named or approved an amount may be, for a description that names a bank. */
-export const NEAR_AMOUNT = 0.1;
-
-/** Same direction, and within `NEAR_AMOUNT` of `known`. */
-export function nearAmount(cents: number, known: number): boolean {
-  return Math.sign(cents) === Math.sign(known) && Math.abs(cents - known) <= Math.abs(known) * NEAR_AMOUNT;
 }
 
 const nameWords = (name: string) => ` ${name.toUpperCase().split(/[^A-Z0-9&]+/).filter(Boolean).join(" ")} `;
@@ -189,7 +138,7 @@ export class PayeeLookup {
   private candidates = new Map<string, Candidate[]>();
   private trusted = new Map<string, Sample[]>();
   private bankNames: BankNames | null = null;
-  private bankRows = new Map<string, BankRow[]>();
+  private bankRows = new Map<string, (Evidence & { id: string })[]>();
 
   constructor(ledger: Ledger) {
     this.ledger = ledger;
@@ -204,7 +153,7 @@ export class PayeeLookup {
     // A description that is only a bank's name covers whatever that bank sends, so what was learned for it reaches
     // only rows like one a person named or approved. It's read as split, so each row's history is its own payee's.
     if (this.namesBank(key)) {
-      const id = this.nearPayee(key, row);
+      const id = this.bankNamed(key, row);
       return id ? { id, name: this.payeeName(id), by: "learned", split: true } : undefined;
     }
     if (!alias.split_at) return { id: usual, name: alias.name, by: "alias", split: false };
@@ -217,7 +166,7 @@ export class PayeeLookup {
       trusted = trustedSamples(rest, usual);
       if (own < 0) this.trusted.set(key, trusted);
     }
-    const x: Sample = { payee: "", day: dayOf(row.date), cents: row.amount, words: wordsOf(row.description) };
+    const x: Sample = { payee: "", day: dayOf(row.date), cents: row.amount, account: row.accountId, words: wordsOf(row.description) };
     const id = pickPayee(trusted, x, usual);
     const name = id === usual ? alias.name : this.payeeName(id);
     return { id, name, by: "learned", split: true };
@@ -226,7 +175,7 @@ export class PayeeLookup {
   /** Whether something was learned for the description, but not for a row like this one: it keeps the plain bank name. */
   heldBack(row: LookupRow): boolean {
     const key = descriptionKey(row.description);
-    return !!this.alias(key) && this.namesBank(key) && !this.nearPayee(key, row);
+    return !!this.alias(key) && this.namesBank(key) && !this.bankNamed(key, row);
   }
 
   private alias(key: string): Row | undefined {
@@ -243,25 +192,23 @@ export class PayeeLookup {
   }
 
   /**
-   * The payee of the rows a person named or approved that are like this one: the same account and direction, and an
-   * amount within `NEAR_AMOUNT`. The one most of them have, the most recent on a tie; null when there is no such row.
+   * For a bank's name, which covers whatever the bank sends: the payee of the rows a person named or approved that the
+   * scorer is sure of, against "something else". Null when nothing is learned for a row like this one.
    */
-  private nearPayee(key: string, row: LookupRow): string | null {
+  private bankNamed(key: string, row: LookupRow): string | null {
     let rows = this.bankRows.get(key);
     if (!rows) {
       rows = (this.splitRows().get(key) ?? [])
         .filter((t) => t.approved || payeeChosenByUser(this.ledger, t.id))
-        .map((t) => ({ id: t.id, payee: t.payee_id, accountId: t.account_id, cents: t.amount }));
+        .map((t) => ({ id: t.id, label: t.payee_id, day: dayOf(t.date), cents: t.amount, account: t.account_id, words: wordsOf(t.bank_description) }));
       this.bankRows.set(key, rows);
     }
-    const counts = new Map<string, number>();
-    for (const r of rows) {
-      if (r.id !== row.id && r.accountId === row.accountId && nearAmount(row.amount, r.cents)) counts.set(r.payee, (counts.get(r.payee) ?? 0) + 1);
-    }
-    let best: string | null = null;
-    // Most recent first, so the first of an equal count stays.
-    for (const [payee, n] of counts) if (!best || n > counts.get(best)!) best = payee;
-    return best;
+    // A row is never evidence about itself.
+    const evidence = rows.filter((r) => r.id !== row.id).slice(0, EVIDENCE_MAX);
+    if (!evidence.length) return null;
+    const x: Asked = { day: dayOf(row.date), cents: row.amount, account: row.accountId, words: wordsOf(row.description) };
+    const best = score(evidence, x, { elseWeight: SOMETHING_ELSE })[0];
+    return best.share >= SURE ? best.label : null;
   }
 
   /**
@@ -277,7 +224,7 @@ export class PayeeLookup {
       if (out.length > EVIDENCE_MAX) break;
       const confirmed = payeeChosenByUser(this.ledger, t.id) || (t.created_at > splitAt && !!t.approved);
       if (!confirmed && !(t.created_at <= splitAt && t.payee_id === usual)) continue;
-      out.push({ id: t.id, payee: t.payee_id, day: dayOf(t.date), cents: t.amount, words: wordsOf(t.bank_description), old: !confirmed });
+      out.push({ id: t.id, payee: t.payee_id, day: dayOf(t.date), cents: t.amount, account: t.account_id, words: wordsOf(t.bank_description), old: !confirmed });
     }
     this.candidates.set(key, out);
     return out;

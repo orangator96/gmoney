@@ -102,7 +102,7 @@ interface change.
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
   `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.
 - Guessed and imported categories never approve a row and never replace a category the user chose.
-- A learned name doesn't always follow its description: one that is only a bank's name reaches only near amounts
+- A learned name doesn't always follow its description: one that is only a bank's name reaches only rows like those reviewed
   (design/payees.md), so `PayeeLookup.find` needs the account and amount.
 - A store that sells all sorts gets no guess from the past (`mixedRow` in `categorize.ts`); `refreshWaiting` and
   `reguessPayees` redo waiting order suggestions before re-guessing, and take back stale history and similar guesses.

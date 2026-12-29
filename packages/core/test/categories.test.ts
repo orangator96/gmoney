@@ -244,7 +244,7 @@ describe("guesses skip hidden categories", () => {
   it("a rule or payee history pointing at a hidden category gives no guess; the rule stays", () => {
     const coffee = find("Coffee");
     run({ type: "createRule", pattern: "BEAN", categoryId: coffee.id, payee: "Bean There" });
-    const g = () => categorize(L, { description: "BEAN HOUSE", key: "BEAN HOUSE", payeeId: null, amount: -500 });
+    const g = () => categorize(L, { description: "BEAN HOUSE", key: "BEAN HOUSE", payeeId: null, amount: -500, date: "2026-12-01" });
     expect(g().categoryId).toBe(coffee.id);
     run({ type: "setCategoryHidden", id: coffee.id, version: coffee.version, hidden: true });
     expect(g()).toMatchObject({ categoryId: null, source: null, payee: "Bean There" });

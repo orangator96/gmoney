@@ -90,6 +90,24 @@ describe("a description that is only a bank's name", () => {
   });
 });
 
+describe("two payees behind a bank's name", () => {
+  it("tells apart amounts 8% apart, and leaves an unlike row plain", () => {
+    for (const m of ["04", "05", "06", "07", "08"]) {
+      name(sync(`2026-${m}-03`, -31000), "Harbor Loans");
+      name(sync(`2026-${m}-16`, -28500), "Harbor Life");
+    }
+    expect(tx(sync("2026-09-03", -31000)).payee).toBe("Harbor Loans");
+    expect(tx(sync("2026-09-16", -28500)).payee).toBe("Harbor Life");
+    expect(tx(sync("2026-09-10", -120000)).payee).toBe(BANK);
+  });
+
+  it("follows one named row a little up or down, not far", () => {
+    name(sync("2026-07-27", -9000), LANDLORD);
+    expect(tx(sync("2026-08-27", -9540)).payee).toBe(LANDLORD);
+    expect(tx(sync("2026-08-28", -10350)).payee).toBe(BANK);
+  });
+});
+
 describe("a bank's name the bank states itself", () => {
   const stated = (date: string, amount: number) => {
     const externalId = `s${++n}`;
@@ -218,12 +236,44 @@ describe("the category by amount", () => {
     expect(next(-5050)).toBe(rent);
   });
 
-  it("goes by one row of exactly the amount, not by one that is only near", () => {
+  it("follows the one row near the amount", () => {
     paid(-5000, storage, "2026-03-01");
     paid(-20000, rent, "2026-04-01");
     paid(-30000, rent, "2026-05-01");
     expect(next(-5000)).toBe(storage);
-    expect(next(-5200)).toBe(rent);
+    expect(next(-5200)).toBe(storage);
+    expect(next(-24000)).toBe(rent);
+  });
+
+  const month = (m: number, day = "03") => `2025-${String(m).padStart(2, "0")}-${day}`;
+
+  it("keeps a bill that went up a quarter in its category", () => {
+    for (let m = 1; m <= 12; m++) {
+      paid(-9000, rent, month(m));
+      paid(m <= 6 ? -6000 : -7500, storage, month(m, "04"));
+    }
+    expect([next(-9000), next(-7500)]).toEqual([rent, storage]);
+  });
+
+  it("picks a repeating amount out from purchases that vary, also newer ones", () => {
+    for (let m = 1; m <= 8; m++) paid(-1499, storage, month(m));
+    [-820, -4300, -12900, -2650, -7100].forEach((cents, i) => paid(cents, rent, month(9, `1${i}`)));
+    expect(next(-1499)).toBe(storage);
+    expect(next(-9400)).toBe(rent);
+  });
+
+  it("goes by direction on a card", () => {
+    const card = made({ type: "createAccount", name: "Card", accountType: "credit" } as Command);
+    [-1800, -5200, -9700, -3100, -12500, -4400].forEach((cents, i) => file(sync(month(i + 1), cents, "MERIDIAN WATER", card), rent));
+    for (const [i, cents] of [9000, 2500, 14000].entries()) file(sync(month(i + 7), cents, "MERIDIAN WATER", card), storage);
+    expect(tx(sync("2025-11-01", 6000, "MERIDIAN WATER", card)).category_id).toBe(storage);
+    expect(tx(sync("2025-11-02", -6000, "MERIDIAN WATER", card)).category_id).toBe(rent);
+  });
+
+  it("follows a steady bill moved to another category after a few", () => {
+    for (let m = 1; m <= 6; m++) paid(-8000, rent, month(m));
+    for (let m = 7; m <= 9; m++) paid(-8000, storage, month(m));
+    expect(next(-8000)).toBe(storage);
   });
 
   it("gives a store that sells all sorts nothing", () => {

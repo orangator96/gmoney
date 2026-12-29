@@ -13,11 +13,11 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   waits in To review. One categorized row is enough to start a default, and picking a category or approving a row
   refreshes the guesses on that payee's other rows waiting for review (the server runs `reguessPayees` two seconds after the last one,
   so a bulk categorize or a quick run of picks never trips the version checks of the rows it's about to send).
-  One payee can be billed for two things (rent and a storage unit, say), so amount and account count too (`categoryFor`):
-  the payee's rows of the same account and direction within 10% of this amount decide, when there are two or more, or one
-  of exactly this amount. Where they disagree with the payee's default, their last three have to agree; otherwise the
-  default holds. A small price step stays within the 10%; a bigger one goes to the default until a row is filed. The add
-  row's guess has no amount and uses the default. A store that sells all sorts still gets nothing from its past.
+  One payee can be billed for two things (rent and a storage unit, say). When a payee's rows have more than one category,
+  the scorer picks ([payees.md](payees.md), "The scorer"): it weighs how common each category is, counting newer rows
+  more, and the amount, date, words, direction and account. It needs 60% of the score; below that the default above is
+  used. The guess's confidence is then its share. The add row's guess has no amount and uses the default. A store that
+  sells all sorts still gets nothing from its past.
   The fourth step is a local guess from similar rows (`similar`, `packages/core/src/similar.ts`, Dec 2026, no LLM; always on, like the look-alike payee check: neither uses a model or sends anything, so they have no switch and aren't listed in Settings → AI. A `similar_guess` or `lookalike_payees` row an older version left in `ai_settings` is ignored):
   multinomial naive Bayes over the user's own training rows (the same rows the payee default counts, the most recent
   50,000) using the description's words, the payee, the account and the sign and size of the amount. It lives in
@@ -59,7 +59,7 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
-agree on another category, and rows of a near amount in the same account can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
+agree on another category, and the scorer (`score.ts`) can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 

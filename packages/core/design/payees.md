@@ -31,11 +31,34 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 - A description that is only a bank's name (some banks and files say no more than that) covers bills, card
    payments and transfers alike. It counts as one when the whole cleaned description is an account's institution, or
-   stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like one a
-   person named or approved: the same account, the same direction, an amount within 10%. Any other row keeps the plain
-   bank name. This takes the place of the split-description chooser for these, which would give an unlike row the
-   usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
-   named for a store makes that store's name count too, so a rename of it reaches near amounts only.
+   stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like the ones
+   a person named or approved: the scorer weighs the payees of those rows against "something else", and names the row
+   when one has 80%. Any other row keeps the plain bank name. This takes the place of the split-description chooser for
+   these, which would give an unlike row the usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
+   named for a store makes that store's name count too, so a rename of it reaches only rows like those.
+
+## The scorer
+
+`score.ts` answers both "which payee" and "which category". Each known answer is scored on how common it is, amount,
+schedule, words, direction and account, and gets its share of the total. Its additions to the plain chooser:
+
+| Part | Effect |
+|---|---|
+| Account | Counts like direction: strong evidence, not a filter. |
+| Repeating amounts | An answer whose amounts repeat is held to near amounts; one whose amounts vary isn't. Learned from its rows. |
+| Newer rows count more (categories) | Each older row counts 0.63 times the one after it, so a real change of category takes over. |
+| "Something else" (bank names) | Competes with the known payees, so an unlike row keeps the plain bank name. |
+
+The settings were picked by guessing each row of made-up two-year histories from the reviewed rows before it, not on
+real data. `test/payee-split.test.ts` pins the chooser's results; a change to a setting has to be compared the same way.
+
+Costs, accepted: a bank's name with few reviewed rows is slower to take a learned name. An odd purchase's amount can
+read as a pattern. Moving a steady bill to another category takes about one more correction. Money in, or another
+account, of exactly a known amount can get a bank-name payee once it has a few rows. A score is harder to explain than
+"within 10%".
+
+Why the bank-name check stays: a bank's name with amounts of 90 and 520 looks to the numbers exactly like a store with
+40 and 230, so the name has to say which it is.
 
 ## Rules and traps
 
@@ -54,18 +77,17 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   names. Rows a person named or typed in are never renamed.
 
 **A description that names a bank** (`PayeeLookup` in `payee-split.ts`)
-- `find` answers with the payee most of the near rows have (the most recent on a tie), marked `split`, so a row's history
-  is its own payee's. `heldBack` says that something was learned but not for this row: name it from the description
-  itself, never by `resolvePayee`'s prefix match.
-- A re-guess takes a learned name back off a waiting row that isn't near (`payeeWasLearned` in `undo.ts`). A payee a
+- `find` answers with the scorer's payee when it is sure (`bankNamed`), marked `split`, so a row's history is its own
+  payee's. `heldBack` says that something was learned but not for this row: name it from the description itself, never
+  by `resolvePayee`'s prefix match.
+- A re-guess takes a learned name back off a waiting row the scorer no longer gives it (`payeeWasLearned` in `undo.ts`). A payee a
   person typed, merged or brought from another app stays. The server's refresh at each start does this for rows named
   by an earlier version.
 - A rename of the bank's own payee (`bank:` alias) is neither learned nor followed when the stated name is a bank's:
   it would reach every amount. `renamedSince` follows a whole payee renamed or merged instead.
 - Undo of a rename doesn't refuse a row whose name a later refresh already took back (`nameTakenBack` in `undo.ts`); the
   category the rename's action replaced goes back with it, so a reopened suggestion still fits the row.
-- Other split descriptions keep the chooser: its amounts vary by design (wages, repaid expenses), and 10% would leave
-  most of them unnamed.
+- Other split descriptions use the chooser (`pickPayee`): no "something else", and the usual payee when it isn't sure.
 
 **Payees for a description** (`payee-split.ts`, `payee-back.ts`, `docs/specs/2026-12-22-payee-learning`)
 - `payee_aliases` maps a cleaned description to a payee. `split_at` set means the description covers several: `payee_id` is the

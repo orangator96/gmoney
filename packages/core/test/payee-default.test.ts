@@ -14,7 +14,7 @@ const rta = () => L.listCategories().find((c) => c.role === "ready_to_assign")!.
 const add = (accountId: string, payee: string, categoryId: string | null, amount = -1250) =>
   run({ type: "addTransaction", accountId, date: `2026-11-${String(day++).padStart(2, "0")}`, amount, payee, categoryId }).result as { id: string };
 const guess = (description: string, amount = -900, accountId: string | null = card) =>
-  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, accountId });
+  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, date: "2026-12-01", accountId });
 const sync = (accountId: string, rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId, transactions: rows }] });
 
 beforeEach(() => {
