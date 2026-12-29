@@ -26,7 +26,7 @@ export const FEATURES: FeatureDef[] = [
     name: "Ask Glen",
     purpose: "Ask questions about your money in plain words. Glen answers from your own transactions and shows where each number came from.",
     dataClasses: ASK_CLASSES,
-    manifestVersion: 2,
+    manifestVersion: 3,
     trigger: "ask",
     available: true,
   },

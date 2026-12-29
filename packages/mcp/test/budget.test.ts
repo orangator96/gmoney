@@ -59,4 +59,29 @@ describe("get_budget", () => {
     expect(() => s.budget({ dateFrom: "yesterday" })).toThrow(/date/i);
     expect(() => s.budget({ dateFrom: "2026-02-01", dateTo: "2026-01-01" })).toThrow(/after it ends/);
   });
+
+  it("names a goal's month, a group's own line and money on the way", () => {
+    const s = setUp();
+    s.allocate(5000);
+    const run = (cmd: Command) => s.L.execute(cmd, "user").result as any;
+    const version = (categoryId: string) => s.L.budgetView({ today }).lines.find((l) => l.categoryId === categoryId)?.version ?? 0;
+    run({ type: "setGoal", categoryId: s.food, goal: { kind: "by_date", amount: 150000, month: "2099-06-01", after: "hide" }, auto: false, date: today, version: version(s.food) } as Command);
+    expect(s.budget().lines.find((l: any) => l.categoryId === s.food).goal.text).toBe("$1,500.00 by the end of 2099-06");
+
+    const home = run({ type: "createCategory", parentId: null, name: "Test Home" } as Command).id as string;
+    run({ type: "createCategory", parentId: home, name: "Test Rent" } as Command);
+    run({ type: "setEnvelopeLevel", categoryId: home, split: true, date: today, version: version(home) } as Command);
+    run({ type: "addTransaction", accountId: s.checking, date: today, amount: -700, payee: "Corner Shop", categoryId: home } as Command);
+    expect(s.budget().lines.filter((l: any) => l.categoryId === home).map((l: any) => [l.category, l.spent])).toEqual([
+      ["Test Home", 700],
+      ["Test Home, other", 700],
+    ]);
+  });
+
+  it("says when a line counts from later than the period asked about", () => {
+    const s = setUp();
+    s.allocate(5000);
+    const line = s.budget({ dateFrom: "2020-01-01" }).lines.find((l: any) => l.categoryId === s.food);
+    expect(line.countsFrom > "2020-01-01").toBe(true);
+  });
 });

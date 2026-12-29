@@ -160,7 +160,7 @@ function projectGoal(g: NonNullable<BudgetLine["goal"]>) {
   return {
     text:
       goal.kind === "by_date"
-        ? `${money(goal.amount)} by the end of ${goal.month}`
+        ? `${money(goal.amount)} by the end of ${goal.month.slice(0, 7)}`
         : `${money(goal.amount)} every ${n > 1 ? `${n} ${EVERY[goal.unit]}s` : EVERY[goal.unit]}`,
     filledAutomatically: g.auto,
     ...(g.each === null ? {} : { ...cents("putInNow", g.each), per: g.per }),
@@ -178,7 +178,8 @@ export function projectBudget(v: BudgetView, paths: Map<string, string>) {
     period: { from: v.from, to: v.to },
     cardDebt: amount(v.cardDebt),
     notApproved: { count: v.unapproved.count, ...amount(v.unapproved.amount), since: v.unapproved.from },
-    onTheWay: v.toDistribute.onTheWay.map((h) => ({ from: maskNumbers(h.account), to: h.toAccountId ? (card.get(h.toAccountId) ?? null) : null, date: h.date, ...amount(h.amount) })),
+    // The row's own account: a negative amount left it, a positive one arrived there.
+    onTheWay: v.toDistribute.onTheWay.map((h) => ({ account: maskNumbers(h.account), otherCard: h.toAccountId ? (card.get(h.toAccountId) ?? null) : null, date: h.date, ...amount(h.amount) })),
   };
   if (!v.budgeting) return { budgeting: false as const, available: amount(v.toDistribute.amount), ...top };
   // A part only repeats what its envelope spent, which spending_summary and in_and_out answer. A hidden category with
@@ -192,9 +193,10 @@ export function projectBudget(v: BudgetView, paths: Map<string, string>) {
     wentOverOnCardsThisMonth: v.wentOver.map((w) => ({ name: maskNumbers(w.name), ...amount(w.amount), date: w.date, cards: w.cards.map((c) => card.get(c.accountId) ?? null) })),
     lines: lines.map((l) => ({
       categoryId: l.categoryId,
-      category: maskNumbers((paths.get(l.categoryId) ?? l.name) + (l.other && l.kind === "envelope" ? " (other)" : "")),
+      category: maskNumbers((paths.get(l.categoryId) ?? l.name) + (l.other && l.kind === "envelope" ? ", other" : "")),
       kind: l.kind === "group" ? ("group, the sum of the envelopes under it" as const) : ("envelope" as const),
       budgeted: l.inUse,
+      ...(l.since ? { countsFrom: l.since } : {}),
       ...cents("allocated", l.allocated),
       ...cents("spent", l.spent),
       ...cents("available", l.available),
