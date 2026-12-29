@@ -1,4 +1,4 @@
-import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { BY_CHOICES, CommandError, DATE_PRESETS, DUPLICATE_PAGE, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -11,6 +11,7 @@ export interface HouseholdInfo {
 
 export const TX_PAGE_DEFAULT = 50;
 export const TX_PAGE_MAX = 100;
+export const DUPLICATE_PAGE_DEFAULT = 10;
 export const PAYEE_DEFAULT = 25;
 export const PAYEE_MAX = 50;
 export const GROUP_DEFAULT = 30;
@@ -361,11 +362,15 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "find_duplicates",
     title: "Find possible duplicates",
     description:
-      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. At most 100 pairs a page; pass next as cursor. Nothing here changes anything, and there is no tool to remove a duplicate: tell the user which transactions to delete or merge in gmoney.",
+      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. 10 pairs a page unless limit says otherwise (at most 100); pass next as cursor. Nothing here changes anything, and there is no tool to remove a duplicate: tell the user which transactions to delete or merge in gmoney.",
     shares: `pairs of look-alike transactions in one account (date, amount, payee, bank description, category, memo), their other sides, and which import or connection brought each; ${NEVER}`,
     dataClasses: ["accounts", "dates", "amounts", "payees", "descriptions", "categories", "memos"],
-    inputSchema: { accountId: z.string(), dateFrom: z.iso.date().optional().describe("Only pairs with a transaction on or after this day"), dateTo: z.iso.date().optional().describe("Only pairs with a transaction on or before this day"), cursor: z.string().optional() },
-    handler: ({ ledger }, { accountId, dateFrom, dateTo, cursor }) => projectDuplicates(ledger.findDuplicates({ accountId, dateFrom, dateTo, cursor })),
+    inputSchema: { accountId: z.string(), dateFrom: z.iso.date().optional().describe("Only pairs with a transaction on or after this day"), dateTo: z.iso.date().optional().describe("Only pairs with a transaction on or before this day"), cursor: z.string().optional(), limit: z.number().int().optional().describe(`Pairs a page, default ${DUPLICATE_PAGE_DEFAULT}, at most 100 (10 for gmoney's own features)`) },
+    handler: (ctx, { accountId, dateFrom, dateTo, cursor, limit }) => {
+      // Ask Glen cuts a long answer short, so a feature gets no more than the default.
+      const size = clamp(limit, DUPLICATE_PAGE_DEFAULT, ctx.caller?.kind === "feature" ? DUPLICATE_PAGE_DEFAULT : DUPLICATE_PAGE);
+      return projectDuplicates(ctx.ledger.findDuplicates({ accountId, dateFrom, dateTo, cursor, limit: size }));
+    },
   }),
   tool({
     name: "list_suggestions",

@@ -40,11 +40,15 @@ export interface DuplicateQuery {
   dateFrom?: string;
   dateTo?: string;
   cursor?: string;
+  /** Pairs a page, at most `DUPLICATE_PAGE`, which is also what it is when left out. */
+  limit?: number;
 }
 
 /**
  * The imports that listed a row: the one that created each of its records, and the last one of the same source that
  * reported it again. A later sync that lists two rows side by side says as much as the first one would have.
+ * A rereading after a corrected import setting (`reapplyRecords`) lists nothing, and neither does an undone import:
+ * when one of those saw the record last, only the creating import counts.
  */
 function importsOf(ledger: Ledger, transactionId: string) {
   const db = ledger.db;
@@ -57,9 +61,10 @@ function importsOf(ledger: Ledger, transactionId: string) {
   const brought = new Map<string, { label: string; at: string }>();
   for (const r of records) {
     const created = r.batch_id ? q.get(db, "SELECT started_at FROM import_batches WHERE id = ?", r.batch_id) : undefined;
-    const seen = q.get(db, "SELECT id FROM import_batches WHERE source = ? AND undone = 0 AND started_at <= ? ORDER BY started_at DESC, rowid DESC LIMIT 1", r.source, r.last_seen_at);
+    // The newest, whatever became of it: falling back past it would name an import that may never have listed the row.
+    const seen = q.get(db, "SELECT id, undone FROM import_batches WHERE source = ? AND started_at <= ? ORDER BY started_at DESC, rowid DESC LIMIT 1", r.source, r.last_seen_at);
     if (r.batch_id) listed.add(r.batch_id as string);
-    if (seen) listed.add(seen.id as string);
+    if (seen && !seen.undone && !q.get(db, "SELECT 1 FROM events WHERE batch_id = ? AND type = 'batch.reapplied'", seen.id)) listed.add(seen.id as string);
     const key = (r.batch_id as string | null) ?? `${r.source}`;
     if (!brought.has(key)) brought.set(key, { label: sourceLabel(ledger, r.source as string, r.batch_id as string | null, r.account_id as string), at: (created?.started_at ?? r.first_seen_at) as string });
   }
@@ -70,7 +75,7 @@ function importsOf(ledger: Ledger, transactionId: string) {
  * Pairs in one account with the same amount, at most `DUPLICATE_APART` days apart, newest first. Deleted rows,
  * starting balances and pairs the person chose to keep apart are left out.
  */
-export function findDuplicates(ledger: Ledger, { accountId, dateFrom, dateTo, cursor }: DuplicateQuery): DuplicatePage {
+export function findDuplicates(ledger: Ledger, { accountId, dateFrom, dateTo, cursor, limit }: DuplicateQuery): DuplicatePage {
   const db = ledger.db;
   if (!q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accountId)) throw new CommandError("There's no account with that id.", "not_found");
   if (dateFrom) reportDay(dateFrom, "dateFrom");
@@ -99,9 +104,10 @@ export function findDuplicates(ledger: Ledger, { accountId, dateFrom, dateTo, cu
     const { listed, broughtBy } = importsOf(ledger, id);
     return { listed, side: { row, otherSide: (peer && ledger.getTransaction(peer)) || null, broughtBy } };
   };
-  const pairs = found.slice(offset, offset + DUPLICATE_PAGE).map(([a, b]): DuplicatePair => {
+  const size = Math.max(1, Math.min(Math.trunc(limit ?? DUPLICATE_PAGE), DUPLICATE_PAGE));
+  const pairs = found.slice(offset, offset + size).map(([a, b]): DuplicatePair => {
     const [x, y] = [side(a.id as string), side(b.id as string)];
     return { rows: [x.side, y.side], sameImport: [...x.listed].some((id) => y.listed.has(id)) };
   });
-  return { total: found.length, pairs, next: offset + DUPLICATE_PAGE < found.length ? String(offset + DUPLICATE_PAGE) : null };
+  return { total: found.length, pairs, next: offset + size < found.length ? String(offset + size) : null };
 }

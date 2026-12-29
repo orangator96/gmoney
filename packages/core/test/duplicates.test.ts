@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Ledger, openDb, type Command } from "../src/index.ts";
+import { Ledger, openDb, reapplyRecords, type Command } from "../src/index.ts";
 
 const setup = () => {
   const L = new Ledger(openDb(":memory:"));
@@ -73,6 +73,27 @@ describe("findDuplicates", () => {
     expect(pair!.sameImport).toBe(true);
   });
 
+  it("doesn't count a rereading or an undone import as one that listed both", () => {
+    const { L, checking } = setup();
+    const first = row("1", "2026-03-01", -1500, "HARDWARE BARN");
+    const second = row("2", "2026-03-02", -1500, "SOMETHING ELSE ENTIRELY");
+    load(L, "file:csv:x", checking, [first]);
+    load(L, "file:csv:x", checking, [second]);
+    const same = () => L.findDuplicates({ accountId: checking }).pairs[0]!.sameImport;
+    expect(same()).toBe(false);
+    const records = L.findDuplicates({ accountId: checking }).pairs[0]!.rows.map((s) => L.transactionDetail(s.row.id as string)!.records[0]!.id as string);
+    reapplyRecords(L, "file:csv:x", [{ recordId: records[0]!, row: first }, { recordId: records[1]!, row: second }]);
+    expect(same()).toBe(false);
+
+    load(L, "simplefin:a", checking, [row("a", "2026-05-01", -300, "PARKING METER")]);
+    load(L, "simplefin:a", checking, [row("b", "2026-05-02", -300, "PARKING METER")]);
+    const third = load(L, "simplefin:a", checking, [row("a", "2026-05-01", -300, "PARKING METER")]);
+    const newest = () => L.findDuplicates({ accountId: checking }).pairs[0]!.sameImport;
+    expect(newest()).toBe(false);
+    L.execute({ type: "undoBatch", batchId: third.batchId } as Command);
+    expect(newest()).toBe(false);
+  });
+
   it("gives the other side of a transfer, and pages at 100", () => {
     const { L, checking, card } = setup();
     const out = type(L, checking, "2026-07-01", -5000, "Card payment");
@@ -92,6 +113,9 @@ describe("findDuplicates", () => {
     expect([first.total, first.pairs.length, first.next]).toEqual([101, 100, "100"]);
     const second = L.findDuplicates({ accountId: card, cursor: first.next! });
     expect([second.pairs.length, second.next]).toEqual([1, null]);
+    const ten = L.findDuplicates({ accountId: card, limit: 10 });
+    expect([ten.pairs.length, ten.next]).toEqual([10, "10"]);
+    expect(L.findDuplicates({ accountId: card, limit: 500 }).pairs).toHaveLength(100);
     expect(() => L.findDuplicates({ accountId: card, cursor: "nope" })).toThrow(/cursor/);
     expect(() => L.findDuplicates({ accountId: "nope" })).toThrow(/no account/);
   });

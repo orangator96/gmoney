@@ -288,5 +288,6 @@ const projectDuplicateSide = (s: DuplicateSide) => ({
 });
 
 export function projectDuplicates(p: DuplicatePage) {
-  return { total: p.total, pairs: p.pairs.map((x) => ({ sameImport: x.sameImport, rows: x.rows.map(projectDuplicateSide) })), next: p.next };
+  // The total and the cursor come first: Ask Glen cuts a long answer short.
+  return { total: p.total, next: p.next, pairs: p.pairs.map((x) => ({ sameImport: x.sameImport, rows: x.rows.map(projectDuplicateSide) })) };
 }

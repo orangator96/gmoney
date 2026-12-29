@@ -4,10 +4,10 @@ The board is approved. Sonnet builds; Opus reviews each pull request, since they
 
 ## 1. Reading (one pull request, useful by itself)
 
-- [ ] Core: `findDuplicates` in its own file, read only, with the import that brought each row and `sameImport`. Tests first.
-- [ ] MCP: `check_account`, `check_statement`, `find_duplicates` (10 pairs a page by default, `total` and `next` first), their projections and `readonly.test.ts`.
-- [ ] Ask Glen gets them by itself: add their names to `TOOL_LABEL`, and a test that its data classes didn't grow.
-- [ ] `packages/mcp/CLAUDE.md` and `DESIGN.md`: the new tools and what they share.
+- [x] Core: `findDuplicates` in its own file, read only, with the import that brought each row and `sameImport`. Tests first.
+- [x] MCP: `check_account`, `check_statement`, `find_duplicates` (10 pairs a page by default, `total` and `next` first), their projections and `readonly.test.ts`.
+- [x] Ask Glen gets them by itself: add their names to `TOOL_LABEL`, and a test that its data classes didn't grow.
+- [x] `packages/mcp/CLAUDE.md` and `DESIGN.md`: the new tools and what they share.
 
 ## 2. Suggesting and applying (core, server, MCP)
 

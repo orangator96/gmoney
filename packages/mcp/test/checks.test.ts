@@ -33,6 +33,18 @@ describe("checking tools", () => {
     expect(call("check_account", { accountId: "nope" })).toMatchObject({ ok: false });
   });
 
+  it("check_account says an investment account can't be checked", () => {
+    const { L, call } = setup();
+    const id = (L.execute({ type: "createAccount", name: "Brokerage", accountType: "investment", startingBalance: 100, startingDate: "2026-11-01" } as Command).result as { id: string }).id;
+    expect(call("check_account", { accountId: id }).value).toMatchObject({ canCheck: false, note: expect.stringContaining("market") });
+  });
+
+  it("find_duplicates puts the total and cursor first, and takes a page size", () => {
+    const { checking, call } = setup();
+    const r = call("find_duplicates", { accountId: checking, limit: 1 });
+    expect(Object.keys(r.value)).toEqual(["total", "next", "pairs"]);
+  });
+
   it("check_statement says whether the rows add up", () => {
     const { manual, call } = setup();
     expect(call("check_statement", { accountId: manual, date: "2026-12-31", balance: 5000 }).value).toMatchObject({ status: "adds_up", difference: 0 });
