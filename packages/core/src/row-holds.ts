@@ -47,3 +47,9 @@ export function heldByHistory(db: Db, id: string): boolean {
   const last = q.get(db, "SELECT MAX(seq) AS seq FROM events WHERE batch_id = ?", by.batchId)?.seq;
   return changeStands(db, id, Number(last ?? 0));
 }
+
+/** Why a row can't be deleted, or nothing. */
+export function deleteRefusal(t: Row): string | undefined {
+  if (t.is_starting_balance) return "A starting balance can't be deleted.";
+  if (t.cleared === "reconciled") return "Reconciled transactions are locked.";
+}

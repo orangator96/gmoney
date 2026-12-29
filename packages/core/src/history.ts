@@ -337,6 +337,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.removed":
         push(e, { kind: "removed" });
         break;
+      case "transaction.put_back":
       case "transaction.restored":
         push(e, { kind: "restored" });
         break;
@@ -414,6 +415,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
           changes: (["date", "amount"] as const).filter((f) => f in after && after[f] !== before[f]).map((f) => ({ field: f, before: before[f], after: after[f] })),
         });
         break;
+      case "transaction.deleted":
       case "transaction.manual_deleted":
       case "transaction.deleted_with_account": // seen only once Undo brings the account back: "Undone: deleted"
         push(e, { kind: "deleted" });

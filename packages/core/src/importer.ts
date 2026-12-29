@@ -12,6 +12,7 @@ import { PAYEE_LOOKALIKE, proposeLookalike } from "./lookalike.ts";
 import { dayDiff, MATCH, round, shift, statedPurchaseDay } from "./match.ts";
 import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
+import { deletedByPerson } from "./delete.ts";
 import { amountChanged, pairTransfers, resting } from "./transfers.ts";
 import { PayeeLookup } from "./payee-split.ts";
 import { reopenDropped, settleProposals } from "./proposals.ts";
@@ -33,6 +34,8 @@ interface Incoming {
 }
 
 interface Ctx {
+  /** Records are being reread after a setting was corrected: nothing is news from the source. */
+  reread?: boolean;
   ledger: Ledger;
   source: string;
   batchId: string;
@@ -183,7 +186,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
+      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db), reread: true };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
@@ -246,7 +249,9 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
       return;
     }
     // Another source's row that this batch already matched is not this one too: keep looking, so it isn't lost.
-    if (!fpRec.transaction_id || !ctx.matchedTx.has(fpRec.transaction_id)) {
+    // A deleted row is left for now, so that a live twin is matched first (C); with none, it comes back (D).
+    const gone = !!fpRec.transaction_id && !!q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 1", fpRec.transaction_id) && deletedByPerson(db, fpRec.transaction_id);
+    if (!gone && (!fpRec.transaction_id || !ctx.matchedTx.has(fpRec.transaction_id))) {
       ctx.seenRecords.add(fpRec.id);
       if (!fpRec.transaction_id) return;
       const held = q.get(db, "SELECT * FROM transactions WHERE id = ?", fpRec.transaction_id)!;
@@ -299,6 +304,17 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     ctx.summary.autoMatched++;
     return;
   }
+  // A row the person deleted, reported now by another source or by this one anew, comes back as it was.
+  const ownDeleted = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) && deletedByPerson(db, ownRow.id) ? (ownRow.id as string) : undefined;
+  const deletedId = ownDeleted ?? deletedRow(ctx, accountId, row, key);
+  if (deletedId) {
+    const t = bringBack(ctx, deletedId);
+    ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, deletedId, "new", null));
+    ctx.matchedTx.add(deletedId);
+    if (!(row.pending && !t.pending)) applyBankUpdate(ctx, t, row);
+    ctx.summary.autoMatched++;
+    return;
+  }
   const back = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) ? ownRow.id : hiddenRow(ctx, accountId, row, key);
   if (fit && own && !back) return joinByPurchase(ctx, accountId, row, fingerprint, fit);
 
@@ -332,9 +348,12 @@ function unlistedRecord(ctx: Ctx, accountId: string, row: ImportTx): Row | undef
       ctx.unlisted.get(at)!.push(r);
     }
   }
-  const found = ctx.unlisted.get(facts(row.date, row.amount, row.description))?.find(
-    (r) => !ctx.seenRecords.has(r.id) && !ctx.matchedTx.has(r.transaction_id) && !!q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 0", r.transaction_id),
-  );
+  const free = (ctx.unlisted.get(facts(row.date, row.amount, row.description)) ?? []).filter((r) => !ctx.seenRecords.has(r.id) && !ctx.matchedTx.has(r.transaction_id));
+  const live = (r: Row) => !!q.get(db, "SELECT 1 FROM transactions WHERE id = ? AND deleted = 0", r.transaction_id);
+  // A deleted row takes its new id too, or it would come back as a new one. Only one the previous answer still had: an
+  // id long gone says nothing, and a second real charge of the same must come in.
+  const previous = () => q.get(db, "SELECT started_at FROM import_batches WHERE source = ? AND id != ? AND undone = 0 ORDER BY started_at DESC, rowid DESC LIMIT 1", ctx.source, ctx.batchId)?.started_at as string | undefined;
+  const found = free.find(live) ?? free.find((r) => deletedByPerson(db, r.transaction_id) && r.last_seen_at >= (previous() ?? ""));
   return found && q.get(db, "SELECT * FROM imported_records WHERE id = ?", found.id);
 }
 
@@ -346,7 +365,7 @@ function unlistedRecords(ctx: Ctx, accountId: string): Row[] {
   return q
     .all(
       ctx.ledger.db,
-      `SELECT id, external_id, transaction_id, date, amount, description FROM imported_records AS r INDEXED BY idx_records_fp
+      `SELECT id, external_id, transaction_id, date, amount, description, last_seen_at FROM imported_records AS r INDEXED BY idx_records_fp
         WHERE account_id = ? AND source = ? AND external_id IS NOT NULL AND gone = 0 AND pending = 0 AND transaction_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM imported_records AS n INDEXED BY idx_records_tx
                            WHERE n.transaction_id = r.transaction_id AND n.source = r.source AND n.pending = 0 AND n.gone = 0
@@ -861,6 +880,22 @@ function ownUndone(ctx: Ctx, accountId: string, externalId: string | null, finge
   return recs.find((r) => isUndone(db, r) && !ctx.seenRecords.has(r.id) && (externalId || !txId || r.transaction_id === txId));
 }
 
+/** The best row the person deleted that this source has no standing record of, matched as across sources. */
+function deletedRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): string | undefined {
+  const rows = q.all(
+    ctx.ledger.db,
+    `SELECT * FROM transactions t WHERE account_id = ? AND deleted = 1 AND is_starting_balance = 0 AND amount = ? AND date BETWEEN ? AND ?
+       AND EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.type = 'transaction.deleted')
+       AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source = ? AND r.gone = 0)`,
+    accountId,
+    row.amount,
+    shift(row.date, -MATCH.windowCrossSource),
+    shift(row.date, MATCH.windowCrossSource),
+    ctx.source,
+  );
+  return bestHidden(ctx, rows.filter((t) => deletedByPerson(ctx.ledger.db, t.id)), row, key);
+}
+
 /** The best hidden row that an undone import reported and this one probably is, matched as across sources. */
 function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): string | undefined {
   const rows = q.all(
@@ -873,6 +908,11 @@ function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): str
     shift(row.date, -MATCH.windowCrossSource),
     shift(row.date, MATCH.windowCrossSource),
   );
+  return bestHidden(ctx, rows, row, key);
+}
+
+/** The one of these hidden rows the reported row most likely is, if any is sure enough. */
+function bestHidden(ctx: Ctx, rows: Row[], row: ImportTx, key: string): string | undefined {
   let best: { id: string; score: number } | undefined;
   for (const tx of rows) {
     if (ctx.matchedTx.has(tx.id)) continue;
@@ -913,6 +953,16 @@ function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: s
   return id;
 }
 
+/** A row the person deleted comes back unapproved: there is news of it. Its category and split are kept. */
+function bringBack(ctx: Ctx, id: string) {
+  ctx.ledger.updateRow("transactions", id, { deleted: 0, approved: 0 }, "transaction.restored");
+  const t = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", id)!;
+  ctx.memo.history.clear();
+  ctx.changed.add(id);
+  ctx.staleBalance.add(t.account_id);
+  return t;
+}
+
 function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   const changed = rec.date !== row.date || rec.amount !== row.amount || rec.description !== row.description || !!rec.pending !== row.pending || rec.gone;
   // The source's own category: a row that doesn't carry one leaves the record's alone.
@@ -943,7 +993,12 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
     const posted = q.get(ctx.ledger.db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0", tx.id, rec.id);
     if (posted) return;
   }
-  const back = !!tx.deleted && !tx.user_touched;
+  // A row the person deleted comes back only when its charge posts or its posted amount changes. A file setting the
+  // person corrected is not news from the bank.
+  const deleted = !!tx.deleted && deletedByPerson(ctx.ledger.db, tx.id);
+  const news = deleted && !ctx.reread && !row.pending && (!!tx.pending || (rec.amount !== row.amount && tx.amount !== row.amount));
+  if (news) bringBack(ctx, tx.id);
+  const back = !!tx.deleted && !tx.user_touched && !deleted;
   if (back) {
     // The row came back after we removed it (for example a pending row that reappeared).
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");

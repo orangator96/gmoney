@@ -293,6 +293,17 @@ function Cause({ cause: c, first, ...acts }: Acts & { cause: ReconcileCause; fir
     <Card first={first}>
       <Line t={c.rows[0]} open={c.kind === "removed" ? undefined : open} />
       <Says>{why}</Says>
+      {c.kind === "removed" && c.putBack && (
+        <Button
+          variant="outline"
+          size="inline"
+          className="tw:self-start"
+          disabled={acts.busy}
+          onClick={() => acts.act(() => acts.run({ type: "restoreTransaction", ...c.putBack! }, "Put back"))}
+        >
+          Put back
+        </Button>
+      )}
       {c.kind === "twice" && <Compare rows={c.rows} open={open} />}
     </Card>
   );

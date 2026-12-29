@@ -799,3 +799,26 @@ it("offers no merge for rows of different amounts", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
   expect(screen.queryByRole("button", { name: "Merge…" })).toBeNull();
 });
+
+it("asks before deleting a bank's row from the details, then deletes it", async () => {
+  await open();
+  press("j");
+  press("d");
+  const panel = await screen.findByRole("complementary", { name: "Transaction details" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Delete transaction" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete this transaction?" });
+  expect(dialog.textContent).toContain("won't bring it back");
+  expect(commands).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await sent({ type: "deleteTransactions" });
+});
+
+it("deletes the checked rows in one go once confirmed", async () => {
+  commandResult = { deleted: 2, refused: [] };
+  await open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete 2 transactions?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await sent({ type: "deleteTransactions", rows: [{ id: "t1", version: 1 }, { id: "t2", version: 1 }] });
+});

@@ -8,6 +8,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   undone reports it, a person edited it or an imported history added it, and importing it again brings back the same row. So a charge two sources
   reported survives undoing one, and the order of undos doesn't matter.
 
+A row the person deleted is the exception: it stays deleted whatever imports report it. One an import brought back goes
+again when that import is undone, unless another standing import has reported it since, which then holds it.
+
 ## Rules and traps
 
 **Undoing a bank or file import** (`import-undo.ts`; history and store orders keep their own undo)

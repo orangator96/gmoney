@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { parseActor } from "./users.ts";
 import { hasHistoryRecord, notUndone } from "./history-records.ts";
-import { heldByHistory, MERGE_MOVES } from "./row-holds.ts";
+import { deleteRefusal, heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
 import { checkRedoneMoves, checkUndoCarried, stillFundedCheck } from "./budget-undo.ts";
 import { CommandError, UndoConflictError } from "./types.ts";
@@ -183,6 +183,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   checkTransfers(db, events);
   checkSplits(db, events);
   checkApproved(db, actionId, ledger.actionId, events);
+  checkDeletes(db, events);
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
@@ -399,6 +400,23 @@ function changedSince(db: Db, id: string, seq: number, own: (string | null)[]): 
 }
 
 /**
+ * Taking a delete or a put back, or redoing one, hides or shows a row as those commands do, under their checks: a
+ * reconciled row stays, and a pending charge the bank has dropped isn't shown again.
+ */
+function checkDeletes(db: Db, events: { type: string; data: any }[]) {
+  for (const e of events) {
+    const of = e.type === "undo.applied" ? e.data.of : e.type;
+    const u = e.data?.undo;
+    if ((of !== "transaction.deleted" && of !== "transaction.put_back") || u?.table !== "transactions" || u.before?.deleted === undefined) continue;
+    const row = q.get(db, "SELECT * FROM transactions WHERE id = ?", u.id);
+    if (!row) continue;
+    const gone = !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ?", row.id) && !q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND gone = 0", row.id);
+    const reason = u.before.deleted ? deleteRefusal(row) : row.pending && gone ? "The bank no longer lists this pending charge." : undefined;
+    if (reason) throw cantUndo(reason);
+  }
+}
+
+/**
  * A reversal must not change the date or amount of a row reconciled since. One that takes the reconciling itself back,
  * or puts it back (a bank's change accepted on a reconciled row), may.
  */
@@ -422,10 +440,12 @@ function checkReconciled(ledger: Ledger) {
  * An edit or a reconcile keeps a row when its import is undone, so taking that back is refused then.
  * Looks at every row the action touched or moved a record from or to.
  */
-function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
+function strandedRows(db: Db, events: { seq: number; type: string; data: any }[]): string[] {
   const ids = new Set<string>();
   const hid = new Set<string>();
   const since = Math.min(...events.map((e) => e.seq));
+  // Redoing a delete, or taking a "put back" back, hides a row a bank still reports, as the delete did.
+  const redeleted = new Set(events.filter((e) => ["transaction.deleted", "transaction.put_back"].includes(e.data?.of ?? e.type)).map((e) => e.data.undo?.id as string));
   for (const { data } of events) {
     const u = data?.undo;
     if (u?.table === "transactions") {
@@ -443,7 +463,7 @@ function strandedRows(db: Db, events: { seq: number; data: any }[]): string[] {
     const undone = `NOT (${notUndone("imported_records")})`;
     // Only hiding the row again (a bank may have reported it since), or an undone import, makes this the undo's
     // business: others leave rows in these states on purpose, as does undoing a bank import of a row a history holds.
-    if (t.deleted) return records("gone = 0") && (hid.has(id) || records(undone));
+    if (t.deleted) return !redeleted.has(id) && records("gone = 0") && (hid.has(id) || records(undone));
     if (t.manual) return false;
     if (records(undone) && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id)) return true;
     // The change this takes back may be what kept the row when its import was undone after it.

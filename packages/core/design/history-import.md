@@ -35,4 +35,4 @@ Its records carry a `history:` source, which the rest of the core treats as "wha
 | Choice | Why |
 |---|---|
 | History from another app is imported by its own pass (`importHistory`), not the importer, and arrives approved | It carries the user's own past choices, not guesses. The importer asks about each uncertain row, which for years of overlap would be thousands of questions; with both full lists, rows can be paired together. It fills only what the user hasn't set, and never changes a bank fact. |
-| Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. An imported row can't be deleted, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |
+| Rows another app has but the bank doesn't are left out unless the user asks for them | The bank decides what happened. Deleting rows one by one is no answer to a whole import, so adding a balance adjustment or a typing mistake would leave the account's total wrong. The same file can be imported again with the other answer. |

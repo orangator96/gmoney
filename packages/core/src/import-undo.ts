@@ -1,7 +1,8 @@
 import { restoreBankBalances } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { heldByHistory } from "./row-holds.ts";
+import { deletedByPerson } from "./delete.ts";
+import { heldByHistory, changeStands } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
@@ -106,7 +107,10 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
         kept.add(u.id);
         const { bank_conflict, needs_review } = (data.after ?? {}) as Row;
         revert(u, { ...(bank_conflict !== undefined && { bank_conflict }), ...(needs_review !== undefined && { needs_review }) });
-      } else if (t?.user_touched) kept.add(u.id);
+      } else if (e.type === "transaction.restored" && (heir = restoredAgain(db, u.id, batchId, Number(e.seq))))
+        // Another import has reported the row since it came back: it stays, on that import's word.
+        ledger.appendEvent(KEPT, "transactions", u.id, { seq: e.seq }, { batchId: heir });
+      else if (t?.user_touched) kept.add(u.id);
       else if (e.type === "transaction.bank_updated" && t && !t.deleted && !t.pending && (heir = saidAgain(db, t, batchId, Number(e.seq))))
         ledger.appendEvent(KEPT, "transactions", u.id, { seq: e.seq }, { batchId: heir });
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
@@ -118,6 +122,13 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     }
   }
   for (const r of q.all(db, "SELECT DISTINCT transaction_id AS id FROM imported_records WHERE batch_id = ? AND transaction_id IS NOT NULL", batchId)) touched.add(r.id);
+
+  // Rows the person had deleted that this import brought back, and nobody has changed since: they go again.
+  const broughtBack = new Set(
+    changes
+      .filter((e) => e.type === "transaction.restored" && q.get(db, "SELECT 1 FROM events WHERE entity_id = ? AND type = 'transaction.deleted' AND seq < ?", e.entity_id, e.seq) && !restoredAgain(db, e.entity_id as string, batchId, Number(e.seq)) && !changeStands(db, e.entity_id as string, Number(e.seq)))
+      .map((e) => e.entity_id as string),
+  );
 
   // Marked before the rows are settled and the starting balances put right, which look at what has been undone.
   q.run(db, "UPDATE import_batches SET undone = 1 WHERE id = ?", batchId);
@@ -136,6 +147,12 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     if (!t) continue;
     accounts.add(t.account_id as string);
     if (t.is_starting_balance) continue;
+    // A deleted row stays deleted, whatever else reports it.
+    if (broughtBack.has(id) || (t.deleted && deletedByPerson(db, id))) {
+      goneRecords(id);
+      if (!t.deleted) hidden.push(id);
+      continue;
+    }
     const reported = !!q.get(
       db,
       `SELECT 1 FROM imported_records r JOIN import_batches b ON b.id = r.batch_id
@@ -166,7 +183,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   }
   for (const id of openings) if (!row(id)!.deleted) hidden.push(id);
 
-  const going = new Set(hidden);
+  const going = new Set([...hidden, ...broughtBack]);
   for (const { u, after } of ties) {
     let rows: string[];
     if (u.table === "match_suggestions") {
@@ -187,6 +204,13 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     retireLinks(ledger, id);
     releaseTransaction(ledger, id);
   }
+  // A deleted row this import brought back is hidden again by now: what was made on it since goes too.
+  for (const id of broughtBack) {
+    retireLinks(ledger, id);
+    releaseTransaction(ledger, id);
+    const t = row(id);
+    if (t?.transfer_state === "suggested") ledger.updateRow("transactions", id, resting(db, t), "transfer.state_reset");
+  }
   for (const a of accounts) recomputeStartingBalance(ledger, a);
   restoreReleased(ledger, [...events].reverse());
   // Amounts are what they were: a pair made since this import may not add up now. The ones it took apart go back whole.
@@ -200,6 +224,19 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     ledger.updateRow("transactions", id, resting(db, t), "transfer.state_reset");
   }
   return { reverted, kept: kept.size };
+}
+
+/** Another standing bank or file import that has reported a brought-back row since (its event `seq`). */
+function restoredAgain(db: Db, id: string, batchId: string, seq: number): string | undefined {
+  return q.get(
+    db,
+    `SELECT b.id FROM imported_records r
+       JOIN events e ON e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ?
+       JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
+      WHERE r.transaction_id = ? AND r.gone = 0 AND r.source NOT LIKE 'history:%'
+      ORDER BY e.seq DESC LIMIT 1`,
+    seq, batchId, id,
+  )?.id as string | undefined;
 }
 
 /**

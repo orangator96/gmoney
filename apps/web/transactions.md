@@ -14,6 +14,7 @@
   | `AddRow.tsx`, `TransactionDetail.tsx` | the add row (and small-screen form); the details panel |
   | `MoveDialog.tsx` | moving rows to another account: the server's preview, then `moveTransactions` with the rows it named |
   | `MergeDialog.tsx` | two checked rows that are one transaction: which stays, then `mergeTransactions` |
+  | `DeleteDialog.tsx` | the question before deleting a bank's or a file's rows; typed rows go without one |
   | `Guesses.tsx` | "Compare guesses" in the details panel: closed until asked for, keyed by the row so another row starts closed |
   | `RuleIdeas.tsx`, `bulk.ts`, `BulkBar.tsx` | Glen's rule cards; actions on many rows, and their bar |
   | `PhoneList.tsx`, `PhoneHead.tsx` | the list on a phone, and the search and filters it puts in the phone's bar |
