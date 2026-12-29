@@ -49,14 +49,19 @@ schedule, words, direction and account, and gets its share of the total. Its add
 | Newer rows count more (categories) | Each older row counts 0.63 times the one after it, so a real change of category takes over. |
 | "Something else" (bank names) | Competes with the known payees, so an unlike row keeps the plain bank name. |
 
-Three rules keep an answer with one or two rows from winning on no evidence. When nothing is sure, the usual category or
+Four rules keep an answer with one or two rows from winning on no evidence. When nothing is sure, the usual category or
 payee is used.
 
 1. Direction and account are one clue, not two: on a card nearly every row is money out, so counted apart they say the
    same thing twice.
 2. "Something else" has density 0.33, which a bank's name seen once needs beside rule 1.
-3. For categories only, an answer gets no more credit for an amount than one that has more rows and a row at least as
-   near. One row spreads its guess wide, which isn't evidence for a far amount.
+3. An answer gets no more credit for a clue than one that has more rows and at least as much support for it (`clue`).
+   Few rows say little against anything, so the one with the fewest would otherwise win on whatever is new to all: a
+   second card, a first refund, a far amount. Direction and account, and words, go by the share of rows that match;
+   amount goes by the nearest row; for schedule, one row alone is no support. Amount and schedule are levelled for
+   categories only: among payees, an uneven amount or date is just what tells repaid expenses from steady pay.
+   "Something else" isn't levelled, so an account not seen before still counts against every learned payee.
+4. For categories, 0.1 is added to every answer's weight, so of two single rows the newer isn't sure on its own.
 
 The settings were picked by guessing each row of made-up two-year histories from the reviewed rows before it, not on
 real data. `test/payee-split.test.ts` pins the chooser's results; a change to a setting has to be compared the same way.
@@ -132,5 +137,6 @@ Why the bank-name check stays: a bank's name with amounts of 90 and 520 looks to
 | Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
 | Treating any one-word description renamed to a longer name as a bank's | A store renamed to its full name has amounts that vary, and the rename would stop reaching them. |
 | Wider amount spreads for answers with few rows | It only partly stopped one row winning at a far amount. |
+| Smoothing direction and account toward how often any row matches | With no match at all, the answer with the fewest rows still comes out ahead. |
 | Counting how much amounts repeat across categories | It only partly stopped one row winning at a far amount. |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |

@@ -27,8 +27,8 @@ export interface Scored {
 export const EVIDENCE_MAX = 300;
 /** With `recent`, what each older row counts beside the one after it. */
 const DECAY = 0.63;
-/** With `recent`, added to every label's weight, so an old one isn't ruled out. */
-const FLOOR = 0.05;
+/** With `recent`, added to every label's weight: an old one isn't ruled out, and one newer row alone isn't sure of itself. */
+const FLOOR = 0.1;
 /** Width, in log amount, of "the same amount". */
 const NARROW = 0.03;
 /** A label's repeat share is (twins + `REPEAT_A`) / (rows + `REPEAT_B`). */
@@ -37,6 +37,7 @@ const REPEAT_B = 1;
 /** Every amount gets at least this much, so none is impossible. */
 const ANY_AMOUNT = 0.015;
 const MOVE_SMOOTH = 0.1;
+const WORD_SMOOTH = 0.5;
 /** "Something else": how common it is, how likely its amounts are, and its fit on schedule, direction and account. */
 const ELSE_DENSITY = 0.33;
 
@@ -66,19 +67,6 @@ function amountFit(own: Evidence[], x: Asked) {
   return (1 - ANY_AMOUNT) * mean(logs.map((l) => repeats * bell(at - l, NARROW) + (1 - repeats) * bell(at - l, wide))) + ANY_AMOUNT;
 }
 
-/**
- * How well the amount fits each label. With `recent`, a label with fewer rows gets no more for it than one with more
- * that has a row at least as near: a single row spreads its guess wide, which isn't evidence for a far amount.
- */
-function amountFits(by: Map<string, Evidence[]>, x: Asked, recent: boolean): Map<string, number> {
-  const labels = [...by].map(([label, own]) => {
-    const same = own.filter((r) => Math.sign(r.cents) === Math.sign(x.cents));
-    return { label, n: own.length, fit: amountFit(own, x), gap: Math.min(...same.map((r) => Math.abs(logAmount(r.cents) - logAmount(x.cents)))) };
-  });
-  const capped = (l: (typeof labels)[number]) => Math.min(l.fit, ...labels.filter((o) => o.n > l.n && o.gap <= l.gap).map((o) => o.fit));
-  return new Map(labels.map((l) => [l.label, recent ? capped(l) : l.fit]));
-}
-
 /** 0.9 when the date fits the label's rhythm, 0.1 when it doesn't, 0.5 when it has none. */
 function scheduleFit(own: Evidence[], x: Asked) {
   const days = [...new Set(own.map((r) => r.day))].sort((a, b) => a - b);
@@ -89,6 +77,29 @@ function scheduleFit(own: Evidence[], x: Asked) {
   const away = Math.min(...days.map((d) => Math.abs(d - x.day)));
   const steps = Math.round(away / gap);
   return steps >= 1 && Math.abs(away - steps * gap) <= 2 ? 0.9 : 0.1;
+}
+
+/** How well one clue fits a label, and how far the label's own rows support it. */
+interface Clue {
+  fit: number;
+  /** comparable between labels, higher is better; equal at the bottom when neither has a row like this one */
+  support: number;
+}
+
+/**
+ * The log of one clue's fit for each label. A label with fewer rows gets no more for a clue than one with more rows that
+ * has at least as much support. Few rows say little against anything, so without this the label with the fewest would
+ * win on whatever is new to all of them: an amount, an account, a refund, a date.
+ */
+function clue(by: Map<string, Evidence[]>, level: boolean, of: (own: Evidence[]) => Clue): Map<string, number> {
+  const all = [...by].map(([label, own]) => ({ label, n: own.length, ...of(own) }));
+  return new Map(all.map((l) => [l.label, Math.log(level ? Math.min(l.fit, ...all.filter((o) => o.n > l.n && o.support >= l.support).map((o) => o.fit)) : l.fit)]));
+}
+
+/** The smoothed share of `rows` that pass; its support is the plain share. */
+function shareOf(rows: Evidence[], smooth: number, pass: (r: Evidence) => boolean): Clue {
+  const hits = rows.filter(pass).length;
+  return { fit: (hits + smooth) / (rows.length + 2 * smooth), support: rows.length ? hits / rows.length : 0 };
 }
 
 /**
@@ -114,17 +125,24 @@ export function score(evidence: Evidence[], x: Asked, { recent = false, elseWeig
     return known >= 2 && known < worded.length;
   });
   const side = Math.sign(x.cents);
-  const fits = amountFits(by, x, recent);
-  const scores: { label: string | null; n: number; s: number }[] = [...by].map(([label, own]) => {
-    const n = own.length;
-    let s = Math.log(recent ? weight.get(label)! / total + FLOOR : n / (evidence.length + elseWeight));
-    s += Math.log(fits.get(label)!) + Math.log(scheduleFit(own, x));
-    const described = own.filter((r) => r.words.size);
-    for (const w of telling) s += Math.log((described.filter((r) => r.words.has(w)).length + 0.5) / (described.length + 1));
+  const nearest = (own: Evidence[]) => Math.min(...own.filter((r) => Math.sign(r.cents) === side).map((r) => Math.abs(logAmount(r.cents) - logAmount(x.cents))));
+  // A payee whose amounts or dates are uneven is told from a steady one by just that, so only categories level those two.
+  const clues = [
+    clue(by, recent, (own) => ({ fit: amountFit(own, x), support: -nearest(own) })),
+    clue(by, recent, (own) => {
+      // Two or more rows without a rhythm support a date off another label's rhythm; a single row can't show either.
+      const fit = scheduleFit(own, x);
+      return { fit, support: fit > 0.5 || (fit === 0.5 && own.length > 1) ? 1 : 0 };
+    }),
     // One clue, not two: on a card nearly every row is money out, so counted apart they'd say the same thing twice.
-    s += Math.log((own.filter((r) => Math.sign(r.cents) === side && r.account === x.account).length + MOVE_SMOOTH) / (n + 2 * MOVE_SMOOTH));
-    return { label, n, s };
-  });
+    clue(by, true, (own) => shareOf(own, MOVE_SMOOTH, (r) => Math.sign(r.cents) === side && r.account === x.account)),
+    ...telling.map((w) => clue(by, true, (own) => shareOf(own.filter((r) => r.words.size), WORD_SMOOTH, (r) => r.words.has(w)))),
+  ];
+  const scores: { label: string | null; n: number; s: number }[] = [...by].map(([label, own]) => ({
+    label,
+    n: own.length,
+    s: clues.reduce((sum, c) => sum + c.get(label)!, Math.log(recent ? weight.get(label)! / total + FLOOR : own.length / (evidence.length + elseWeight))),
+  }));
   if (elseWeight) scores.push({ label: null, n: 0, s: Math.log(elseWeight / (evidence.length + elseWeight)) + Math.log(ELSE_DENSITY) + 3 * Math.log(0.5) });
   const top = Math.max(...scores.map((e) => e.s));
   const sum = scores.reduce((a, e) => a + Math.exp(e.s - top), 0);
