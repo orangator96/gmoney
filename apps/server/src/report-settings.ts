@@ -13,9 +13,12 @@ export interface ReportSettingsStore {
 }
 
 const MAX_TILES = 12;
-/** Each report and how its tile can be drawn. */
-const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"] };
+/** Each report and how its tile can be drawn. `budget` is Today's "Available to spend" card. */
+const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"], budget: ["available"] };
 const WIDTHS = ["quarter", "half", "full"];
+
+/** The budget's card doesn't count: it is one, and isn't shown while nobody budgets. */
+const tooMany = (list: unknown[]) => list.filter((t) => !(isObject(t) && t.report === "budget")).length > MAX_TILES || list.length > MAX_TILES + 1;
 
 const bad = (message: string) => new CommandError(message, "bad_query");
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -61,7 +64,7 @@ function tile(t: unknown) {
 }
 
 function tiles(value: unknown) {
-  if (!Array.isArray(value) || value.length > MAX_TILES) throw bad(`tiles must be a list of at most ${MAX_TILES}`);
+  if (!Array.isArray(value) || tooMany(value)) throw bad(`tiles must be a list of at most ${MAX_TILES}`);
   return value.map(tile);
 }
 
@@ -122,7 +125,7 @@ export function reportSettingsRoutes(api: Hono, store: ReportSettingsStore | und
     if (!userId || !store) return c.json({ ok: true });
     const unread = sent ? (storedTiles(store.get(userId).tiles)?.unread ?? []) : [];
     // The ones kept unread count too, so a newer version never finds more than it can save.
-    if (sent && sent.length + unread.length > MAX_TILES) throw bad(`Today holds ${MAX_TILES} tiles, counting ones a newer version saved`);
+    if (sent && tooMany([...sent, ...unread])) throw bad(`Today holds ${MAX_TILES} tiles, counting ones a newer version saved`);
     try {
       store.save(userId, { last, tiles: sent && [...sent, ...unread] });
     } catch (e) {

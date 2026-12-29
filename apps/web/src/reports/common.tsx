@@ -1,7 +1,7 @@
 /** What every report's page has: its header with the reports as tabs, the figures, and the ways around a category. */
 import { useContext, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { dollars, money, num, type Category, type ReportSettings, type ReportTile, type Waiting } from "../api.ts";
+import { dollars, money, num, type Category, type ReportSettings, type ReportName, type Waiting } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { PhoneBarContext } from "../phoneBar.ts";
 import { cameFrom, linkProps, type Navigate, type Route } from "../route.ts";
@@ -14,7 +14,7 @@ import type { ReportList } from "./ReportTable.tsx";
 export const LINK = "tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-primary tw:hover:underline tw:pointer-coarse:min-h-11";
 
 /** The title, Pin to Today (in the phone's bar) and a tab for each report. Dates and accounts stay when switching. */
-export function ReportHeader(p: { report: ReportTile["report"]; settings: ReportSettings; phone: boolean; onPin?: () => void; navigate: Navigate }) {
+export function ReportHeader(p: { report: ReportName; settings: ReportSettings; phone: boolean; onPin?: () => void; navigate: Navigate }) {
   const bar = useContext(PhoneBarContext);
   return (
     <>
@@ -40,7 +40,7 @@ export function ReportHeader(p: { report: ReportTile["report"]; settings: Report
           bar.actions,
         )}
       <nav aria-label="Report" className="tw:flex tw:self-start tw:rounded-lg tw:border tw:border-border tw:p-px">
-        {(Object.keys(REPORTS) as ReportTile["report"][]).map((id) => {
+        {(Object.keys(REPORTS) as ReportName[]).map((id) => {
           const route = REPORTS[id].route(p.settings);
           return (
             <a

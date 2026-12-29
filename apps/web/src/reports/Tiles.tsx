@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { dollars, money, type Account, type AnswerReport, type Category, type ClosedAccount, type MoneyReport, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
+import { dollars, money, type Account, type AnswerReport, type Category, type ClosedAccount, type MoneyReport, type ReportName, type ReportSettings, type ReportTile, type TileVisual, type TileWidth } from "../api.ts";
 import { Popover } from "../Filters.tsx";
 import { localToday } from "../dates.ts";
 import { Icon, type IconName } from "../Icons.tsx";
@@ -15,6 +15,8 @@ import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
 import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
 import { REPORTS } from "./registry.ts";
+import { AvailableCard } from "../budget/TodayCard.tsx";
+import type { TodayBudget } from "../budget/today.ts";
 import { waitingText } from "./common.tsx";
 import { RunningChart } from "./RunningChart.tsx";
 import { sliceColor } from "./Ring.tsx";
@@ -47,14 +49,22 @@ const SPANS: Record<TileWidth, string> = {
 };
 
 /** The reports pinned to Today, in the order they were pinned. */
-export function Tiles({ tiles, ...p }: Shared & { tiles: ReportTile[] }) {
-  if (!tiles.length) return null;
+export function Tiles({ tiles, budget, ...p }: Shared & { tiles: ReportTile[]; /** Null until it's here, and while nobody budgets. */ budget: TodayBudget }) {
+  // Without a budget its card takes no room.
+  const shown = tiles.filter((t) => t.report !== "budget" || budget);
+  if (!shown.length) return null;
   return (
     <div className="tw:@container">
       <div className="tw:grid tw:grid-cols-4 tw:gap-4">
-        {tiles.map((t) => (
-          <PinnedTile key={t.id} tile={t} {...p} />
-        ))}
+        {shown.map((t) =>
+          t.report === "budget" ? (
+            <AvailableCard key={t.id} budget={budget!} navigate={p.navigate} className={cn("tw:relative tw:has-[[aria-expanded=true]]:z-20", SPANS[t.width])}>
+              <TileMenu tile={t} {...p} />
+            </AvailableCard>
+          ) : (
+            <PinnedTile key={t.id} tile={t} {...p} />
+          ),
+        )}
       </div>
     </div>
   );
@@ -190,17 +200,24 @@ function Drawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; 
   );
 }
 
-function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportTile }) {
+/** The ⋯ button in a pinned tile's corner, and the settings it opens. */
+function TileMenu({ tile, ...p }: Shared & { tile: ReportTile }) {
   const [settings, setSettings] = useState(false);
   const corner = useRef<HTMLDivElement>(null);
   return (
-    <Tile tile={tile} {...p} raised={settings} onOpen={(route) => p.navigate(route)}>
-      <div ref={corner} className="tw:relative tw:z-10">
-        <Button variant="icon" size="icon" className="tw:-my-1 tw:-mr-2" aria-label="Tile settings" title="Tile settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-          <Icon name="more" size={18} />
-        </Button>
-        {settings && <TileSettings tile={tile} anchor={corner} close={() => setSettings(false)} onChange={onChange} onRemove={onRemove} {...p} />}
-      </div>
+    <div ref={corner} className="tw:relative tw:z-10">
+      <Button variant="icon" size="icon" className="tw:-my-1 tw:-mr-2" aria-label="Tile settings" title="Tile settings" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+        <Icon name="more" size={18} />
+      </Button>
+      {settings && <TileSettings tile={tile} anchor={corner} close={() => setSettings(false)} {...p} />}
+    </div>
+  );
+}
+
+function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportTile }) {
+  return (
+    <Tile tile={tile} {...p} onOpen={(route) => p.navigate(route)}>
+      <TileMenu tile={tile} onChange={onChange} onRemove={onRemove} {...p} />
     </Tile>
   );
 }
@@ -237,8 +254,8 @@ export function AnswerTile({ answer, onPin, onOpen, ...p }: Look & { answer: Ans
 }
 
 /** One report drawn small. `children` is the button in its corner. */
-function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTile; raised?: boolean; onOpen: (route: Route) => void; children?: ReactNode }) {
-  const kind = REPORTS[tile.report];
+function Tile({ tile, onOpen, children, ...p }: Look & { tile: ReportTile; onOpen: (route: Route) => void; children?: ReactNode }) {
+  const kind = REPORTS[tile.report as ReportName];
   // Only bars over time need the chart's room measured: too narrow for them, a longer interval is drawn.
   const [measure, room] = useRoom(0);
   const overTime = tile.visual === "over-time" || tile.visual === "stacked";
@@ -269,7 +286,7 @@ function Tile({ tile, raised, onOpen, children, ...p }: Look & { tile: ReportTil
       </span>
     );
   return (
-    <Card role="group" aria-label={`${name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4", SPANS[width], raised && "tw:z-20")}>
+    <Card role="group" aria-label={`${name}, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4 tw:has-[[aria-expanded=true]]:z-20", SPANS[width])}>
       <div className="tw:flex tw:items-start tw:gap-2">
         <div className="tw:min-w-0 tw:flex-1">
           <h2 className="tw:m-0 tw:text-[16px] tw:font-semibold">
@@ -334,11 +351,13 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
   const dates = draft.settings.dates ?? "this-month";
   const accounts = draft.settings.accounts ?? "on-budget";
   const flow = draft.visual === "flow";
+  const budget = draft.report === "budget";
   // Which intervals these dates allow, which is the server's to say. Bars have none.
-  const { report } = useReport(draft.visual === "bars" || flow ? null : draft.settings, p.seq, draft.visual === "running-total");
+  const { report } = useReport(draft.visual === "bars" || flow || budget ? null : draft.settings, p.seq, draft.visual === "running-total");
   const heading = "tw:text-xs tw:font-semibold tw:text-muted-foreground";
   const body = (
     <>
+      {!budget && <>
       <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Dates</span>
         <DatesPicker value={dates} label={datesText(dates)} onChange={(v) => set({ dates: v })} />
@@ -365,11 +384,12 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
           <ByMenu by={draft.settings.by ?? "auto"} report={report} onChange={(by) => set({ by })} />
         </div>
       )}
+      </>}
       <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Width</span>
-        <div className={cn("tw:grid tw:gap-2", flow ? "tw:grid-cols-2" : "tw:grid-cols-3")} role="group" aria-label="Width">
-          {WIDTHS.filter(([id]) => !flow || id !== "quarter").map(([id, label]) => (
-            <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} disabled={id === "quarter" && draft.visual !== "bars"} title={id === "quarter" && draft.visual !== "bars" ? "Quarter is for bars only" : undefined} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
+        <div className={cn("tw:grid tw:gap-2", flow || budget ? "tw:grid-cols-2" : "tw:grid-cols-3")} role="group" aria-label="Width">
+          {WIDTHS.filter(([id]) => !(flow || budget) || id !== "quarter").map(([id, label]) => (
+            <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} disabled={id === "quarter" && draft.visual !== "bars"} title={id === "quarter" && !budget && draft.visual !== "bars" ? "Quarter is for bars only" : undefined} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
               {label}
             </Button>
           ))}

@@ -65,6 +65,9 @@ let budgetSettings: { for: string; settings: BudgetSettings };
 let budgetSaved: BudgetSettings[];
 let shownBudget: BudgetView;
 /** The budget answers with the period asked for, unless a test holds it on the fixture's own. */
+let settingsFail = false;
+let budgetFails = false;
+let heldSave: Promise<void> | null = null;
 let periodStuck: boolean;
 const askedPeriod = () => {
   const query = new URL(asked.findLast((u) => u.startsWith("/api/budget?"))!, "http://x").searchParams;
@@ -164,6 +167,8 @@ beforeEach(() => {
   homeAbove = [];
   shownBudget = budget;
   periodStuck = false;
+  settingsFail = budgetFails = false;
+  heldSave = null;
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -181,7 +186,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
-    if (path === "/budget/settings" && init?.method === "PUT") budgetSaved.push(JSON.parse(String(init.body)).settings);
+    if (path === "/budget/settings" && init?.method === "PUT") {
+      const sent = JSON.parse(String(init.body)).settings;
+      if (heldSave) await heldSave;
+      budgetSaved.push(sent);
+      budgetSettings = { ...budgetSettings, settings: sent };
+    }
+    if ((settingsFail && path === "/budget/settings") || (budgetFails && path === "/budget")) return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
@@ -467,6 +478,59 @@ describe("main screens", () => {
     expect(sidebar().queryByText("Retirement Fund")).toBeNull();
     fireEvent.click(sidebar().getByRole("button", { name: /Investments/ }));
     expect(sidebar().getByText("Retirement Fund")).toBeTruthy();
+  });
+
+  it("shows what needs covering and what is left to spend on Today, and opens Cover on Budget", async () => {
+    await open();
+    const card = within(await screen.findByRole("group", { name: "Available to spend" }));
+    expect(card.getByText("Groceries")).toBeTruthy();
+    expect(card.getAllByText("−$10.00")).toHaveLength(2);
+    expect(screen.getByText("⚠ Groceries −$10.00")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "OK, Groceries" }));
+    await waitFor(() => expect(budgetSaved.at(-1)?.seen.food).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "OK, Groceries" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
+    expect(await screen.findByRole("button", { name: "Cover" })).toBeTruthy();
+    await waitFor(() => expect(location.pathname + location.search).toBe("/budget"));
+  });
+
+  it("asks no notice again on Today when the answered ones can't be loaded", async () => {
+    settingsFail = true;
+    await open();
+    await screen.findByRole("group", { name: "Available to spend" });
+    expect(screen.getByText("⚠ Groceries −$10.00")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "OK, Groceries" })).toBeNull();
+  });
+
+  it("says when the budget can't be loaded on Today, and tries again", async () => {
+    budgetFails = true;
+    await open();
+    expect(await screen.findByText(/Couldn't load the budget/)).toBeTruthy();
+    budgetFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("group", { name: "Available to spend" })).toBeTruthy();
+  });
+
+  it("reads an OK pressed on Today when Budget opens before it has saved", async () => {
+    let finish = () => {};
+    heldSave = new Promise<void>((done) => (finish = done));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "OK, Groceries" }));
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    const reads = () => asked.filter((u) => u === "/api/budget/settings").length;
+    const before = reads();
+    await act(async () => finish());
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await screen.findByRole("button", { name: "Budget settings" });
+    expect(screen.queryByRole("button", { name: "OK, Groceries" })).toBeNull();
+  });
+
+  it("leaves the budget off Today while nobody budgets", async () => {
+    shownBudget = { ...budget, budgeting: false };
+    await open();
+    await screen.findByRole("group", { name: /^In and out, / });
+    expect(screen.queryByRole("group", { name: "Available to spend" })).toBeNull();
+    expect(screen.queryByText("⚠ Groceries −$10.00")).toBeNull();
   });
 
   it("opens Budget from the sidebar, with its amounts to type in", async () => {
@@ -2295,6 +2359,7 @@ describe("report tiles on Today", () => {
     });
   });
   const tile = () => screen.findByRole("group", { name: /^In and out, / });
+  const BUDGET = { id: "budget", report: "budget", settings: {}, visual: "available", width: "half" };
   const reportAsked = () => asked.filter((u) => u.startsWith("/api/reports/in-and-out?"));
 
   it("shows this month in full width to start with, and a click opens the report", async () => {
@@ -2319,7 +2384,7 @@ describe("report tiles on Today", () => {
     fireEvent.click(dates.getByRole("button", { name: "Apply" }));
     fireEvent.click(panel.getByRole("button", { name: "Quarter" }));
     fireEvent.click(panel.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(puts).toEqual([{ tiles: [{ id: "in-and-out", report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "quarter" }] }]));
+    await waitFor(() => expect(puts).toEqual([{ tiles: [BUDGET, { id: "in-and-out", report: "in-and-out", settings: { dates: "last-month" }, visual: "bars", width: "quarter" }] }]));
     await waitFor(() => expect(reportAsked().at(-1)).toContain("dates=last-month"));
   });
 
@@ -2327,11 +2392,26 @@ describe("report tiles on Today", () => {
     await open();
     fireEvent.click(within(await tile()).getByRole("button", { name: "Tile settings" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Tile settings" })).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [] }));
+    await waitFor(() => expect(puts.at(-1)).toEqual({ tiles: [BUDGET] }));
     expect(screen.queryByRole("group", { name: /^In and out, / })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(puts.at(-1)!.tiles).toHaveLength(1));
+    await waitFor(() => expect(puts.at(-1)!.tiles).toHaveLength(2));
     await tile();
+  });
+
+  it("removes the budget card from Today, and pins it back from Budget", async () => {
+    await open();
+    await tile();
+    const card = within(await screen.findByRole("group", { name: "Available to spend" }));
+    fireEvent.click(card.getByRole("button", { name: "Tile settings" }));
+    const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+    expect(panel.queryByRole("button", { name: "Quarter" })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(puts.at(-1)!.tiles!.map((t) => t.report)).toEqual(["in-and-out"]));
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pin to Today" }));
+    await waitFor(() => expect(puts.at(-1)!.tiles!.map((t) => t.report)).toEqual(["budget", "in-and-out"]));
+    expect(screen.queryByRole("button", { name: "Pin to Today" })).toBeNull();
   });
 
   it("pins what the report shows at half width, and Undo takes it off", async () => {
