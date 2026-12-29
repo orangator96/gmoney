@@ -1052,6 +1052,20 @@ describe("main screens", () => {
     await waitFor(() => expect(commands).toContainEqual({ type: "reconcile", accountId: "chk", throughDate: "2026-12-04", balance: 612000 }));
   });
 
+  it("leaves no toast timer behind when the app goes away", async () => {
+    const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
+    const set = vi.spyOn(window, "setTimeout");
+    const cleared = vi.spyOn(window, "clearTimeout");
+    fireEvent.click(await panel.findByRole("button", { name: "Reconcile" }));
+    const toast = () => set.mock.calls.findIndex((c) => c[1] === 4000 || c[1] === 8000);
+    await waitFor(() => expect(toast()).toBeGreaterThanOrEqual(0));
+    const timer = set.mock.results[toast()]!.value;
+    cleanup();
+    expect(cleared).toHaveBeenCalledWith(timer);
+    set.mockRestore();
+    cleared.mockRestore();
+  });
+
   it("shows when an account went off and takes the bank's amount for a mistyped row", async () => {
     const causes = [{ kind: "typed", hand: line("h", -4530, "Fuel Stop"), bank: line("b", -5430, "Fuel Stop", "FUEL STOP 0042"), swapped: true, canMerge: true }];
     const panel = await openReconcile({ agrees: false, through: null, difference: 900 }, { total: 612900, lastAgreed: "2026-12-02", firstOff: "2026-12-03", causes });
