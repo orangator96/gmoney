@@ -73,3 +73,7 @@ posted total against what the person was shown.
   order, and dated no later than it reached); `reconcileReport` still shows the pair, with `canMerge: false`. Deleting such a row
   doesn't move the starting balance, so a screen offering it says the total changes by the row's amount.
 - A reconciled row counts as one a person kept when a bank or file import is undone.
+- Undoing the typing of a row that a plain `mergeTransactions` kept still works, and leaves neither copy. After an applied
+  fix that undo is refused (`releaseFixes` leaves accepted fixes).
+- A fix stale because "another fix changes the same transactions" depends on which fixes are chosen: ask `fixesFor` again
+  with the new `ids` when a tick changes.
