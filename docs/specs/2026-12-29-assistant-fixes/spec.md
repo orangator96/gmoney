@@ -52,7 +52,7 @@ Three new read tools. Two only expose what the app already works out.
 Each pair from `find_duplicates` has both rows (as `list_transactions` gives them), each one's other side if it is a linked transfer,
 which import or connection brought each (label and time), and `sameImport`: one import listed both, which usually means two real
 purchases. Pairs the person chose to keep apart are left out. `limit` is 10 pairs a page by default and at most 100. `total` and `next` come
-first in the answer: Ask Glen cuts a tool's answer at 24,000 characters, and a pair of transfers with both sides takes about 2,000.
+first in the answer: Ask Glen cuts a tool's answer at 24,000 characters, and a pair of transfers with both sides takes about 2,000. For a feature the most is 10.
 
 `check_account` answers in words for an account with no bank balance ("use check_statement"). Outputs are built field by field, with long
 numbers masked and no record or bank ids. `ReadLedger` gains the three reads.
@@ -129,16 +129,19 @@ The Reconcile panel, as drawn. No new screen: suggestions stay where the thing t
 These don't change a balance, so they aren't in the Reconcile panel. They show where the row is, as a question under it, like
 "Same as …?".
 
-- `suggest_changes { items: 1 to 50 of { transactionId, payee?, categoryId?, reason }, model? }`, `needs: "suggest"`. A row with no category yet still goes
-  through `suggest_categories`; this skips it for a category and says so.
+- `suggest_changes { items: 1 to 50 of { transactionId, payee?, categoryId?, reason }, model? }`, `needs: "suggest"`. For approved rows, with or
+  without a category now. On a row still waiting for review it takes a payee only; a category there goes through `suggest_categories`, and this says so.
 - Stored as a proposal of kind `change`: `name`, `category_id`, and in `parts` the values it would replace. It is out of date once either is
   different. Nothing is written on the row.
 - The row joins To review while it is open: "✦ Rename to City Water?", "✦ Move to Home: Insurance?", or both in one line, with **Change** and **Keep**.
   The reason is in the ✦'s tooltip. A, and Approve on several selected rows, answer Change. The row stays approved throughout and keeps
   counting as it is.
-- Change runs `applyChanges` through `acceptProposal`: one action, one undo. Keep dismisses it, and it isn't suggested again.
-- **It renames only the rows listed.** It teaches no name to the bank description or the bank's payee, as Ask Glen's bulk changes don't
-  (`learn`, `changeBack` and `teachBank` off): a name learned for a whole description is how a wrong one spreads. Rows a person named still
+- Change runs `applyChanges` through `acceptProposal`: one action, one undo. The proposal is marked accepted first, or the `categorize` inside would
+  supersede it, and a row that comes back in `skipped` refuses the whole change. Keep dismisses it, and it isn't suggested again.
+- **It renames only the rows listed.** It teaches no name to the bank description or the bank's payee: a name learned for a
+  whole description is how a wrong one spreads. `applyChanges` turns off only `changeBack` and `teachBank` today and does learn when no unlisted row
+  disagrees, so it gets an option that turns `learn` off too, used here. A payee that differs from the current one only in capitals is skipped, since it would
+  rename the payee everywhere. Rows a person named still
   count as examples, so later rows like them (same account, near amount) can follow.
 - Skipped: a category for a linked transfer, a split or a tracking account; a starting balance; no difference; a hidden category; dismissed before.
 - Ask Glen doesn't get this tool: `propose_changes` already does it, with its own preview.
@@ -207,6 +210,6 @@ already offers it).
 11. After `suggest_fixes`, `transactions` is unchanged byte for byte, and a nested `dryRun` throws.
 12. A pair with one reconciled side is skipped when suggested, and refused whole when it became reconciled afterwards.
 13. An `add` for the difference makes `statementCheck` add up on its date, is added once, and undoes. Suggesting one that is already there is skipped.
-14. An accepted change renames only its row, teaches no alias, and one undo restores it.
+14. An accepted change renames only its row, teaches no alias (tested with a description only that row has), and one undo restores it.
 15. Ten transfer pairs from `find_duplicates` fit Ask Glen's limit.
 16. The panel matches the board at 1440 and 390px, light and dark, and by keyboard.
