@@ -3,6 +3,7 @@ import { isPersonActor, parseActor } from "./users.ts";
 import { eventStands } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 import type { HistoryBody, HistoryEntry } from "./types.ts";
+import { isFixKind } from "./types.ts";
 import { ordersOfCharge } from "./retail-settle.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
 import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
@@ -90,7 +91,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
   const recById = new Map<string, Row>(records.map((r) => [r.id as string, r]));
   const events: Row[] = [];
   // Assistant proposals on this row: their events are keyed by the proposal's id.
-  const proposals = new Map<string, Row>(q.all(db, "SELECT * FROM proposals WHERE transaction_id = ?", txId).map((p) => [p.id as string, p]));
+  const proposals = new Map<string, Row>(q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? OR other_transaction_id = ?", txId, txId).map((p) => [p.id as string, p]));
   const charges = new Map<string, Row>(q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId).map((c) => [c.id as string, c]));
   for (const id of [txId, ...recById.keys(), ...proposals.keys(), ...charges.keys()]) events.push(...q.all(db, "SELECT * FROM events WHERE entity_id = ? ORDER BY seq", id));
   const batches = new Set<string>(events.map((e) => e.batch_id).filter(Boolean));
@@ -290,7 +291,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         const p = proposals.get(e.entity_id);
         if (!p || !eventStands(db, p.id, e.type)) break;
         if (e.type === "proposal.accepted") {
-          if (p.kind === "split") push(e, { kind: "proposal_accepted", proposal: p.kind, origin: originOf(p) });
+          if (p.kind === "split" || isFixKind(p.kind)) push(e, { kind: "proposal_accepted", proposal: p.kind, origin: originOf(p) });
         } else if (e.type === "proposal.dismissed") push(e, { kind: "proposal_dismissed", proposal: p.kind, origin: originOf(p) });
         else if (data?.by === "user") push(e, { kind: "proposal_changed", proposal: p.kind, origin: originOf(p) });
         break;

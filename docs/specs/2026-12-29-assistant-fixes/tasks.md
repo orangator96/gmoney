@@ -11,16 +11,16 @@ The board is approved. Sonnet builds; Opus reviews each pull request, since they
 
 ## 2. Suggesting and applying (core, server, MCP)
 
-- [ ] Migration: `proposals.other_transaction_id`, its debug-bundle rule, export and backup.
-- [ ] `ledger.transaction` throws on a nested `dryRun`.
-- [ ] `fixes.ts`: checking and creating fixes, out of date, `fixesFor` with the dry run, `applyFixes`. Accepting through `run`, not by importing `commands.ts`.
-- [ ] All three kinds: `duplicate`, `cleared` and `add` (which runs `addTransaction`).
-- [ ] `acceptProposal` refuses fix kinds; `list_suggestions` shows them properly.
-- [ ] Keep fixes out of `reviewCounts`, `reviewQueue` and `settleProposals`; `releaseTransaction` and import undo with a fix open.
-- [ ] History lines for a fix suggested, applied and dismissed.
-- [ ] Server: `GET /accounts/:id/fixes`, the count per account in the state, `applyFixes` refused for tokens.
-- [ ] MCP: `suggest_fixes`.
-- [ ] `packages/core/design/reconciling.md` and `suggestions.md`.
+- [x] Migration: `proposals.other_transaction_id`, its debug-bundle rule, export and backup.
+- [x] `ledger.transaction` throws on a nested `dryRun`.
+- [x] `fixes.ts`: checking and creating fixes, out of date, `fixesFor` with the dry run, `applyFixes`. Accepting through `run`, not by importing `commands.ts`.
+- [x] All three kinds: `duplicate`, `cleared` and `add` (which runs `addTransaction`).
+- [x] `acceptProposal` refuses fix kinds; `list_suggestions` shows them properly.
+- [x] Keep fixes out of `reviewCounts`, `reviewQueue` and `settleProposals`; `releaseTransaction` and import undo with a fix open.
+- [x] History lines for a fix suggested, applied and dismissed.
+- [x] Server: `GET /accounts/:id/fixes`, the count per account in the state, `applyFixes` refused for tokens.
+- [x] MCP: `suggest_fixes`.
+- [x] `packages/core/design/reconciling.md` and `suggestions.md`.
 
 ## 3. The panel (web)
 

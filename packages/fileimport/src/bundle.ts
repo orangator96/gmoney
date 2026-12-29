@@ -79,7 +79,7 @@ const RULES: Record<string, Record<string, Rule>> = {
   },
   // What an assistant proposed: the origin and reason are text the assistant wrote (self-reported), so they are scrubbed.
   proposals: {
-    id: "keep", kind: "keep", status: "keep", transaction_id: "keep", category_id: "keep", payee_id: "keep", other_payee_id: "keep",
+    id: "keep", kind: "keep", status: "keep", transaction_id: "keep", category_id: "keep", payee_id: "keep", other_payee_id: "keep", other_transaction_id: "keep",
     parts: "json", pattern: "text", match_type: "keep", name: "text", confidence: "keep", reason: "text", dedupe_key: "null",
     origin_kind: "keep", origin_name: "text", origin_model: "text", ai_call_id: "keep", created_at: "stamp", updated_at: "stamp",
     resolved_at: "stamp", version: "keep",

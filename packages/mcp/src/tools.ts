@@ -1,6 +1,6 @@
-import { BY_CHOICES, CommandError, DATE_PRESETS, DUPLICATE_PAGE, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { BY_CHOICES, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
-import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
+import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
 import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
@@ -334,7 +334,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "check_account",
     title: "Check an account against its bank",
     description:
-      "Why gmoney and the bank differ for one account, as the Reconcile panel works it out: the difference (gmoney's posted total less the bank's balance), the last day it matched and the first day it didn't, likely causes with their transactions, and what is still waiting for the bank. A cause is a lead to check, not a finding. For an account the bank gave no balance for, use check_statement. Amounts are integer cents. Each list holds at most 100 rows and gives the count.",
+      "Why gmoney and the bank differ for one account, as the Reconcile panel works it out: the difference (gmoney's posted total less the bank's balance), the last day it matched and the first day it didn't, likely causes with their transactions, and what is still waiting for the bank. A cause is a lead to check, not a finding. With a Read and suggest token, suggest_fixes proposes the fixes. For an account the bank gave no balance for, use check_statement. Amounts are integer cents. Each list holds at most 100 rows and gives the count.",
     shares: `one account's difference from the bank, when it went off, and the transactions that may explain it (date, amount, payee, bank description); ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates", "amounts", "payees", "descriptions"],
     inputSchema: { accountId: z.string() },
@@ -362,7 +362,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "find_duplicates",
     title: "Find possible duplicates",
     description:
-      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. 10 pairs a page unless limit says otherwise (at most 100); pass next as cursor. Nothing here changes anything, and there is no tool to remove a duplicate: tell the user which transactions to delete or merge in gmoney.",
+      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. 10 pairs a page unless limit says otherwise (at most 100); pass next as cursor. Nothing here changes anything. To have the user remove one, use suggest_fixes (a Read and suggest token); without it, tell them which transactions to delete or merge.",
     shares: `pairs of look-alike transactions in one account (date, amount, payee, bank description, category, memo), their other sides, and which import or connection brought each; ${NEVER}`,
     dataClasses: ["accounts", "dates", "amounts", "payees", "descriptions", "categories", "memos"],
     inputSchema: { accountId: z.string(), dateFrom: z.iso.date().optional().describe("Only pairs with a transaction on or after this day"), dateTo: z.iso.date().optional().describe("Only pairs with a transaction on or before this day"), cursor: z.string().optional(), limit: z.number().int().optional().describe(`Pairs a page, default ${DUPLICATE_PAGE_DEFAULT}, at most 100 (10 for gmoney's own features)`) },
@@ -385,6 +385,7 @@ const READ_TOOLS: readonly ToolDef[] = [
 
 const SUGGEST_NOTE = "This only proposes: the user reviews every suggestion in gmoney and decides, and nothing changes until they accept it. ";
 const reasonField = z.string().optional().describe("One short sentence on why, at most 280 characters");
+const fixReason = z.string().describe("One short sentence on why, at most 280 characters; items with the same reason are shown together");
 const modelField = z.string().optional().describe("The model you are, if you know it (shown to the user as self-reported)");
 
 /** Who is suggesting, from the caller: an MCP client by the name it gave, an in-app feature by its own name. */
@@ -446,6 +447,45 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     },
     handler: (ctx, { transactionId, parts, reason, model }) =>
       suggest(ctx, model as string | undefined, [{ kind: "split", transactionId: transactionId as string, parts: parts as { categoryId: string; amount: number; memo?: string }[], reason: reason as string | undefined }]),
+  }),
+  tool({
+    name: "suggest_fixes",
+    title: "Suggest fixes to an account",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      "Suggest fixes for an account that doesn't match its bank. The user sees them in that account's Reconcile panel and applies them together. " +
+      "duplicate: keepId is the transaction that stays, removeId the copy to remove; when both are linked transfers the two other sides are removed and kept with them. " +
+      "cleared: mark one transaction cleared. add: add a missing transaction, or a plain row for an unexplained difference (amount in whole cents, negative is money out; take it from check_statement, after the duplicates you also suggest). " +
+      "Check with check_account and find_duplicates first, and suggest only what they back up. A transaction with no copy can't be removed: tell the user. " +
+      "Each item comes back created, already_suggested or skipped with a reason, and accounts gives each affected account's difference now and with every open fix applied.",
+    shares: "only ids and statuses, and each affected account's total and difference from its bank now and with the open fixes applied",
+    dataClasses: ["accounts", "amounts", "balances"],
+    inputSchema: {
+      items: z
+        .array(
+          z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("duplicate"), keepId: z.string(), removeId: z.string(), reason: fixReason }),
+            z.object({ kind: z.literal("cleared"), transactionId: z.string(), reason: fixReason }),
+            z.object({ kind: z.literal("add"), accountId: z.string(), date: z.iso.date(), amount: z.number().int(), payee: z.string(), categoryId: z.string().optional(), memo: z.string().optional(), reason: fixReason }),
+          ]),
+        )
+        .min(1)
+        .max(50),
+      model: modelField,
+    },
+    handler: (ctx, { items, model }) => {
+      if (!ctx.propose) throw new CommandError("Suggestions aren't turned on here.");
+      const results = ctx.propose(originOf(ctx, model as string | undefined), items as FixItem[], ctx.actor);
+      const mine = new Set(results.flatMap((r) => (r.status === "skipped" ? [] : [r.id])));
+      const open = ctx.ledger.fixesFor(null);
+      const touched = new Set(open.fixes.filter((f) => mine.has(f.id)).flatMap((f) => f.accountIds));
+      return {
+        note: "Nothing changed for the user yet: each fix waits for them in Reconcile.",
+        results,
+        accounts: open.accounts.filter((a) => touched.has(a.accountId)).map(projectFixAccount),
+      };
+    },
   }),
   tool({
     name: "suggest_rule",

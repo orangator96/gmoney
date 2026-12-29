@@ -32,6 +32,21 @@ between those two that also listed it aren't known. When that last import was un
 corrected import setting (`reapplyRecords`), only the creating import counts: neither lists anything, and no earlier
 import is used instead.
 
+### Fixes an assistant suggests (`fixes.ts`, `docs/specs/2026-12-29-assistant-fixes`)
+
+Three proposal kinds: `duplicate` (transaction_id is the row to remove, other_transaction_id the one that stays), `cleared`
+and `add` (no row; `name` is the payee). `parts` is `{ rows: [{ id, date, amount, peer }], add? }`: what the assistant saw,
+the removed or cleared row first, then the one that stays, then other sides. Suggesting writes nothing on a transaction.
+Applying runs the user's own commands (`mergeTransactions`, `deleteTransactions` for a linked pair, `setCleared`,
+`addTransaction`), so their refusals and undo hold. `applyFixes` is all or nothing and checks each touched account's
+posted total against what the person was shown.
+
+- A fix is answered in the Reconcile panel only: it is left out of To review (`NOT_FIX_SQL`), `settleProposals` never
+  closes one and `acceptProposal` refuses it.
+- A command's refusal is found by running it and rolling back. `ledger.transaction(…, { dryRun: true })` throws inside
+  another transaction, so suggestions do their dry runs (`fixRefusal`) before the command that writes them.
+- `deleteTransactions` deletes what it can: any `refused` entry refuses the whole fix, or half a pair would be left.
+
 ## Why it's built this way
 
 - A statement check only reads. The question is whether it adds up, and it works for accounts with no bank balance.

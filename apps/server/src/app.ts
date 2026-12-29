@@ -18,12 +18,12 @@ import { reportSettingsRoutes, type ReportSettingsStore } from "./report-setting
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
-const SESSION_ONLY_COMMANDS = new Set(["deleteAccount"]);
+const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/, /^\/reports\/settings$/, /^\/budget\/settings$/];
-const SESSION_ONLY = { error: "Deleting an account needs you signed in to the app; an API token can't do it.", code: "forbidden" } as const;
+const SESSION_ONLY = { error: "Only you, signed in to the app, can do this; an API token can't.", code: "forbidden" } as const;
 
 const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
 
@@ -156,6 +156,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));
+  // The fixes assistants suggested for an account, and what applying the chosen ones (`ids`; all without it) would do.
+  api.get("/accounts/:id/fixes", (c) => {
+    const ids = c.req.query("ids");
+    return c.json(ledger.fixesFor(c.req.param("id"), ids === undefined ? undefined : ids.split(",").filter(Boolean)));
+  });
   api.get("/accounts/:id/reconcile", (c) => c.json(ledger.reconcileReport(c.req.param("id"))));
   api.get("/accounts/:id/statement-check", (c) => {
     // `Number("")` is 0, which would answer a question nobody asked.

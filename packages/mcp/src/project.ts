@@ -1,4 +1,4 @@
-import type { BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
+import type { AccountOutcome, BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
 
 /** Replaces every run of 6 or more digits (an account number in a description or file name) with a mask. */
 export function maskNumbers(text: string): string {
@@ -134,6 +134,8 @@ export function projectProposal(p: ProposalView) {
     kind: p.kind,
     status: p.status,
     transactionId: p.transactionId,
+    ...(p.kind === "duplicate" ? { keepTransactionId: p.otherTransactionId } : {}),
+    ...(p.add ? { add: { accountId: p.add.accountId, date: p.add.date, amount: p.add.amount, amountText: money(p.add.amount), memo: maskOrNull(p.add.memo) } } : {}),
     category: p.categoryPath ? maskNumbers(p.categoryPath) : null,
     parts: p.parts ? p.parts.map((x) => ({ category: x.categoryPath ? maskNumbers(x.categoryPath) : null, amount: x.amount, memo: maskOrNull(x.memo) })) : null,
     reason: maskOrNull(p.reason),
@@ -291,3 +293,14 @@ export function projectDuplicates(p: DuplicatePage) {
   // The total and the cursor come first: Ask Glen cuts a long answer short.
   return { total: p.total, next: p.next, pairs: p.pairs.map((x) => ({ sameImport: x.sameImport, rows: x.rows.map(projectDuplicateSide) })) };
 }
+
+const projectOutcome = (o: { total: number; check: { agrees: boolean; difference: number } | null }) => ({
+  total: o.total,
+  totalText: money(o.total),
+  agrees: o.check?.agrees ?? null,
+  difference: o.check?.difference ?? null,
+  differenceText: o.check ? money(o.check.difference) : null,
+});
+
+/** Where an account stands now and with every open fix applied; difference and agrees are null with no bank balance. */
+export const projectFixAccount = (a: AccountOutcome) => ({ accountId: a.accountId, name: maskNumbers(a.name), now: projectOutcome(a.now), withOpenFixes: projectOutcome(a.after) });

@@ -21,6 +21,7 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
 import { findDuplicates, type DuplicateQuery } from "./duplicates.ts";
+import { fixCounts, fixesFor, NOT_FIX_SQL, planFix, planRow, refusalOf } from "./fixes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
@@ -37,7 +38,7 @@ import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, type Command, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
 import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -105,7 +106,11 @@ export class Ledger {
    * After commit, durable subscribers catch up and live listeners are told the new seq.
    */
   transaction<T>(fn: () => T, opts: { actor?: string; batchId?: string | null; actionId?: string | null; dryRun?: boolean } = {}): T {
-    if (this.inTx) return fn();
+    if (this.inTx) {
+      // Joining the open transaction would commit with it, so a dry run here would really write.
+      if (opts.dryRun) throw new Error("A dry run can't be made inside another transaction.");
+      return fn();
+    }
     this.inTx = true;
     const prevActor = this.currentActor;
     const prevBatch = this.currentBatch;
@@ -410,7 +415,8 @@ export class Ledger {
         ${BANK_CHECK_COLUMNS}
        FROM accounts a ${closed ? "" : "WHERE a.closed = 0"} ORDER BY a.sort_order IS NULL, a.sort_order, a.name COLLATE NOCASE`,
     );
-    return accounts.map(({ matched_to_date, matched_total, matched_last, ...a }): Row => ({ ...a, bank_check: bankCheck({ ...a, matched_to_date, matched_total, matched_last }) }));
+    const fixes = fixCounts(this.db);
+    return accounts.map(({ matched_to_date, matched_total, matched_last, ...a }): Row => ({ ...a, bank_check: bankCheck({ ...a, matched_to_date, matched_total, matched_last }), fixes: fixes.get(a.id as string) ?? 0 }));
   }
 
   /** Whether an account agrees with its bank, and if not, why it may not (see reconcile.ts). Read only. */
@@ -722,6 +728,19 @@ export class Ledger {
     return rowsForModel(this, opts);
   }
 
+  /** Why a fix can't be suggested, or null (fixes.ts). Writes nothing; not to be called inside a transaction. */
+  fixRefusal(item: FixItem): ProposalResult | null {
+    const planned = planFix(this, item);
+    if ("code" in planned) return { status: "skipped", ...planned };
+    const refused = refusalOf(this, planRow(planned.plan), (c) => applyCommand(this, c));
+    return refused === null ? null : { status: "skipped", code: "refused", message: refused };
+  }
+
+  /** The open fixes of an account and what applying them would do (fixes.ts). Writes nothing: it rolls back a dry run. */
+  fixesFor(accountId: string | null, ids?: string[]) {
+    return fixesFor(this, accountId, ids, (c) => applyCommand(this, c));
+  }
+
   /** Assistant proposals (proposals.ts), newest first; `status` defaults to open. Read only. */
   listProposals(opts: { status?: string; limit?: number } = {}): ProposalView[] {
     return listProposals(this, opts);
@@ -746,7 +765,7 @@ export class Ledger {
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
-      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${ANSWERABLE}`),
+      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${NOT_FIX_SQL} AND ${ANSWERABLE}`),
       toReview: this.transactionCounts().review,
     };
   }
@@ -774,7 +793,8 @@ export class Ledger {
       changedByBank: pick("t.changed_by_bank = 1"),
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
-      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }),
+      // Fixes wait in the Reconcile panel, not in To review.
+      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }).filter((p) => !isFixKind(p.kind)),
     };
   }
 

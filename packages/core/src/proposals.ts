@@ -6,9 +6,10 @@ import type { Ledger } from "./ledger.ts";
 import { dismissOrderSuggestion, settleRetail } from "./retail-settle.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
+import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
 import { mergePayees } from "./payee-merge.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, type Command, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, type Command, type FixItem, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
 
 /**
  * Proposals: what an assistant (an MCP client, or one of gmoney's own AI features) suggests, and the user decides.
@@ -28,8 +29,43 @@ const skip = (code: ProposalSkipCode, message: string): ProposalResult => ({ sta
 
 /** A host's way to propose: runs `proposeSuggestions` on the live ledger so browsers hear about it. */
 export function proposer(ledger: Ledger, defaultActor = "user") {
-  return (origin: ProposalOrigin, items: ProposalItem[], actor?: string): ProposalResult[] =>
-    ledger.execute({ type: "proposeSuggestions", origin, items }, actor ?? defaultActor).result as ProposalResult[];
+  return (origin: ProposalOrigin, items: ProposalItem[], actor?: string): ProposalResult[] => {
+    // What a command would refuse in a fix is found by a dry run, which can't be made inside the command that writes the
+    // suggestions, so it happens first. Items past the limit of a call are left to be refused for that.
+    const refused = (Array.isArray(items) ? items : []).map((item, i) => (i < PROPOSAL_LIMITS.itemsPerCall && isFixKind(item?.kind) ? ledger.fixRefusal(item as FixItem) : null));
+    const results: ProposalResult[] = refused.map((r, i) => r ?? (i < PROPOSAL_LIMITS.itemsPerCall ? undefined : limitResult())) as ProposalResult[];
+    const sent = items.map((item, i) => ({ item, i })).filter(({ i }) => !results[i]);
+    const made = sent.length ? (ledger.execute({ type: "proposeSuggestions", origin, items: sent.map((s) => s.item) }, actor ?? defaultActor).result as ProposalResult[]) : [];
+    sent.forEach(({ i }, n) => (results[i] = made[n]!));
+    return results;
+  };
+}
+
+const limitResult = () => skip("limit_reached", `Only ${PROPOSAL_LIMITS.itemsPerCall} suggestions are taken in one call.`);
+
+/** One fix: the same checks as `planFix`, then whether it may be left open. */
+function proposeFix(ledger: Ledger, origin: CleanOrigin, item: FixItem): ProposalResult {
+  const db = ledger.db;
+  const planned = planFix(ledger, item);
+  if ("code" in planned) return skip(planned.code, planned.message);
+  const { plan } = planned;
+  const key = fixKey(plan);
+  const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
+  if (same) return { status: "already_suggested", id: same.id as string };
+  if (q.get(db, "SELECT 1 FROM proposals WHERE dedupe_key = ? AND status = 'dismissed' LIMIT 1", key)) return skip("dismissed_before", "The user dismissed this fix.");
+  if (inAnotherFix(db, plan)) return skip("in_another_fix", "A transaction of this is in another fix that is still open. Suggest it again once that one is applied.");
+  if (overLimit(ledger, origin, false)) return skip("limit_reached", LIMIT_MESSAGE);
+
+  const now = ledger.now();
+  const id = ledger.id();
+  const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
+  ledger.insertRow(
+    "proposals",
+    { id, status: "open", ...planRow(plan), reason: plan.reason, dedupe_key: key, ...stamp, created_at: now, updated_at: now },
+    "proposal.created",
+    { kind: plan.kind, ...(plan.transactionId ? { transaction_id: plan.transactionId } : {}), ...stamp },
+  );
+  return { status: "created", id };
 }
 
 /** Creates what can be created, item by item; an item that can't be is skipped with a reason, never an error. */
@@ -42,7 +78,7 @@ export function proposeItems(ledger: Ledger, originIn: ProposalOrigin, items: Pr
     aiCallId: typeof originIn?.aiCallId === "string" ? originIn.aiCallId.slice(0, 80) : null,
   };
   return items.map((item, i) =>
-    i >= PROPOSAL_LIMITS.itemsPerCall ? skip("limit_reached", `Only ${PROPOSAL_LIMITS.itemsPerCall} suggestions are taken in one call.`) : proposeOne(ledger, origin, item),
+    i >= PROPOSAL_LIMITS.itemsPerCall ? limitResult() : proposeOne(ledger, origin, item),
   );
 }
 
@@ -51,6 +87,7 @@ type CleanOrigin = { kind: "mcp" | "feature" | "order"; name: string; model: str
 function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): ProposalResult {
   const db = ledger.db;
   if (item?.kind === "rule") return proposeRule(ledger, origin, item);
+  if (item && isFixKind(item.kind)) return proposeFix(ledger, origin, item as FixItem);
   if (!item || (item.kind !== "category" && item.kind !== "split") || typeof item.transactionId !== "string") return skip("invalid", "That suggestion isn't a category, a split or a rule.");
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", item.transactionId);
   if (!t) return skip("not_found", "There's no transaction with that id.");
@@ -328,6 +365,7 @@ export function staleReason(ledger: Ledger, p: Row): string | null {
     if (ruleExists(db, p.pattern, p.match_type)) return "a rule like this already exists";
     return null;
   }
+  if (isFixKind(p.kind)) return staleFix(db, p);
   if (p.kind !== "category" && p.kind !== "split") return null;
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
   if (!t || t.deleted) return "the transaction is gone";
@@ -368,6 +406,7 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   if (!p) throw new CommandError("Suggestion not found", "not_found");
   if (p.version !== cmd.version) throw new ConflictError(p);
   if (p.status !== "open") throw new CommandError("This suggestion was already handled.");
+  if (isFixKind(p.kind)) throw new CommandError("A fix is applied from the account's Reconcile panel.");
   const stale = staleReason(ledger, p);
   if (stale) throw new CommandError(`This suggestion is out of date (${stale}). Dismiss it.`);
   if (p.kind === "payee_merge") {
@@ -428,7 +467,8 @@ export type Settle = { how: "approve" } | { how: "categorize"; categoryId: strin
 export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
   const db = ledger.db;
   settleRetail(ledger, txId, what);
-  const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", txId);
+  // A fix is answered in the Reconcile panel only: an approval or a change says nothing about it.
+  const open = q.all(db, `SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open' AND ${NOT_FIX_SQL}`, txId);
   if (!open.length) return;
   const t = q.get(db, "SELECT category_id, account_id FROM transactions WHERE id = ?", txId);
   // Approving a tracking row accepts no category: its row shows none.
@@ -489,6 +529,10 @@ export interface ProposalView {
   kind: string;
   status: string;
   transactionId: string | null;
+  /** duplicate: the row that stays. */
+  otherTransactionId: string | null;
+  /** add: what would be added; its payee is `name` and its category `categoryId`. */
+  add: { accountId: string; date: string; amount: number; memo: string | null } | null;
   categoryId: string | null;
   categoryPath: string | null;
   parts: { categoryId: string | null; categoryPath: string | null; amount: number; memo: string | null }[] | null;
@@ -530,7 +574,9 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     transactionId: p.transaction_id ?? null,
     categoryId: p.category_id ?? null,
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
-    parts: p.parts ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
+    otherTransactionId: p.other_transaction_id ?? null,
+    add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
+    parts: p.parts && !isFixKind(p.kind) ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
     pattern: p.pattern ?? null,
     matchType: p.match_type ?? null,
     name: p.name ?? null,

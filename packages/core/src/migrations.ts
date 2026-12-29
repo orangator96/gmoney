@@ -780,4 +780,10 @@ UPDATE budget SET budgeting_on = (SELECT MIN(date) FROM envelope_moves m WHERE m
   WHERE style = 'envelopes';
 UPDATE budget SET style = 'envelopes';`,
   },
+  {
+    version: 30,
+    // Fixes an assistant suggests (docs/specs/2026-12-29-assistant-fixes): the row that stays when one is removed.
+    sql: `ALTER TABLE proposals ADD COLUMN other_transaction_id TEXT REFERENCES transactions(id);
+CREATE INDEX idx_proposals_other_tx ON proposals(other_transaction_id);`,
+  },
 ];

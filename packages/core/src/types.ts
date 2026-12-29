@@ -170,6 +170,11 @@ export type Command =
   /** "These two look alike but aren't the same": they aren't asked about again. */
   | { type: "keepPayeesApart"; id: string; otherId: string }
   | { type: "dismissProposals"; ids: string[] }
+  /**
+   * The person applies fixes (fixes.ts): all or nothing, one action. `expected` is each touched account's posted total
+   * as the panel showed it; anything out of date, refused or different writes nothing and throws ConflictError.
+   */
+  | { type: "applyFixes"; fixes: { id: string; version: number }[]; expected: { accountId: string; total: number }[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }
   /** Attach the order offered for a row the user had already decided (retail-settle.ts): accepts it, leaves the row alone. */
@@ -270,7 +275,18 @@ export interface ProposalOrigin {
 export type ProposalItem =
   | { kind: "category"; transactionId: string; categoryId: string; confidence?: number | null; reason?: string | null }
   | { kind: "split"; transactionId: string; parts: { categoryId: string; amount: number; memo?: string | null }[]; reason?: string | null }
-  | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null };
+  | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null }
+  | FixItem;
+
+/** A fix an assistant suggests for an account that doesn't match its bank (fixes.ts). */
+export type FixItem =
+  | { kind: "duplicate"; keepId: string; removeId: string; reason: string }
+  | { kind: "cleared"; transactionId: string; reason: string }
+  | { kind: "add"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string | null; reason: string };
+
+export const FIX_KINDS = ["duplicate", "cleared", "add"] as const;
+export type FixKind = (typeof FIX_KINDS)[number];
+export const isFixKind = (kind: unknown): kind is FixKind => (FIX_KINDS as readonly unknown[]).includes(kind);
 
 export type ProposalSkipCode =
   | "limit_reached"
@@ -288,6 +304,17 @@ export type ProposalSkipCode =
   | "dismissed_before"
   | "bad_pattern"
   | "rule_exists"
+  | "pending"
+  | "reconciled"
+  | "different_account"
+  | "different_amount"
+  | "too_far_apart"
+  | "same_import"
+  | "kept_apart"
+  | "already_cleared"
+  | "already_there"
+  | "in_another_fix"
+  | "refused"
   | "invalid";
 
 /** One item's outcome: created, an identical one already open, or skipped with a code and a plain sentence. */
@@ -426,7 +453,7 @@ export type HistoryBody =
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string; retailer?: string } }
-  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
+  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge" | "duplicate" | "cleared"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
   | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }

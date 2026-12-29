@@ -31,6 +31,7 @@ export { FOLLOWS_ASK, recordAsked, listAiFeatures, listAiSettings, aiSetting, lo
 export { Users, UsersError, INVITE_MS, makeInviteCode, ROLE_RANK, roleAtLeast, capScope, isPersonActor, parseActor, makeToken, checkTokenFormat, scopeAtLeast, TOKEN_SCOPES, TOKEN_EXPIRY_DAYS, MAX_ACTIVE_TOKENS, TOKEN_TOUCH_MS, type TokenScope, type TokenInfo, type TokenAuth, checkUserName, hashToken, SESSION_REMEMBER_MS, SESSION_PLAIN_MS, RESET_CODE_MS, RECOVERY_CODE_COUNT, VISIT_GAP_MS, makeRecoveryCode, normalizeRecovery, type User, type Role, type PasskeyInput, type PasskeyInfo, type SessionRow, type AuthLogKind, type Member, type InviteInfo, type NeedsOwner } from "./users.ts";
 export { USERS_MIGRATIONS } from "./users-migrations.ts";
 export { ProviderStore, type ProviderInput } from "./providers.ts";
+export { type Fixes, type FixView, type AccountOutcome } from "./fixes.ts";
 export { proposer, listProposals, cleanProposalText, staleReason, featureSuggestionRoom, type ProposalView } from "./proposals.ts";
 export { rowsForModel, categoryExamples, guessTestRows, type GuessTestRow, type ModelRow, type RowsForModel, type CategoryExample } from "./rows-for-model.ts";
 export { SimilarModel, SIMILAR, featuresOf, similarModel, similarGuessesWithoutPayee, similarBuilds, type SimilarInput, type SimilarExplanation, type TrainingRow } from "./similar.ts";
