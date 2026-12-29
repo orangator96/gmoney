@@ -219,7 +219,41 @@ function readReceipt(plain: string): SamsCopy | SamsProblem {
 
 // ---- an order's page ----
 
-/** Item names are links: to the product, or for a purchase in the club to the order's page. */
+/** A line that ends in the item's price, which closes it: an amount written without its point. */
+const LINE_PRICE = /\$(\d[\d,]*)$/;
+/** Sold by weight: stored as one, since quantities are whole. */
+const WEIGHED = /\blb\s*\d+(?:\.\d+)?\s*lb\b/;
+/** What stands around an item that is no part of its name. */
+const NOT_NAME = /^(Add to Cart|Reorder|Start a return|Discount price|Was\b)|from promo code/i;
+
+/**
+ * The items where names aren't links, as for a purchase in the club: the name's lines, then its unit price and `Qty` or
+ * weight, then what was paid. Null when one of them can't be read.
+ */
+function textItems(section: string): Read["items"] | null {
+  const items: Read["items"] = [];
+  let name: string[] = [];
+  let details: string[] = [];
+  for (const line of section.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean)) {
+    const price = LINE_PRICE.exec(line);
+    if (price) {
+      const about = [...details, line].join("\n");
+      const qty = /\bQty\s*(\d{1,3})(?!\d)/.exec(about);
+      const quantity = qty ? Number(qty[1]) : WEIGHED.test(about) ? 1 : 0;
+      if (!quantity || !name.length) return null;
+      items.push({ name: itemName(name.join(" ")), quantity, price: Number(price[1].replace(/,/g, "")) });
+      name = [];
+      details = [];
+    } else if (NOT_NAME.test(line)) continue;
+    else if (/[$¢]|\bQty\b/.test(line) || WEIGHED.test(line)) {
+      // Before a name, it is the price a discounted item had.
+      if (name.length) details.push(line);
+    } else if (!details.length) name.push(line);
+  }
+  return details.length ? null : items;
+}
+
+/** Item names are links: to the product, or for a purchase in the club to the order's page. Not on every page. */
 const ITEM_LINK = /\/ip\/|\/orders\/\d/;
 
 function readPage(flat: Flat): SamsCopy | SamsProblem {
@@ -236,13 +270,14 @@ function readPage(flat: Flat): SamsCopy | SamsProblem {
   const to = from + after.index;
 
   const links = flat.links.filter((l) => l.start >= from && l.end <= to && l.text && ITEM_LINK.test(l.href));
-  if (!links.length) return fail("closed");
-  const items: Read["items"] = [];
+  const unlinked = links.length ? [] : textItems(text.slice(from, to));
+  if (!unlinked) return fail("unreadable");
+  if (!links.length && !unlinked.length) return fail("closed");
+  const items: Read["items"] = unlinked;
   for (const [n, link] of links.entries()) {
     const part = text.slice(link.end, links[n + 1]?.start ?? to);
     const qty = /\bQty\s*(\d{1,3})(?!\d)/.exec(part);
-    // Sold by weight: stored as one, since quantities are whole.
-    const weighed = /\blb\s*\d+(?:\.\d+)?\s*lb\b/.test(part);
+    const weighed = WEIGHED.test(part);
     const prices = new Set([...part.replace(/Was\s*\$\s?[\d,.]+/g, " ").matchAll(POINTLESS)].map((m) => Number(m[1].replace(/,/g, ""))));
     const quantity = qty ? Number(qty[1]) : weighed ? 1 : 0;
     if (!quantity || prices.size !== 1) return fail("unreadable");
@@ -277,7 +312,12 @@ export function readSamsPage(html: string, plain: string): SamsCopy | SamsProble
   // Walmart is the same company and may print the same layout, so a copy that doesn't name the club isn't guessed at.
   if (!named) return /Subtotal/i.test(all) ? fail("unnamed") : null;
   if (receipt) return readReceipt(plain);
-  return flat ? readPage(flat) : fail("plain");
+  if (!flat) return fail("plain");
+  const page = readPage(flat);
+  if (!("problem" in page)) return page;
+  // The plain text has its own lines, which serve when the HTML's don't come apart the same way.
+  const fromText = readPage({ text: plain.replace(/\r/g, "").replace(/\u00a0/g, " "), links: [], headings: [] });
+  return "problem" in fromText ? page : fromText;
 }
 
 export const PASTED_SAMS_NAME = "Pasted from Sam's Club.csv";

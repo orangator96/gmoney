@@ -63,6 +63,24 @@ describe("an order's page", () => {
     expect(copy.items.map((i) => [i.name, i.quantity, i.price])).toEqual([["Chicken, priced per pound", 1, 576], ["Sweater", 1, 1998]]);
   });
 
+  it("reads a purchase in the club whose item names aren't links", () => {
+    const lines = [
+      "Nov 8, 2026", "|", "TC 6000 0000 0000 0000 001", "Print receipt", "Scan & Go", "3 items",
+      "Orange Juice, 2 pk.", "$6.10", "Qty 1", "$610",
+      "Chicken, priced per pound", "$2.88/lb", "lb 2.00 lb", "$576",
+      "Sweater", "$9.99", "Qty 2", "$1998",
+      "Store location", "Example Club", "1 Made Up Road", "Payment method", "*1234", "$33.34",
+      "Subtotal", "$31.84", "Sales tax $1.50", "Sales tax ", "$1.50", "Total$33.34", "TC 6000 0000 0000 0000 001",
+    ];
+    const html = `<main>${block(...lines.map((l) => l.replace("&", "&amp;")))}${a("Join Sam's Club", `${SITE}/join`)}</main>`;
+    const copy = read(html, lines.join("\r\n"));
+    expect(copy).toMatchObject({ date: "2026-11-08", tc: "6000000000000000001", total: 3334, cardTotal: 3334, tax: 150 });
+    expect(copy.items.map((i) => [i.name, i.quantity, i.price])).toEqual([["Orange Juice, 2 pk.", 1, 610], ["Chicken, priced per pound", 1, 576], ["Sweater", 2, 1998]]);
+    // The same from the HTML alone.
+    expect(read(html).items).toEqual(copy.items);
+    expect(samsCsv(copy)).not.toMatch(/Made Up|Example Club|1234/);
+  });
+
   it("gives each of several cards a payment, and counts an unknown way of paying toward neither", () => {
     const two = read(page({ paid: ["Ending in 1234", "$20.00", "Ending in 5678", "$15.51", "EBT", "$10.00"] }));
     expect(two).toMatchObject({ cardTotal: 3551, giftCard: 0, payments: [-2000, -1551] });
