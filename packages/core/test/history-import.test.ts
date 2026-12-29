@@ -324,7 +324,7 @@ describe("history beside a bank's rows", () => {
   it("learns a payee name from two matched rows, and marks nothing edited", () => {
     sync(chk, [bankRow("2026-10-01", -500, "XYZ STORE #1"), bankRow("2026-10-08", -600, "XYZ STORE #2")]);
     bring([one(chk, [row("2026-10-01", -500, "Big Box"), row("2026-10-08", -600, "Big Box")])]);
-    expect(new PayeeLookup(L).find({ description: "XYZ STORE #3", date: "2026-10-15", amount: -700 })?.name).toBe("Big Box");
+    expect(new PayeeLookup(L).find({ accountId: chk, description: "XYZ STORE #3", date: "2026-10-15", amount: -700 })?.name).toBe("Big Box");
     expect(rows(chk).every((t) => !t.user_touched)).toBe(true);
   });
 

@@ -90,7 +90,7 @@ export const HELP_TOPICS = {
     title: "Payee names",
     text: [
       "gmoney uses the bank's own payee when it says more than the description does. Cash from an ATM is named 'ATM Withdrawal'.",
-      "Open a transaction's details (D key) and click the **Payee** to rename it. gmoney remembers the bank's description means that name and renames the other rows waiting for review. Changing one of them back splits the two names apart.",
+      "Open a transaction's details (D key) and click the **Payee** to rename it. gmoney remembers the bank's description means that name and renames the other rows waiting for review. Changing one of them back splits the two names apart. A name given to a description that is only the bank's name reaches rows with a similar amount in the same account.",
       "When a new payee looks like one you have, the row asks \"Same as …?\": **Merge** them or keep them separate.",
       "**Settings** → **Payees** lists them all with their bank descriptions. Click one to rename it, see its transactions, **Merge…** it or **Hide** it; tick several to merge or hide them together. **Look-alikes** asks about names that seem to be one place, and **Hidden** holds those you put away. **Manage payees** at the end of a row's payee list goes there.",
     ],

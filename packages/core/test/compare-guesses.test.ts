@@ -113,7 +113,7 @@ describe("compareGuesses", () => {
     history();
     const id = bank("BEAN THERE COFFEE 200", -450);
     expect(way(id, "history")!.used).toBe(true);
-    for (let i = 0; i < 3; i++) approved("BEAN THERE COFFEE 200", "Dining Out", -700 - i);
+    for (let i = 0; i < 3; i++) approved("BEAN THERE COFFEE 200", "Dining Out", -460 - i);
     q.run(L.db, "UPDATE transactions SET category_id = ? WHERE id = ?", cat("Coffee"), id);
     expect(way(id, "history")).toMatchObject({ used: true, categoryId: cat("Dining Out") });
     choose(id, "Groceries");
