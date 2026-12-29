@@ -4,7 +4,7 @@ import { api, type ReportName, type ReportSettings, type ReportTile, type SavedR
 import { newActionId } from "../undo.ts";
 import { BUDGET_TILE, DEFAULT_TILES, REPORTS } from "./registry.ts";
 
-/** How many tiles Today holds. The server refuses more. */
+/** How many report tiles Today holds, besides the budget's card, which can be there unseen. The server refuses more. */
 const MAX_TILES = 12;
 
 type Notify = (text: string, kind?: "info" | "done" | "error" | "trouble", undo?: () => void) => void;
@@ -82,7 +82,7 @@ export function useSavedReports(look: boolean, notify: Notify) {
     tiles: saved ? (saved.tiles ?? DEFAULT_TILES) : undefined,
     rememberLast,
     pin(report: ReportName, settings: ReportSettings, visual?: TileVisual) {
-      if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
+      if (now().filter((t) => t.report !== "budget").length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       const pinned = REPORTS[report].pinned;
       // A tile has no room for payees, and its visual says how it's drawn.
       const { payees: _, chart: __, ...kept } = settings;
@@ -91,7 +91,6 @@ export function useSavedReports(look: boolean, notify: Notify) {
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
     },
     pinBudget() {
-      if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       // First, where the card starts out.
       write({ tiles: [BUDGET_TILE, ...now()] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== BUDGET_TILE.id) }));
@@ -104,7 +103,7 @@ export function useSavedReports(look: boolean, notify: Notify) {
       const tile = now()[at];
       if (!tile) return;
       write({ tiles: now().filter((t) => t.id !== id) });
-      notify("Tile removed", "done", () => write({ tiles: [...now().slice(0, at), tile, ...now().slice(at)].slice(0, MAX_TILES) }));
+      notify("Tile removed", "done", () => write({ tiles: [...now().slice(0, at), tile, ...now().slice(at)].slice(0, MAX_TILES + 1) }));
     },
   };
 }

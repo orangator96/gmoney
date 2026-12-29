@@ -65,6 +65,9 @@ let budgetSettings: { for: string; settings: BudgetSettings };
 let budgetSaved: BudgetSettings[];
 let shownBudget: BudgetView;
 /** The budget answers with the period asked for, unless a test holds it on the fixture's own. */
+let settingsFail = false;
+let budgetFails = false;
+let heldSave: Promise<void> | null = null;
 let periodStuck: boolean;
 const askedPeriod = () => {
   const query = new URL(asked.findLast((u) => u.startsWith("/api/budget?"))!, "http://x").searchParams;
@@ -164,6 +167,8 @@ beforeEach(() => {
   homeAbove = [];
   shownBudget = budget;
   periodStuck = false;
+  settingsFail = budgetFails = false;
+  heldSave = null;
   news = [];
   batches = [];
   upload = UPLOAD;
@@ -181,7 +186,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
-    if (path === "/budget/settings" && init?.method === "PUT") budgetSaved.push(JSON.parse(String(init.body)).settings);
+    if (path === "/budget/settings" && init?.method === "PUT") {
+      const sent = JSON.parse(String(init.body)).settings;
+      if (heldSave) await heldSave;
+      budgetSaved.push(sent);
+      budgetSettings = { ...budgetSettings, settings: sent };
+    }
+    if ((settingsFail && path === "/budget/settings") || (budgetFails && path === "/budget")) return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
@@ -481,6 +492,37 @@ describe("main screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
     expect(await screen.findByRole("button", { name: "Cover" })).toBeTruthy();
     await waitFor(() => expect(location.pathname + location.search).toBe("/budget"));
+  });
+
+  it("asks no notice again on Today when the answered ones can't be loaded", async () => {
+    settingsFail = true;
+    await open();
+    await screen.findByRole("group", { name: "Available to spend" });
+    expect(screen.getByText("⚠ Groceries −$10.00")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "OK, Groceries" })).toBeNull();
+  });
+
+  it("says when the budget can't be loaded on Today, and tries again", async () => {
+    budgetFails = true;
+    await open();
+    expect(await screen.findByText(/Couldn't load the budget/)).toBeTruthy();
+    budgetFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("group", { name: "Available to spend" })).toBeTruthy();
+  });
+
+  it("reads an OK pressed on Today when Budget opens before it has saved", async () => {
+    let finish = () => {};
+    heldSave = new Promise<void>((done) => (finish = done));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "OK, Groceries" }));
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    const reads = () => asked.filter((u) => u === "/api/budget/settings").length;
+    const before = reads();
+    await act(async () => finish());
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await screen.findByRole("button", { name: "Budget settings" });
+    expect(screen.queryByRole("button", { name: "OK, Groceries" })).toBeNull();
   });
 
   it("leaves the budget off Today while nobody budgets", async () => {

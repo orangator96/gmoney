@@ -24,9 +24,17 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
   const now = new Date();
   const failed = state.sources.filter((s) => s.last_error);
   const canEdit = useCanEdit();
-  const budget = useTodayBudget(p.seq);
+  const { budget, failed: budgetFailed, retry } = useTodayBudget(p.seq);
   return (
     <div className="tw:flex tw:max-w-[1120px] tw:flex-col tw:gap-4">
+      {budgetFailed && (
+        <div role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-destructive">
+          Couldn't load the budget. {budgetFailed}
+          <Button variant="ghost" size="control" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      )}
       {budget && <Alerts view={budget.view} notices={budget.notices} canEdit={canEdit} onCover={(cover) => p.navigate({ kind: "budget", cover })} onOk={budget.ok} />}
       <header className="tw:flex tw:flex-wrap tw:items-end tw:gap-4">
         <div className="tw:flex-[1_1_320px]">

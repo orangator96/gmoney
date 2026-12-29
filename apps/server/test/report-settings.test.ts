@@ -60,6 +60,9 @@ describe("/reports/settings", () => {
     expect((await save(h.req, { tiles: [card, tile] })).status).toBe(200);
     expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [card, tile] });
     expect((await save(h.req, { tiles: [{ ...card, visual: "bars" }] })).status).toBe(400);
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ ...tile, id: `t${i}` }));
+    expect((await save(h.req, { tiles: [card, ...twelve] })).status).toBe(200);
+    expect((await save(h.req, { tiles: [...twelve, { ...tile, id: "t12" }] })).status).toBe(400);
   });
 
   it("refuses a token, and a shape it doesn't know", async () => {

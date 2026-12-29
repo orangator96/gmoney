@@ -13,7 +13,7 @@ const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 
 export type Route =
   | { kind: "today" }
-  | { kind: "budget"; /** Opens Cover on this: `c:` a category, `a:` a card. */ cover?: `c:${string}` | `a:${string}` }
+  | { kind: "budget"; /** Opens Cover on this once: `c:` a category, `a:` a card. Not part of the address. */ cover?: `c:${string}` | `a:${string}` }
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
   /** `id`: the payee or category to show, on those two sections. */
@@ -76,7 +76,7 @@ const defaultTab = (accountId?: string): TxList => (accountId ? "all" : "review"
 
 export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
-  if (r.kind === "budget") return r.cover ? `/budget?cover=${r.cover}` : "/budget";
+  if (r.kind === "budget") return "/budget";
   if (r.kind === "report") {
     // Commas and dots stay readable.
     const params = reportParams(r.settings);
@@ -98,10 +98,7 @@ export function formatRoute(r: Route): string {
 export function parseRoute(address: string): Route {
   const [pathname = "", search = ""] = address.split("?");
   const [first, second, third] = pathname.split("/").filter(Boolean);
-  if (first === "budget") {
-    const cover = new URLSearchParams(search).get("cover");
-    return cover && /^[ac]:[\w-]{1,100}$/.test(cover) ? { kind: "budget", cover: cover as `c:${string}` | `a:${string}` } : { kind: "budget" };
-  }
+  if (first === "budget") return { kind: "budget" };
   if (first === "reports") {
     const settings = parseReport(search);
     if (second === "money-flow") return { kind: "report", report: "money-flow", settings };
@@ -150,10 +147,7 @@ const here = () => location.pathname + (location.pathname.startsWith("/reports")
 /** Write the address. Another page's query and the fragment stay only on a correction: an invite code (`#join=`) must survive one. */
 function write(route: Route, replace: boolean) {
   const path = formatRoute(route);
-  const kept = new URLSearchParams(location.search);
-  // What the address asked Budget to open is for that page once.
-  kept.delete("cover");
-  const query = route.kind === "report" || location.pathname.startsWith("/reports") || !kept.size ? "" : `?${kept.toString()}`;
+  const query = route.kind === "report" || location.pathname.startsWith("/reports") ? "" : location.search;
   // A new entry remembers the address it was reached from, which a correction of it keeps.
   if (replace) history.replaceState(history.state, "", path + query + location.hash);
   else if (path !== here()) history.pushState({ from: here() }, "", path);
