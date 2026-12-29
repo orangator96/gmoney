@@ -930,7 +930,9 @@ export function App({ joined }: { /** The household just joined by invite, said 
             settings={() => navigate({ kind: "settings", section: "banks" })}
             pickFile={pickFile}
             hideGlen={askOpen}
-            tiles={
+            seq={state.seq}
+            navigate={navigate}
+            tiles={(budget) =>
               reports.failed ? (
                 <div role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-destructive">
                   Couldn't load your report tiles. {reports.failed}
@@ -940,6 +942,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
                 </div>
               ) : reports.tiles && (
                 <Tiles
+                  budget={budget}
                   tiles={reports.tiles}
                   seq={state.seq}
                   accounts={state.accounts}
@@ -953,7 +956,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             }
           />
         )}
-        {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} openList={openReportList} categories={state.categories} />}
+        {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} openList={openReportList} categories={state.categories} cover={view.cover} onPin={reports.tiles && !reports.tiles.some((t) => t.report === "budget") ? reports.pinBudget : undefined} />}
         {view.kind === "report" && view.report === "money-flow" && (
           <MoneyFlow
             settings={view.settings}

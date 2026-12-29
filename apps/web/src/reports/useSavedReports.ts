@@ -1,8 +1,8 @@
 /** The report settings and pinned tiles a person keeps, which every device shows. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ReportSettings, type ReportTile, type SavedReports, type TileVisual } from "../api.ts";
+import { api, type ReportName, type ReportSettings, type ReportTile, type SavedReports, type TileVisual } from "../api.ts";
 import { newActionId } from "../undo.ts";
-import { DEFAULT_TILES, REPORTS } from "./registry.ts";
+import { BUDGET_TILE, DEFAULT_TILES, REPORTS } from "./registry.ts";
 
 /** How many tiles Today holds. The server refuses more. */
 const MAX_TILES = 12;
@@ -81,7 +81,7 @@ export function useSavedReports(look: boolean, notify: Notify) {
     last: saved?.last ?? undefined,
     tiles: saved ? (saved.tiles ?? DEFAULT_TILES) : undefined,
     rememberLast,
-    pin(report: ReportTile["report"], settings: ReportSettings, visual?: TileVisual) {
+    pin(report: ReportName, settings: ReportSettings, visual?: TileVisual) {
       if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       const pinned = REPORTS[report].pinned;
       // A tile has no room for payees, and its visual says how it's drawn.
@@ -89,6 +89,12 @@ export function useSavedReports(look: boolean, notify: Notify) {
       const tile: ReportTile = { ...pinned, visual: visual ?? (report === "in-and-out" && settings.chart === "spending" ? "stacked" : pinned.visual), id: newActionId(), report, settings: kept };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
+    },
+    pinBudget() {
+      if (now().length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
+      // First, where the card starts out.
+      write({ tiles: [BUDGET_TILE, ...now()] });
+      notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== BUDGET_TILE.id) }));
     },
     change(tile: ReportTile) {
       write({ tiles: now().map((t) => (t.id === tile.id ? tile : t)) });

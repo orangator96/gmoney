@@ -54,6 +54,14 @@ describe("/reports/settings", () => {
     expect((await save(h.req, { tiles: [{ ...tile, report: "toString" }] })).status).toBe(400);
   });
 
+  it("keeps the budget card's place and width among the tiles", async () => {
+    const h = signedInApp();
+    const card = { id: "budget", report: "budget", settings: {}, visual: "available", width: "half" };
+    expect((await save(h.req, { tiles: [card, tile] })).status).toBe(200);
+    expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [card, tile] });
+    expect((await save(h.req, { tiles: [{ ...card, visual: "bars" }] })).status).toBe(400);
+  });
+
   it("refuses a token, and a shape it doesn't know", async () => {
     const h = signedInApp();
     const { token } = h.users.createToken(h.owner.id, { name: "t", scope: "write", householdId: null, expiresInDays: 30 });

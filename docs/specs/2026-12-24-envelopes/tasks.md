@@ -15,7 +15,7 @@ Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b 
 - [x] **4. Above the envelopes:** the flag and its three choices
 - [x] **5. Distribute**
 - [x] **6. Cards in the list and details,** on the way (the list and "on the way" came with step 3; this added what went into and out of a card's envelope, and the folded list's total debt)
-- [ ] **7. Today:** the banner, the notice and Available to spend
+- [x] **7. Today:** the banner, the notice and Available to spend
 - [ ] **8. Speaking up when ahead** (core, Opus review, then the two screens)
 - [ ] **9. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
 

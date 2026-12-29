@@ -320,7 +320,7 @@ comes from these. A household with 20,000 rows since the start answers in about 
 - **Distribute** (`BudgetMoneyIn`): no dialog. The first press fills the suggested amounts into the list, with "+$150" and the reason under each name, and To distribute shows what came in, what was there and what stays. The button then says
   "Distribute $2,770" and saves them all as one action; Clear puts the list back. Until then nothing is saved, typed amounts included.
 - **Goals, levels and settings** (`BudgetEdit`). Settings has Stop budgeting, and Style once there is a second one.
-- **Today** (`BudgetToday`): the banner and the notice, and an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places the card like a report tile (`report_settings`).
+- **Today** (`BudgetToday`): the banner and the notice, and an "Available to spend" card with the total available in everyday envelopes and a row for each. Each person places the card like a report tile (`report_settings`): it is first to begin with, and **Pin to Today** on Budget puts a removed one back.
 - **Phone:** the same parts in one column: To distribute, the list with name, bar and available, details as a full screen, Distribute with its button in a bar at the bottom. A board comes with the screen's step.
 - Loading and errors as in Reports. View-only people see everything without the buttons. Undo after every change.
 

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCanEdit } from "../access.ts";
 import { api, money, type BudgetView, type Category } from "../api.ts";
 import { DateField } from "../DateField.tsx";
+import { Icon } from "../Icons.tsx";
 import { localToday, parseDay, showDate } from "../dates.ts";
 import { PHONE, PINNABLE, useMedia } from "../layout.ts";
 import { LINK, waitingText } from "../reports/common.tsx";
@@ -19,14 +20,16 @@ import { Modal } from "../ui/modal.tsx";
 import { BudgetList, type Selected } from "./BudgetList.tsx";
 import { Details } from "./Details.tsx";
 import { AddCategoryDialog, MoveDialog, SettingsDialog } from "./dialogs.tsx";
-import { overNote, type Run } from "./parts.tsx";
+import type { Run } from "./parts.tsx";
+import { Alerts, type CoverKey } from "./Alerts.tsx";
+import { budgetNotices } from "./notices.ts";
 import { PeriodPicker } from "./ShowBy.tsx";
 import { useBudgetSettings } from "./useBudgetSettings.ts";
 import { planTotal } from "./plan.ts";
 import { useDistribute } from "./useDistribute.ts";
 import { period, type ShowBy } from "./windows.ts";
 
-export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openList: (list: ReportList) => void; categories: Category[] }) {
+export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openList: (list: ReportList) => void; categories: Category[]; /** Cover, pressed on Today. */ cover?: CoverKey; /** Puts "Available to spend" on Today, while it isn't there. */ onPin?: () => void }) {
   const { settings, change } = useBudgetSettings();
   const [view, setView] = useState<BudgetView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -59,6 +62,25 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
     };
   }, [today, from, to]);
   useEffect(() => load(), [load, p.seq]);
+
+  const open = useCallback((s: Selected, cover?: boolean) => setSelected((was) => ({ ...s, cover, at: (was?.at ?? 0) + 1 })), []);
+  const cover = useCallback(
+    (key: CoverKey) => {
+      setBack(0);
+      const id = key.slice(2);
+      // A group that is below zero or went over did so on its own line.
+      if (key.startsWith("c:")) open({ kind: "category", id, other: !!view?.lines.some((l) => l.categoryId === id && l.kind === "group") }, true);
+      else open({ kind: "card", id }, true);
+    },
+    [view, open],
+  );
+  // Cover pressed on Today: its form opens once the budget is here, and the address forgets it.
+  const { cover: asked, navigate } = p;
+  useEffect(() => {
+    if (!asked || !view) return;
+    cover(asked);
+    navigate({ kind: "budget" }, { replace: true });
+  }, [asked, view, cover, navigate]);
 
   if (failed) {
     return (
@@ -93,40 +115,7 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
   );
   const toggled = new Set(settings.toggled);
   const toggle = (id: string) => change({ toggled: toggled.has(id) ? settings.toggled.filter((x) => x !== id) : [...settings.toggled, id] });
-  const open = (s: Selected, cover?: boolean) => setSelected({ ...s, cover, at: (selected?.at ?? 0) + 1 });
-  /** A group that is below zero or went over did so on its own line. */
-  const openFor = (categoryId: string) => open({ kind: "category", id: categoryId, other: view.lines.some((l) => l.categoryId === categoryId && l.kind === "group") }, true);
-  type Notice = BudgetView["wentOver"][number];
-  type Days = Record<string, number>;
-  /** What was covered or OK'd of this month's overages, by card and the day they happened. */
-  const answered = (w: Notice): Record<string, Days> => {
-    const seen = settings.seen[w.categoryId];
-    return seen?.month === w.date.slice(0, 7) ? seen.cards : {};
-  };
-  const answer = (w: Notice, cards: Record<string, Days>) =>
-    change({ seen: { ...settings.seen, [w.categoryId]: { month: w.date.slice(0, 7), cards: { ...answered(w), ...cards } } } });
-  const whole = (days: { date: string; amount: number }[]) => Object.fromEntries(days.map((d) => [d.date, d.amount]));
-  const unanswered = (days: { date: string; amount: number }[], seen: Days = {}) => days.map((d) => ({ date: d.date, amount: Math.max(d.amount - (seen[d.date] ?? 0), 0) }));
-  const ok = (w: Notice) => answer(w, Object.fromEntries(view.wentOver.find((v) => v.categoryId === w.categoryId)!.cards.map((c) => [c.accountId, whole(c.days)])));
-  /** A part covered answers the oldest days first. */
-  const covered = (w: Notice, accountId: string, cents: number) => {
-    const card = view.wentOver.find((v) => v.categoryId === w.categoryId)?.cards.find((c) => c.accountId === accountId);
-    if (!card) return;
-    const seen: Days = { ...answered(w)[accountId] };
-    let left = cents;
-    for (const d of unanswered(card.days, seen)) {
-      const take = Math.min(d.amount, left);
-      if (take) seen[d.date] = (seen[d.date] ?? 0) + take;
-      left -= take;
-    }
-    answer(w, { [accountId]: seen });
-  };
-  // What is left to answer: nothing covered or OK'd before is asked for again.
-  const notices = view.wentOver.flatMap((w) => {
-    const seen = answered(w);
-    const cards = w.cards.map((c) => ({ ...c, amount: unanswered(c.days, seen[c.accountId]).reduce((n, d) => n + d.amount, 0) })).filter((c) => c.amount > 0);
-    return cards.length ? [{ ...w, cards, amount: cards.reduce((n, c) => n + c.amount, 0) }] : [];
-  });
+  const { notices, ok, covered } = budgetNotices(view, settings, change);
   const figure = (label: string, cents: number, bad: boolean) => (
     <div>
       <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
@@ -153,55 +142,17 @@ export function BudgetPage(p: { seq: number; run: Run; navigate: Navigate; openL
 
   return (
     <div className="tw:flex tw:max-w-[1160px] tw:flex-col tw:gap-4">
-      {budgeting && view.negative.length > 0 && (
-        <div role="alert" className="tw:flex tw:flex-col tw:gap-2 tw:rounded-lg tw:bg-destructive tw:p-3 tw:font-bold tw:text-primary-foreground">
-          {view.negative.map((n) => (
-            <div key={n.categoryId ?? n.accountId} className="tw:flex tw:items-center tw:justify-between tw:gap-3">
-              <span>⚠ {n.name} {money(-Math.abs(n.amount))}</span>
-              {canEdit && (
-                <Button
-                  variant="outline"
-                  size="inline"
-                  aria-label={`Cover ${n.name}`}
-                  onClick={() => {
-                    setBack(0);
-                    if (n.categoryId) openFor(n.categoryId);
-                    else open({ kind: "card", id: n.accountId! }, true);
-                  }}
-                >
-                  Cover
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {budgeting &&
-        notices.map((w) => (
-          <div key={w.categoryId} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:p-3 tw:text-sm">
-            <span>{w.name} went {overNote(w.amount, w.cards.map((c) => c.accountId), view.cards)}</span>
-            <span className="tw:flex tw:gap-2">
-              {canEdit && (
-                <Button
-                  variant="outline"
-                  size="inline"
-                  aria-label={`Cover ${w.name}`}
-                  onClick={() => {
-                    setBack(0);
-                    openFor(w.categoryId);
-                  }}
-                >
-                  Cover
-                </Button>
-              )}
-              <Button variant="ghost" size="inline" aria-label={`OK, ${w.name}`} onClick={() => ok(w)}>OK</Button>
-            </span>
-          </div>
-        ))}
+      {budgeting && <Alerts view={view} notices={notices} canEdit={canEdit} onCover={cover} onOk={ok} />}
       <div className="tw:flex tw:items-center tw:gap-2">
         <h1 className="tw:m-0 tw:flex-1 tw:max-sm:hidden tw:font-display tw:text-[28px] tw:font-extrabold">Budget</h1>
+        {view.budgeting && p.onPin && (
+          <Button variant="ghost" size="control" className="tw:ml-auto" onClick={p.onPin}>
+            <Icon name="pin" size={16} />
+            Pin to Today
+          </Button>
+        )}
         {view.budgeting && canEdit && (
-          <Button variant="icon" size="icon" className="tw:ml-auto" aria-label="Budget settings" title="Budget settings" onClick={() => setDialog("settings")}>⚙</Button>
+          <Button variant="icon" size="icon" className={cn(!p.onPin && "tw:ml-auto")} aria-label="Budget settings" title="Budget settings" onClick={() => setDialog("settings")}>⚙</Button>
         )}
       </div>
       <div className="tw:flex tw:items-start tw:gap-4">

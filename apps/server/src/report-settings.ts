@@ -13,8 +13,8 @@ export interface ReportSettingsStore {
 }
 
 const MAX_TILES = 12;
-/** Each report and how its tile can be drawn. */
-const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"] };
+/** Each report and how its tile can be drawn. `budget` is Today's "Available to spend" card. */
+const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"], budget: ["available"] };
 const WIDTHS = ["quarter", "half", "full"];
 
 const bad = (message: string) => new CommandError(message, "bad_query");
