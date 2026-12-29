@@ -44,10 +44,19 @@ schedule, words, direction and account, and gets its share of the total. Its add
 
 | Part | Effect |
 |---|---|
-| Account | Counts like direction: strong evidence, not a filter. |
+| Account and direction | One clue: the share of an answer's rows that match on both. Strong evidence, not a filter. |
 | Repeating amounts | An answer whose amounts repeat is held to near amounts; one whose amounts vary isn't. Learned from its rows. |
 | Newer rows count more (categories) | Each older row counts 0.63 times the one after it, so a real change of category takes over. |
 | "Something else" (bank names) | Competes with the known payees, so an unlike row keeps the plain bank name. |
+
+Three rules keep an answer with one or two rows from winning on no evidence. When nothing is sure, the usual category or
+payee is used.
+
+1. Direction and account are one clue, not two: on a card nearly every row is money out, so counted apart they say the
+   same thing twice.
+2. "Something else" has density 0.33, which a bank's name seen once needs beside rule 1.
+3. For categories only, an answer gets no more credit for an amount than one that has more rows and a row at least as
+   near. One row spreads its guess wide, which isn't evidence for a far amount.
 
 The settings were picked by guessing each row of made-up two-year histories from the reviewed rows before it, not on
 real data. `test/payee-split.test.ts` pins the chooser's results; a change to a setting has to be compared the same way.
@@ -122,4 +131,6 @@ Why the bank-name check stays: a bank's name with amounts of 90 and 520 looks to
 | An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
 | Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
 | Treating any one-word description renamed to a longer name as a bank's | A store renamed to its full name has amounts that vary, and the rename would stop reaching them. |
+| Wider amount spreads for answers with few rows | It only partly stopped one row winning at a far amount. |
+| Counting how much amounts repeat across categories | It only partly stopped one row winning at a far amount. |
 | A rule the user writes to tell two such payees apart | Amounts and dates vary too much to write down, and gmoney can learn them from the names already given. |

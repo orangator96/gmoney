@@ -47,7 +47,15 @@ describe("a payee's default category", () => {
     add(card, "Target", home);
     expect(guess("TARGET")).toMatchObject({ categoryId: gro, source: "history" });
     add(card, "Target", home);
-    expect(guess("TARGET")).toMatchObject({ categoryId: home, source: "history", confidence: 0.67 });
+    expect(guess("TARGET")).toMatchObject({ categoryId: home, source: "history", confidence: 0.7 });
+  });
+
+  it.each([900, 2000, 4000])("doesn't let one row win at %i cents, an amount it says nothing about", (cents) => {
+    const gro = cat("Groceries");
+    add(card, "Target", gro);
+    add(card, "Target", gro);
+    add(card, "Target", cat("Household"));
+    expect(guess("TARGET", -cents)).toMatchObject({ categoryId: gro, source: "history" });
   });
 
   it("leaves out splits, transfers, gmoney's own unreviewed guesses and inflows to checking", () => {

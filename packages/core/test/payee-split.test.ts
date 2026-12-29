@@ -234,6 +234,8 @@ describe("a split description", () => {
       approve(d);
     }
     sync(tx("2026-11-20", -241200));
+    // On a card, money out is what both kinds of row there are, so it counts once, and the far amount decides.
+    expect(on("2026-11-20").payee).toBe(PAY);
     expect(on("2026-11-20").category_id).not.toBe(fun);
   });
 

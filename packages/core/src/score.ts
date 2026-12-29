@@ -36,10 +36,9 @@ const REPEAT_A = 0.3;
 const REPEAT_B = 1;
 /** Every amount gets at least this much, so none is impossible. */
 const ANY_AMOUNT = 0.015;
-const DIRECTION_SMOOTH = 0.1;
-const ACCOUNT_SMOOTH = 0.1;
+const MOVE_SMOOTH = 0.1;
 /** "Something else": how common it is, how likely its amounts are, and its fit on schedule, direction and account. */
-const ELSE_DENSITY = 0.3;
+const ELSE_DENSITY = 0.33;
 
 const bell = (x: number, width: number) => Math.exp((-x * x) / (2 * width * width)) / (width * Math.sqrt(2 * Math.PI));
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
@@ -65,6 +64,19 @@ function amountFit(own: Evidence[], x: Asked) {
   const wide = own.length === 1 ? 0.5 : Math.max(0.15, Math.sqrt(mean(logs.map((l) => (l - m) ** 2))));
   const repeats = (twins(logs) + REPEAT_A) / (own.length + REPEAT_B);
   return (1 - ANY_AMOUNT) * mean(logs.map((l) => repeats * bell(at - l, NARROW) + (1 - repeats) * bell(at - l, wide))) + ANY_AMOUNT;
+}
+
+/**
+ * How well the amount fits each label. With `recent`, a label with fewer rows gets no more for it than one with more
+ * that has a row at least as near: a single row spreads its guess wide, which isn't evidence for a far amount.
+ */
+function amountFits(by: Map<string, Evidence[]>, x: Asked, recent: boolean): Map<string, number> {
+  const labels = [...by].map(([label, own]) => {
+    const same = own.filter((r) => Math.sign(r.cents) === Math.sign(x.cents));
+    return { label, n: own.length, fit: amountFit(own, x), gap: Math.min(...same.map((r) => Math.abs(logAmount(r.cents) - logAmount(x.cents)))) };
+  });
+  const capped = (l: (typeof labels)[number]) => Math.min(l.fit, ...labels.filter((o) => o.n > l.n && o.gap <= l.gap).map((o) => o.fit));
+  return new Map(labels.map((l) => [l.label, recent ? capped(l) : l.fit]));
 }
 
 /** 0.9 when the date fits the label's rhythm, 0.1 when it doesn't, 0.5 when it has none. */
@@ -102,14 +114,15 @@ export function score(evidence: Evidence[], x: Asked, { recent = false, elseWeig
     return known >= 2 && known < worded.length;
   });
   const side = Math.sign(x.cents);
+  const fits = amountFits(by, x, recent);
   const scores: { label: string | null; n: number; s: number }[] = [...by].map(([label, own]) => {
     const n = own.length;
     let s = Math.log(recent ? weight.get(label)! / total + FLOOR : n / (evidence.length + elseWeight));
-    s += Math.log(amountFit(own, x)) + Math.log(scheduleFit(own, x));
+    s += Math.log(fits.get(label)!) + Math.log(scheduleFit(own, x));
     const described = own.filter((r) => r.words.size);
     for (const w of telling) s += Math.log((described.filter((r) => r.words.has(w)).length + 0.5) / (described.length + 1));
-    s += Math.log((own.filter((r) => Math.sign(r.cents) === side).length + DIRECTION_SMOOTH) / (n + 2 * DIRECTION_SMOOTH));
-    s += Math.log((own.filter((r) => r.account === x.account).length + ACCOUNT_SMOOTH) / (n + 2 * ACCOUNT_SMOOTH));
+    // One clue, not two: on a card nearly every row is money out, so counted apart they'd say the same thing twice.
+    s += Math.log((own.filter((r) => Math.sign(r.cents) === side && r.account === x.account).length + MOVE_SMOOTH) / (n + 2 * MOVE_SMOOTH));
     return { label, n, s };
   });
   if (elseWeight) scores.push({ label: null, n: 0, s: Math.log(elseWeight / (evidence.length + elseWeight)) + Math.log(ELSE_DENSITY) + 3 * Math.log(0.5) });
