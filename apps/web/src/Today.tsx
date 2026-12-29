@@ -3,6 +3,8 @@ import { UserContext } from "./auth.ts";
 import { api, money, type Account, type InvestmentNews, type State } from "./api.ts";
 import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
 import { useCanEdit } from "./access.ts";
+import { fixWord } from "./fixWords.ts";
+import { SourceMark } from "./transactions/index.ts";
 import { Alerts } from "./budget/Alerts.tsx";
 import { useTodayBudget, type TodayBudget } from "./budget/today.ts";
 import type { Navigate } from "./route.ts";
@@ -131,15 +133,47 @@ function ReviewCard({ counts, onReview }: { counts: Record<string, number>; onRe
 function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount: (id: string) => void }) {
   const checked = accounts.filter(checkedAgainstBank);
   const off = accounts.filter(offFromBank);
+  // Also the ones an assistant left fixes on, whether or not they agree.
+  const listed = accounts.filter((a) => offFromBank(a) || a.fixes);
+  const list = listed.length > 0 && (
+    <ul className={LIST}>
+      {listed.map((a) => (
+        <li key={a.id} className={LINE}>
+          <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
+            <Button variant="link" className={cn(LINK, "tw:font-normal")} onClick={() => openAccount(a.id)}>
+              {a.name}
+            </Button>
+            {!!a.fixes && (
+              <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:font-semibold">
+                <SourceMark source="model" label="Suggested fixes wait in Reconcile" />
+                {fixWord(a.fixes)}
+              </span>
+            )}
+          </span>
+          {offFromBank(a) ? (
+            <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
+              {a.bank_check!.difference ? `off by ${money(Math.abs(a.bank_check!.difference))}` : "not marked cleared"}
+            </span>
+          ) : (
+            a.bank_check && <span className="tw:text-muted-foreground">agrees</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <Card className={HALF}>
       <h2 className={cn(LABEL, "tw:text-muted-foreground")}>Matches the bank</h2>
       {checked.length === 0 ? (
-        <p className={cn(TEXT, "tw:text-secondary-foreground")}>Once a bank connection reports balances, gmoney checks every account against them here.</p>
+        <>
+          <p className={cn(TEXT, "tw:text-secondary-foreground")}>Once a bank connection reports balances, gmoney checks every account against them here.</p>
+          {list}
+        </>
       ) : off.length === 0 ? (
         <>
           <div className={FIGURE}>{checked.length === 1 ? "Yes" : `All ${checked.length} accounts`}</div>
           <p className={cn(TEXT, "tw:text-secondary-foreground")}>Every account's total agrees with the balance its bank last reported.</p>
+          {list}
         </>
       ) : (
         <>
@@ -147,18 +181,7 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
             {off.length === 1 ? "One account doesn't" : `${off.length} accounts don't`} agree with the bank. Often it's a payment the bank counted
             before sending the transaction; it settles after the next sync or two.
           </p>
-          <ul className={LIST}>
-            {off.map((a) => (
-              <li key={a.id} className={LINE}>
-                <Button variant="link" className={cn(LINK, "tw:font-normal")} onClick={() => openAccount(a.id)}>
-                  {a.name}
-                </Button>
-                <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
-                  {a.bank_check!.difference ? `off by ${money(Math.abs(a.bank_check!.difference))}` : "not marked cleared"}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {list}
         </>
       )}
     </Card>

@@ -104,6 +104,8 @@ let batches: unknown[];
 /** Every command sent. */
 let commands: unknown[];
 let reconcile: unknown;
+/** The account's fixes, by the `ids` asked for. */
+let fixes: (ids: string | null) => unknown;
 let statement: unknown;
 /** The action id each command was sent with. */
 let actions: unknown[];
@@ -113,6 +115,7 @@ let asked: string[];
 function answer(path: string): unknown {
   if (path === "/state") return state;
   if (path === "/accounts/chk/reconcile") return reconcile;
+  if (path === "/accounts/chk/fixes") return fixes(new URL(asked.at(-1)!, "http://x").searchParams.get("ids"));
   if (path === "/accounts/chk/statement-check") return statement;
   if (path === "/transactions") return { rows, total: rows.length, approvable: rows.length, next: null, end: "end" };
   if (path === "/transactions/t1/detail") return { transaction: rows[0], mergedInto: null, records: [], history: orderHistory, order, possibleOrder };
@@ -1073,6 +1076,137 @@ describe("main screens", () => {
     const panel = await openReconcile({ agrees: false, through: null, difference: -1500 }, { causes });
     fireEvent.click(await panel.findByRole("button", { name: "Put back" }));
     await waitFor(() => expect(commands).toContainEqual({ type: "restoreTransaction", id: "g", version: 3 }));
+  });
+
+  describe("with fixes an assistant suggested", () => {
+    const tx = (id: string, payee: string, bank_description: string, amount: number) => ({ id, version: 1, account_id: "chk", date: "2026-12-02", amount, payee, bank_description });
+    const fix = (id: string, more: object) => ({
+      id, version: 2, kind: "duplicate", reason: "Two files overlap", origin: { kind: "token", name: "Desk assistant", model: null }, stale: null,
+      remove: null, keep: null, row: null, removeOther: null, keepOther: null, brought: null, add: null, accountIds: ["chk"], ...more,
+    });
+    const all = [
+      fix("f1", { remove: tx("a", "Water", "WATER WEB PMT", -6420), keep: tx("b", "Water", "City Water Utility", -6420), brought: { remove: [{ label: "spring.csv", at: "2026-12-01T10:00:00Z" }], keep: [] } }),
+      fix("f2", { kind: "cleared", reason: "The bank counts it", row: tx("c", "Check 1042", "CHECK 1042", -100000) }),
+      fix("f3", { kind: "add", reason: "Missing history", stale: "such a transaction is there now", add: { accountId: "chk", date: "2026-12-01", amount: -500, payee: "Adjustment", categoryId: null, categoryPath: null, memo: null } }),
+    ];
+    const off = { agrees: false, through: null, difference: -900 };
+    const outcome = (ids: string | null) => ({
+      fixes: all,
+      accounts: [{ accountId: "chk", name: "Everyday Checking", now: { total: 1000, check: off }, after: ids === null ? { total: 100, check: { agrees: true, through: null, difference: 0 } } : { total: 500, check: { ...off, difference: -400 } } }],
+    });
+    const openFixes = async (more: object = {}) => {
+      fixes = outcome;
+      const state0 = { bank_balance: 612000, bank_balance_date: "2026-12-04", bank_check: off, fixes: 3 };
+      state = { ...full, accounts: [account("chk", "Everyday Checking", state0)] };
+      reconcile = { balance: 612000, balanceDate: "2026-12-04", total: 612900, check: off, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [{ kind: "twice", rows: [line("a", -6420, "Water"), line("b", -6420, "Water")] }], ...more };
+      await open();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Reconcile/ }));
+      const panel = within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+      await panel.findByRole("button", { name: "Apply 2 fixes" });
+      return panel;
+    };
+
+    it("lists them by reason, all ticked but the one out of date, and applies with the totals it showed", async () => {
+      const panel = await openFixes();
+      expect(panel.getByRole("heading", { name: /Glen suggests 3 fixes/ })).toBeTruthy();
+      expect(panel.getByText("WATER WEB PMT").parentElement!.title).toContain("spring.csv");
+      expect(panel.getByText("Such a transaction is there now")).toBeTruthy();
+      const boxes = panel.getAllByRole("checkbox") as HTMLInputElement[];
+      expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[true, false], [true, false], [false, true]]);
+      // The cause about the two Water rows is the first fix already.
+      expect(panel.queryByText("Here twice, and exactly the size of the difference.")).toBeNull();
+      expect(panel.getByText("Agrees")).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Apply 2 fixes" }));
+      await waitFor(() => expect(commands).toContainEqual({ type: "applyFixes", fixes: [{ id: "f1", version: 2 }, { id: "f2", version: 2 }], expected: [{ accountId: "chk", total: 100 }] }));
+    });
+
+    it("asks again for the ticked ones when one is unticked, and dismisses only those", async () => {
+      const panel = await openFixes();
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      expect(await panel.findByText("Off by $4.00")).toBeTruthy();
+      expect(asked).toContain("/api/accounts/chk/fixes?ids=f1,f3");
+      await waitFor(() => expect((panel.getByRole("button", { name: "Apply 1 fix" }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(panel.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(commands).toContainEqual({ type: "dismissProposals", ids: ["f1"] }));
+    });
+
+    it("keeps both buttons off until the numbers for the ticks arrive, whatever order answers come in", async () => {
+      const panel = await openFixes();
+      const held: (() => void)[] = [];
+      const real = fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const res = await real(url, init);
+        if (/fixes\?ids=f/.test(url)) await new Promise<void>((go) => held.push(go));
+        return res;
+      });
+      const off = () => ["Apply", "Dismiss"].map((name) => (panel.getByRole("button", { name: new RegExp(`^${name}`) }) as HTMLButtonElement).disabled);
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      expect(off()).toEqual([true, true]);
+      await waitFor(() => expect(held).toHaveLength(1));
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      // The second tick asks for all of them again; the first answer, late, is dropped.
+      await waitFor(() => expect(off()).toEqual([false, false]));
+      await act(async () => held[0]!());
+      expect(panel.getByRole("button", { name: "Apply 2 fixes" })).toBeTruthy();
+      expect(panel.getByText("Agrees")).toBeTruthy();
+    });
+
+    it("asks again with a fix suggested between the two requests, so the numbers count what is ticked", async () => {
+      const panel = await openFixes();
+      const late = fix("f4", { kind: "cleared", reason: "The bank counts it", row: tx("d", "Gym", "GYM", -4500) });
+      fixes = (ids) => (!ids ? outcome(ids) : { ...outcome(ids), fixes: [...all, late] });
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      expect(await panel.findByRole("button", { name: "Apply 2 fixes" })).toBeTruthy();
+      await waitFor(() => expect((panel.getByRole("button", { name: "Apply 2 fixes" }) as HTMLButtonElement).disabled).toBe(false));
+      expect(asked.filter((a) => a.includes("fixes?ids=")).at(-1)).toBe("/api/accounts/chk/fixes?ids=f1,f3,f4");
+    });
+
+    it("dismisses the out-of-date ones when nothing else is left to tick", async () => {
+      const stale = { fixes: [{ ...all[2]!, id: "f3" }], accounts: outcome(null).accounts };
+      fixes = () => stale;
+      state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 612000, bank_check: off, fixes: 1 })] };
+      reconcile = { balance: 612000, balanceDate: null, total: 612900, check: off, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [] };
+      await open();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Reconcile/ }));
+      const panel = within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+      expect((await panel.findByRole("button", { name: "Apply 0 fixes" })).hasAttribute("disabled")).toBe(true);
+      fireEvent.click(panel.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(commands).toContainEqual({ type: "dismissProposals", ids: ["f3"] }));
+    });
+
+    it("keeps a duplicate's kept row in Waiting for the bank", async () => {
+      const uncleared = (id: string) => ({ ...line(id, -6420, `Row ${id}`), cleared: "uncleared" });
+      const panel = await openFixes({ waiting: [uncleared("a"), uncleared("b"), uncleared("c")], causes: [] });
+      expect(panel.getByText(/Row b/)).toBeTruthy();
+      expect(panel.queryByText(/Row a|Row c/)).toBeNull();
+    });
+
+    it("shows someone who can only view the fixes, with nothing to press", async () => {
+      role = "view-only";
+      fixes = outcome;
+      state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 612000, bank_check: { agrees: true, through: "2026-12-04", difference: 0 }, fixes: 3 })] };
+      reconcile = { balance: 612000, balanceDate: null, total: 612000, check: { agrees: true, through: "2026-12-04", difference: 0 }, waiting: [], typed: [], days: [], lastAgreed: null, firstOff: null, causes: [] };
+      await open();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      fireEvent.click(await screen.findByRole("button", { name: /^Reconcile/ }));
+      const panel = within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
+      expect(await panel.findByRole("heading", { name: /Glen suggests 3 fixes/ })).toBeTruthy();
+      expect(panel.queryByRole("checkbox")).toBeNull();
+      expect(panel.queryByRole("button", { name: /^(Apply|Dismiss|Reconcile)/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Account details" })).toBeNull();
+    });
+
+    it("shows the count on the account's link and on Today, also for an account that agrees", async () => {
+      fixes = outcome;
+      state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: true, through: null, difference: 0 }, fixes: 3 })] };
+      await open();
+      expect(await screen.findByText("3 fixes")).toBeTruthy();
+      expect(screen.getByText("agrees")).toBeTruthy();
+      fireEvent.click(sidebar().getByText("Everyday Checking"));
+      expect((await screen.findByRole("button", { name: /^Reconcile/ })).textContent).toBe("Reconcile✦3");
+    });
   });
 
   const openStatement = async (type: string, answer: object) => {

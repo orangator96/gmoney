@@ -1,6 +1,8 @@
 import type { Ref, RefObject } from "react";
 import { useCanEdit } from "../access.ts";
 import { money, num, type Account, type TxList } from "../api.ts";
+import { fixWord } from "../fixWords.ts";
+import { SourceMark } from "./SourceMark.tsx";
 import { showDate } from "../dates.ts";
 import { SUBTYPES } from "../AccountDetailsDialog.tsx";
 import { Button } from "../ui/button.tsx";
@@ -47,16 +49,27 @@ export function Header(p: {
   matching: boolean;
 }) {
   const canEdit = useCanEdit();
-  const details = canEdit && p.account && p.onAccountDetails && (
-    <>
-      {p.onReconcile && p.account.type !== "investment" && (
-        <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title={p.account.bank_check ? "Check this account against the bank's balance" : "Check this account against a paper or PDF statement"}>
-          {p.account.bank_check ? "Reconcile" : "Check a statement"}
-        </Button>
+  // Someone who can only view gets the panel just for the fixes waiting in it, which they can read.
+  const reconcile = p.account && p.onReconcile && (canEdit ? p.account.type !== "investment" || !!p.account.fixes : !!p.account.fixes) && (
+    <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title={p.account.bank_check ? "Check this account against the bank's balance" : "Check this account against a paper or PDF statement"}>
+      {p.account.bank_check ? "Reconcile" : "Check a statement"}
+      {!!p.account.fixes && (
+        <span className="tw:flex tw:items-center tw:gap-1">
+          <SourceMark source="model" label={`${fixWord(p.account.fixes)} suggested`} />
+          {num(p.account.fixes)}
+        </span>
       )}
-      <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
-        Account details
-      </Button>
+    </Button>
+  );
+  const edit = canEdit && p.account && p.onAccountDetails && (
+    <Button variant="link" onClick={() => p.onAccountDetails!(p.account!.id)} title="Bank, kind, last four digits, terms, notes; close the account">
+      Account details
+    </Button>
+  );
+  const details = (reconcile || edit) && (
+    <>
+      {reconcile}
+      {edit}
     </>
   );
   const balance = p.account && (

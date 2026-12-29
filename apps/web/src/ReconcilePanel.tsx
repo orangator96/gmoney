@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useCanEdit } from "./access.ts";
 import { accountLabel } from "./accountLabel.ts";
 import { api, money, num, type Account, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
+import { FixBar, FixList, rowsInFixes, rowsSettled, useFixes } from "./ReconcileFixes.tsx";
 import { Heading, Line } from "./reconcileParts.tsx";
 import { StatementCheck } from "./StatementCheck.tsx";
 import type { Batch, Run } from "./transactions/index.ts";
@@ -21,6 +23,8 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
   const [busy, setBusy] = useState(false);
   const bank = !!p.account.bank_check;
   const [checking, setChecking] = useState(false);
+  const canEdit = useCanEdit();
+  const { fixes, error: fixesError } = useFixes(p.account);
   // Every reload of the accounts hands over a new object, so a sync or an undo refreshes the panel too.
   useEffect(() => {
     if (!bank) return;
@@ -40,6 +44,8 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
     setBusy(false);
   };
 
+  const list = fixes && <FixList fixes={fixes} canEdit={canEdit} open={p.open} />;
+  const body = { ...p, canEdit, busy, act, fixes: list, fixed: rowsInFixes(fixes), settled: rowsSettled(fixes) };
   return (
     <Modal label={`${bank ? "Reconcile" : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
@@ -53,7 +59,9 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
         </div>
         {bank && error && <p className="error-text tw:m-0">{error}</p>}
         {bank && !report && !error && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>}
-        {bank && report && (report.check.agrees ? <Agrees r={report} {...p} busy={busy} act={act} /> : <Off r={report} {...p} busy={busy} act={act} />)}
+        {fixesError && <p className="error-text tw:m-0">{fixesError}</p>}
+        {!bank && list}
+        {bank && report && (report.check.agrees ? <Agrees r={report} {...body} /> : <Off r={report} {...body} />)}
         {!bank || checking ? (
           <StatementCheck account={p.account} open={p.open} heading={bank} />
         ) : (
@@ -61,12 +69,16 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
             Check a statement
           </Button>
         )}
+        {fixes && canEdit && <FixBar fixes={fixes} run={p.run} busy={busy} act={act} />}
       </div>
     </Modal>
   );
 }
 
-type Body = { r: ReconcileReport; account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void; busy: boolean; act: (work: () => Promise<unknown>) => void };
+type Body = { r: ReconcileReport; account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void; busy: boolean; act: (work: () => Promise<unknown>) => void; fixes: ReactNode; fixed: ReadonlySet<string>; settled: ReadonlySet<string>; canEdit: boolean };
+
+/** The causes and typed pairs still to show: one about a row that a fix changes is said by the fix already. */
+const rowsOf = (c: ReconcileCause) => (c.kind === "typed" ? [c.hand, c.bank] : c.kind === "missing" ? [] : c.rows);
 
 function Title(p: { title: string; glen: string; children: ReactNode }) {
   return (
@@ -80,7 +92,8 @@ function Title(p: { title: string; glen: string; children: ReactNode }) {
   );
 }
 
-function Agrees({ r, account, run, open, onClose, busy, act }: Body) {
+function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed, canEdit }: Body) {
+  const typed = r.typed.filter((pair) => !fixed.has(pair.hand.id) && !fixed.has(pair.bank.id));
   const through = r.check.through!;
   return (
     <>
@@ -88,7 +101,8 @@ function Agrees({ r, account, run, open, onClose, busy, act }: Body) {
         Bank says {money(r.balance)}
         {r.balanceDate && ` as of ${showDate(r.balanceDate)}`}
       </Title>
-      <Button
+      {fixes}
+      {canEdit && <Button
         variant="primary"
         size="control"
         disabled={busy}
@@ -100,12 +114,12 @@ function Agrees({ r, account, run, open, onClose, busy, act }: Body) {
         }
       >
         Reconcile
-      </Button>
-      {r.typed.length > 0 && (
+      </Button>}
+      {typed.length > 0 && (
         <section className="tw:flex tw:flex-col tw:gap-2">
           <Heading>Typed differently?</Heading>
-          {r.typed.map((pair) => (
-            <Typed key={pair.hand.id} pair={pair} run={run} open={open} busy={busy} act={act} />
+          {typed.map((pair) => (
+            <Typed key={pair.hand.id} pair={pair} run={run} open={open} busy={busy} act={act} canEdit={canEdit} />
           ))}
         </section>
       )}
@@ -121,7 +135,10 @@ function Agrees({ r, account, run, open, onClose, busy, act }: Body) {
   );
 }
 
-function Off({ r, run, batch, open, busy, act }: Body) {
+function Off({ r, run, batch, open, busy, act, fixes, fixed, settled, canEdit }: Body) {
+  const causes = r.causes.filter((c) => !rowsOf(c).some((t) => fixed.has(t.id)));
+  // A row a ticked fix marks cleared or removes isn't waiting for the bank.
+  const unmarked = r.waiting.filter((t) => !settled.has(t.id));
   // The posted total matches, and only rows not marked cleared are in the way.
   const markOnly = r.check.difference === 0;
   return (
@@ -129,42 +146,45 @@ function Off({ r, run, batch, open, busy, act }: Body) {
       <Title title={markOnly ? "Not marked cleared" : `Off by ${money(Math.abs(r.check.difference))}`} glen="/glen-puzzled.svg">
         Bank says {money(r.balance)} · gmoney adds up to {money(r.total)}
       </Title>
+      {fixes}
       {markOnly ? (
-        <section className="tw:flex tw:flex-col tw:gap-2">
+        unmarked.length > 0 && <section className="tw:flex tw:flex-col tw:gap-2">
           <p className="tw:m-0 tw:text-sm">The bank's total already includes these.</p>
-          {r.waiting.map((t) => (
+          {unmarked.map((t) => (
             <Line key={t.id} t={t} open={open} />
           ))}
-          <Button
+          {canEdit && <Button
             variant="primary"
             size="control"
             disabled={busy}
             onClick={() =>
               act(() =>
                 batch(async (exec) => {
-                  for (const t of r.waiting) await exec({ type: "setCleared", id: t.id, version: t.version, cleared: "cleared" });
+                  for (const t of unmarked) await exec({ type: "setCleared", id: t.id, version: t.version, cleared: "cleared" });
                 }, "Marked cleared"),
               )
             }
           >
             Mark cleared
-          </Button>
+          </Button>}
         </section>
       ) : (
         <>
           <WentOff r={r} />
-          <section className="tw:flex tw:flex-col tw:gap-2">
-            <Heading>Most likely causes</Heading>
-            {r.causes.map((cause, i) => (
-              <Cause key={i} cause={cause} first={i === 0} run={run} open={open} busy={busy} act={act} />
-            ))}
-            <Checked causes={r.causes} />
-          </section>
-          {r.waiting.length > 0 && (
+          {(causes.length > 0 || !fixes) && (
+            <section className="tw:flex tw:flex-col tw:gap-2">
+              <Heading>Most likely causes</Heading>
+              {causes.map((cause, i) => (
+                <Cause key={i} cause={cause} first={i === 0} run={run} open={open} busy={busy} act={act} canEdit={canEdit} />
+              ))}
+              <Checked causes={r.causes} />
+            </section>
+          )}
+          {unmarked.length > 0 && (
             <section className="tw:flex tw:flex-col tw:gap-2">
               <Heading>Waiting for the bank</Heading>
               <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Counted in gmoney's total, not in the bank's yet.</p>
-              {r.waiting.map((t) => (
+              {unmarked.map((t) => (
                 <Line key={t.id} t={t} open={open} />
               ))}
             </section>
@@ -211,7 +231,7 @@ function WentOff({ r }: { r: ReconcileReport }) {
   );
 }
 
-type Acts = Pick<Body, "run" | "open" | "busy" | "act">;
+type Acts = Pick<Body, "run" | "open" | "busy" | "act" | "canEdit">;
 
 const Card = (p: { first?: boolean; children: ReactNode }) => (
   <div className={`tw:flex tw:flex-col tw:gap-1.5 tw:rounded-xl tw:border tw:bg-card tw:p-3 ${p.first ? "tw:border-2 tw:border-primary" : "tw:border-border"}`}>{p.children}</div>
@@ -236,7 +256,7 @@ function Compare({ rows, open }: { rows: [ReconcileRow, ReconcileRow]; open: (id
   );
 }
 
-function Typed({ pair, first, run, open, busy, act }: Acts & { pair: TypedPair; first?: boolean }) {
+function Typed({ pair, first, run, open, busy, act, canEdit }: Acts & { pair: TypedPair; first?: boolean }) {
   const { hand, bank } = pair;
   return (
     <Card first={first}>
@@ -246,7 +266,7 @@ function Typed({ pair, first, run, open, busy, act }: Acts & { pair: TypedPair; 
         {!pair.canMerge && ` It's part of the starting balance, so deleting it changes the total by ${money(Math.abs(hand.amount))}.`}
       </Says>
       {pair.canMerge ? (
-        <Button
+        canEdit && <Button
           variant="outline"
           size="inline"
           className="tw:self-start"
@@ -293,7 +313,7 @@ function Cause({ cause: c, first, ...acts }: Acts & { cause: ReconcileCause; fir
     <Card first={first}>
       <Line t={c.rows[0]} open={c.kind === "removed" ? undefined : open} />
       <Says>{why}</Says>
-      {c.kind === "removed" && c.putBack && (
+      {c.kind === "removed" && c.putBack && acts.canEdit && (
         <Button
           variant="outline"
           size="inline"

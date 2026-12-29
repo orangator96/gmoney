@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { categoryPaths, categoryVisible } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
-import { DUPLICATE_APART, keptApart, listedTogether } from "./duplicates.ts";
+import { broughtBy, DUPLICATE_APART, keptApart, listedTogether } from "./duplicates.ts";
 import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, type BankCheck } from "./reconcile.ts";
@@ -290,6 +290,8 @@ export interface FixView {
   /** The other sides of a linked pair, removed with `remove` and staying with `keep`. */
   removeOther: ReturnType<Ledger["getTransaction"]> | null;
   keepOther: ReturnType<Ledger["getTransaction"]> | null;
+  /** duplicate: what brought each copy (`DuplicateSide.broughtBy`). */
+  brought: { remove: { label: string; at: string }[]; keep: { label: string; at: string }[] } | null;
   add: { accountId: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
   accountIds: string[];
 }
@@ -358,6 +360,7 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
       row: p.kind === "cleared" ? row(p.transaction_id) : null,
       removeOther: paired ? row(removeOther!.id) : null,
       keepOther: paired ? row(keepOther!.id) : null,
+      brought: p.kind === "duplicate" ? { remove: broughtBy(ledger, p.transaction_id as string), keep: broughtBy(ledger, p.other_transaction_id as string) } : null,
       add: parts.add ? { ...parts.add, payee: p.name as string, categoryId: (p.category_id as string | null) ?? null, categoryPath: p.category_id ? (paths.get(p.category_id as string) ?? null) : null } : null,
       accountIds,
     };

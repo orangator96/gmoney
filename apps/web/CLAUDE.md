@@ -23,6 +23,11 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. `StatementCheck.tsx` in it checks a
   typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
+  `ReconcileFixes.tsx` is the fixes assistants suggested (`/accounts/:id/fixes`, asked only when `account.fixes`): the
+  server says what "after" is for the ticked ids, and `applyFixes` sends those totals back. A cause or typed pair about a
+  row in a fix that can be applied is left out. **Dismiss** takes the ticked ones; an out-of-date fix can't be ticked,
+  so when all that are left are out of date it takes those, or they could never be cleared away. Someone who can only
+  view gets the account's link only while fixes wait, and the panel without ticks or buttons.
 - `src/reports/` is the reports: a page each (`InAndOut.tsx`, `MoneyFlow.tsx`, which fetch), what they share (`common.tsx`: the
   header with a tab per report, figures, the ways into a category and out), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A

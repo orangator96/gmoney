@@ -321,6 +321,11 @@ To check an account against a paper or PDF statement, type the statement's date 
 what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
 gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
 
+A connected assistant can suggest fixes for an account that doesn't match: remove a duplicate, mark a row cleared, add a
+missing one. A ✦ with their count shows beside the account's **Reconcile** link and on Today. The panel lists them by
+reason, all ticked, and shows what every account they touch would come to. Untick any you don't want, then **Apply** (one
+Undo takes it all back) or **Dismiss**. Nothing changes until you apply them.
+
 ## Merge a duplicate
 
 Rows that look like duplicates ask **Same as …?** by themselves. When two rows are one transaction and nothing was asked,
