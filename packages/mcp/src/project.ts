@@ -185,18 +185,25 @@ export function projectBudget(v: BudgetView, paths: Map<string, string>) {
   // A part only repeats what its envelope spent, which spending_summary and in_and_out answer. A hidden category with
   // nothing to say is left out, as on the screen.
   const lines = v.lines.filter((l) => l.kind !== "part" && !(l.hidden && !l.available && !l.spent && !l.allocated));
+  // Only a budgeted line leaves out spending from before it counts; one never given money lists the whole period's.
+  // The core dates no group, so a group takes the latest day of the envelopes under it.
+  const countsFrom = (l: BudgetLine, i: number) => {
+    if (l.kind !== "group") return l.inUse ? l.since : null;
+    const end = lines.findIndex((x, k) => k > i && x.depth <= l.depth);
+    return lines.slice(i + 1, end < 0 ? undefined : end).reduce<string | null>((latest, x) => (x.kind === "envelope" && x.inUse && x.since && (!latest || x.since > latest) ? x.since : latest), null);
+  };
   return {
     budgeting: true as const,
     toDistribute: amount(v.toDistribute.amount),
     ...top,
     belowZero: v.negative.map((n) => ({ name: maskNumbers(n.name), isCard: n.accountId !== null, ...cents("short", n.amount) })),
     wentOverOnCardsThisMonth: v.wentOver.map((w) => ({ name: maskNumbers(w.name), ...amount(w.amount), date: w.date, cards: w.cards.map((c) => card.get(c.accountId) ?? null) })),
-    lines: lines.map((l) => ({
+    lines: lines.map((l, i) => ({
       categoryId: l.categoryId,
       category: maskNumbers((paths.get(l.categoryId) ?? l.name) + (l.other && l.kind === "envelope" ? ", other" : "")),
       kind: l.kind === "group" ? ("group, the sum of the envelopes under it" as const) : ("envelope" as const),
       budgeted: l.inUse,
-      ...(l.since ? { countsFrom: l.since } : {}),
+      ...(countsFrom(l, i) ? { countsFrom: countsFrom(l, i)! } : {}),
       ...cents("allocated", l.allocated),
       ...cents("spent", l.spent),
       ...cents("available", l.available),

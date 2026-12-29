@@ -83,5 +83,21 @@ describe("get_budget", () => {
     s.allocate(5000);
     const line = s.budget({ dateFrom: "2020-01-01" }).lines.find((l: any) => l.categoryId === s.food);
     expect(line.countsFrom > "2020-01-01").toBe(true);
+    const run = (cmd: Command) => s.L.execute(cmd, "user").result as any;
+    const version = (categoryId: string) => s.L.budgetView({ today }).lines.find((l) => l.categoryId === categoryId)?.version ?? 0;
+    const home = run({ type: "createCategory", parentId: null, name: "Test Home" } as Command).id as string;
+    const rent = run({ type: "createCategory", parentId: home, name: "Test Rent" } as Command).id as string;
+    run({ type: "setEnvelopeLevel", categoryId: home, split: true, date: today, version: version(home) } as Command);
+    run({ type: "setAllocated", to: { categoryId: rent }, windowFrom: `${today.slice(0, 7)}-01`, allocated: 100, date: today, lastMoveId: s.L.budgetView({ today }).lastMoveId } as Command);
+    const lines = s.budget({ dateFrom: "2020-01-01" }).lines;
+    expect(lines.find((l: any) => l.categoryId === home).countsFrom).toBe(lines.find((l: any) => l.categoryId === rent).countsFrom);
+    expect(lines.find((l: any) => l.categoryId === rent).countsFrom).toBeDefined();
+  });
+
+  it("says which account a payment on the way left or arrived in", () => {
+    const s = setUp();
+    s.allocate(5000);
+    s.L.importBatch({ source: "test:bank", accounts: [{ accountId: s.checking, transactions: [{ externalId: "p1", date: today, amount: -3000, description: "SUMMIT CARD AUTOPAY", pending: false }] }] });
+    expect(s.budget().onTheWay).toEqual([{ account: "Everyday Checking", otherCard: null, date: today, amount: -3000, amountText: "-$30.00" }]);
   });
 });
