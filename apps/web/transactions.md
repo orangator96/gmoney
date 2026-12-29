@@ -33,8 +33,10 @@
   on a row or for many rows, never does: the category is often not the last thing to do on a transaction. The picker opens
   with nothing chosen (Enter closes it, Tab goes on).
 - An approved row's category has no dashed box or guess mark, however it was chosen.
-- The rename field starts from the name on screen (`payeeName`), which for a linked transfer or a check isn't the stored one.
-- "Transfer" in the category column goes to the other side, on its account's page with its details (`onGoTo`).
+- The rename field starts from the name on screen (`payeeName`), which for a check, or a transfer with no payee, isn't the stored one.
+- A linked transfer shows its payee like any row, and the other account in the category column ("To …", "From …"):
+  two transfers between the same accounts are told apart by their payees.
+- "To …" or "From …" in the category column goes to the other side, on its account's page with its details (`onGoTo`).
 - "Split between categories…" in the picker opens the split editor under the row.
 - In the category picker Tab completes the highlighted category's path, so a subcategory's name can be typed straight after it, and
   a second Tab picks and moves to the next row. Enter stays the one-key pick. On a touch screen, the + on a category that

@@ -2,15 +2,18 @@ import { PHONE } from "../layout.ts";
 import type { SelectionRow, Tx } from "../api.ts";
 import { checkPayee } from "../checks.ts";
 
+/** "Transfer to Riverstone Savings": the move a linked transfer is. */
+const movePhrase = (t: Tx) => `Transfer ${t.amount < 0 ? "to" : "from"} ${t.transfer_account}`;
+
 /**
- * The payee as shown: a linked transfer gmoney named from the bank's wording ("Online Transfer To Sav") reads as
- * the move it is, "Transfer to Riverstone Savings"; a check whose payee is just "Check" shows its number,
- * "Check #1042"; a name the user gave it stays.
+ * The payee as shown: a check whose payee is just "Check" shows its number, "Check #1042". A linked transfer shows its
+ * payee like any row, so two to the same account can be told apart, and reads as the move only when it has none.
  */
-export const payeeName = (t: Tx) =>
-  t.transfer_peer_id && t.transfer_account && !t.payee_by_user
-    ? `Transfer ${t.amount < 0 ? "to" : "from"} ${t.transfer_account}`
-    : (checkPayee(t.payee, t.bank_description) ?? t.payee ?? t.bank_description);
+export const payeeName = (t: Tx) => checkPayee(t.payee, t.bank_description) ?? t.payee ?? t.bank_description ?? (t.transfer_peer_id && t.transfer_account ? movePhrase(t) : null);
+
+/** What a linked transfer's category cell says: the other account and which way, unless the payee already does. */
+export const transferLabel = (t: Tx) => (!t.transfer_account || payeeName(t)?.toLowerCase() === movePhrase(t).toLowerCase() ? "Transfer" : `${t.amount < 0 ? "To" : "From"} ${t.transfer_account}`);
+
 /** The toast after renaming a payee. `followed` is how many other rows waiting for review took the name. */
 export const renamedNote = (bankDescription: string | null | undefined, res?: { followed?: number; split?: boolean }) =>
   !bankDescription || res?.split

@@ -306,8 +306,8 @@ place (click them, or press E) and be deleted from its details panel; once a ban
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
 filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared.
 Choosing a category never approves a row: approve it with A, Enter or its check. Press U or the gray check to take an
-approval back. **Transfer** in the Category column
-goes to the other side. **Split between categories…** is at the foot of the category picker. In the category
+approval back. **To …** or **From …** in the
+Category column goes to the other side. **Split between categories…** is at the foot of the category picker. In the category
 picker, Tab fills in the highlighted category so you can type a subcategory after it; Tab again moves to the next row. On a
 phone, the + beside a category does the same.
 
