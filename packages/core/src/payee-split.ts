@@ -27,15 +27,13 @@ export interface PayeeChoice {
 const SURE = 0.8;
 /** With this many confirmed rows of the usual payee, old rows aren't needed. */
 const ENOUGH_CONFIRMED = 6;
-/** For a bank's name: how common a row of no learned payee is taken to be, in rows. */
-const SOMETHING_ELSE = 2;
 
 const evidenceOf = ({ payee, day, cents, account, words }: Sample): Evidence => ({ label: payee, day, cents, account, words });
 const asked = ({ day, cents, account, words }: Sample): Asked => ({ day, cents, account, words });
 
 /** Every payee's share of the total score for one row, best first. */
 function shares(evidence: Sample[], x: Sample): { payee: string; n: number; share: number }[] {
-  return score(evidence.map(evidenceOf), asked(x)).map((s) => ({ payee: s.label!, n: s.n, share: s.share }));
+  return score(evidence.map(evidenceOf), asked(x)).map((s) => ({ payee: s.label, n: s.n, share: s.share }));
 }
 
 /**
@@ -68,6 +66,14 @@ export function pickPayee(trusted: Sample[], x: Sample, usual: string): string {
 
 interface Candidate extends Sample {
   id: string;
+}
+
+/** How far from a reviewed row an amount may be to count as near. */
+const NEAR_AMOUNT = 0.1;
+
+/** Same direction, and within `NEAR_AMOUNT` of `known`. */
+export function nearAmount(cents: number, known: number): boolean {
+  return Math.sign(cents) === Math.sign(known) && Math.abs(cents - known) <= Math.abs(known) * NEAR_AMOUNT;
 }
 
 const nameWords = (name: string) => ` ${name.toUpperCase().split(/[^A-Z0-9&]+/).filter(Boolean).join(" ")} `;
@@ -192,8 +198,9 @@ export class PayeeLookup {
   }
 
   /**
-   * For a bank's name, which covers whatever the bank sends: the payee of the rows a person named or approved that the
-   * scorer is sure of, against "something else". Null when nothing is learned for a row like this one.
+   * For a bank's name, which covers whatever the bank sends: the payee of the rows a person named or approved in the
+   * same account with a near amount. Null when there is no such row, or most of them kept the plain name. When several
+   * payees have near rows, the scorer picks the likeliest from everything known of them.
    */
   private bankNamed(key: string, row: LookupRow): string | null {
     let rows = this.bankRows.get(key);
@@ -203,12 +210,16 @@ export class PayeeLookup {
         .map((t) => ({ id: t.id, label: t.payee_id, day: dayOf(t.date), cents: t.amount, account: t.account_id, words: wordsOf(t.bank_description) }));
       this.bankRows.set(key, rows);
     }
+    const counts = new Map<string, number>();
     // A row is never evidence about itself.
-    const evidence = rows.filter((r) => r.id !== row.id).slice(0, EVIDENCE_MAX);
-    if (!evidence.length) return null;
-    const x: Asked = { day: dayOf(row.date), cents: row.amount, account: row.accountId, words: wordsOf(row.description) };
-    const best = score(evidence, x, { elseWeight: SOMETHING_ELSE })[0];
-    return best.share >= SURE ? best.label : null;
+    for (const r of rows) if (r.id !== row.id && r.account === row.accountId && nearAmount(row.amount, r.cents)) counts.set(r.label, (counts.get(r.label) ?? 0) + 1);
+    let most: string | null = null;
+    // Most recent first, so the first of an equal count stays.
+    for (const [payee, n] of counts) if (!most || n > counts.get(most)!) most = payee;
+    if (counts.size < 2 || this.namesBank(this.payeeName(most!))) return most;
+    const learned = new Set([...counts.keys()].filter((id) => !this.namesBank(this.payeeName(id))));
+    const evidence = rows.filter((r) => r.id !== row.id && learned.has(r.label)).slice(0, EVIDENCE_MAX);
+    return score(evidence, { day: dayOf(row.date), cents: row.amount, account: row.accountId, words: wordsOf(row.description) })[0].label;
   }
 
   /**

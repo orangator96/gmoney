@@ -148,7 +148,7 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   const payee = alias?.split && named ? t.payee_id : stated ? (named ? t.payee_id : bankPayee(db, stated).id) : (alias?.id ?? null);
   const guess = categorize(
     ledger,
-    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, date: t.date, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split, stated: !!stated },
+    { description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split, stated: !!stated },
     similar,
   );
   const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;

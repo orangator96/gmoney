@@ -50,11 +50,11 @@ function trial(make: () => Sample[], oldShare: number, runs = 50) {
 }
 
 describe("the chooser", () => {
-  // The spec's table: others found with all labels right, then with the old half unsorted. The varying-pay line is
-  // higher than the spec has it, since the scorer is shared with categories (design/payees.md).
+  // The spec's table: others found with all labels right, then with the old half unsorted. The first
+  // two lines are higher than the spec has them, since the scorer also learns whether a payee's amounts repeat.
   it.each([
-    ["steady pay, uneven repayments", 0.84, 0.74, 0],
-    ["varying pay, uneven repayments", 0.69, 0.63, 0],
+    ["steady pay, uneven repayments", 0.85, 0.79, 0],
+    ["varying pay, uneven repayments", 0.67, 0.62, 0],
     ["same amounts, another sender id", 0.96, 0.89, 0],
     ["rent and small bills", 0.99, 0.78, 0],
     ["nothing tells them apart", 0.02, 0.02, 0.05],

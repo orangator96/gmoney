@@ -145,7 +145,7 @@ describe("what else is cleared, kept and redone", () => {
     const shop = bank("COSTCO WHSE 12");
     file(shop, food);
     const costco = tx(shop).payee_id as string;
-    expect(categorize(l, { description: "COSTCO GAS", key: "COSTCO GAS", payeeId: costco, amount: -1000, date: "2026-12-01", accountId: account }).categoryId).toBeNull();
+    expect(categorize(l, { description: "COSTCO GAS", key: "COSTCO GAS", payeeId: costco, amount: -1000, accountId: account }).categoryId).toBeNull();
   });
 
   it("judges a split description by the row's own payee", () => {

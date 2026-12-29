@@ -354,10 +354,10 @@ renamed rows back. The others go back too, and from then on gmoney picks between
 amount, its schedule and its words, using the usual one when it isn't sure.
 
 A description that is only your bank's name says little about who was paid, so a name you give it reaches only rows like
-ones you named or approved, going by the amount, the date and the account. The rest keep the bank's name.
+ones you named or approved: the same account, and an amount within 10%. The rest keep the bank's name.
 
 A guessed category follows the amount too. When one payee bills you for two things, filed in two categories, gmoney
-weighs the amount, the date and the account to tell which one a new charge is.
+goes by the amount and the account to tell which one a new charge is.
 
 Settings → Payees lists every payee with the bank descriptions renamed to it. Rename one there, merge several into one,
 hide those you no longer use, and answer the look-alikes. A transaction's payee list ends with **Manage payees**, and its

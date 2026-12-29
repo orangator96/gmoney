@@ -1054,7 +1054,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
       const stated = alias || tx.manual ? null : bankPayeeName(row);
       const bank = stated ? bankPayee(ctx.ledger.db, stated) : null;
-      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, date: row.date, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
+      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
       const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain);
       patch.payee_id = alias?.id ?? resolved!.id;
       extra.payee_by = alias ? alias.by : guess.payee ? "rule" : bank ? "bank" : "name";
@@ -1120,7 +1120,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
   const stated = alias ? null : bankPayeeName(row);
   const bank = stated ? bankPayee(ledger.db, stated) : null;
-  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, date: row.date, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx), ctx.memo);
+  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx), ctx.memo);
   const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain);
   const payeeId = alias?.id ?? resolved!.id;
   if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(payeeId, id);

@@ -14,7 +14,7 @@ const rta = () => L.listCategories().find((c) => c.role === "ready_to_assign")!.
 const add = (accountId: string, payee: string, categoryId: string | null, amount = -1250) =>
   run({ type: "addTransaction", accountId, date: `2026-11-${String(day++).padStart(2, "0")}`, amount, payee, categoryId }).result as { id: string };
 const guess = (description: string, amount = -900, accountId: string | null = card) =>
-  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, date: "2026-12-01", accountId });
+  categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, accountId });
 const sync = (accountId: string, rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId, transactions: rows }] });
 
 beforeEach(() => {
@@ -47,7 +47,7 @@ describe("a payee's default category", () => {
     add(card, "Target", home);
     expect(guess("TARGET")).toMatchObject({ categoryId: gro, source: "history" });
     add(card, "Target", home);
-    expect(guess("TARGET")).toMatchObject({ categoryId: home, source: "history", confidence: 0.68 });
+    expect(guess("TARGET")).toMatchObject({ categoryId: home, source: "history", confidence: 0.67 });
   });
 
   it("keeps the usual one for a second card's first charge and a first refund, after one odd purchase", () => {

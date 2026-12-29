@@ -91,6 +91,19 @@ describe("a description that is only a bank's name", () => {
 });
 
 describe("two payees behind a bank's name", () => {
+  it("never names a row with no reviewed amount near it, however much a payee's amounts vary", () => {
+    const amounts = [-2600, -14100, -5200, -9800, -3900, -21000, -7300, -11800, -6100, -13000, -4500, -8600, -24000, -3200, -10500, -5700];
+    for (const [i, cents] of amounts.entries()) name(sync(`2026-0${1 + (i >> 1)}-${i % 2 ? 26 : 10 + (i >> 1)}`, cents), "Harbor Goods");
+    expect(tx(sync("2026-09-14", -17000)).payee).toBe(BANK);
+    expect(tx(sync("2026-09-15", -13500)).payee).toBe("Harbor Goods");
+  });
+
+  it("keeps the plain name where most of the near rows kept it", () => {
+    for (const m of ["05", "06", "07"]) run({ type: "approve", id: sync(`2026-${m}-10`, -9100) } as unknown as Command);
+    name(sync("2026-08-01", -9000), LANDLORD);
+    expect(tx(sync("2026-09-10", -9100)).payee).toBe(BANK);
+  });
+
   it("tells apart amounts 8% apart, and leaves an unlike row plain", () => {
     for (const m of ["04", "05", "06", "07", "08"]) {
       name(sync(`2026-${m}-03`, -31000), "Harbor Loans");
@@ -236,13 +249,12 @@ describe("the category by amount", () => {
     expect(next(-5050)).toBe(rent);
   });
 
-  it("follows the one row near the amount", () => {
+  it("goes by one row of exactly the amount, not by one that is only near", () => {
     paid(-5000, storage, "2026-03-01");
     paid(-20000, rent, "2026-04-01");
     paid(-30000, rent, "2026-05-01");
     expect(next(-5000)).toBe(storage);
-    expect(next(-5200)).toBe(storage);
-    expect(next(-24000)).toBe(rent);
+    expect(next(-5200)).toBe(rent);
   });
 
   const month = (m: number, day = "03") => `2025-${String(m).padStart(2, "0")}-${day}`;
@@ -262,10 +274,15 @@ describe("the category by amount", () => {
     expect(next(-9400)).toBe(rent);
   });
 
+  it("tells two bills 4% apart from each other", () => {
+    for (let m = 1; m <= 6; m++) (paid(-10000, rent, month(m)), paid(-9600, storage, month(m, "05")));
+    expect([next(-10000), next(-9600)]).toEqual([rent, storage]);
+  });
+
   it("goes by direction on a card", () => {
     const card = made({ type: "createAccount", name: "Card", accountType: "credit" } as Command);
     [-1800, -5200, -9700, -3100, -12500, -4400].forEach((cents, i) => file(sync(month(i + 1), cents, "MERIDIAN WATER", card), rent));
-    for (const [i, cents] of [9000, 2500, 14000].entries()) file(sync(month(i + 7), cents, "MERIDIAN WATER", card), storage);
+    for (const [i, cents] of [9000, 2500, 14000, 5100, 7700].entries()) file(sync(month(i + 7), cents, "MERIDIAN WATER", card), storage);
     expect(tx(sync("2025-11-01", 6000, "MERIDIAN WATER", card)).category_id).toBe(storage);
     expect(tx(sync("2025-11-02", -6000, "MERIDIAN WATER", card)).category_id).toBe(rent);
   });
