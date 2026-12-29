@@ -175,6 +175,11 @@ export type Command =
   /** Attach the order offered for a row the user had already decided (retail-settle.ts): accepts it, leaves the row alone. */
   | { type: "attachOrder"; chargeId: string; version: number }
   /**
+   * The user's own match of an order to a transaction, whatever the amounts (retail-hand.ts). `version` is the
+   * transaction's, so an amount the bank changed since it was shown is refused.
+   */
+  | { type: "matchOrder"; orderId: string; transactionId: string; version: number }
+  /**
    * File a suggested store match item by item (retail-split.ts): every item of the charge once, each with a category.
    * It accepts the match and stores one split per category, or the one category on the whole row.
    */

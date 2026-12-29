@@ -7,6 +7,7 @@ import { matchRetail } from "./retail-match.ts";
 import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
+import { matchOrderByHand } from "./retail-hand.ts";
 import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
@@ -658,6 +659,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "attachOrder": {
       const r = attachOrderCharge(ledger, cmd.chargeId, cmd.version);
       // The order is paid now, so what else was offered for it changes.
+      matchRetail(ledger);
+      return r;
+    }
+    case "matchOrder": {
+      const r = matchOrderByHand(ledger, cmd.orderId, cmd.transactionId, cmd.version);
+      // What was let go for this is free for another.
       matchRetail(ledger);
       return r;
     }

@@ -1,18 +1,19 @@
 // The list of imported store orders (boards AmazonOrders, AmazonOrdersCompact, AmazonOrdersMore). It looks
 // and filters like the Transactions register, from the same parts in ../table and ../Filters.tsx. The server sends
 // every order at once, so searching, filtering and counting happen here.
-// Its one change is answering a closest match (ClosestMatch.tsx).
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// A row opens the order (OrderDetails.tsx). Its one change is answering a closest match (ClosestMatch.tsx).
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useCanEdit } from "../access.ts";
 import { api, money, num, type OrderListing } from "../api.ts";
 import { showDate } from "../dates.ts";
 import { AmountFilter, ChoiceFilter, Chips, DateFilter, FunnelButton, OptionsFilter, dateRange, dateText, type Chip, type ColumnFilters } from "../Filters.tsx";
 import { Icon } from "../Icons.tsx";
-import { MID, WIDE, PHONE, useMedia } from "../layout.ts";
+import { MID, WIDE, PHONE, PINNABLE, useMedia } from "../layout.ts";
 import { OpenLink, OrderLink } from "../OrderLink.tsx";
 import { Charge } from "./Charge.tsx";
 import { ClosestMatch } from "./ClosestMatch.tsx";
+import { OrderDetails } from "./OrderDetails.tsx";
 import { orderLabel, storeName } from "./stores.ts";
 import type { Run } from "../transactions/index.ts";
 import { PhoneBarContext } from "../phoneBar.ts";
@@ -24,7 +25,9 @@ import { PhoneSearch, SearchBox } from "../table/Search.tsx";
 import { Shortcuts, type ShortcutList, type ShortcutsHandle } from "../table/Shortcuts.tsx";
 import { useRowWindow } from "../table/useRowWindow.ts";
 import { Button } from "../ui/button.tsx";
+import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
+import { Modal } from "../ui/modal.tsx";
 import { Tabs } from "../ui/tabs.tsx";
 
 const SHORTCUTS: ShortcutList = [
@@ -95,7 +98,12 @@ export function OrdersView(p: {
 }) {
   const canEdit = useCanEdit();
   const phone = useMedia(PHONE);
-  const narrow = !useMedia(MID);
+  const docked = useMedia(PINNABLE);
+  /** The order whose details are open */
+  const [selected, setSelected] = useState<string | null>(null);
+  // Beside the list, the details take room the list's columns had.
+  const beside = docked && selected !== null;
+  const narrow = !useMedia(MID) || beside;
   const bar = useContext(PhoneBarContext);
   const [orders, setOrders] = useState<OrderListing[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -104,7 +112,7 @@ export function OrdersView(p: {
   const [filters, setFilters] = useState(NONE);
   const [open, setOpen] = useState<Column | null>(null);
   const [compact, setCompact] = useRowHeight();
-  const tight = !useMedia(WIDE);
+  const tight = !useMedia(WIDE) || beside;
   // The items are the flexible column, so the others give up room first. Under 1280px no row has room for the
   // account's name, and a compact one none for the order number either: its link goes beside the items. Under 1400px
   // a compact row still leaves the name out.
@@ -144,6 +152,17 @@ export function OrdersView(p: {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
+
+  const shown = orders?.find((o) => o.id === selected);
+  const openCharge = (id: string) => {
+    setSelected(null);
+    p.openCharge(id);
+  };
+  const details = shown && <OrderDetails key={shown.id} order={shown} seq={p.seq} open={openCharge} run={p.run} onFailed={refetch} canEdit={canEdit} onClose={() => setSelected(null)} />;
+  /** A click anywhere on a row that isn't on one of its own buttons or links */
+  const openRow = (id: string) => (e: MouseEvent) => {
+    if (!(e.target as Element).closest("button, a")) setSelected(id);
+  };
 
   const all = useMemo(() => (orders ?? []).filter((o) => o.status !== "cancelled"), [orders]);
   const unmatched = useMemo(() => all.filter((o) => !o.charges.length), [all]);
@@ -208,7 +227,8 @@ export function OrdersView(p: {
   );
 
   return (
-    <section className="orders tw:flex tw:flex-col tw:gap-4">
+    <section className="orders tw:flex tw:items-start tw:gap-4">
+      <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-4">
       {phone && bar.title && createPortal(<PhoneSearch into="title" {...phoneSearch} />, bar.title)}
       {phone &&
         bar.actions &&
@@ -273,9 +293,11 @@ export function OrdersView(p: {
           {window_.items.map((v) => {
             const o = rows[v.index];
             return (
-              <div key={o.id} ref={window_.virt.measureElement} data-index={v.index} className="tw:flex tw:flex-col tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-4 tw:py-2 tw:text-sm">
+              <div key={o.id} ref={window_.virt.measureElement} data-index={v.index} onClick={openRow(o.id)} className="tw:flex tw:flex-col tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-4 tw:py-2 tw:text-sm">
                 <div className="tw:flex tw:gap-2">
-                  <span className="tw:min-w-0 tw:flex-1 tw:line-clamp-2 tw:break-words">{itemNames(o)[0]}</span>
+                  <button type="button" className={cn(NAME, "tw:flex-1 tw:line-clamp-2 tw:break-words")} onClick={() => setSelected(o.id)}>
+                    {itemNames(o)[0]}
+                  </button>
                   <span className="tw:tabular-nums">{o.total !== null && money(o.total)}</span>
                 </div>
                 {o.items.length > 1 && (
@@ -335,7 +357,7 @@ export function OrdersView(p: {
               const o = rows[v.index];
               const td = cn("tw:border-t tw:border-b-0 tw:border-border tw:px-2 tw:align-middle tw:text-sm", compact ? "tw:h-8 tw:py-0" : "tw:h-[45px] tw:py-1");
               return (
-                <tr key={o.id} ref={window_.virt.measureElement} data-index={v.index}>
+                <tr key={o.id} ref={window_.virt.measureElement} data-index={v.index} onClick={openRow(o.id)} aria-selected={o.id === selected} className={cn("tw:cursor-pointer", o.id === selected && "tw:bg-sidebar-accent")}>
                   <td className={cn(td, "tw:pl-4 tw:text-muted-foreground tw:tabular-nums")}>{showDate(o.date)}</td>
                   {twoStores && <td className={cn(td, "tw:truncate")}>{storeName(o.retailer)}</td>}
                   {orderColumn && (
@@ -346,7 +368,9 @@ export function OrdersView(p: {
                   <td className={td}>
                     {/* With no Order column, a store with no order page has nowhere else to say the number. */}
                     <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={[...(compact && !orderColumn && !o.receipt && !o.url ? [`Order ${o.orderRef}`] : []), ...itemNames(o)].join("\n")}>
-                      <span className="tw:min-w-0 tw:truncate">{itemNames(o)[0]}</span>
+                      <button type="button" className={cn(NAME, "tw:truncate")} onClick={() => setSelected(o.id)}>
+                        {itemNames(o)[0]}
+                      </button>
                       {o.items.length > 1 && <span className="tw:whitespace-nowrap tw:text-muted-foreground">{moreItems(o.items.length - 1)}</span>}
                       {compact && !orderColumn && !o.receipt && o.url && <OrderLink url={o.url} orderRef={o.orderRef} iconOnly className="tw:ml-auto tw:flex-none" />}
                     </div>
@@ -381,9 +405,23 @@ export function OrdersView(p: {
       )}
       {!orders && !failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>}
       {orders && !rows.length && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">{all.length ? "Nothing matches" : "No orders yet"}</p>}
+      </div>
+      {details && docked && (
+        <Card role="complementary" aria-label="Order" className="tw:sticky tw:top-4 tw:max-h-[calc(100dvh-32px)] tw:w-[360px] tw:flex-none tw:gap-3 tw:overflow-y-auto tw:p-4 tw:text-sm">
+          {details}
+        </Card>
+      )}
+      {details && !docked && (
+        <Modal label="Order" className="side-panel" onClose={() => setSelected(null)}>
+          <div className="side-panel-box tw:flex tw:flex-col tw:gap-3 tw:p-4 tw:text-sm">{details}</div>
+        </Modal>
+      )}
     </section>
   );
 }
+
+/** A row's first item: looks like text, and is the keyboard's way into the order. */
+const NAME = "tw:m-0 tw:min-w-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground";
 
 /** The day `n` days before today, as YYYY-MM-DD. */
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);

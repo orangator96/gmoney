@@ -13,7 +13,8 @@ import { CommandError, ConflictError } from "./types.ts";
  * A charge is `suggested` until the user decides, then `accepted`. A `candidate` is the one fit on a row the user had
  * already decided: no match until they attach it, and undecided like a suggestion, so released wherever one is. A
  * `dismissed` row only remembers that an order and a transaction don't go together. A charge a file reported (`kind = 'reported'`) is the file's fact: releasing it
- * puts it back to `open`, never deletes it.
+ * puts it back to `open`, never deletes it. One the user made (`kind = 'hand'`, retail-hand.ts) is their choice while it
+ * waits too: the matcher never plans it again, and nothing that only replans releases it.
  */
 
 /** The product a learned category belongs to: the store's own id, else the name with case and punctuation gone. */
@@ -29,6 +30,8 @@ export function ordersOfCharge(db: Db, charge: Row): string[] {
 
 /** A match still waiting for the user: it is planned afresh by every run and released wherever its footing goes. */
 export const isUndecided = (c: Row) => c.state === "suggested" || c.state === "candidate";
+/** A match the user made that still waits for review. */
+export const isHandWaiting = (c: Row) => c.kind === "hand" && c.state === "suggested";
 
 /**
  * Every charge tying an order to a transaction: suggested and accepted. A candidate is no match, so it is only here
@@ -123,7 +126,7 @@ export function orderMatched(db: Db, orderId: string): boolean {
   return paid.reduce((s, c) => s - (c.amount as number), 0) === card;
 }
 
-function dropChargeItems(ledger: Ledger, chargeId: string) {
+export function dropChargeItems(ledger: Ledger, chargeId: string) {
   for (const r of q.all(ledger.db, "SELECT id FROM retail_charge_items WHERE charge_id = ?", chargeId)) ledger.deleteRow("retail_charge_items", r.id, "retail_charge_item.removed");
 }
 
@@ -156,7 +159,7 @@ export function restoreGuess(ledger: Ledger, p: Row) {
   }
 }
 
-function withdrawOrderGuess(ledger: Ledger, p: Row) {
+export function withdrawOrderGuess(ledger: Ledger, p: Row) {
   ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "order" } });
   restoreGuess(ledger, p);
 }
@@ -194,7 +197,15 @@ function outsideBatch(ledger: Ledger, fn: () => void) {
  * again from what is there.
  */
 export function releaseSuggested(ledger: Ledger, txId: string) {
-  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", txId)) outsideBatch(ledger, () => releaseCharge(ledger, c));
+  for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", txId)) {
+    // The user's own match stays: only its suggestion gives way.
+    outsideBatch(ledger, () => (isHandWaiting(c) ? withdrawSuggestion(ledger, c) : releaseCharge(ledger, c)));
+  }
+}
+
+export function withdrawSuggestion(ledger: Ledger, c: Row) {
+  const p = c.proposal_id ? q.get(ledger.db, "SELECT * FROM proposals WHERE id = ?", c.proposal_id) : undefined;
+  if (p?.status === "open") withdrawOrderGuess(ledger, p);
 }
 
 /**
@@ -205,7 +216,8 @@ export function releaseSuggested(ledger: Ledger, txId: string) {
 export function releaseTransaction(ledger: Ledger, txId: string, opts: { /** The row stays (it became a transfer), so what the user ruled out stays ruled out. */ keepDismissed?: boolean } = {}) {
   for (const c of q.all(ledger.db, "SELECT * FROM retail_charges WHERE transaction_id = ?", txId)) {
     if (c.state === "dismissed" && opts.keepDismissed) continue;
-    if (isUndecided(c)) outsideBatch(ledger, () => releaseCharge(ledger, c));
+    // The matcher can't make the user's own match again, so undoing the import brings it back like an accepted one.
+    if (isUndecided(c) && !isHandWaiting(c)) outsideBatch(ledger, () => releaseCharge(ledger, c));
     else releaseCharge(ledger, c);
   }
 }
@@ -221,7 +233,7 @@ export function dropDoubles(ledger: Ledger, chargeIds: string[]) {
   for (const id of new Set(chargeIds)) {
     const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND state IN ('accepted', 'suggested', 'candidate')", id);
     if (!c) continue;
-    if (isUndecided(c)) {
+    if (isUndecided(c) && !isHandWaiting(c)) {
       const t = q.get(db, "SELECT amount FROM transactions WHERE id = ?", c.transaction_id);
       if (t && t.amount !== c.amount) releaseCharge(ledger, c);
       continue;
@@ -298,12 +310,24 @@ export const crowded = (db: Db, chargeIds: string[]) =>
     q.get(db, "SELECT 1 FROM retail_charges a JOIN retail_charges b ON b.transaction_id = a.transaction_id AND b.id != a.id WHERE a.id = ? AND a.state != 'dismissed' AND b.state != 'dismissed'", id),
   );
 
-/** The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). */
+/**
+ * The orders' undecided matches, and with `forget` the remembered dismissals too (the orders are going away). The user's
+ * own match stays on an order that stays: it lets go of the items, which may be replaced, and the matcher gives it the
+ * order's items again.
+ */
 export function releaseOrders(ledger: Ledger, orderIds: string[], opts: { forget?: boolean } = {}) {
   const db = ledger.db;
   outsideBatch(ledger, () => {
     for (const id of orderIds) {
-      for (const c of chargesOfOrder(db, id, { candidates: true })) if (isUndecided(c)) releaseCharge(ledger, c);
+      for (const c of chargesOfOrder(db, id, { candidates: true })) {
+        if (!isUndecided(c)) continue;
+        if (!isHandWaiting(c) || opts.forget) {
+          releaseCharge(ledger, c);
+          continue;
+        }
+        withdrawSuggestion(ledger, c);
+        dropChargeItems(ledger, c.id);
+      }
       if (opts.forget) {
         for (const c of q.all(db, "SELECT id FROM retail_charges WHERE order_id = ? AND state = 'dismissed'", id)) ledger.deleteRow("retail_charges", c.id, "retail_charge.removed");
       }
@@ -320,7 +344,7 @@ function unpair(ledger: Ledger, c: Row) {
   const orders = ordersOfCharge(db, c);
   dropChargeItems(ledger, c.id);
   forget(ledger, c.id);
-  if (c.order_id && c.kind === "inferred") {
+  if (c.order_id && c.kind !== "reported") {
     ledger.updateRow("retail_charges", c.id, { state: "dismissed" }, "retail.dismissed", { extra: { retailer: c.retailer } });
     return;
   }
@@ -374,6 +398,17 @@ export function attachOrderCharge(ledger: Ledger, chargeId: string, version: num
   ledger.updateRow("retail_charges", c.id, { state: "accepted" }, "retail.accepted", { extra: { retailer: c.retailer, attached: true } });
   for (const r of rivals(db, c)) if (isUndecided(r)) releaseCharge(ledger, r);
   return { transactionId: c.transaction_id as string };
+}
+
+/**
+ * Accepts the user's own match on a row already decided, without writing the row: what matching by hand does, and what
+ * happens to one still waiting when an undo or redo leaves its row decided.
+ */
+export function acceptDecided(ledger: Ledger, charge: Row, t: Row, itemIds: string[]) {
+  withdrawSuggestion(ledger, charge);
+  const split = !!q.get(ledger.db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id);
+  if (t.approved && t.category_id && !split) learn(ledger, charge, itemIds, t.category_id);
+  if (charge.state !== "accepted") ledger.updateRow("retail_charges", charge.id, { state: "accepted" }, "retail.accepted", { extra: { retailer: charge.retailer, attached: true } });
 }
 
 /**

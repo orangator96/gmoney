@@ -16,10 +16,15 @@ export interface RetailOrderItem {
 
 /** A charge that paid for part of an order: signed like a transaction. */
 export interface RetailOrderCharge {
+  /** What `dismissOrderMatch` takes */
+  chargeId: string;
+  version: number;
   transactionId: string;
   date: string;
   amount: number;
   state: "suggested" | "accepted";
+  /** Set when the user matched it themselves: an order takes only one of those */
+  byHand?: true;
   /** The account that paid, and its card's last four digits */
   account: string;
   accountLast4: string | null;
@@ -132,7 +137,7 @@ function paidFrom(db: Db, txId: string): { account: string; accountLast4: string
 
 function chargeView(db: Db, c: Row, orderId: string): RetailOrderCharge {
   const { account, accountLast4 } = paidFrom(db, c.transaction_id);
-  return { transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, account, accountLast4, ...chargeItems(db, c.id, orderId) };
+  return { chargeId: c.id, version: c.version, transactionId: c.transaction_id, date: c.date, amount: c.amount, state: c.state, ...(c.kind === "hand" ? { byHand: true as const } : {}), account, accountLast4, ...chargeItems(db, c.id, orderId) };
 }
 
 const closestOf = (db: Db, orderId: string): RetailClosestMatch[] =>

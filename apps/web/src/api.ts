@@ -549,19 +549,32 @@ export interface OrderItem {
 
 /** A charge that paid for part of an order, signed like a transaction (the server's `RetailOrderCharge`). */
 export interface OrderCharge {
+  chargeId: string;
+  version: number;
   transactionId: string;
   date: string;
   amount: number;
+  state: "suggested" | "accepted";
+  byHand?: true;
   /** The account that paid, and its card's last four digits */
   account: string;
   accountLast4: string | null;
 }
 
 /** An order's one fit on a charge already decided, offered to attach (the server's `RetailClosestMatch`). Not a match. */
-export interface ClosestCharge extends OrderCharge {
-  chargeId: string;
-  version: number;
+export interface ClosestCharge extends Omit<OrderCharge, "state" | "byHand"> {
   approved: boolean;
+}
+
+/** A row an order could be attached to by hand (the server's `OrderTransaction`). */
+export interface OrderTransaction {
+  transactionId: string;
+  version: number;
+  date: string;
+  amount: number;
+  payee: string;
+  account: string;
+  accountLast4: string | null;
 }
 
 /** One imported order in the list (the server's `RetailOrderListing`). */
@@ -1463,6 +1476,7 @@ export const api = {
     }
   },
   orders: () => call<OrderListing[]>("/retail/orders"),
+  orderTransactions: (orderId: string, text: string) => call<OrderTransaction[]>(`/retail/orders/${orderId}/transactions?q=${encodeURIComponent(text)}`),
   commitOrders: (token: string) => call<RetailImported>(`/retail/import/${token}/commit`, { method: "POST" }),
   uploadFile: async (file: File) => {
     const res = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: withHousehold({ "content-type": "application/octet-stream" }) });

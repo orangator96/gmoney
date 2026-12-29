@@ -403,6 +403,9 @@ is filed until you approve it, and "Not this order" in the transaction's details
 A charge you had already approved is never linked on its own: the order offers it as a **Closest match**, and its
 transaction is marked "Order?", until you press **Attach** (which changes nothing on the transaction) or **Not this one**.
 The imported orders have their own list, **Store orders**, in the sidebar (in the menu on a phone).
+Open one there to see its items and what paid for it. If gmoney found no charge, **Find transaction** offers the
+likeliest ones and searches by payee or amount. **Attach** works even when the amount differs (a hold, a tip): the screen
+says by how much, and the difference is shared across the items. **Not this order** takes it off again.
 
 The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the
 Orders page (items and what your card paid), one order's own page (prices), and Transactions (each charge and refund).

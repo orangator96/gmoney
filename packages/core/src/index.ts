@@ -45,6 +45,7 @@ export { orderMatched, learnedCategory } from "./retail-settle.ts";
 export { itemsForModel, itemExamples, recordItemGuesses, type ModelItem } from "./items-for-model.ts";
 export { listRetailOrders, transactionOrder, retailChargesToReview, type TransactionOrder, type RetailOrderListing, type RetailOrderStatus, type RetailOrderSummary, type RetailOrderCharge, type RetailClosestMatch, type RetailOrderItem, type RetailItemShare } from "./retail-view.ts";
 export { matchRetail, type AmbiguousMatch } from "./retail-match.ts";
+export { findOrderTransactions, type OrderTransaction } from "./retail-hand.ts";
 export { RETAILERS, isRetailer, type Retailer, type Store } from "./retail-stores.ts";
 export { previewRetailOrders, importRetailOrders, type RetailInput, type RetailOrder, type RetailItem, type RetailRefund, type RetailEntry, type RetailImportResult, type RetailImportOptions } from "./retail-orders.ts";
 export { budgetView, envelopeDetail, cardDetail, HELD_DAYS, type BudgetView, type BudgetLine, type LineGoal, type Ahead, type BudgetCard, type BudgetAmounts, type BudgetWindow, type BudgetMove, type BudgetEntry, type WentOver, type EnvelopeDetail, type CardDetail, type CardActivity, type MoveEnd, type MoveKind } from "./budget.ts";

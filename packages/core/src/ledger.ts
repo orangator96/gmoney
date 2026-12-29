@@ -14,7 +14,7 @@ import { runBudgetFill } from "./budget-fill.ts";
 import { lineGoals, suggestSplit } from "./budget-goals.ts";
 import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
-import { matchRetail } from "./retail-match.ts";
+import { handUnsettled, matchRetail } from "./retail-match.ts";
 import { previewMove } from "./move.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
@@ -323,7 +323,15 @@ export class Ledger {
   execute(cmd: Command, actor = "user", actionId?: string): { seq: number; result?: unknown; actionId: string; undoable: boolean } {
     const id = actionId ?? this.id();
     const grouped = cmd.type !== "undoBatch";
-    const result = this.transaction(() => applyCommand(this, cmd), { actor, actionId: grouped ? id : null });
+    const result = this.transaction(
+      () => {
+        const out = applyCommand(this, cmd);
+        // A match the user made by hand follows what the command did to its order or row (retail-match.ts).
+        if (handUnsettled(this.db)) matchRetail(this);
+        return out;
+      },
+      { actor, actionId: grouped ? id : null },
+    );
     return { seq: this.latestSeq(), result, actionId: id, undoable: grouped && hasReversible(this.db, id) };
   }
 

@@ -85,6 +85,22 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 - A dismissed pair outlives the row becoming a transfer; it goes only with the row or the order.
 - One transaction holds one live charge: any other on it is a rival. An undo that leaves two on one runs the matcher.
   Charges of one order that name no items are rivals only when there are more of them than listed payments (`explained`).
+- **Matching by hand** (`retail-hand.ts`: `matchOrder` and `findOrderTransactions`). The charge is `kind = 'hand'`, takes
+  all the order's items and the row's amount, whatever the order says. Allowed: live spending on an on-budget account
+  that is no starting balance and in no transfer. Refused: a second charge for an order (accepted or by hand), a row with
+  an accepted match, a cancelled, ignored or itemless order. Guesses on the order or the row are released in the same
+  action, and an earlier "Not this order" for the two is forgotten. `version` is the row's, so a changed amount is refused.
+  A decided row is not written and the charge is `accepted` at once; any other is `suggested` with the usual proposal.
+- A hand charge still waiting is not the matcher's to plan: its row and order are out of the offers (refunds aside), it
+  follows the row's amount, its suggestion is redone like any other, and `releaseSuggested` withdraws only the suggestion.
+  A new copy that replaces the order's items makes it let go of them, and the matcher gives it the new ones; it is
+  released only when the order can't hold it (cancelled or no items). An import that makes the row a transfer or removes
+  it releases it inside the batch, so undoing the import brings it back.
+- An undo or redo can bring a hand match back beside a later one, and a command can change its row. After any command
+  that leaves a waiting hand match with another purchase charge on its order or row, or with a row that changed, the
+  matcher runs as part of that command (`handUnsettled`): an accepted charge for the same order or row stands, else the hand match made later does. A waiting one whose row is
+  now decided is accepted, and one whose row no longer may hold it (transfer, deleted, tracking-only) is released.
+  Cancelling an order releases it for good: undoing that order import doesn't bring it back.
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
   and each row's `store_order`. A candidate shows only as an order's `closest`, the detail's `possibleOrder` and a row's
   `possible_order`. Read only.
@@ -97,6 +113,9 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 
 | Choice | Why |
 |---|---|
+| A match made by hand takes any amount and shares the difference over the items | Holds, tips and missing tax make the charge differ, which is when matching by hand is needed. The screen says the difference before attaching. |
+| Matching by hand releases a guess without asking | Someone who knows the right charge shouldn't have to turn down the wrong one first. One undo restores it. |
+| Nothing is learned about payees or stores from a match by hand | Only what the products are is learned, as for any match. |
 | A model's answer about a product is an event on its items, not a learned category or a new column | The learned table is only what the person taught, and no migration is needed. It is used after that and after rules, and a hidden or deleted category counts as not asked. |
 | An item gets what was learned for the product or a rule on its name, never the payee's usual category | The store sells all sorts, so a few purchases of one kind would fill in every new item. |
 | An order whose only fitting charge the user already decided is stored as a `candidate` and offered to attach, never linked by itself | Showing "No match" hid an order gmoney could explain. Linking it would change a row the user finished, so they choose. It is a state of its own, left out of everything that asks what is matched, so it takes nothing from another order and the matcher's rules stay as they are. |

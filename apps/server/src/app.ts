@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, listAiFeatures, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
+import { parseActor, CATEGORY_SCHEMES, CommandError, ProviderStore, Users, pruneAiCalls, categoryUsage, findOrderTransactions, listRetailOrders, csvExport, jsonExport, writeGmoneyFile, investmentActivity, parseReportSettings, reportDay, UndoConflictError, hasReversible, isActionUndone, listAiFeatures, normalizeTransactionQuery, ConflictError, type Command, type Ledger, type Secrets, type TransactionQuery, type Role, type RetailOrderStatus, roleAtLeast } from "@gmoney/core";
 import type { Context } from "hono";
 import { connectSimplefin, localDay, syncSimplefin, SimplefinError, type FetchLike } from "@gmoney/simplefin";
 import { randomUUID } from "node:crypto";
@@ -483,6 +483,8 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     if (status && !ORDER_STATUSES.includes(status)) return c.json({ error: `status must be one of ${ORDER_STATUSES.join(", ")}` }, 400);
     return c.json(listRetailOrders(ledger.db, { status: status as RetailOrderStatus | undefined }));
   });
+  // The rows an order could be attached to by hand, near its date or matching ?q=.
+  api.get("/retail/orders/:id/transactions", (c) => c.json(findOrderTransactions(ledger.db, c.req.param("id"), (c.req.query("q") ?? "").slice(0, 100))));
 
   // Debug bundle: a scrubbed copy of the database for reproducing a problem. Kept in memory for 30 minutes so it
   // can be downloaded whole, or read in base64 parts by something that can only fetch text (a browser script).
