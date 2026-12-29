@@ -47,9 +47,9 @@ describe("/reports/settings", () => {
   it("saves the last report without its category, and a tile without payees or chart", async () => {
     const h = signedInApp();
     const flow = { ...tile, id: "t2", report: "money-flow", visual: "flow" };
-    const stacked = { ...tile, id: "t3", visual: "stacked", settings: { payees: true, chart: "spending" } };
-    expect((await save(h.req, { last: { categoryId: "cat-1", payees: true, chart: "spending" }, tiles: [flow, stacked] })).status).toBe(200);
-    expect(await read(h.req("/reports/settings"))).toEqual({ last: { payees: true, chart: "spending" }, tiles: [flow, { ...stacked, settings: {} }] });
+    const stacked = { ...tile, id: "t3", visual: "stacked", settings: { payees: true, levels: true, chart: "spending" } };
+    expect((await save(h.req, { last: { categoryId: "cat-1", payees: true, levels: true, chart: "spending" }, tiles: [flow, stacked] })).status).toBe(200);
+    expect(await read(h.req("/reports/settings"))).toEqual({ last: { payees: true, levels: true, chart: "spending" }, tiles: [flow, { ...stacked, settings: {} }] });
     expect((await save(h.req, { tiles: [{ ...tile, visual: "flow" }] })).status).toBe(400);
     expect((await save(h.req, { tiles: [{ ...tile, report: "toString" }] })).status).toBe(400);
   });

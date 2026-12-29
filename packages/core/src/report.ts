@@ -115,6 +115,8 @@ export interface ReportSettings {
   categoryId?: string;
   /** How screens draw it: payees around the ring and as Money flow's last column. The numbers are the same. */
   payees?: boolean;
+  /** How screens draw Money flow: every level of categories at once. The numbers are the same. */
+  levels?: boolean;
   /** How screens draw In and out: stacked spending bars in place of the pairs. The numbers are the same. */
   chart?: "spending";
 }
@@ -133,7 +135,7 @@ export function reportDay(value: unknown, name: string): string {
   return value;
 }
 
-/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`, `payees=1`, `chart=spending`. */
+/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`, `payees=1`, `levels=1`, `chart=spending`. */
 export function parseReportSettings(raw: Record<string, string | undefined>): ReportSettings {
   const out: ReportSettings = {};
   if (raw.dates) {
@@ -162,6 +164,10 @@ export function parseReportSettings(raw: Record<string, string | undefined>): Re
   if (raw.payees) {
     if (raw.payees !== "1") throw bad("payees must be 1");
     out.payees = true;
+  }
+  if (raw.levels) {
+    if (raw.levels !== "1") throw bad("levels must be 1");
+    out.levels = true;
   }
   if (raw.chart) {
     if (raw.chart !== "spending") throw bad("chart must be spending");
