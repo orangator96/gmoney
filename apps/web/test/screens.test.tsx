@@ -1152,6 +1152,16 @@ describe("main screens", () => {
       expect(panel.getByText("Agrees")).toBeTruthy();
     });
 
+    it("asks again with a fix suggested between the two requests, so the numbers count what is ticked", async () => {
+      const panel = await openFixes();
+      const late = fix("f4", { kind: "cleared", reason: "The bank counts it", row: tx("d", "Gym", "GYM", -4500) });
+      fixes = (ids) => (ids === null ? outcome(ids) : { ...outcome(ids), fixes: [...all, late] });
+      fireEvent.click(panel.getAllByRole("checkbox")[1]!);
+      expect(await panel.findByRole("button", { name: "Apply 2 fixes" })).toBeTruthy();
+      await waitFor(() => expect((panel.getByRole("button", { name: "Apply 2 fixes" }) as HTMLButtonElement).disabled).toBe(false));
+      expect(asked.filter((a) => a.includes("fixes?ids=")).at(-1)).toBe("/api/accounts/chk/fixes?ids=f1,f3,f4");
+    });
+
     it("dismisses the out-of-date ones when nothing else is left to tick", async () => {
       const stale = { fixes: [{ ...all[2]!, id: "f3" }], accounts: outcome(null).accounts };
       fixes = () => stale;
