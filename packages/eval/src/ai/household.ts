@@ -84,3 +84,37 @@ export function buildSynthetic(seed = 20261217): Synthetic {
   void q;
   return { ledger, accounts: { checking, card, savings }, today: SYNTHETIC_TODAY };
 }
+
+/**
+ * A checking account and the card paid from it, where two card payments came in twice: the bank's rows and a second
+ * copy of each, on both sides, differing only in their text. `pairs` is each extra copy's two sides; fixing the
+ * account is removing one of each, which takes both.
+ */
+export function buildDoubled(): { ledger: Ledger; today: string; pairs: string[][] } {
+  const ledger = markSynthetic(new Ledger(openDb(":memory:")));
+  const run = (c: Command) => ledger.execute(c).result as any;
+  const mk = (name: string, accountType: string, start: number) => run({ type: "createAccount", name, accountType, startingBalance: start, startingDate: "2026-11-01" }).id as string;
+  const checking = mk("Everyday Checking", "checking", 500000);
+  const card = mk("Rewards Card", "credit", -200000);
+  const payments = [{ day: "2026-12-03", cents: 41200 }, { day: "2026-12-08", cents: 26550 }];
+  const load = (accountId: string, sign: number, text: string, balance: number) =>
+    ledger.importBatch({
+      source: `file:${accountId}`,
+      accounts: [{ accountId, window: { start: "2026-11-02", end: SYNTHETIC_TODAY }, balance, balanceDate: SYNTHETIC_TODAY, transactions: payments.map((p, i) => ({ externalId: `${accountId}-${i}`, date: p.day, amount: sign * p.cents, description: text, pending: false })) }],
+    });
+  const total = payments.reduce((sum, p) => sum + p.cents, 0);
+  load(checking, -1, "ONLINE PMT REWARDS CARD", 500000 - total);
+  load(card, 1, "PAYMENT RECEIVED THANK YOU", -200000 + total);
+  const bankRow = (accountId: string, date: string) => ledger.listTransactions({ accountId }).find((t) => t.date === date && t.bank_description)!.id as string;
+  const linked = (a: string, b: string) => {
+    if (ledger.getTransaction(a)!.transfer_peer_id !== b) run({ type: "linkTransfer", id: a, otherId: b });
+  };
+  const pairs = payments.map((p) => {
+    linked(bankRow(checking, p.day), bankRow(card, p.day));
+    const copy = (accountId: string, sign: number) => run({ type: "addTransaction", accountId, date: p.day, amount: sign * p.cents, payee: "Card payment", cleared: "cleared" }).id as string;
+    const sides = [copy(checking, -1), copy(card, 1)];
+    linked(sides[0]!, sides[1]!);
+    return sides;
+  });
+  return { ledger, today: SYNTHETIC_TODAY, pairs };
+}

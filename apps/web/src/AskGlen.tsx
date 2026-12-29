@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { accountLabel } from "./accountLabel.ts";
 import { showDate } from "./dates.ts";
+import { fixWord } from "./fixWords.ts";
 import { api, money, type Account, type AiFeature, type BulkResult, type Category, type ClosedAccount, type PreviewRow, type ReportSettings, type TileVisual, type Tx } from "./api.ts";
 import {
   askQuestion,
@@ -36,6 +38,7 @@ const TOOL_LABEL: Record<string, string> = {
   check_statement: "a statement check",
   find_duplicates: "look-alike transactions",
   propose_changes: "the changes to suggest",
+  suggest_fixes: "the fixes to suggest",
   app_help: "gmoney's help",
 };
 
@@ -264,6 +267,8 @@ export function AskGlen(p: {
   closedAccounts: ClosedAccount[];
   categories: Category[];
   navigate: Navigate;
+  /** Opens an account's Reconcile panel, where the fixes Glen suggested wait. */
+  reviewFixes: (accountId: string) => void;
   /** Left out until the person's tiles are known. */
   onPin?: (settings: ReportSettings, visual: TileVisual) => void;
 }) {
@@ -393,6 +398,15 @@ export function AskGlen(p: {
                   <AnswerTile answer={r} seq={p.seq} accounts={p.accounts} closedAccounts={p.closedAccounts} categories={p.categories} navigate={p.navigate} onPin={p.onPin} onOpen={followed} />
                 </div>
               ))}
+              {t.answer.fixes?.map((f) => {
+                // As many as wait now, not as when Glen answered: once they're applied or dismissed the button goes.
+                const account = p.accounts.find((a) => a.id === f.accountId);
+                return account?.fixes ? (
+                  <button key={f.accountId} type="button" className="ask-review" onClick={() => (followed(), p.reviewFixes(account.id))}>
+                    Review {fixWord(account.fixes)} in {accountLabel(account).name}
+                  </button>
+                ) : null;
+              })}
               {t.answer.changes && t.answer.changes.rows.length > 0 && (
                 <ChangesPreview summary={t.answer.changes.summary} rows={t.answer.changes.rows} outcome={t.outcome} onOutcome={(o) => setPreviewOutcome(t, o)} />
               )}

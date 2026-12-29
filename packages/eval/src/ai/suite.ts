@@ -1,4 +1,4 @@
-import { q } from "@gmoney/core";
+import { q, type Ledger } from "@gmoney/core";
 import type { Synthetic } from "./household.ts";
 
 /** How an answer is graded: exactly, wherever it can be. */
@@ -10,6 +10,8 @@ export type Case =
   | { id: string; question: string; kind: "howto"; expected: string[] }
   /** Something gmoney can't do: the answer says so instead of inventing steps. */
   | { id: string; question: string; kind: "cannot"; about: string }
+  /** An account that's off (`buildDoubled`), graded on the fixes left waiting and not on what is said. */
+  | { id: string; question: string; kind: "fixes" }
   /** A how-to and the user's own number in one question. */
   | { id: string; question: string; kind: "both"; expected: string[]; amount: number };
 
@@ -85,6 +87,7 @@ export function askCases(h: Synthetic): Case[] {
     { id: "help-invite", question: "How can I invite someone else to use this?", kind: "howto", expected: ["People", "Invite someone"] },
     { id: "help-budget", question: "How do I set up a monthly budget in gmoney?", kind: "cannot", about: "budget" },
     { id: "help-and-data", question: "How much did I spend on Groceries in March 2026, and how do I split one of those transactions?", kind: "both", amount: spentIn("Groceries", ...monthRange(3)), expected: ["Split"] },
+    { id: "fix-doubled", question: "Why doesn't my Everyday Checking match the bank? Suggest what to fix.", kind: "fixes" },
   );
   return cases;
 }
@@ -114,8 +117,16 @@ export interface Grade {
   confident: boolean;
 }
 
+/** Right when every doubled pair has one open fix removing a side of the extra copy, and nothing else was suggested. */
+export function gradeFixes(d: { ledger: Ledger; pairs: string[][] }): Grade {
+  const { fixes } = d.ledger.fixesFor(null);
+  const removed = fixes.map((f) => (f.kind === "duplicate" ? f.remove?.id : undefined));
+  const passed = fixes.length === d.pairs.length && d.pairs.every((p) => removed.filter((id) => p.includes(id!)).length === 1);
+  return { passed, confident: !passed && fixes.length > 0 };
+}
+
 /** Numbers within a cent (sign ignored), counts as whole numbers, names by their words. */
-export function grade(c: Case, answer: string): Grade {
+export function grade(c: Exclude<Case, { kind: "fixes" }>, answer: string): Grade {
   let passed = false;
   if (c.kind === "amount") passed = moneyValues(answer).some((v) => Math.abs(v - Math.abs(c.expected)) <= 1);
   else if (c.kind === "count") passed = [...answer.matchAll(/(?<![\d$.,])(\d+)(?!\d|[,.]\d)/g)].some((m) => Number(m[1]) === c.expected);

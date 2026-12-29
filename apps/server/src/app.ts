@@ -21,7 +21,10 @@ const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
-/** Writes any role may make: they change what belongs to the person, or (Ask Glen) only read. Every other write needs member. */
+/**
+ * Writes any role may make: they change what belongs to the person. Every other write needs member. Ask Glen is open to
+ * any role to ask, and leaves a fix only for someone who could apply it: its route checks the role itself (ai.ts).
+ */
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/, /^\/reports\/settings$/, /^\/budget\/settings$/];
 const SESSION_ONLY = { error: "Only you, signed in to the app, can do this; an API token can't.", code: "forbidden" } as const;
 

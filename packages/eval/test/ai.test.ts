@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, ProviderStore, Secrets, Users, listAiCalls, listEvalResults, listEvalRuns, openDb } from "@gmoney/core";
+import { Ledger, ProviderStore, Secrets, Users, listAiCalls, listEvalResults, listEvalRuns, openDb, proposer } from "@gmoney/core";
 import { AiRunner, type FetchLike } from "@gmoney/ai";
 import { callTool } from "@gmoney/mcp";
-import { askCases, buildSynthetic, categorizeRows, replayCategorize, classOfModel, grade, modelSizeB, rateModel, runBenchmark, runSuite, SHIPPED_BENCHMARKS, type BenchmarkFile, type Case } from "../src/ai/index.ts";
+import { askCases, buildDoubled, buildSynthetic, gradeFixes, categorizeRows, replayCategorize, classOfModel, grade, modelSizeB, rateModel, runBenchmark, runSuite, SHIPPED_BENCHMARKS, type BenchmarkFile, type Case } from "../src/ai/index.ts";
 
 const lookup = async () => ["192.168.1.5"];
 const cases = askCases(buildSynthetic());
@@ -19,7 +19,7 @@ describe("synthetic household", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     const filled = (c: Case) => {
       if (c.kind === "amount" || c.kind === "count") return Number.isFinite(c.expected);
-      if (c.kind === "cannot") return true;
+      if (c.kind === "cannot" || c.kind === "fixes") return true;
       return c.expected.every(Boolean) && (c.kind !== "both" || c.amount > 0);
     };
     expect(cases.every(filled)).toBe(true);
@@ -39,6 +39,27 @@ describe("synthetic household", () => {
   });
 });
 
+describe("the question about fixing an account", () => {
+  it("has a household that's off, which removing each doubled payment once puts right", () => {
+    const d = buildDoubled();
+    const off = () => d.ledger.listAccounts().map((a) => a.bank_check?.difference);
+    expect(off()).not.toContain(0);
+    expect(gradeFixes(d)).toEqual({ passed: false, confident: false });
+    const ctx = { ledger: d.ledger, households: { list: () => [], current: () => "" }, caller: { kind: "feature", feature: "ask" } as const, propose: proposer(d.ledger) };
+    const account = d.ledger.listAccounts().find((a) => a.name === "Everyday Checking")!.id;
+    const found = (callTool("find_duplicates", { accountId: account }, ctx) as any).value.pairs;
+    const items = found.map((p: any) => {
+      const [a, b] = p.rows.map((s: any) => s.transaction.id);
+      const copy = d.pairs.some((x) => x.includes(a)) ? a : b;
+      return { kind: "duplicate", keepId: copy === a ? b : a, removeId: copy, reason: "Twice" };
+    });
+    expect(callTool("suggest_fixes", { items }, ctx)).toMatchObject({ ok: true });
+    expect(gradeFixes(d)).toEqual({ passed: true, confident: false });
+    const f = d.ledger.fixesFor(null);
+    expect(f.accounts.map((a) => a.after.check?.difference)).toEqual([0, 0]);
+  });
+});
+
 describe("grading", () => {
   const amount: Case = { id: "a", question: "q", kind: "amount", expected: 123456 };
   it("takes amounts within a cent, ignoring sign and commas", () => {
@@ -52,7 +73,7 @@ describe("grading", () => {
     expect(grade(c, "You paid $12.50 once, 13 times in all.").passed).toBe(false);
   });
   it("wants where to go for a how-to, a plain no for what can't be done, and both for a mixed question", () => {
-    const byId = (id: string) => cases.find((c) => c.id === id)!;
+    const byId = (id: string) => cases.find((c) => c.id === id) as Exclude<Case, { kind: "fixes" }>;
     expect(grade(byId("help-export"), "Open Settings, Backups and data, and press Download.").passed).toBe(true);
     expect(grade(byId("help-export"), "I don't know where that is.")).toEqual({ passed: false, confident: false });
     expect(grade(byId("help-budget"), "gmoney doesn't have budgets yet.").passed).toBe(true);
@@ -91,6 +112,8 @@ const fakeModel = (behave: (i: number) => "right" | "wrong" | "unsure" | "empty"
   if (c.kind === "amount") right = dollars(c.expected);
   else if (c.kind === "count") right = String(c.expected);
   else if (c.kind === "cannot") right = "not possible: gmoney has no budget yet";
+  // Words alone never pass this one: it is graded on the fixes left waiting.
+  else if (c.kind === "fixes") right = "nothing to suggest";
   else if (c.kind === "both") right = [dollars(c.amount), ...c.expected].join(", then ");
   else right = c.expected.join(", then ");
   const text = { right: `It is ${right}.`, wrong: c.kind === "amount" || c.kind === "count" ? "It is 7777.77." : "That was Nobody Inc.", unsure: "I don't know, I couldn't find that.", empty: "" }[behave(i)];
@@ -126,9 +149,12 @@ describe("runSuite", () => {
     const per = (k: number) => Math.ceil((n - k) / 4);
     const m = run.metrics;
     expect(m.cases).toBe(n);
-    expect(m.passed).toBe(per(0));
-    expect(m.accuracy).toBeCloseTo(per(0) / n);
-    expect(m.confidentWrong).toBeCloseTo(per(1) / n);
+    // The last question is the one about fixes, which the scripted model never suggests.
+    const fixAt = (n - 1) % 4;
+    const right = per(0) - (fixAt === 0 ? 1 : 0);
+    expect(m.passed).toBe(right);
+    expect(m.accuracy).toBeCloseTo(right / n);
+    expect(m.confidentWrong).toBeCloseTo((per(1) - (fixAt === 1 ? 1 : 0)) / n);
     expect(m.invalid).toBeCloseTo(per(3) / n);
     expect(m.tokensIn).toBe(100);
     expect(m.tokensOut).toBe(20);
@@ -139,9 +165,10 @@ describe("runSuite", () => {
     const [stored] = listEvalRuns(L, { feature: "ask" });
     expect(stored).toMatchObject({ id: run.id, model: "llama3.1:8b", source: "builtin", gmoney_version: "9.9", location: "network" });
     expect((stored.metrics as any).accuracy).toBeCloseTo(m.accuracy);
+    expect(cases.at(-1)!.kind).toBe("fixes");
     const results = listEvalResults(L, run.id);
     expect(results).toHaveLength(n);
-    expect(results.filter((r) => r.passed)).toHaveLength(per(0));
+    expect(results.filter((r) => r.passed)).toHaveLength(right);
     // Built-in runs are made-up data, logged as eval calls (not as the feature itself), and need no switch.
     expect(listAiCalls(L, { limit: 200 }).every((c) => c.feature === "eval:ask")).toBe(true);
   });
@@ -229,10 +256,11 @@ describe("benchmark", () => {
     // Every feature that has a made-up test, when none is named.
     expect(f.results.map((r) => r.feature).sort()).toEqual(["ask", "categorize"]);
     expect(f.results.find((r) => r.feature === "ask")).toMatchObject({ class: "medium", model: "llama3.1:8b", feature: "ask", gmoneyVersion: "1.2.3" });
-    expect(f.results.find((r) => r.feature === "ask")!.metrics.accuracy).toBe(1);
+    // All but the question about fixes, which words alone never pass.
+    expect(f.results.find((r) => r.feature === "ask")!.metrics.accuracy).toBeCloseTo((cases.length - 1) / cases.length);
     expect(f.results.find((r) => r.feature === "categorize")!.metrics).toMatchObject({ accuracy: 0, noGuess: 1, invalid: 0 });
     expect(JSON.parse(readFileSync(join(dir, "b.json"), "utf8")).results).toHaveLength(2);
-    expect(readFileSync(join(dir, "b.md"), "utf8")).toMatch(/Medium local[\s\S]*llama3.1:8b[\s\S]*100%/);
+    expect(readFileSync(join(dir, "b.md"), "utf8")).toMatch(/Medium local[\s\S]*llama3.1:8b[\s\S]*98%/);
     await expect(runBenchmark({ ledger: L, runner, providers: ["Nope"], klass: "small", jsonPath: join(dir, "b.json"), mdPath: join(dir, "b.md"), version: "1" })).rejects.toThrow(/no saved provider/);
   });
 });

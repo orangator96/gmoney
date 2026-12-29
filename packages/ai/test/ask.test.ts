@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, type Command } from "@gmoney/core";
+import { Ledger, ProviderStore, Secrets, Users, listAiCalls, openDb, proposer, type Command } from "@gmoney/core";
 import { ask, cleanAnswer, forModel, AiRunner, ASK_MAX_TOKENS, DATA_CLASS_IDS, FEATURES, MAX_TOOL_CALLS, type FetchLike } from "../src/index.ts";
 
 let L: Ledger;
@@ -91,6 +91,30 @@ describe("Ask Glen", () => {
     // The November coffee, as the tool's text: the numbers the tile will draw.
     expect(seen[1]).toContain("$1,234,567.89");
     expect(r.changes).toBeUndefined();
+  });
+
+  it("leaves fixes for someone who can edit, and tells the app which accounts to open", async () => {
+    const accountId = L.listAccounts()[0]!.id;
+    const call = toolCall("suggest_fixes", { items: [{ kind: "add", accountId, date: "2026-10-01", amount: -500, payee: "Adjustment", reason: "Missing history" }] }, "f");
+    script = [reply("", [call]), reply("It waits in **Reconcile**.")];
+    const r = await go("Why is Checking off?", { propose: proposer(L), actor: "user:u" });
+    expect(bodies[0].tools.map((t: any) => t.function.name)).toContain("suggest_fixes");
+    expect(bodies[0].messages[0].content).toContain("suggest_fixes");
+    expect(r.fixes).toEqual([{ accountId, count: 1 }]);
+    expect(JSON.stringify(bodies[1].messages)).not.toContain("forUser");
+    const [fix] = L.fixesFor(null).fixes;
+    expect(fix!.origin).toEqual({ kind: "feature", name: "ask", model: "m" });
+    expect(listAiCalls(L).map((c) => c.id)).toContain((L.db.prepare("SELECT ai_call_id AS id FROM proposals").get() as { id: string }).id);
+  });
+
+  it("offers no fixes to someone who can't edit, and refuses them if asked for anyway", async () => {
+    const accountId = L.listAccounts()[0]!.id;
+    script = [reply("", [toolCall("suggest_fixes", { items: [{ kind: "add", accountId, date: "2026-10-01", amount: -500, payee: "x", reason: "x" }] }, "f")]), reply("I can't.")];
+    const r = await go("Fix Checking");
+    expect(bodies[0].tools.map((t: any) => t.function.name)).not.toContain("suggest_fixes");
+    expect(bodies[0].messages[0].content).not.toContain("suggest_fixes");
+    expect(r.fixes).toBeUndefined();
+    expect(L.fixesFor(null).fixes).toEqual([]);
   });
 
   it("never offers list_households and refuses it if asked for", async () => {

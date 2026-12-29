@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
-import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, categoryPaths, guessTestRows, itemsForModel, reportDay, type Command, type Ledger, type Secrets } from "@gmoney/core";
+import { BUILD, CommandError, ProviderStore, getAiCall, listEvalResults, listEvalRuns, isActionUndone, listAiCalls, listAiFeatures, listAiSettings, FOLLOWS_ASK, pruneAiCalls, categoryPaths, guessTestRows, itemsForModel, reportDay, proposer, roleAtLeast, type Command, type Ledger, type Role, type Secrets } from "@gmoney/core";
 import { localDay } from "@gmoney/simplefin";
 import { AiError, AiRunner, ask, askPreview, consented, featureModel, guessQuestions, guessRequest, itemRequest, readGuesses, GUESS_BATCH, cloudSuggestions, FEATURES, NEVER_SENT, classify, dataClassLabels, detectOllama, hardwareInfo, hasModel, ollamaGpu, ollamaModels, pullModel, recommend, speedVerdict, suggestedModel, type FetchLike, type Lookup } from "@gmoney/ai";
 import { MIN_HISTORY_PAYEES, SHIPPED_BENCHMARKS, guessCases, rateModel, runSuite, withoutModel, type GuessSource } from "@gmoney/eval/ai";
@@ -326,12 +326,15 @@ export function createAiRoutes(ledger: Ledger, secrets: Secrets, opts: AiRouteOp
     if ((await classify(p.base_url, opts.lookup)) === "cloud" && (f.consent_provider_id !== p.id || f.consent_manifest_version !== def.manifestVersion || f.consent_provider_epoch !== p.consent_epoch)) {
       return no("Ask Glen sends data to a cloud service and you haven't allowed that yet. Review it in Settings, then AI.", "consent_required");
     }
+    // Glen may leave fixes only for someone who could apply them. A bare ledger API has no roles.
+    const role = (c.env as { role?: Role } | undefined)?.role;
+    const propose = !role || roleAtLeast(role, "member") ? proposer(ledger) : undefined;
     return streamSSE(c, async (stream) => {
       const ac = new AbortController();
       stream.onAbort(() => ac.abort());
       try {
         const r = await ask({
-          question, prior, runner, today, signal: ac.signal,
+          question, prior, runner, today, signal: ac.signal, propose, actor: actorOf(c),
           ctx: { ledger, households: { list: () => [], current: () => "" } },
           onStep: (step) => void stream.writeSSE({ event: "step", data: JSON.stringify(step) }),
         });
