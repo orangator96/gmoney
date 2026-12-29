@@ -8,7 +8,6 @@ import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
-import { voteCategory } from "./category-vote.ts";
 import { namesBank, nearAmount, PayeeLookup, renamedSince } from "./payee-split.ts";
 import { PayeeNames } from "./payee-names.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
@@ -152,11 +151,11 @@ interface History {
 }
 
 /**
- * The guess to start from: the payees' own default (`defaultOf`), unless the rows of the same account and direction with
- * a near amount say otherwise: two or more of them, or one of exactly this amount. When they differ from the default,
- * the last three of them have to agree.
+ * The category the payees' past gives a row of this amount. Its own default (`defaultOf`), unless the rows of the same
+ * account and direction with a near amount say otherwise: two or more of them, or one of exactly this amount. When they
+ * differ from the default, the last three of them have to agree. So one payee billed twice, for two things, keeps both.
  */
-function startingCategory(db: Db, { rows, usual: all }: History, input: { amount: number; accountId?: string | null }): { categoryId: string; confidence: number } | null {
+function categoryFor(db: Db, { rows, usual: all }: History, input: { amount: number; accountId?: string | null }): { categoryId: string; confidence: number } | null {
   const visible = (d: { categoryId: string; confidence: number } | null) => (d && categoryVisible(db, d.categoryId) ? d : null);
   const usual = visible(all);
   const near = rows.filter((r) => r.account_id === input.accountId && nearAmount(input.amount, r.amount));
@@ -164,19 +163,6 @@ function startingCategory(db: Db, { rows, usual: all }: History, input: { amount
   const own = visible(defaultOf(near.map((r) => r.category_id)));
   if (!own || (own.categoryId !== usual?.categoryId && own.confidence < 1)) return usual;
   return own;
-}
-
-/**
- * The category the payees' past gives a row of this amount and account. When it has more than one, every row votes
- * (category-vote.ts), and enough of them can overrule the guess to start from. So one payee billed twice, for two
- * things, keeps both.
- */
-function categoryFor(db: Db, history: History, input: { amount: number; accountId?: string | null }): { categoryId: string; confidence: number } | null {
-  const start = startingCategory(db, history, input);
-  if (!start || history.rows.every((r) => r.category_id === start.categoryId)) return start;
-  const votes = history.rows.map((r) => ({ categoryId: r.category_id, cents: r.amount, account: r.account_id }));
-  const best = voteCategory(votes, { cents: input.amount, account: input.accountId ?? "" }, start.categoryId);
-  return best.categoryId !== start.categoryId && categoryVisible(db, best.categoryId) ? best : start;
 }
 
 /** History for a row: the bank's own payee's when it has one (`stated`), else that of every payee in `ids`. */

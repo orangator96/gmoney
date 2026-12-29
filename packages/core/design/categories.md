@@ -13,33 +13,11 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   waits in To review. One categorized row is enough to start a default, and picking a category or approving a row
   refreshes the guesses on that payee's other rows waiting for review (the server runs `reguessPayees` two seconds after the last one,
   so a bulk categorize or a quick run of picks never trips the version checks of the rows it's about to send).
-  One payee can be billed for two things (rent and a storage unit, say). When a payee's rows have more than one category,
-  they vote (`category-vote.ts`):
-
-  **The vote.** Each row votes for its category with how much it is like the new one: near the amount, on the same
-  account, in the same direction. The guess to start from has a head start of a little more than one row just like the
-  new one, so only several rows can overrule it. Most votes win. When the starting guess stays, so does its confidence.
-  - The guess to start from (`startingCategory`) is the payee's default, unless the rows of the same account and
-    direction within 10% of the amount say otherwise: two or more, or one of exactly this amount, whose last three agree.
-    With few rows this is the answer; the vote only adds to it.
-  - The head start shrinks to a fifth when that category has no row in the new one's direction, so repayments get their
-    own category after about five of them.
-  - Rows are added up, not averaged, so one odd row can't beat many usual ones that are about as like the new one.
-  - The same amount counts fully, and any amount of the same order a little. That lets a card's purchases be told from
-    its repayments, and one-off purchases from a subscription.
-  - A newer row makes only the rows like itself count less, so a change of category takes over, and a
-    quarterly bill isn't forgotten between monthly ones.
-  - Another account counts a fifth, not nothing. Otherwise one odd row on a card that is seldom used would decide there.
-  - The words and the date aren't read. A branch, a city and a date in the text each looked like a clue of their own, and
-    one odd row at a branch beat every usual row elsewhere.
-
-  The vote was compared with the starting guess alone on made-up histories: odd rows at random, several cards, and random
-  mixtures of bills and purchases. It tells apart bills 4% apart, repayments from purchases, and a subscription from
-  one-off buys, and it gets usual rows wrong no more often. `test/category-vote.test.ts` keeps the limits. Known cost: when
-  a payee with varied amounts moves to another category, a few new rows still go to the old one because old rows of
-  nearly the same amount outvote the change (under 1 row in 100). The add row's guess has no amount and uses the default.
-  A store that sells all sorts still gets nothing from its past.
-
+  One payee can be billed for two things (rent and a storage unit, say), so amount and account count too (`categoryFor`):
+  the payee's rows of the same account and direction within 10% of this amount decide, when there are two or more, or one
+  of exactly this amount. Where they disagree with the payee's default, their last three have to agree; otherwise the
+  default holds. A small price step stays within the 10%; a bigger one goes to the default until a row is filed. The add
+  row's guess has no amount and uses the default. A store that sells all sorts still gets nothing from its past.
   The fourth step is a local guess from similar rows (`similar`, `packages/core/src/similar.ts`, Dec 2026, no LLM; always on, like the look-alike payee check: neither uses a model or sends anything, so they have no switch and aren't listed in Settings → AI. A `similar_guess` or `lookalike_payees` row an older version left in `ai_settings` is ignored):
   multinomial naive Bayes over the user's own training rows (the same rows the payee default counts, the most recent
   50,000) using the description's words, the payee, the account and the sign and size of the amount. It lives in
@@ -81,7 +59,7 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
-agree on another category, and the vote of rows like this one (`category-vote.ts`) can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
+agree on another category, and rows of a near amount in the same account can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 
@@ -91,5 +69,4 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 |---|---|
 | Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
 | Guessing a store's charge once its past agrees often enough | A run of one kind of purchase is what spread one category over every charge. |
-| The payee scorer (`score.ts`) for categories | It compares what share of each category's rows match, so a category with one or two rows kept beating a well-supported usual one: at a far amount, on a new card, at a branch. Each fix left another way in. |
 | Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |

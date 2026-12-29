@@ -257,42 +257,6 @@ describe("the category by amount", () => {
     expect(next(-5200)).toBe(rent);
   });
 
-  const month = (m: number, day = "03") => `2025-${String(m).padStart(2, "0")}-${day}`;
-
-  it("keeps a bill that went up a quarter in its category", () => {
-    for (let m = 1; m <= 12; m++) {
-      paid(-9000, rent, month(m));
-      paid(m <= 6 ? -6000 : -7500, storage, month(m, "04"));
-    }
-    expect([next(-9000), next(-7500)]).toEqual([rent, storage]);
-  });
-
-  it("picks a repeating amount out from purchases that vary, also newer ones", () => {
-    for (let m = 1; m <= 8; m++) paid(-1499, storage, month(m));
-    [-820, -4300, -12900, -2650, -7100].forEach((cents, i) => paid(cents, rent, month(9, `1${i}`)));
-    expect(next(-1499)).toBe(storage);
-    expect(next(-9400)).toBe(rent);
-  });
-
-  it("tells two bills 4% apart from each other", () => {
-    for (let m = 1; m <= 6; m++) (paid(-10000, rent, month(m)), paid(-9600, storage, month(m, "05")));
-    expect([next(-10000), next(-9600)]).toEqual([rent, storage]);
-  });
-
-  it("goes by direction on a card", () => {
-    const card = made({ type: "createAccount", name: "Card", accountType: "credit" } as Command);
-    [-1800, -5200, -9700, -3100, -12500, -4400].forEach((cents, i) => file(sync(month(i + 1), cents, "MERIDIAN WATER", card), rent));
-    for (const [i, cents] of [9000, 2500, 14000, 5100, 7700].entries()) file(sync(month(i + 7), cents, "MERIDIAN WATER", card), storage);
-    expect(tx(sync("2025-11-01", 6000, "MERIDIAN WATER", card)).category_id).toBe(storage);
-    expect(tx(sync("2025-11-02", -6000, "MERIDIAN WATER", card)).category_id).toBe(rent);
-  });
-
-  it("follows a steady bill moved to another category after a few", () => {
-    for (let m = 1; m <= 6; m++) paid(-8000, rent, month(m));
-    for (let m = 7; m <= 9; m++) paid(-8000, storage, month(m));
-    expect(next(-8000)).toBe(storage);
-  });
-
   it("gives a store that sells all sorts nothing", () => {
     for (let i = 1; i <= 3; i++) file(sync(`2026-0${i}-01`, -5000, "COSTCO"), rent);
     expect(tx(sync("2026-09-01", -5000, "COSTCO")).category_id).toBeNull();

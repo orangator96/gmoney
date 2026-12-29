@@ -14,7 +14,6 @@ const sample = (payee: string, day: number, cents: number, word = ""): Sample =>
   payee,
   day: Math.floor(day),
   cents: Math.round(cents),
-  account: "A",
   words: new Set(["ACH", ...(word ? [word] : [])]),
 });
 
@@ -50,11 +49,10 @@ function trial(make: () => Sample[], oldShare: number, runs = 50) {
 }
 
 describe("the chooser", () => {
-  // The spec's table: others found with all labels right, then with the old half unsorted. The first
-  // two lines are higher than the spec has them, since the scorer also learns whether a payee's amounts repeat.
+  // The spec's table: others found with all labels right, then with the old half unsorted.
   it.each([
-    ["steady pay, uneven repayments", 0.85, 0.79, 0],
-    ["varying pay, uneven repayments", 0.67, 0.62, 0],
+    ["steady pay, uneven repayments", 0.84, 0.74, 0],
+    ["varying pay, uneven repayments", 0.64, 0.58, 0],
     ["same amounts, another sender id", 0.96, 0.89, 0],
     ["rent and small bills", 0.99, 0.78, 0],
     ["nothing tells them apart", 0.02, 0.02, 0.05],
@@ -235,8 +233,6 @@ describe("a split description", () => {
       approve(d);
     }
     sync(tx("2026-11-20", -241200));
-    // On a card, money out is what both kinds of row there are, so it counts once, and the far amount decides.
-    expect(on("2026-11-20").payee).toBe(PAY);
     expect(on("2026-11-20").category_id).not.toBe(fun);
   });
 

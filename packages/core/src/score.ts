@@ -1,5 +1,5 @@
-// The scorer for "which payee" (design/payees.md, "The scorer"). It weighs how common each payee is, amount, schedule,
-// words, direction and account. It reads no database. Categories have their own, category-vote.ts.
+// Which of several learned payees a row of a bank's name is likeliest (design/payees.md, "Several payees behind a bank's
+// name"). It weighs how common each payee is, amount, schedule, words, direction and account. It reads no database.
 
 /** One past row, under the payee it was given. */
 export interface Evidence {
@@ -22,8 +22,6 @@ export interface Scored {
   share: number;
 }
 
-/** The most rows of evidence read, the newest. */
-export const EVIDENCE_MAX = 300;
 /** Width, in log amount, of "the same amount". */
 const NARROW = 0.03;
 /** Two amounts repeat when they are this close, in log amount. Wider, and amounts that merely lie close pass for a bill. */
@@ -36,13 +34,9 @@ const ANY_AMOUNT = 0.015;
 const MOVE_SMOOTH = 0.1;
 const WORD_SMOOTH = 0.5;
 
-const bell = (x: number, width: number) => Math.exp((-x * x) / (2 * width * width)) / (width * Math.sqrt(2 * Math.PI));
-const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
-const logAmount = (cents: number) => Math.log(Math.max(1, Math.abs(cents)));
-
-export const dayOf = (date: string) => Math.floor(Date.parse(date) / 86_400_000);
-/** Words of the raw description, digits kept: the cleaned one drops the ids that tell two senders apart. */
-export const wordsOf = (description: string) => new Set(description.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
+export const bell = (x: number, width: number) => Math.exp((-x * x) / (2 * width * width)) / (width * Math.sqrt(2 * Math.PI));
+export const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+export const logAmount = (cents: number) => Math.log(Math.max(1, Math.abs(cents)));
 
 /** How many amounts have another of these within `TWIN`. */
 function twins(logs: number[]): number {
@@ -51,19 +45,24 @@ function twins(logs: number[]): number {
   return v.filter((x, i) => (i > 0 && near(x, v[i - 1])) || (i + 1 < v.length && near(x, v[i + 1]))).length;
 }
 
+/** How much a label's amounts vary, in log amount, never taken for less than 0.15. */
+export function amountSpread(logs: number[]): number {
+  const m = mean(logs);
+  return Math.max(0.15, Math.sqrt(mean(logs.map((l) => (l - m) ** 2))));
+}
+
 /** A label whose amounts repeat is held to near amounts; one whose amounts vary isn't. */
 function amountFit(own: Evidence[], x: Asked) {
   const logs = own.map((r) => logAmount(r.cents));
   const at = logAmount(x.cents);
-  const m = mean(logs);
   // One amount doesn't show how much they vary.
-  const wide = own.length === 1 ? 0.5 : Math.max(0.15, Math.sqrt(mean(logs.map((l) => (l - m) ** 2))));
+  const wide = own.length === 1 ? 0.5 : amountSpread(logs);
   const repeats = (twins(logs) + REPEAT_A) / (own.length + REPEAT_B);
   return (1 - ANY_AMOUNT) * mean(logs.map((l) => repeats * bell(at - l, NARROW) + (1 - repeats) * bell(at - l, wide))) + ANY_AMOUNT;
 }
 
 /** 0.9 when the date fits the label's rhythm, 0.1 when it doesn't, 0.5 when it has none. */
-function scheduleFit(own: Evidence[], x: Asked) {
+export function scheduleFit(own: { day: number }[], x: { day: number }) {
   const days = [...new Set(own.map((r) => r.day))].sort((a, b) => a - b);
   if (days.length < 4) return 0.5;
   const gaps = days.slice(1).map((d, i) => d - days[i]);

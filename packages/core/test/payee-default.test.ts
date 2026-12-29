@@ -50,22 +50,6 @@ describe("a payee's default category", () => {
     expect(guess("TARGET")).toMatchObject({ categoryId: home, source: "history", confidence: 0.67 });
   });
 
-  it("keeps the usual one for a second card's first charge and a first refund, after one odd purchase", () => {
-    const gro = cat("Groceries");
-    const second = (run({ type: "createAccount", name: "Second card", accountType: "credit", startingBalance: 0, startingDate: "2026-10-01" }).result as any).id;
-    for (const amount of [-1800, -6200, -2500, -11000, -4100, -3300, -7400, -2100, -5200, -9000]) add(card, "Target", gro, amount);
-    add(card, "Target", cat("Household"), -3600);
-    for (const [amount, account] of [[-4000, second], [1500, card], [1500, second]] as const) expect(guess("TARGET", amount, account)).toMatchObject({ categoryId: gro, source: "history" });
-  });
-
-  it.each([900, 2000, 4000])("doesn't let one row win at %i cents, an amount it says nothing about", (cents) => {
-    const gro = cat("Groceries");
-    add(card, "Target", gro);
-    add(card, "Target", gro);
-    add(card, "Target", cat("Household"));
-    expect(guess("TARGET", -cents)).toMatchObject({ categoryId: gro, source: "history" });
-  });
-
   it("leaves out splits, transfers, gmoney's own unreviewed guesses and inflows to checking", () => {
     const gro = cat("Groceries");
     const home = cat("Household");
