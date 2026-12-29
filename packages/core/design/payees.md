@@ -51,6 +51,8 @@ that matches as well.
 Known cost: two payees behind one bank name with the same varied amounts, one replacing the other or taking turns, are
 told apart a little worse than by counting near rows.
 
+A learned payee whose name also appears in an account's name counts as a bank's name, so the scorer never picks it.
+
 ## Rules and traps
 
 **Payees the bank states** (`bankPayeeName` in `payee.ts`, `bankPayee` in `categorize.ts`)

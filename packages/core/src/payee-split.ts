@@ -222,8 +222,8 @@ export class PayeeLookup {
 
   /**
    * For a bank's name, which covers whatever the bank sends: the payee of the rows a person named or approved in the
-   * same account with a near amount. Null when there is no such row, or most of them kept the plain name. When several
-   * payees have near rows, the scorer picks the likeliest from everything known of them.
+   * same account with a near amount. Null when there is no such row; the plain payee when most of them kept that name.
+   * When several payees have near rows, the scorer picks the likeliest from everything known of them.
    */
   private bankNamed(key: string, row: LookupRow): string | null {
     let rows = this.bankRows.get(key);
