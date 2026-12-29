@@ -330,3 +330,31 @@ describe("AI routes", () => {
     expect((await send("POST", "/ai/ollama/pull", { model: "bad name!" })).status).toBe(400);
   });
 });
+
+describe("Ask Glen's suggested fixes", () => {
+  it("leaves one for a member, as that person, and none for someone who can only view", async () => {
+    const p = (await json(await send("POST", "/ai/providers", { name: "P", adapter: "openai", baseUrl: "http://ollama:11434/v1" }))).providers[0];
+    await send("POST", "/ai/features/ask", { enabled: true, providerId: p.id, model: "tiny" });
+    const accountId = (L.execute({ type: "createAccount", name: "Checking", startingBalance: 0, startingDate: "2026-01-01" } as any).result as { id: string }).id;
+    const call = { id: "1", type: "function", function: { name: "suggest_fixes", arguments: JSON.stringify({ items: [{ kind: "add", accountId, date: "2026-03-01", amount: -500, payee: "Adjustment", reason: "Missing history" }] }) } };
+    let offered: string[] = [];
+    chat = (b) => {
+      offered = b.tools.map((t: any) => t.function.name);
+      return b.messages.some((m: any) => m.role === "tool")
+        ? { choices: [{ message: { content: "Done looking." } }], usage: { prompt_tokens: 5, completion_tokens: 5 } }
+        : { choices: [{ message: { content: "", tool_calls: [call] } }], usage: { prompt_tokens: 5, completion_tokens: 5 } };
+    };
+    const ask = async (role: string) => {
+      const r = await api.request("/ai/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "Why is Checking off?" }) }, { userId: "ann", role });
+      return JSON.parse(/event: answer\ndata: (.*)/.exec(await r.text())![1]!);
+    };
+
+    expect((await ask("view-only")).fixes).toBeUndefined();
+    expect(offered).not.toContain("suggest_fixes");
+    expect(q.all(L.db, "SELECT 1 FROM proposals")).toEqual([]);
+
+    expect((await ask("member")).fixes).toEqual([{ accountId, count: 1 }]);
+    expect(offered).toContain("suggest_fixes");
+    expect(q.all(L.db, "SELECT actor FROM events WHERE type LIKE 'proposal.%'")).toEqual([{ actor: "user:ann" }]);
+  });
+});

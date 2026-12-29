@@ -739,7 +739,7 @@ dialog.phone-full { padding: 0; display: flex; flex-direction: column; align-ite
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
   .modal footer button, .modal .seg button, .modal button.link, .modal select, .modal input:not([type="checkbox"]):not([type="radio"]),
   .auth-card button, .auth-card input:not([type="checkbox"]):not([type="radio"]), .welcome button, .cat-menu button,
-  .user-menu .menu button, .topbar-pill, .ask-head button { min-height: 44px; }
+  .user-menu .menu button, .topbar-pill, .ask-head button, .ask-review { min-height: 44px; }
   .auth-card summary { padding-block: 12px; }
   .picker li:not(.group):not(.none), .cat-options li:not(.none) { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
   .picker li:has(> .picker-sub) { display: flex; align-items: center; gap: 8px; padding-block: 0; }
