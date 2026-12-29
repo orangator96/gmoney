@@ -332,6 +332,7 @@ you kept, so a sync doesn't bring the other back, and Undo splits them again.
 sends a deleted bank row again leaves it deleted. It comes back, for you to look at, when there is news: a pending charge
 posts, the bank changes the amount, or another source (a new file, a reconnected bank) reports it. Undo brings it back
 too, and when a deleted row explains why an account disagrees with its bank, **Reconcile** offers **Put back**.
+Deleting one side of a linked transfer offers to delete the other side too (off unless you tick it).
 Reconciled rows and starting balances can't be deleted. For a row that is here twice, **Merge** is the better tool.
 
 ## Move transactions to another account

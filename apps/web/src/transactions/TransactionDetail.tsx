@@ -292,7 +292,8 @@ export function TransactionDetail(p: {
                       className="tw:text-destructive"
                       onClick={async () => {
                         // Typed rows go with no question first: the toast offers Undo (and so does Ctrl+Z).
-                        if (!t.hand_entered) return setAsking(true);
+                        // A typed side of a transfer asks too: the other side is offered there.
+                        if (!t.hand_entered || t.transfer_peer_id) return setAsking(true);
                         const r = await run({ type: "deleteManualTransaction", id: t.id, version: t.version }, `Deleted ${name}`);
                         if (r) p.onClose();
                       }}
@@ -304,11 +305,13 @@ export function TransactionDetail(p: {
               )}
               {asking && (
                 <DeleteDialog
-                  count={1}
+                  rows={[t]}
                   row={t}
                   onClose={() => setAsking(false)}
-                  onDelete={async () => {
-                    const r = await run({ type: "deleteTransactions", rows: [{ id: t.id, version: t.version }] }, `Deleted ${name}`);
+                  onDelete={async (others) => {
+                    const rows = [t, ...others].map((x) => ({ id: x.id, version: x.version }));
+                    // A typed row on its own goes as it always has.
+                    const r = await run(t.hand_entered && !others.length ? { type: "deleteManualTransaction", id: t.id, version: t.version } : { type: "deleteTransactions", rows }, `Deleted ${name}`);
                     if (r) p.onClose();
                   }}
                 />

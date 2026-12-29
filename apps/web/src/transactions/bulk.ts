@@ -162,7 +162,7 @@ export function useBulkActions(p: {
   };
 
   /** Delete the rows the dialog was asked about, as one action for undo. */
-  const remove = async (rows: SelectionRow[]) => {
+  const remove = async (rows: Pick<SelectionRow, "id" | "version">[]) => {
     if (progress) return;
     p.onStart();
     p.hold(true);
