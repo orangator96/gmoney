@@ -21,7 +21,7 @@ the website's "Print receipt" page. One that names the club but can't be read sa
 | An order's page, items closed | a number of items and no names | refused: "Open the order's items and copy it again." |
 | Purchase history | totals **without** the tip, no items | refused: "Open an order, show its items and copy that." |
 
-A receipt needs only plain text, and its reader is the same at any width. The page needs the HTML, where item names are links. With
+A receipt needs only plain text, and its reader is the same at any width. The page needs the HTML; its item names are usually links. With
 plain text alone it says to copy the page itself. Names, addresses, the club's location, card digits and links are never read, so
 nothing stores them.
 
@@ -49,6 +49,9 @@ Only the part from the order's date to its last total or payment is read. By sha
 
 - **An item's price** on the page is the dollar amount written without a point, read as cents. Unit prices (`1.5¢/ea`,
   `$1.99/lb`) have a point and are skipped, and so is the amount after `Was`. An item with none left, or with two different ones, can't be read.
+- **Names that aren't links** (seen on a purchase in the club) are read by lines: the name (only the line right before the rest, so nothing further up joins it), then the unit price and `Qty` or
+  the weight, then the price without its point, which ends the item. The plain text of the copy is read this way too when the
+  HTML can't be.
 - **Quantity** is the number after `Qty`, and the price covers the whole line. Something sold by weight is stored as 1, since
   quantities are whole numbers.
 - **A name** wrapped over lines is joined with a space, and `Non- Stick` becomes `Non-Stick`, so both copies give the same name.

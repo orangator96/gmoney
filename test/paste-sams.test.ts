@@ -56,11 +56,33 @@ describe("an order's page", () => {
 
   it("reads a purchase in the club, with something sold by weight", () => {
     const link = `${SITE}/en/orders/6000000000000000001?storePurchase=true`;
-    const items = [block(a("Chicken, priced per pound", link), "$2.88/lb", "lb 2.00 lb", "$576"), block(a("Sweater", link), "$19.98", "Qty 1", "$1998")];
-    const html = `<main>${block("Nov 8, 2026", "|", "TC 6000 0000 0000 0000 001", "Print receipt", "Scan &amp; Go", "2 items")}${items.join("")}${block("Store location", "Example Club", "Payment method", "*1234", "$27.24", "Subtotal", "$25.74", "Sales tax $1.50", "Sales tax ", "$1.50", "Total$27.24", "TC 6000 0000 0000 0000 001")}</main>`;
+    const items = [block(a("Chicken, priced per pound", link), "$3.17/lb", "lb 2.00 lb", "$634"), block(a("Sweater", link), "$21.44", "Qty 1", "$2144")];
+    const html = `<main>${block("Nov 9, 2026", "|", "TC 6000 0000 0000 0000 001", "Print receipt", "Scan &amp; Go", "2 items")}${items.join("")}${block("Store location", "Example Club", "Payment method", "*1234", "$29.41", "Subtotal", "$27.78", "Sales tax $1.63", "Sales tax ", "$1.63", "Total$29.41", "TC 6000 0000 0000 0000 001")}</main>`;
     const copy = read(html);
-    expect(copy).toMatchObject({ date: "2026-11-08", order: "", tc: "6000000000000000001", total: 2724, cardTotal: 2724, giftCard: 0, tax: 150 });
-    expect(copy.items.map((i) => [i.name, i.quantity, i.price])).toEqual([["Chicken, priced per pound", 1, 576], ["Sweater", 1, 1998]]);
+    expect(copy).toMatchObject({ date: "2026-11-09", order: "", tc: "6000000000000000001", total: 2941, cardTotal: 2941, giftCard: 0, tax: 163 });
+    expect(copy.items.map((i) => [i.name, i.quantity, i.price])).toEqual([["Chicken, priced per pound", 1, 634], ["Sweater", 1, 2144]]);
+  });
+
+  it("reads a purchase in the club whose item names aren't links", () => {
+    const lines = [
+      "Nov 9, 2026", "|", "TC 6000 0000 0000 0000 001", "Print receipt", "Scan & Go", "3 items",
+      "Picked up", "1 Made Up Road",
+      "Orange Juice, 2 pk.", "$6.10", "Qty 1", "$610", "Write a review",
+      "Rollback", "Chicken, priced per pound", "$3.17/lb", "lb 2.00 lb", "$634",
+      "Sweater", "$12.50", "Qty 2", "$2500",
+      "Store location", "Example Club", "Payment method", "*1234", "$39.50",
+      "Subtotal", "$37.44", "Sales tax $2.06", "Sales tax ", "$2.06", "Total$39.50", "TC 6000 0000 0000 0000 001",
+    ];
+    const site = a("Join Sam's Club", `${SITE}/join`);
+    const html = `<main>${block(...lines.map((l) => l.replace("&", "&amp;")))}${site}</main>`;
+    const copy = read(html);
+    expect(copy).toMatchObject({ date: "2026-11-09", tc: "6000000000000000001", total: 3950, cardTotal: 3950, tax: 206 });
+    expect(copy.items.map((i) => [i.name, i.quantity, i.price])).toEqual([["Orange Juice, 2 pk.", 1, 610], ["Chicken, priced per pound", 1, 634], ["Sweater", 2, 2500]]);
+    expect(samsCsv(copy)).not.toMatch(/Made Up|Example Club|Picked|1234/);
+    // HTML whose lines don't come apart: the plain text's do.
+    const oneLine = `<div>${lines.join(" ").replace("&", "&amp;")}</div>${site}`;
+    expect(problem(oneLine)).toBeDefined();
+    expect(read(oneLine, lines.join("\r\n")).items).toEqual(copy.items);
   });
 
   it("gives each of several cards a payment, and counts an unknown way of paying toward neither", () => {
