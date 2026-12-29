@@ -25,12 +25,13 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true. Both count a row not yet approved as uncategorized and give `notApproved`.
 - `check_account`, `check_statement` and `find_duplicates` only expose what core works out (`reconcile.ts`,
   `duplicates.ts`). Change the answer there, not in the tool.
+- `suggest_fixes` goes through `ctx.propose` like the other suggest tools; what may be suggested is core's `fixes.ts`.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,
   `suggest` or `write`). `callTool` is the one place that checks access, and `tools/list` leaves out what a token can't use.
 - **A new tool joins `test/readonly.test.ts`,** which runs every listed tool and checks nothing changed.
-- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess.
+- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess. Fixes (`suggest_fixes`) are the exception to "To review": they wait in the account's Reconcile.
 - In-app features never get `list_households`. `propose_changes` is for gmoney's own features only: an outside client has no
   screen to show its preview on. Outside calls are logged to `ai_calls`.
 - Tools don't depend on MCP; only `server.ts` wraps them. Import only the SDK's `server/mcp`, stateless web transport and `stdio`

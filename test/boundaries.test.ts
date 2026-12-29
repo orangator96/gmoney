@@ -77,6 +77,7 @@ const LEFT_OUT: Record<string, string> = {
   "proposal.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
   "record.deleted_with_account": "read only once Undo brings the account back, and the row's own deleted line says it",
   "proposal.category_moved": "the category's own history already says it",
+  "proposal.released": "a fix that goes with the row the person's undo takes back",
   "proposal.payee_released": "housekeeping on a proposal that was already closed",
   "record.moved": "the row's own move line says it",
   "record.refingerprinted": "internal matching key",

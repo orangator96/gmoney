@@ -20,7 +20,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 | `history-import.ts`, `history-records.ts` | [design/history-import.md](design/history-import.md), [design/import-undo.md](design/import-undo.md) |
 | Accounts, `balances.ts`, `bank-balances.ts`, `move.ts`, `as-of.ts`, tracking-only | [design/accounts.md](design/accounts.md) |
 | `starting-balance.ts` | [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/history-import.md](design/history-import.md) |
-| `reconcile.ts`, `duplicates.ts` | [design/reconciling.md](design/reconciling.md) |
+| `reconcile.ts`, `duplicates.ts`, `fixes.ts` | [design/reconciling.md](design/reconciling.md) |
 | `report*.ts`, `summary.ts`, `investment-activity.ts`, `activity-kind.ts` | [design/reports.md](design/reports.md) |
 | `txquery.ts` | [design/reports.md](design/reports.md), [design/transfers.md](design/transfers.md), [design/accounts.md](design/accounts.md) |
 | `budget*.ts`, envelopes | [design/budgeting.md](design/budgeting.md) |
@@ -60,6 +60,8 @@ interface change.
   `Ledger.wroteSince` answers whether events of given types came after a point. `guessTestRows` picks the rows a model is
   tested on, `modelRows` gives any rows as a model is asked about them, and `similarGuessesWithoutPayee` (`similar.ts`) is the
   comparison, with each row's payee left out of what is learned.
+- **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
+  dry run); the command `applyFixes` is the only way they are applied.
 - **Read helpers** (`txquery`, `summary`, `report`, `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
@@ -87,6 +89,10 @@ interface change.
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
+
+**Dry runs**
+- `ledger.transaction(…, { dryRun: true })` runs and rolls back. Inside another transaction (any command) it throws, since
+  it would otherwise commit.
 
 **Deleted rows**
 - A row a person deleted is hidden with its bank records still standing. Code that restores hidden rows, or expects

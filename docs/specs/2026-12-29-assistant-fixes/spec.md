@@ -1,6 +1,6 @@
 # Fixes an assistant suggests for an account that doesn't match its bank
 
-Status: **approved. Step 1 (reading) built.** Board: `docs/mockups/ReconcileFixes.dc.html`.
+Status: **approved. Steps 1 and 2 (reading, suggesting and applying) built.** Board: `docs/mockups/ReconcileFixes.dc.html`.
 
 Builds on the suggest tools (`docs/specs/2026-12-17-mcp-suggestions`), Reconcile (`docs/specs/2026-12-23-reconcile`) and the statement
 check (`docs/specs/2026-12-24-statement-check`).

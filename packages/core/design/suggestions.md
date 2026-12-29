@@ -1,5 +1,7 @@
 # core: suggestions (proposals)
 
+Fixes to an account that doesn't match its bank are proposals too, with their own rules: [reconciling.md](reconciling.md).
+
 How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## Rules and traps

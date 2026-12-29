@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type TokenScope } from "@gmoney/core";
+import { type TokenScope, proposer } from "@gmoney/core";
 import { signedInApp } from "./helpers/auth.ts";
 
 const setup = () => {
@@ -222,5 +222,29 @@ describe("the token routes", () => {
     const r = await h.app.request("http://money.example.com/auth/tokens", { ...command({ name: "A", scope: "read", householdId: null, expiresInDays: 90 }), headers: { origin: "http://money.example.com", "content-type": "application/json", cookie: h.cookie() } });
     expect(r.status).toBe(403);
     expect(((await r.json()) as any).code).toBe("insecure");
+  });
+});
+
+describe("applying suggested fixes", () => {
+  it("is for a signed-in person: listed with what it would do, refused to any token", async () => {
+    const h = setup();
+    const t = h.mint("write");
+    const made = async (body: object) => ((await (await h.req("/commands", command(body))).json()) as any).result;
+    const acct = await made({ type: "createAccount", name: "Cash", startingBalance: 0, startingDate: "2026-01-01" });
+    const add = { type: "addTransaction", accountId: acct.id, date: "2026-03-01", amount: -1000, payee: "Cafe" };
+    const [a, b] = [await made(add), await made(add)];
+    const L = h.households.ledger("home");
+    proposer(L)({ kind: "mcp", name: "Test" }, [{ kind: "duplicate", keepId: a.id, removeId: b.id, reason: "Two copies" }]);
+    const listed = (await (await h.req(`/accounts/${acct.id}/fixes`)).json()) as any;
+    expect(listed.fixes).toHaveLength(1);
+    expect(listed.accounts[0]).toMatchObject({ now: { total: -2000 }, after: { total: -1000 } });
+    const none = (await (await h.req(`/accounts/${acct.id}/fixes?ids=`)).json()) as any;
+    expect(none.accounts[0].after.total).toBe(-2000);
+    const apply = { type: "applyFixes", fixes: listed.fixes.map((f: any) => ({ id: f.id, version: f.version })), expected: [{ accountId: acct.id, total: -1000 }] };
+    expect((await h.as(t.token, "/commands", command(apply))).status).toBe(403);
+    expect((await h.as(t.token, "/commands/batch", command({ commands: [apply] }))).status).toBe(403);
+    expect((await h.req("/commands", command({ ...apply, expected: [{ accountId: acct.id, total: 5 }] }))).status).toBe(409);
+    expect((await h.req("/commands", command(apply))).status).toBe(200);
+    expect(L.listTransactions({ accountId: acct.id })).toHaveLength(1);
   });
 });
