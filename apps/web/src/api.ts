@@ -331,6 +331,8 @@ export interface ReportSettings {
   categoryId?: string;
   /** Payees around the ring, and as Money flow's last column. */
   payees?: boolean;
+  /** Money flow with every level of categories at once. */
+  levels?: boolean;
   /** Stacked spending bars in place of money in and out. */
   chart?: "spending";
 }

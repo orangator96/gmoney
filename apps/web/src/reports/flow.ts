@@ -16,7 +16,7 @@ export interface Stream {
   list?: Filter;
   /** What "Other (3)" or "2 more" holds. */
   members?: Stream[];
-  /** On a payee, the category's stream it comes off. */
+  /** The stream it comes off: a payee's category, or with every level drawn, a category's parent. */
   parent?: string;
   /** On a category: whose payees it has. */
   payeesOf?: Item["payeesOf"];
@@ -236,4 +236,126 @@ export function layout(p: { left: Stream[]; right: Stream[]; payees?: Stream[] }
     right: right.map((b, i) => ({ ...b, from: outOfMiddle[i]! })),
     payees: placed.map((b, i) => ({ ...b, from: starts[i]! })),
   };
+}
+
+/** A category's stream and what is inside it, for the view with every level. */
+export interface Branch {
+  stream: Stream;
+  children: Branch[];
+}
+
+/**
+ * A stream and everything under it, the largest first. One with a line below zero directly in it can't be split into
+ * streams and stops there: going inside it lists the lines.
+ */
+function branch(report: MoneyReport, side: Side, stream: Stream): Branch {
+  const id = stream.categoryId;
+  if (!id || !report[side].categories.some((c) => c.parentId === id)) return { stream, children: [] };
+  const { flow } = insideFlow({ ...report, categoryId: id }, side, Infinity);
+  return { stream, children: (flow?.right ?? []).map((s) => branch(report, side, { ...s, parent: stream.key })) };
+}
+
+/**
+ * Every level at once: the whole report, or what is inside the chosen category. No category is grouped into "Other".
+ * Null where there are no streams to draw (a line below zero directly in the chosen category).
+ */
+export function allFlow(report: MoneyReport, side: Side, chosen: boolean): { left: Stream[]; tree: Branch[] } | null {
+  if (chosen) {
+    const { flow } = insideFlow(report, side, Infinity);
+    return flow && { left: [], tree: flow.right.map((s) => branch(report, side, s)) };
+  }
+  const { left } = topFlow(report);
+  const { right } = topFlow(report, { payers: MOST.payers, categories: Infinity });
+  // The top flow still groups the small ones: open it up again.
+  const all = right.flatMap((s) => s.members ?? [s]);
+  const rank = (s: Stream) => (s.kind === "spare" ? 0 : isUncategorized(s) ? 2 : 1);
+  return { left, tree: all.sort((a, b) => rank(a) - rank(b) || bySize(a, b)).map((s) => branch(report, side, s)) };
+}
+
+/** Every category's stream, parents before their children. */
+export const branchStreams = (tree: Branch[]): Stream[] => tree.flatMap((b) => [b.stream, ...branchStreams(b.children)]);
+
+/** Between top-level branches, and between the streams inside one (px). */
+const BRANCH_GAP = 12;
+const CHILD_GAP = 8;
+
+export interface Placed {
+  stream: Stream;
+  /** 0 is the top level; payees are all in the last column. */
+  column: number;
+  bar: Bar;
+  /** The top of its share of the bar it comes off. */
+  from: number;
+}
+
+export interface TreeLayout {
+  height: number;
+  middle: Bar;
+  left: (Bar & { at: number })[];
+  placed: Placed[];
+  /** How many columns stand right of everything together, the payees' among them. */
+  columns: number;
+}
+
+/**
+ * Every level, on one scale: `tall` px is everything together. A branch keeps its own band of the height, so no two
+ * streams cross or share a label's room, and the chart is as high as that takes.
+ */
+export function layoutTree(p: { left: Stream[]; tree: Branch[]; payees: Stream[] }, tall: number): TreeLayout {
+  const all = total(p.tree.map((b) => b.stream));
+  const k = tall / (all || 1);
+  const thick = (s: Stream) => Math.max(THIN, s.cents * k);
+  const room = (s: Stream) => Math.max(thick(s), SLOT);
+  const payeesOf = new Map<string, Stream[]>();
+  for (const s of p.payees) payeesOf.set(s.parent!, [...(payeesOf.get(s.parent!) ?? []), s]);
+  const depth = (b: Branch): number => 1 + Math.max(0, ...b.children.map(depth));
+  const levels = Math.max(0, ...p.tree.map(depth));
+  const stacked = (heights: number[], gap: number) => heights.reduce((a, h) => a + h, 0) + gap * Math.max(0, heights.length - 1);
+  const band = (b: Branch): number =>
+    Math.max(room(b.stream), b.children.length ? stacked(b.children.map(band), CHILD_GAP) : stacked((payeesOf.get(b.stream.key) ?? []).map(room), PAYEE_GAP));
+
+  const placed: Placed[] = [];
+  const put = (b: Branch, column: number, top: number, from: number) => {
+    const high = band(b);
+    const h = thick(b.stream);
+    const bar = { y: top + (high - h) / 2, h };
+    placed.push({ stream: b.stream, column, bar, from });
+    let share = bar.y;
+    if (b.children.length) {
+      let y = top + (high - stacked(b.children.map(band), CHILD_GAP)) / 2;
+      for (const child of b.children) {
+        put(child, column + 1, y, share);
+        share += child.stream.cents * k;
+        y += band(child) + CHILD_GAP;
+      }
+      return;
+    }
+    const payees = payeesOf.get(b.stream.key) ?? [];
+    let y = top + (high - stacked(payees.map(room), PAYEE_GAP)) / 2;
+    for (const s of payees) {
+      placed.push({ stream: s, column: levels, bar: { y: y + (room(s) - thick(s)) / 2, h: thick(s) }, from: share });
+      share += s.cents * k;
+      y += room(s) + PAYEE_GAP;
+    }
+  };
+
+  const middle = { y: 0, h: Math.max(THIN, all * k) };
+  let top = 0;
+  let share = 0;
+  for (const b of p.tree) {
+    put(b, 0, top, share);
+    share += b.stream.cents * k;
+    top += band(b) + BRANCH_GAP;
+  }
+  let y = 0;
+  let at = 0;
+  const left = p.left.map((s) => {
+    const h = thick(s);
+    const bar = { y: y + (room(s) - h) / 2, h, at };
+    y += room(s) + GAP;
+    at += s.cents * k;
+    return bar;
+  });
+  const height = Math.max(middle.h, top - BRANCH_GAP, y - GAP);
+  return { height, middle, left, placed, columns: levels + (p.payees.length ? 1 : 0) };
 }
