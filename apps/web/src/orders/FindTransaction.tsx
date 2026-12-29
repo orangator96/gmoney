@@ -45,6 +45,7 @@ export function FindTransaction({ order, seq, run, onDone }: { order: OrderListi
       <div className="tw:font-semibold">Find transaction</div>
       <input type="search" className="tw:w-full tw:min-w-0" aria-label="Search payee or amount" placeholder="Search payee or amount" value={text} onChange={(e) => setText(e.target.value)} />
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
+      {!rows && !failed && <div className="tw:text-muted-foreground">Loading…</div>}
       {rows && !rows.length && <div className="tw:text-muted-foreground">Nothing matches</div>}
       {!!rows?.length && (
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:p-0">

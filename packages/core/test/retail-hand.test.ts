@@ -27,6 +27,8 @@ function setup() {
 const charges = (l: Ledger) => q.all(l.db, "SELECT c.kind, c.state, c.amount, c.transaction_id, (SELECT COUNT(*) FROM retail_charge_items i WHERE i.charge_id = c.id) AS items FROM retail_charges c WHERE state != 'dismissed' ORDER BY rowid");
 const proposal = (l: Ledger, id: string) => l.listProposals().find((p) => p.transactionId === id);
 const parts = (l: Ledger, id: string) => (proposal(l, id)!.parts ?? []).map((p) => p.amount).sort((a, b) => a - b);
+const paidOrder = (s: ReturnType<typeof setup>, txId: string) =>
+  q.get(s.l.db, "SELECT o.order_ref FROM retail_charges c JOIN retail_orders o ON o.id = c.order_id WHERE c.transaction_id = ? AND c.state != 'dismissed'", txId)!.order_ref;
 /** Two things the user has taught, so a match suggests a split between them. */
 function taught(s: ReturnType<typeof setup>) {
   for (const [key, name] of [["lamp", "Home"], ["ruler", "School"]]) {
@@ -171,6 +173,96 @@ describe("matching an order by hand", () => {
     expect(charges(s.l)).toEqual([]);
     s.match(id);
     expect(charges(s.l)).toHaveLength(1);
+  });
+
+  const act = (s: ReturnType<typeof setup>, command: Parameters<Ledger["execute"]>[0]) => s.l.execute(command).actionId;
+  const undo = (s: ReturnType<typeof setup>, actionId: string) => act(s, { type: "undoAction", actionId });
+  const version = (s: ReturnType<typeof setup>, id: string) => s.l.getTransaction(id)!.version;
+  const notThis = (s: ReturnType<typeof setup>) => {
+    const [c] = listRetailOrders(s.l.db).find((o) => o.id === s.orderId())!.charges;
+    return act(s, { type: "dismissOrderMatch", chargeId: c.chargeId, version: c.version });
+  };
+  const on = (s: ReturnType<typeof setup>) => charges(s.l).map((c) => [c.transaction_id, c.state]);
+  /** An order and two rows either could be. */
+  const two = () => {
+    const s = setup();
+    s.orders([order("112-1", 3000, LAMP), order("112-2", 900, [item("Pen", 900)])]);
+    return { s, a: s.bank(-3100), b: s.bank(-3200) };
+  };
+
+  it("keeps one charge to an order when an undo or redo brings an earlier one back", () => {
+    for (const release of ["delete", "dismiss", "redo"]) {
+      const { s, a, b } = two();
+      const first = s.match(a).actionId;
+      const gone = release === "delete" ? act(s, { type: "deleteTransactions", rows: [{ id: a, version: version(s, a) }] }) : release === "dismiss" ? notThis(s) : undo(s, first);
+      expect(on(s)).toEqual([]);
+      s.match(b);
+      undo(s, gone);
+      expect(on(s)).toEqual([[b, "suggested"]]);
+      expect(proposal(s.l, a)).toBeUndefined();
+    }
+  });
+
+  it("lets an accepted charge that an undo brings back stand, for its order and for its row", () => {
+    const { s, a, b } = two();
+    act(s, { type: "approve", id: a, version: version(s, a) });
+    s.match(a);
+    const gone = notThis(s);
+    s.match(b);
+    undo(s, gone);
+    expect(on(s)).toEqual([[a, "accepted"]]);
+
+    const t = two();
+    act(t.s, { type: "approve", id: t.a, version: version(t.s, t.a) });
+    t.s.match(t.a);
+    const taken = notThis(t.s);
+    act(t.s, { type: "unapprove", id: t.a, version: version(t.s, t.a) });
+    t.s.match(t.a, "112-2");
+    undo(t.s, taken);
+    expect(on(t.s)).toEqual([[t.a, "accepted"]]);
+    expect(paidOrder(t.s, t.a)).toBe("112-1");
+  });
+
+  it("accepts a waiting match when a redo leaves its row approved", () => {
+    const { s, a } = two();
+    const approved = act(s, { type: "approve", id: a, version: version(s, a) });
+    const back = undo(s, approved);
+    s.match(a);
+    undo(s, back);
+    expect(s.l.getTransaction(a)!.approved).toBe(true);
+    expect(on(s)).toEqual([[a, "accepted"]]);
+  });
+
+  it("comes back when a delete or a redo is undone, and when the match itself is redone", () => {
+    const { s, a } = two();
+    const matched = s.match(a).actionId;
+    undo(s, undo(s, matched));
+    expect(on(s)).toEqual([[a, "suggested"]]);
+    const deleted = act(s, { type: "deleteTransactions", rows: [{ id: a, version: version(s, a) }] });
+    expect(on(s)).toEqual([]);
+    undo(s, deleted);
+    expect(on(s)).toEqual([[a, "suggested"]]);
+    const b = s.bank(-3100, { date: "2026-03-05" });
+    const merged = act(s, { type: "mergeTransactions", keepId: b, keepVersion: version(s, b), dropId: a, dropVersion: version(s, a) });
+    expect(on(s)).toEqual([]);
+    undo(s, merged);
+    expect(on(s)).toEqual([[a, "suggested"]]);
+  });
+
+  it("comes back when the import that made its row a transfer is undone", () => {
+    const { s, a } = two();
+    s.match(a);
+    const { id: other } = s.l.execute({ type: "createAccount", name: "Checking", accountType: "checking" }).result as { id: string };
+    const side = (amount: number, to: number) => ({ date: "2026-03-04", amount, payee: "Transfer", memo: null, cleared: "cleared" as const, transferTo: to, raw: { account: "Card", lines: [] as string[] } });
+    const done = s.l.importHistory({
+      origin: "ynab",
+      leftovers: "leave",
+      accounts: [{ accountId: s.account, rows: [side(-3100, 1)] }, { accountId: other, rows: [side(3100, 0)] }],
+    });
+    expect(s.l.getTransaction(a)!.transfer_peer_id).not.toBeNull();
+    expect(on(s)).toEqual([]);
+    act(s, { type: "undoBatch", batchId: done.batchId! });
+    expect(on(s)).toEqual([[a, "suggested"]]);
   });
 
   it("offers the same amount first, then the nearest, and searches by payee or amount", () => {

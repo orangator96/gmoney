@@ -21,7 +21,7 @@ const Line = ({ label, value, strong }: { label: string; value: string; strong?:
 export function OrderDetails({ order: o, seq, open, run, onFailed, canEdit, onClose }: { order: OrderListing; seq: number; open: (transactionId: string) => void; run: Run; onFailed: () => void; canEdit: boolean; onClose: () => void }) {
   const [finding, setFinding] = useState(false);
   // One charge of the user's takes all the items, so a second can't be made until that one is taken off.
-  const canFind = canEdit && o.status !== "ignored" && o.items.length > 0 && !o.charges.some((c) => c.state === "accepted" || c.byHand);
+  const canFind = canEdit && o.status !== "ignored" && o.items.length > 0 && !o.charges.some((c) => c.amount < 0 && (c.state === "accepted" || c.byHand));
   const takeOff = async (c: OrderCharge) => {
     if (!(await run({ type: "dismissOrderMatch", chargeId: c.chargeId, version: c.version }, "Order taken off"))) onFailed();
   };

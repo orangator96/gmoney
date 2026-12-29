@@ -94,6 +94,9 @@ const BROKEN: Record<string, string> = {
   "a standing record on a hidden row, or in another account than its row": `
     SELECT r.id, r.source FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
     WHERE r.gone = 0 AND (r.account_id != t.account_id OR (t.deleted AND r.source NOT LIKE 'history:%' AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.type = 'transaction.deleted')))`,
+  "a waiting match by hand whose order or row another purchase charge has": `
+    SELECT a.id, b.id AS other FROM retail_charges a JOIN retail_charges b ON b.id != a.id AND (b.order_id = a.order_id OR b.transaction_id = a.transaction_id)
+    WHERE a.kind = 'hand' AND a.state = 'suggested' AND a.amount < 0 AND b.amount < 0 AND b.state IN ('suggested', 'accepted')`,
   // A payee_merge proposal is about two payees, so it may stay open on a row that became a transfer.
   "an open proposal on a row that is gone or a transfer": `
     SELECT p.id, p.kind FROM proposals p JOIN transactions t ON t.id = p.transaction_id

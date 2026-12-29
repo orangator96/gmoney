@@ -32,9 +32,6 @@ export function ordersOfCharge(db: Db, charge: Row): string[] {
 export const isUndecided = (c: Row) => c.state === "suggested" || c.state === "candidate";
 /** A match the user made that still waits for review. */
 export const isHandWaiting = (c: Row) => c.kind === "hand" && c.state === "suggested";
-/** Whether a bank change left the user's own match behind: the matcher has to bring it up to date. */
-export const handOutOfStep = (db: Db) =>
-  !!q.get(db, "SELECT 1 FROM retail_charges c JOIN transactions t ON t.id = c.transaction_id WHERE c.kind = 'hand' AND c.state = 'suggested' AND c.amount != t.amount");
 
 /**
  * Every charge tying an order to a transaction: suggested and accepted. A candidate is no match, so it is only here
@@ -206,7 +203,7 @@ export function releaseSuggested(ledger: Ledger, txId: string) {
   }
 }
 
-function withdrawSuggestion(ledger: Ledger, c: Row) {
+export function withdrawSuggestion(ledger: Ledger, c: Row) {
   const p = c.proposal_id ? q.get(ledger.db, "SELECT * FROM proposals WHERE id = ?", c.proposal_id) : undefined;
   if (p?.status === "open") withdrawOrderGuess(ledger, p);
 }
@@ -404,10 +401,21 @@ export function attachOrderCharge(ledger: Ledger, chargeId: string, version: num
 }
 
 /**
+ * Accepts the user's own match on a row already decided, without writing the row: what matching by hand does, and what
+ * happens to one still waiting when an undo or redo leaves its row decided.
+ */
+export function acceptDecided(ledger: Ledger, charge: Row, t: Row, itemIds: string[]) {
+  withdrawSuggestion(ledger, charge);
+  const split = !!q.get(ledger.db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id);
+  if (t.approved && t.category_id && !split) learn(ledger, charge, itemIds, t.category_id);
+  if (charge.state !== "accepted") ledger.updateRow("retail_charges", charge.id, { state: "accepted" }, "retail.accepted", { extra: { retailer: charge.retailer, attached: true } });
+}
+
+/**
  * Records what the user filed these products under: one row for each product a charge taught, so undoing that choice
  * takes away exactly its own rows whatever was taught since.
  */
-export function learn(ledger: Ledger, charge: Row, itemIds: string[], categoryId: string) {
+function learn(ledger: Ledger, charge: Row, itemIds: string[], categoryId: string) {
   const db = ledger.db;
   if (categoryId === readyToAssignId(db)) return;
   const now = ledger.now();

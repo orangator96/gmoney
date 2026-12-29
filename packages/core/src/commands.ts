@@ -3,12 +3,12 @@ import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
-import { matchRetail } from "./retail-match.ts";
+import { handUnsettled, matchRetail } from "./retail-match.ts";
 import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
 import { matchOrderByHand } from "./retail-hand.ts";
-import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, handOutOfStep, releaseTransaction, restoreReleased } from "./retail-settle.ts";
+import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
 import { mergeRows, mergeTransactions } from "./merge.ts";
@@ -313,7 +313,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         amountChanged(ledger, t.id);
         // An order suggested for the old amount no longer fits.
         dropDoubles(ledger, q.all(db, "SELECT id FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'candidate')", t.id).map((c) => c.id as string));
-        if (handOutOfStep(db)) matchRetail(ledger);
+        if (handUnsettled(db)) matchRetail(ledger);
       }
       return ledger.getTransaction(t.id);
     }
@@ -706,7 +706,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       ).map((c) => c.id as string);
       dropDoubles(ledger, [...restored, ...standing]);
       dropStrandedOrderGuesses(ledger, ledger.actionId!);
-      if (crowded(db, restored) || handOutOfStep(db) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
+      if (crowded(db, restored) || handUnsettled(db) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }
 

@@ -3,7 +3,7 @@ import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { proposeFromOrder } from "./proposals.ts";
 import { decided, suggest } from "./retail-match.ts";
-import { chargesOfOrder, learn, releaseCharge } from "./retail-settle.ts";
+import { acceptDecided, chargesOfOrder, releaseCharge } from "./retail-settle.ts";
 import { itemAnswers } from "./item-answers.ts";
 import type { Retailer } from "./retail-stores.ts";
 import { isWaiting } from "./transfer-wait.ts";
@@ -41,7 +41,7 @@ function refusal(db: Db, order: Row): string | null {
   if (order.status === "ignored") return "This order is ignored.";
   if (!q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", order.id)) return "This order has no items.";
   // One charge takes all the items, so there is no second one to make.
-  if (chargesOfOrder(db, order.id).some((c) => c.state === "accepted" || c.kind === "hand")) return "This order already has a charge. Take it off first.";
+  if (chargesOfOrder(db, order.id).some((c) => c.amount < 0 && (c.state === "accepted" || c.kind === "hand"))) return "This order already has a charge. Take it off first.";
   return null;
 }
 
@@ -113,9 +113,8 @@ export function matchOrderByHand(ledger: Ledger, orderId: string, txId: string, 
   };
   ledger.insertRow("retail_charges", charge, done ? "retail.accepted" : "retail.matched", { retailer, attached: true });
   for (const itemId of items) ledger.insertRow("retail_charge_items", { id: ledger.id(), charge_id: charge.id, item_id: itemId }, "retail_charge_item.added");
-  if (done) {
-    if (t.approved && t.category_id && !splits) learn(ledger, charge, items, t.category_id);
-  } else {
+  if (done) acceptDecided(ledger, charge, t, items);
+  else {
     const proposalId = proposeFromOrder(ledger, t.id, suggest(db, retailer, items, [order.id], t.amount, itemAnswers(db)), retailer);
     if (proposalId) ledger.updateRow("retail_charges", charge.id, { proposal_id: proposalId }, "retail_charge.updated");
   }

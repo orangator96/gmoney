@@ -96,6 +96,10 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
   A new copy that replaces the order's items makes it let go of them, and the matcher gives it the new ones; it is
   released only when the order can't hold it (cancelled or no items). An import that makes the row a transfer or removes
   it releases it inside the batch, so undoing the import brings it back.
+- An undo or redo can bring a hand match back beside a later one. The matcher runs after it while a hand match waits:
+  an accepted charge for the same order or row stands, else the hand match made later does. A waiting one whose row is
+  now decided is accepted, and one whose row no longer may hold it (transfer, deleted, tracking-only) is released.
+  Cancelling an order releases it for good: undoing that order import doesn't bring it back.
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
   and each row's `store_order`. A candidate shows only as an order's `closest`, the detail's `possibleOrder` and a row's
   `possible_order`. Read only.

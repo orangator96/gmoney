@@ -5,8 +5,10 @@ import { dayDiff } from "./match.ts";
 import { descriptionKey } from "./payee.ts";
 import { RETAILERS, type Retailer } from "./retail-stores.ts";
 import { proposeFromOrder, staleReason, type OrderPart } from "./proposals.ts";
-import { cardPartOf, chargeItemIds, chargesOfOrder, daysAfter, entriesOfOrder, explained, giftCardOf, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
+import { acceptDecided, cardPartOf, chargeItemIds, chargesOfOrder, daysAfter, entriesOfOrder, explained, giftCardOf, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
 import { PROPOSAL_LIMITS } from "./types.ts";
+import { isTracking } from "./txquery.ts";
+import { isWaiting } from "./transfer-wait.ts";
 import { itemAnswers } from "./item-answers.ts";
 
 /**
@@ -571,8 +573,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
 
 /**
  * The user's own matches that still wait (retail-hand.ts). One follows its row when the bank changes the amount, takes
- * the order's items again when a new copy replaced them, and has its suggestion redone like any other. It is let go only
- * when the order can't hold it, which leaves the order with no match.
+ * the order's items again when a new copy replaced them, and has its suggestion redone like any other. It is let go when
+ * the order or the row can't hold it, or another match has its order or row. One on a row decided since is accepted.
  */
 function keepHandMatches(ledger: Ledger, retailer: Retailer, answers: Answers) {
   const db = ledger.db;
@@ -583,7 +585,7 @@ function keepHandMatches(ledger: Ledger, retailer: Retailer, answers: Answers) {
     let items = chargeItemIds(db, c.id);
     const fresh = !items.length;
     if (fresh) items = q.all(db, "SELECT id FROM retail_items WHERE order_id = ? ORDER BY rowid", order.id).map((i) => i.id as string);
-    if (order.cancelled || !items.length || t.amount >= 0) {
+    if (order.cancelled || !items.length || !holds(db, t) || overtaken(db, c)) {
       releaseCharge(ledger, c);
       continue;
     }
@@ -592,9 +594,41 @@ function keepHandMatches(ledger: Ledger, retailer: Retailer, answers: Answers) {
       ledger.updateRow("retail_charges", c.id, { amount: t.amount, date: t.date }, "retail_charge.updated");
       c = q.get(db, "SELECT * FROM retail_charges WHERE id = ?", id)!;
     }
-    refresh(ledger, retailer, c, t, answers);
+    if (settled(db, t)) acceptDecided(ledger, c, t, items);
+    else refresh(ledger, retailer, c, t, answers);
   }
 }
+
+/**
+ * Whether a waiting match of the user's is left wrong: its amount is behind its row, another match has its order or
+ * row, or its row is decided. What the matcher has to run for after an undo, and no more: a run it didn't need would be
+ * part of the undo, and a redo wouldn't give back what was there.
+ */
+export const handUnsettled = (db: Db) =>
+  q.all(db, "SELECT * FROM retail_charges WHERE kind = 'hand' AND state = 'suggested'").some((c) => {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", c.transaction_id)!;
+    return t.amount !== c.amount || overtaken(db, c) || settled(db, t);
+  });
+
+/** Whether a row can still carry a match the user made: live spending that counts, in no transfer. */
+const holds = (db: Db, t: Row) =>
+  !t.deleted && t.amount < 0 && !t.is_starting_balance && !t.transfer_peer_id && !isWaiting(t.transfer_state) && !isTracking(db, t.account_id);
+
+/**
+ * Whether another match took this one's order or row, which an undo or redo can bring about: an accepted one stands, and
+ * of two the user made the one made later does.
+ */
+function overtaken(db: Db, mine: Row): boolean {
+  const others = [...chargesOfOrder(db, mine.order_id), ...q.all(db, "SELECT * FROM retail_charges WHERE transaction_id = ? AND state IN ('suggested', 'accepted')", mine.transaction_id)];
+  const later = (c: Row) => c.created_at > mine.created_at || (c.created_at === mine.created_at && c.id > mine.id);
+  return others.some((c) => c.id !== mine.id && c.amount < 0 && (c.state === "accepted" || (c.kind === "hand" && later(c))));
+}
+
+/** Decided in a way that keeps something: clearing a category doesn't accept a match. */
+const settled = (db: Db, t: Row) => {
+  const split = !!q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id);
+  return decided({ ...t, has_splits: split ? 1 : 0 }) && !!(t.approved || split || t.category_id);
+};
 
 /**
  * The items a refund is for: the one whose price it is when only one is, else the whole order's. With a price unknown
