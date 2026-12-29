@@ -534,6 +534,16 @@ export interface BudgetLine extends BudgetAmounts {
   days: number | null;
   /** Its goal, on an envelope that has one. */
   goal: LineGoal | null;
+  /** Set when this month's spending is ahead of the envelope's own past months (`aheadOfUsual`). */
+  ahead: Ahead | null;
+}
+
+export interface Ahead {
+  /** Spent so far this month and what usually still follows. */
+  heading: number;
+  /** What that is more than 5% over: the goal as a month's worth, or a usual month. */
+  against: number;
+  goal: boolean;
 }
 
 /** An envelope's goal, and what follows from it today (budget-goals.ts `lineGoals`). */
@@ -646,6 +656,49 @@ function lasts(f: BudgetFacts, envelope: string, { usual, everyday }: { usual: n
   return Math.floor(available / (usual / 30.4));
 }
 
+const median = (list: number[]) => {
+  const s = [...list].sort((a, b) => a - b);
+  return Math.round((s[Math.floor((s.length - 1) / 2)]! + s[Math.ceil((s.length - 1) / 2)]!) / 2);
+};
+
+/** A goal of an amount every so often as a month's worth; null for the others, which say nothing about a month. */
+function monthly(goal: Goal | undefined): number | null {
+  if (goal?.kind !== "every" || goal.unit === "payday") return null;
+  const n = goal.n ?? 1;
+  return Math.round(goal.unit === "month" ? goal.amount / n : (goal.amount * 30.4) / (n * (goal.unit === "week" ? 7 : 1)));
+}
+
+/**
+ * Whether an everyday envelope is ahead this month, by its own past months and never by an even pace: more spent by this
+ * day than in any of the last 6 with history, at least 3, and heading more than 5% over its goal or usual month. Bills
+ * early in a month are in the past months by that day too, so they don't set it off.
+ */
+export function aheadOfUsual(f: BudgetFacts, envelope: string, goal: Goal | undefined): Ahead | null {
+  const ids = new Set(subtree(f, envelope).map((c) => c.id));
+  const rows = (f.spends.get(envelope) ?? []).filter((s) => ids.has(s.categoryId) && s.date <= f.today);
+  if (!rows.length) return null;
+  const first = monthStart(rows.reduce((d, s) => (s.date < d ? s.date : d), f.today));
+  const between = (from: string, to: string) => sum(rows.filter((s) => s.date >= from && s.date <= to));
+  const lastDay = f.today === monthEnd(f.today);
+  const months = [1, 2, 3, 4, 5, 6]
+    .filter((n) => monthStart(f.today, -n) >= first)
+    .map((n) => {
+      const from = monthStart(f.today, -n);
+      const end = monthEnd(f.today, -n);
+      // The same day of that month, its last when this is this month's last or that month is shorter.
+      const day = addDays(from, Number(f.today.slice(8)) - 1);
+      const by = lastDay || day > end ? end : day;
+      return { total: between(from, end), by: between(from, by) };
+    });
+  if (months.length < 3) return null;
+  const spent = between(monthStart(f.today), f.today);
+  if (spent <= Math.max(...months.map((m) => m.by))) return null;
+  const heading = spent + Math.max(median(months.map((m) => m.total - m.by)), 0);
+  const target = monthly(goal);
+  const against = target ?? median(months.map((m) => m.total));
+  return against > 0 && heading * 100 > against * 105 ? { heading, against, goal: target !== null } : null;
+}
+
 /** One envelope over a window, with which of its rows the window counts. */
 export function envelopeWindow(f: BudgetFacts, w: Walked, envelope: string, from: string, to: string) {
   const through = to >= f.today ? ALWAYS : to;
@@ -718,9 +771,13 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<s
   const onlyIncome = (c: CategoryNode) => (f.children.get(c.id) ?? []).length > 0 && kids(c.id).length === 0 && !f.spends.has(c.id) && !inUseSince(f, c.id);
   const envelope = (c: CategoryNode, depth: number, win: ReturnType<typeof envelopeWindow>, other: boolean): BudgetLine => {
     const habit = habits(f, c.id);
+    const goal = goals.get(c.id) ?? null;
+    // Only today's view of an envelope that was given money, and not beside a note that matters more.
+    const quiet = win.usedFrom === null || f.budgetingOn === null || to < f.today || !habit.everyday || win.amounts.onDebt > 0 || (win.amounts.available ?? 0) < 0;
     return {
     ...base(c, depth),
-    goal: goals.get(c.id) ?? null,
+    goal,
+    ahead: quiet ? null : aheadOfUsual(f, c.id, goal?.goal),
     usual: habit.usual,
     everyday: habit.everyday,
     days: win.usedFrom !== null && to >= f.today ? lasts(f, c.id, habit, win.amounts.available) : null,
@@ -741,7 +798,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<s
       if (!k.visible) continue;
       const ids = new Set(subtree(f, k.id).map((x) => x.id));
       out.push({
-        ...base(k, depth), goal: null, usual: null, everyday: false, days: null, kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
+        ...base(k, depth), goal: null, ahead: null, usual: null, everyday: false, days: null, kind: "part", other: false, inUse: false, debtCards: [], aboveEnvelopes: [], usedFrom: null, since: null,
         had: null, putIn: null, allocated: null, changed: 0, earlier: 0, onDebt: 0, toCard: 0, available: null,
         spent: sum(rows.filter((s) => ids.has(s.categoryId))),
         ownSpent: kids(k.id).length ? sum(rows.filter((s) => s.categoryId === k.id)) : 0,
@@ -772,7 +829,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<s
     }
     for (const k of kids(c.id)) under.push(...list(k, depth + 1));
     out.splice(start, 0, {
-      ...base(c, depth), goal: null, usual: null, everyday: false, days: null, kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
+      ...base(c, depth), goal: null, ahead: null, usual: null, everyday: false, days: null, kind: "group", other: false, usedFrom: null, since: null, ownSpent: 0, aboveEnvelopes: [],
       inUse: under.some((l) => l.inUse), debtCards: [...new Set(under.flatMap((l) => l.debtCards))], ...addAmounts(under),
     });
     return under;

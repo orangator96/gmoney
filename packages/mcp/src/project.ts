@@ -210,6 +210,7 @@ export function projectBudget(v: BudgetView, paths: Map<string, string>) {
       ...(l.onDebt ? cents("becameCardDebt", l.onDebt) : {}),
       ...(l.usual ? cents("usualMonth", l.usual) : {}),
       ...(l.days === null ? {} : { daysLeftAtUsualPace: l.days }),
+      ...(l.ahead ? { aheadOfUsual: { ...cents("headingFor", l.ahead.heading), ...cents(l.ahead.goal ? "goal" : "usualMonth", l.ahead.against) } } : {}),
       ...(l.goal ? { goal: projectGoal(l.goal) } : {}),
       ...(l.aboveEnvelopes.length ? { transactionsNotInAnEnvelope: l.aboveEnvelopes.length } : {}),
     })),

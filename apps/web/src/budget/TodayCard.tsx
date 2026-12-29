@@ -4,7 +4,7 @@ import { money } from "../api.ts";
 import { linkProps, type Navigate, type Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
-import { availableTone, Bar, lineBar, lineName } from "./parts.tsx";
+import { AHEAD_NOTE, availableTone, Bar, lineBar, lineName } from "./parts.tsx";
 import { everydayLines, type TodayBudget } from "./today.ts";
 
 export function AvailableCard({ budget, navigate, className, children }: { budget: NonNullable<TodayBudget>; navigate: Navigate; className?: string; /** The button in its corner. */ children?: ReactNode }) {
@@ -22,12 +22,13 @@ export function AvailableCard({ budget, navigate, className, children }: { budge
           <div className={cn("tw:font-display tw:text-[40px] tw:leading-none tw:font-extrabold tw:tabular-nums", total < 0 && "tw:text-destructive")}>{money(total)}</div>
           <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0 tw:text-sm">
             {lines.map((l) => (
-              <li key={`${l.categoryId}${l.other}`} className="tw:flex tw:items-center tw:gap-4 tw:border-0 tw:border-b tw:border-solid tw:border-border tw:py-[5px] tw:leading-5 tw:last:border-b-0">
+              <li key={`${l.categoryId}${l.other}`} className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:border-0 tw:border-b tw:border-solid tw:border-border tw:py-[5px] tw:leading-5 tw:last:border-b-0">
                 <span className="tw:w-24 tw:flex-none tw:truncate" title={lineName(l)}>{lineName(l)}</span>
                 <span className="tw:min-w-0 tw:flex-1">
                   <Bar {...lineBar(l)} />
                 </span>
                 <span className={cn("tw:flex-none tw:text-right tw:font-semibold tw:tabular-nums", availableTone(l))}>{money(l.available ?? 0)}</span>
+                {l.ahead && <span className="tw:w-full tw:text-right tw:text-xs tw:text-warning">{AHEAD_NOTE}</span>}
               </li>
             ))}
           </ul>

@@ -79,7 +79,7 @@ const suggestion: BudgetSuggestion = {
   items: [{ categoryId: "food", accountId: null, name: "Groceries", amount: 3000, missing: 0, reason: "bill", due: "2099-01-02" }],
 };
 let homeAbove: { transactionId: string; version: number; date: string; account: string; payee: string; amount: number }[];
-const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, aboveEnvelopes: [] as string[], since: null, version: 0, usual: 5500, everyday: true, days: null, goal: null as BudgetView["lines"][number]["goal"] };
+const envelope = { categoryId: "food", name: "Groceries", depth: 1, kind: "envelope" as const, other: false, inUse: true, hidden: false, had: 0, putIn: 5000, allocated: 5000, changed: 0, spent: 6000, earlier: 0, toCard: 0, available: -1000, onDebt: 200, debtCards: ["visa"], ownSpent: 0, aboveEnvelopes: [] as string[], since: null, version: 0, usual: 5500, everyday: true, days: null, goal: null as BudgetView["lines"][number]["goal"], ahead: null as BudgetView["lines"][number]["ahead"] };
 const budget: BudgetView = {
   from: "2026-03-01", to: "2026-03-31", unapproved: { count: 2, amount: 4500, from: "2026-01-15" }, budgeting: true, toDistribute: { amount: 12345, onTheWay: [{ transactionId: "t9", account: "Everyday Checking", amount: -5000, toAccountId: "visa" }], filled: null, came: null }, cardDebt: 0, wentOver: [{ categoryId: "food", name: "Groceries", amount: 200, date: "2026-03-10", cards: [{ accountId: "visa", amount: 200, days: [{ date: "2026-03-10", amount: 200 }] }] }], negative: [{ categoryId: "food", accountId: null, name: "Groceries", amount: -1000 }],
   lines: [envelope], cards: [{ accountId: "visa", name: "Summit Card", allocated: 0, available: 0, balance: 2500, setAside: 0, debt: 2500 }], lastMoveId: null,
@@ -492,6 +492,16 @@ describe("main screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cover Groceries" }));
     expect(await screen.findByRole("button", { name: "Cover" })).toBeTruthy();
     await waitFor(() => expect(location.pathname + location.search).toBe("/budget"));
+  });
+
+  it("says an envelope is ahead of usual on Today, in the budget list and, with the amounts, in its details", async () => {
+    shownBudget = { ...budget, negative: [], wentOver: [], lines: [{ ...envelope, available: 1000, onDebt: 0, debtCards: [], ahead: { heading: 7600, against: 6500, goal: false } }] };
+    await open();
+    expect(within(await screen.findByRole("group", { name: "Available to spend" })).getByText("Ahead of usual")).toBeTruthy();
+    fireEvent.click(sidebar().getByRole("link", { name: "Budget" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Groceries" }));
+    expect(await screen.findByText("Heading for $76.00, usually $65.00")).toBeTruthy();
+    expect(screen.getByText("Ahead of usual")).toBeTruthy();
   });
 
   it("asks no notice again on Today when the answered ones can't be loaded", async () => {

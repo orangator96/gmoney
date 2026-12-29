@@ -329,6 +329,13 @@ comes from these. A household with 20,000 rows since the start answers in about 
 Going over is always shown. "Ahead" never assumes an even pace: it compares the person with their own past months by the same day. All of these: an everyday envelope, 3 full months of history, more spent by this day than in every one of
 the last 6 months, and heading more than 5% over its goal or usual month (spent so far plus what usually still follows). Bills early in the month never set it off.
 
+- **The months** compared are those of the last 6 from the envelope's first spending on, at least 3 of them. On a month's last day, and for a shorter month, the whole month counts as "by this day".
+- **Heading for** is this month's spending so far plus the median of what was spent after this day in those months. The usual month here is their median, so it differs from the one the list shows only while there are under 6.
+- **The goal** stands in for the usual month when it is an amount every so many days, weeks or months, taken as a month's worth (30.4 days). A goal by a date or every paycheck says nothing about a month.
+- **Only now, and only for an envelope that was given money.** It is always about this calendar month, whatever Show by is, and not shown on an earlier period.
+- **How it shows** (Designed-by: Claude Opus 5.6): "Ahead of usual" in amber under Available, on the Budget row and on its row in Today's Available to spend; in the details, "Heading for $760, usually $665" (or "goal $650"). No banner, no OK, nothing to dismiss.
+  An envelope shows one note: a negative Available or a card overage in the period wins. Assistants get the same figures.
+
 ## Other styles (not in this spec)
 
 - **Plan** comes next and gets its own spec: income is a line beside the expenses, both planned before the money arrives and compared with what happened. It needs a period, never moves money and writes nothing to the ledger.
