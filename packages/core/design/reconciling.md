@@ -2,6 +2,9 @@
 
 How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
+A row the person deleted that explains the difference comes with `putBack`, which `restoreTransaction` takes, unless
+nothing backs it any more (its import undone, or a pending charge the bank dropped).
+
 ## How it works
 
 ### Reconciling

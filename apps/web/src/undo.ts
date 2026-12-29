@@ -163,6 +163,8 @@ const LABELS: Record<string, string> = {
   setCleared: "Changed cleared",
   editManualTransaction: "Edited a transaction",
   deleteManualTransaction: "Deleted a transaction",
+  deleteTransactions: "Deleted transactions",
+  restoreTransaction: "Put a transaction back",
   updateAccount: "Changed an account",
   deleteAccount: "Deleted an account",
   reorderAccounts: "Reordered accounts",

@@ -90,10 +90,10 @@ const BROKEN: Record<string, string> = {
     SELECT account_id FROM transactions WHERE is_starting_balance = 1 AND deleted = 0 GROUP BY account_id HAVING COUNT(*) > 1`,
   "two order charges on one row": `
     SELECT transaction_id FROM retail_charges WHERE state IN ('suggested', 'accepted', 'candidate') GROUP BY transaction_id HAVING COUNT(*) > 1`,
-  // A history record may stay on a hidden row.
+  // A history record may stay on a hidden row, and a bank's or file's on one the person deleted.
   "a standing record on a hidden row, or in another account than its row": `
     SELECT r.id, r.source FROM imported_records r JOIN transactions t ON t.id = r.transaction_id
-    WHERE r.gone = 0 AND (r.account_id != t.account_id OR (t.deleted AND r.source NOT LIKE 'history:%'))`,
+    WHERE r.gone = 0 AND (r.account_id != t.account_id OR (t.deleted AND r.source NOT LIKE 'history:%' AND NOT EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.type = 'transaction.deleted')))`,
   // A payee_merge proposal is about two payees, so it may stay open on a row that became a transfer.
   "an open proposal on a row that is gone or a transfer": `
     SELECT p.id, p.kind FROM proposals p JOIN transactions t ON t.id = p.transaction_id
@@ -262,6 +262,8 @@ function play(seed: number, counting: boolean) {
     // These can merge, separate, add or remove rows because the person says so.
     const reshaping = [
       accept, accept, accept,
+      () => ({ type: "deleteTransactions", rows: [base] }),
+      () => one(q.all(db, "SELECT t.id, t.version FROM transactions t WHERE t.deleted = 1 AND EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.type = 'transaction.deleted')"), (r) => ({ type: "restoreTransaction", id: r.id, version: r.version })),
       // Any two rows the person picks, mostly ones that can merge.
       () => one(rows.filter((r) => r.id !== t.id && r.account_id === t.account_id && (r.amount === t.amount || chance(0.05))), (o) => ({ type: "mergeTransactions", keepId: t.id, keepVersion: t.version, dropId: o.id, dropVersion: o.version })),
       () => one(questions, (s) => ({ type: "rejectSuggestion", suggestionId: s.id })),

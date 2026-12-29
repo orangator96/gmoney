@@ -8,7 +8,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 
 | Changing | Read |
 |---|---|
-| `importer.ts`, `match.ts`, `merge.ts`, rows arriving from a source | [design/matching.md](design/matching.md), [design/import-undo.md](design/import-undo.md) |
+| `importer.ts`, `match.ts`, `merge.ts`, `delete.ts`, rows arriving from a source | [design/matching.md](design/matching.md), [design/import-undo.md](design/import-undo.md) |
 | `transfers.ts`, `transfer-*.ts` | [design/transfers.md](design/transfers.md) |
 | `payee*.ts`, `set-payee.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
 | `categories.ts`, `categorize.ts`, `similar.ts`, `training.ts`, `category-schemes.ts`, `import-categories.ts`, `import-hints.ts`, `compare-guesses.ts`, `rows-for-model.ts` | [design/categories.md](design/categories.md) |
@@ -86,6 +86,10 @@ interface change.
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
+
+**Deleted rows**
+- A row a person deleted is hidden with its bank records still standing. Code that restores hidden rows, or expects
+  hidden rows to hold no standing record, asks `deletedByPerson` (`delete.ts`).
 
 **Money in and out**
 - A row not yet approved has no category in totals (reports, summary, budget). Lists use the saved one; `counted:

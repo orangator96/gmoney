@@ -1,3 +1,4 @@
+import { standingEvents } from "./undo.ts";
 import { accountAt, asOf } from "./as-of.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -137,7 +138,7 @@ export function recomputeStartingBalance(ledger: Ledger, accountId: string, { am
  * A row was *counted* if it existed then, was in this account, was posted, wasn't hidden and was dated no later than
  * `through`. So the amount is `base`,
  * - less every row not counted that is from a bank and posted (`POSTED`) before the coverage `from`,
- * - plus every counted row hidden since (merged away, or its import undone), at the amount it was counted at, unless
+ * - plus every counted row hidden since (merged away, deleted, or its import undone), at the amount it was counted at, unless
  *   another row took its place: a live row that wasn't counted, dated on or after `from`, that it was merged into or
  *   that holds a record which was on it.
  */
@@ -153,24 +154,39 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
             -- Undoing a history import hides its rows without an event of their own.
             EXISTS (SELECT 1 FROM import_batches b JOIN events e ON e.entity_id = b.id AND e.type = 'batch.undone' AND e.seq > :seq
                      WHERE b.id = o.created_batch_id AND b.source LIKE 'history:%') AS history_undone,
+            EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.deleted') AS removed,
+            (SELECT COALESCE(json_extract(e.data, '$.of'), e.type) FROM events e WHERE e.entity_id = o.id AND e.seq < :seq AND json_extract(e.data, '$.after.deleted') = 1
+              ORDER BY e.seq DESC LIMIT 1) AS hidden_by, EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.deleted' AND e.seq < :seq) AS deleted_before,
             EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = o.id) AS reported
        FROM transactions o WHERE o.account_id = :account AND o.is_starting_balance = 0`,
     { account: accountId, seq },
   );
+  // A merge that was taken back gave its row's place to nobody.
+  for (const r of rows) {
+    if (!r.into_id) continue;
+    const merge = standingEvents(db, r.id as string, ["transaction.merged"]).at(-1);
+    r.into_id = merge ? (JSON.parse(merge.data as string).into as string) : null;
+  }
   const byId = new Map(rows.map((r) => [r.id as string, r]));
+  // Deleted by the person when the balance was worked out, so the figure took its money in. Treated as counted, once
+  // that money is taken back out: hidden, it goes back in like any counted row that is gone.
+  const absorbed = (r: Row) =>
+    r.first_seq < seq && r.was_deleted && r.was_account === accountId && !r.was_pending && r.was_date <= through &&
+    (["transaction.deleted", "transaction.put_back"].includes(r.hidden_by) || (r.hidden_by === "transaction.import_undone" && r.deleted_before));
   const counted = (r: Row) =>
-    r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted);
+    absorbed(r) || (r.first_seq < seq && r.was_date <= through && r.was_account === accountId && !r.was_pending && (r.history_undone && !r.into_id ? true : !r.was_deleted));
   const takesPlaces = (r: Row | undefined): r is Row => !!r && !r.deleted && !r.pending && r.date >= from && !counted(r);
 
   let amount = base;
   for (const r of rows) {
+    if (absorbed(r)) amount -= r.was_amount as number;
     if (r.deleted || r.pending || r.date >= from || counted(r)) continue;
     // A row entered by hand was never in the bank's balance (a later bank match moves nothing), except the other side
     // of a transfer the user marked, which gmoney added: it moved money the balance already held (commands.ts).
     if (r.manual ? r.first_type === TRANSFER_SIDE_ADDED && r.first_seq > seq : r.reported) amount -= r.amount as number;
   }
 
-  const gone = rows.filter((r) => r.deleted && (r.into_id || r.undone || r.history_undone) && counted(r));
+  const gone = rows.filter((r) => r.deleted && (r.into_id || r.undone || r.history_undone || r.removed) && counted(r));
   if (!gone.length) return amount;
   // Which rows each moved record had been on, by the row it moved to since the balance was created.
   const wasOn = new Map<string, Set<string>>();
@@ -179,7 +195,7 @@ function openingAmount(db: Db, accountId: string, base: number, through: string,
     `SELECT json_extract(s.data, '$.after.transaction_id') AS now_on,
             (SELECT json_group_array(json_extract(e.data, '$.undo.before.transaction_id')) FROM events e
               WHERE e.entity_id = s.entity_id AND e.type IN ('record.relinked', 'record.reimported')) AS was_on
-       FROM events s WHERE s.type IN ('record.relinked', 'record.reimported') AND s.seq > ?`,
+       FROM events s WHERE s.type IN ('record.relinked', 'record.reimported') AND s.seq > ? AND s.entity_id IN (SELECT r.id FROM imported_records r WHERE r.transaction_id = json_extract(s.data, '$.after.transaction_id'))`,
     seq,
   )) {
     const set = wasOn.get(m.now_on as string) ?? new Set<string>();

@@ -1058,6 +1058,13 @@ describe("main screens", () => {
     expect(panel.getByText("Typed by hand")).toBeTruthy();
   });
 
+  it("puts a deleted row that explains the difference back", async () => {
+    const causes = [{ kind: "removed", rows: [line("g", -1500, "Fuel Stop")], putBack: { id: "g", version: 3 } }];
+    const panel = await openReconcile({ agrees: false, through: null, difference: -1500 }, { causes });
+    fireEvent.click(await panel.findByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(commands).toContainEqual({ type: "restoreTransaction", id: "g", version: 3 }));
+  });
+
   const openStatement = async (type: string, answer: object) => {
     state = { ...full, accounts: [account("chk", "Everyday Checking", { type })] };
     statement = { accountId: "chk", date: "2026-11-30", total: 0, difference: 0, notCounted: [], startsOn: "2026-01-01", ...answer };

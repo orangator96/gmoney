@@ -4,6 +4,8 @@ import { lastReporterPosted } from "./bank-balances.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { prepareRetailUndo } from "./retail-orders.ts";
 import { matchRetail } from "./retail-match.ts";
+import { deletedByPerson, putBackRefusal } from "./delete.ts";
+import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
 import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
@@ -429,6 +431,22 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return { deleted: 1 };
     }
 
+    case "deleteTransactions":
+      return deleteTransactions(ledger, cmd);
+
+    case "restoreTransaction": {
+      const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 1", cmd.id);
+      if (!t || !deletedByPerson(db, t.id)) throw new CommandError("This transaction wasn't deleted.", "not_found");
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      const refusal = putBackRefusal(db, t);
+      if (refusal) throw new CommandError(refusal);
+      ledger.updateRow("transactions", t.id, { deleted: 0, approved: 0 }, "transaction.put_back", { expectedVersion: cmd.version });
+      recomputeStartingBalance(ledger, t.account_id);
+      // A store order let go when it was deleted can be offered to it again.
+      matchRetail(ledger);
+      return ledger.getTransaction(t.id);
+    }
+
     case "createAccount": {
       const name = typeof cmd.name === "string" ? cmd.name.trim() : "";
       if (!name) throw new CommandError("An account needs a name");
@@ -800,6 +818,54 @@ function useBankAmount(ledger: Ledger, cmd: Extract<Command, { type: "useBankAmo
   recomputeStartingBalance(ledger, bank.account_id);
   retireLinks(ledger, hand.id);
   return ledger.getTransaction(bank.id);
+}
+
+/** Delete what can be deleted, and say why the rest stays. */
+function deleteTransactions(ledger: Ledger, cmd: Extract<Command, { type: "deleteTransactions" }>) {
+  const db = ledger.db;
+  const rows = cmd.rows;
+  if (!Array.isArray(rows) || !rows.length || rows.length > 500) throw new CommandError("Choose between 1 and 500 transactions.");
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) throw new CommandError("The same transaction is listed twice.");
+  const refused: { id: string; reason: string }[] = [];
+  const accounts = new Set<string>();
+  let deleted = 0;
+  let ordered = false;
+  let stale: string | undefined;
+  // Every row is checked before any is written: deleting one side of a transfer changes the other.
+  const going: Row[] = [];
+  for (const { id, version } of rows) {
+    const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", id);
+    // An earlier part of this same delete may have written to the row; anyone else's change still counts.
+    const ours = () => q.get(db, "SELECT COUNT(*) AS n FROM events WHERE entity_id = ? AND action_id = ? AND json_extract(data, '$.undo.op') = 'update'", id, ledger.actionId)!.n as number;
+    const changed = !!t && t.version !== version && t.version !== version + ours();
+    const reason = !t ? "Transaction not found" : changed ? "It changed since you looked." : deleteRefusal(t);
+    if (!t || reason) {
+      if (changed) stale = id;
+      refused.push({ id, reason: reason! });
+    } else going.push(t);
+  }
+  for (const t of going) {
+    const id = t.id as string;
+    const typed = !!t.manual && bankRecordCount(db, id) === 0;
+    // A typed row is in no starting balance, except the other side of a transfer gmoney added inside one.
+    if (!typed || isTransferSide(db, id)) accounts.add(t.account_id);
+    ordered ||= !!q.get(db, "SELECT 1 FROM retail_charges WHERE transaction_id = ?", id);
+    ledger.updateRow("transactions", id, { deleted: 1 }, typed ? "transaction.manual_deleted" : "transaction.deleted");
+    settleProposals(ledger, id, { how: "gone" });
+    retireLinks(ledger, id);
+    // Its question is closed: put back later, the row mustn't read as still asked about.
+    const hidden = q.get(db, "SELECT * FROM transactions WHERE id = ?", id)!;
+    if (hidden.transfer_state === "suggested") ledger.updateRow("transactions", id, resting(db, hidden), "transfer.state_reset");
+    deleted++;
+  }
+  if (!deleted) {
+    if (stale) throw new ConflictError(ledger.getTransaction(stale));
+    throw new CommandError(refused[0]!.reason);
+  }
+  for (const a of accounts) recomputeStartingBalance(ledger, a);
+  // A freed store order may belong to the row's twin.
+  if (ordered) matchRetail(ledger);
+  return { deleted, refused };
 }
 
 /** Typed in by hand and no bank record has matched it: the only rows whose date and amount the user owns. */
