@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { Ledger, openDb, type Command } from "@gmoney/core";
+import { callTool, type ToolContext } from "../src/index.ts";
+
+const now = new Date();
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+function setUp() {
+  const L = new Ledger(openDb(":memory:"));
+  const run = (cmd: Command) => L.execute(cmd, "user").result as any;
+  const account = (name: string, accountType: string, startingBalance?: number) =>
+    run({ type: "createAccount", name, accountType, ...(startingBalance ? { startingBalance, startingDate: today } : {}) } as Command).id as string;
+  const checking = account("Everyday Checking", "checking", 100000);
+  const card = account("Summit Card 123456789", "credit");
+  const food = run({ type: "createCategory", parentId: null, name: "Test Food" }).id as string;
+  const add = (accountId: string, amount: number) => run({ type: "addTransaction", accountId, date: today, amount, payee: "Corner Shop", categoryId: food } as Command);
+  const allocate = (allocated: number) =>
+    run({ type: "setAllocated", to: { categoryId: food }, windowFrom: `${today.slice(0, 7)}-01`, allocated, date: today, lastMoveId: L.budgetView({ today }).lastMoveId } as Command);
+  const budget = (args: Record<string, unknown> = {}) => {
+    const ctx: ToolContext = { ledger: L, today, households: { list: () => [], current: () => "home" } };
+    const r = callTool("get_budget", args, ctx);
+    if (!r.ok) throw new Error(r.error);
+    return r.value as any;
+  };
+  return { L, checking, card, food, add, allocate, budget };
+}
+
+describe("get_budget", () => {
+  it("has one number and no envelopes until money is allocated", () => {
+    const s = setUp();
+    s.add(s.checking, -1000);
+    const b = s.budget();
+    expect(b).toMatchObject({ budgeting: false, available: { amount: 99000, amountText: "$990.00" } });
+    expect(b).not.toHaveProperty("lines");
+  });
+
+  it("gives each envelope and card as the Budget screen has them", () => {
+    const s = setUp();
+    s.allocate(5000);
+    s.add(s.checking, -8000);
+    s.add(s.card, -2000);
+    const view = s.L.budgetView({ today });
+    const b = s.budget();
+    expect(b.budgeting).toBe(true);
+    expect(b.toDistribute.amount).toBe(view.toDistribute.amount);
+    // Given money today, so today's card purchase is set aside in full rather than becoming debt.
+    const line = b.lines.find((l: any) => l.categoryId === s.food);
+    expect(line).toMatchObject({ category: "Test Food", budgeted: true, allocated: 5000, spent: 10000, available: -5000, availableText: "-$50.00" });
+    expect(b.belowZero).toEqual([{ name: "Test Food", isCard: false, short: 5000, shortText: "$50.00" }]);
+    expect(b.cards).toEqual([expect.objectContaining({ name: "Summit Card ••••", balanceOwed: 2000, available: 2000, debt: 0 })]);
+    expect(JSON.stringify(b)).not.toContain("123456789");
+  });
+
+  it("says when the period is earlier, and refuses a bad date", () => {
+    const s = setUp();
+    s.allocate(5000);
+    const past = s.budget({ dateFrom: "2020-01-01", dateTo: "2020-01-31" });
+    expect(past.period).toEqual({ from: "2020-01-01", to: "2020-01-31" });
+    expect(() => s.budget({ dateFrom: "yesterday" })).toThrow(/date/i);
+    expect(() => s.budget({ dateFrom: "2026-02-01", dateTo: "2026-01-01" })).toThrow(/after it ends/);
+  });
+});

@@ -1,6 +1,6 @@
 import { BY_CHOICES, CommandError, DATE_PRESETS, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
-import { maskNumbers, projectAccount, projectBank, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
+import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectHistory, projectPayee, projectProposal, projectRecord, projectRow, projectSeries, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
 import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
@@ -289,6 +289,20 @@ const READ_TOOLS: readonly ToolDef[] = [
       // A category's tile draws money out, so one holding Ready to Assign (money in) would read wrong: no tile.
       const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.role === READY_TO_ASSIGN);
       return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
+    },
+  }),
+  tool({
+    name: "get_budget",
+    title: "Budget",
+    description:
+      "The envelope budget as the Budget screen shows it. While `budgeting` is false nothing was ever allocated: `available` is the one number, and there are no envelopes. Otherwise: toDistribute is money not given to anything (below zero means over-allocated); each line has allocated (what it started the period with plus what was put in), spent and available, a group being the sum of the envelopes under it, so don't add a group to them. A line with budgeted false was never given money: its spending already came out of toDistribute, so it isn't overspent. belowZero and cardDebt are as of today whatever the period, as is toDistribute. A card's available is what is set aside to pay it. A transaction not yet approved is in no envelope; when notApproved.count isn't zero, say how much is waiting. The period is this month unless dateFrom and dateTo say otherwise. Use this for any question about the budget, never spending totals. It only reads: nothing here can move money. Amounts are integer cents.",
+    shares: "the budget: category names with what was allocated, spent and available and any goal, card names with balances and debt, and totals",
+    dataClasses: ["categories", "amounts", "dates", "accounts", "balances"],
+    inputSchema: { dateFrom: z.iso.date().optional().describe("First day of the period, YYYY-MM-DD"), dateTo: z.iso.date().optional().describe("Last day of the period") },
+    handler: (ctx, { dateFrom, dateTo }) => {
+      const view = ctx.ledger.budgetView({ today: ctx.today ?? serverDay(), from: dateFrom, to: dateTo });
+      const paths = new Map(ctx.ledger.listCategories().map((c) => [c.id, c.path.join(" > ")]));
+      return projectBudget(view, paths);
     },
   }),
   tool({

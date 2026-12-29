@@ -17,7 +17,7 @@ Spec: [spec.md](spec.md). One pull request per step, in this order. Steps 1, 1b 
 - [x] **6. Cards in the list and details,** on the way (the list and "on the way" came with step 3; this added what went into and out of a card's envelope, and the folded list's total debt)
 - [x] **7. Today:** the banner, the notice and Available to spend
 - [ ] **8. Speaking up when ahead** (core, Opus review, then the two screens)
-- [ ] **9. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
+- [x] **9. Assistants:** a read tool for the budget in `packages/mcp`, Ask Glen, `help.ts`
 
 With each step: the module's `CLAUDE.md`, `README.md` where people see a change, and `docs/mockups/README.md` when a board is built.
 The built-in Ready to Assign category keeps its name until step 3 decides whether to rename it To distribute (*Proposal*); then also `docs/brand/README.md`, which lists it as a kept name.

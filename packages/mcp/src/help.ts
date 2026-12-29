@@ -109,6 +109,7 @@ export const HELP_TOPICS = {
       "**Fill automatically**, under a goal, puts the money in for you from To distribute, never more than it has, once a day and after a sync or import. Undo takes it back.",
       "While you budget, **Today** has **Available to spend**: what is left in the categories you buy from often. The button in its corner changes its width or removes it; **Pin to Today** on Budget puts it back. Today also shows the red banner and the over-on-a-card notes, each with **Cover**.",
       "**Distribute** fills suggested amounts into the list, bills and goals included, with the reason under each name. Change any of them, or **Make it last until** another day, then press **Distribute** with the total to save them all at once; one Undo takes them back. **Clear** puts the list back.",
+      "**Ask Glen** and connected assistants can read the budget and answer questions about it. They can't move money in it.",
     ],
   },
   "reports": {
