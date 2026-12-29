@@ -491,6 +491,28 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     },
   }),
   tool({
+    name: "suggest_changes",
+    title: "Suggest changes to transactions",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      "Suggest another payee or category for up to 50 transactions the user already approved, with or without a category now. " +
+      "On a transaction still waiting for review only a payee can be suggested here: use suggest_categories for its category. " +
+      "The user sees each one under its transaction, with Change and Keep. Only the transactions listed are renamed. " +
+      "Returns one result per item: created, already_suggested or skipped with a reason.",
+    shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
+    dataClasses: [],
+    inputSchema: {
+      items: z
+        .array(z.object({ transactionId: z.string(), payee: z.string().optional(), categoryId: z.string().optional(), reason: z.string().describe("Why, in a sentence the user can check") }))
+        .min(1)
+        .max(50),
+      model: modelField,
+    },
+    handler: (ctx, { items, model }) =>
+      suggest(ctx, model as string | undefined, (items as { transactionId: string; payee?: string; categoryId?: string; reason: string }[]).map((i) => ({ kind: "change" as const, ...i }))),
+  }),
+  tool({
     name: "suggest_rule",
     title: "Suggest a rule",
     needs: "suggest",

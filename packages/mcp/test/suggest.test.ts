@@ -110,6 +110,19 @@ describe("suggest tools", () => {
     expect(list.value[0]).toMatchObject({ kind: "rule", transactionId: null });
   });
 
+  it("suggest_changes leaves a change on an approved row, which Ask Glen can't", () => {
+    const { L, tx } = setup();
+    L.execute({ type: "approve", id: tx.id, version: tx.version } as Command);
+    const before = hashes(L);
+    const args = { items: [{ transactionId: tx.id, payee: "Corner Coffee", reason: "The receipt says so" }], model: "m1" };
+    expect((callTool("suggest_changes", args, ctxOf(L, "suggest")) as any).value.results[0].status).toBe("created");
+    const after = hashes(L);
+    expect(Object.keys(after).filter((t) => after[t] !== before[t] && t !== "subscribers").sort()).toEqual(["events", "proposals"]);
+    expect((callTool("list_suggestions", {}, ctxOf(L, "read")) as any).value[0]).toMatchObject({ kind: "change", transactionId: tx.id, payee: "Corner Coffee", outOfDate: false });
+    expect(callTool("suggest_changes", args, ctxOf(L, "read"))).toMatchObject({ ok: false });
+    expect(toolSpecs({ kind: "feature", feature: "ask" }, "write").map((t) => t.name)).not.toContain("suggest_changes");
+  });
+
   it("without propose, a suggest tool returns a plain error", () => {
     const { L, tx, cat } = setup();
     expect(callTool("suggest_categories", { items: [{ transactionId: tx.id, categoryId: cat }] }, ctxOf(L, "suggest", { propose: undefined }))).toMatchObject({ ok: false });

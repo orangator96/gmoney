@@ -726,6 +726,7 @@ export function sentence(e: HistoryEntry): ReactNode {
     case "proposed":
       if (e.proposal === "payee_merge") return `Glen asked: same as ${e.otherPayee ?? "another payee"}?`;
       if (fromOrder(e.origin)) return e.proposal === "split" ? `Split from your ${storeName(e.origin.retailer)} order: ${e.parts ?? "several"} categories` : `Category from your ${storeName(e.origin.retailer)} order`;
+      if (e.proposal === "change") return <>{glen(e.origin)} suggested a change</>;
       if (isFix(e.proposal)) return <>{glen(e.origin)} suggested {e.proposal === "duplicate" ? "removing a duplicate" : "marking it cleared"}</>;
       return e.proposal === "split" ? (
         <>
@@ -735,12 +736,15 @@ export function sentence(e: HistoryEntry): ReactNode {
         "Guessed by Glen"
       );
     case "proposal_accepted":
+      if (e.proposal === "change") return `${you} took Glen's change`;
       if (isFix(e.proposal)) return `${you} applied Glen's fix`;
       return `${you} kept ${fromOrder(e.origin) ? "the order's" : "Glen's"} ${e.proposal === "split" ? "split" : "guess"}`;
     case "proposal_dismissed":
+      if (e.proposal === "change") return `${you} turned down Glen's change`;
       if (isFix(e.proposal)) return `${you} dismissed Glen's fix`;
       return e.proposal === "payee_merge" ? `${you} kept them separate` : `${you} dismissed ${fromOrder(e.origin) ? "the order's" : "Glen's"} guess`;
     case "proposal_changed":
+      if (e.proposal === "change") return `${you} made another change than Glen suggested`;
       return `${you} changed ${fromOrder(e.origin) ? "the order's" : "Glen's"} guess`;
     case "order_matched":
       return `Matched to ${storeName(e.retailer)} ${orderNames(e)}`;

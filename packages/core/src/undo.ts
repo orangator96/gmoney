@@ -228,7 +228,7 @@ function releaseFixes(ledger: Ledger, events: { data: any }[]) {
   for (const e of events) {
     const u = e.data?.undo;
     if (u?.table !== "transactions" || u.op !== "insert") continue;
-    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared') AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
+    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared', 'change') AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
     for (const p of fixes) ledger.deleteRow("proposals", p.id as string, "proposal.released");
   }
 }

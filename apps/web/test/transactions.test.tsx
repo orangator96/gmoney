@@ -287,6 +287,22 @@ it("answers a possible duplicate, a look-alike payee and a rule idea", async () 
   await sent({ type: "acceptSuggestion" }, { type: "dismissProposals" }, { type: "acceptProposal", id: "p2", version: 3 });
 });
 
+it("asks an assistant's change under an approved row, and A answers it", async () => {
+  rows[0] = { ...rows[0]!, approved: true, change_id: "p1" };
+  review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: "Corner Market", categoryPath: "Home: Insurance", reason: "The receipt says so", stale: null, version: 2, origin: { name: "Assistant", model: "m1" } }] as unknown as Review["proposals"];
+  await open();
+  const line = () => within(screen.getByText("Rename to Corner Market and move to Home: Insurance?").closest("div")!);
+  expect(line().getByRole("img", { name: "The receipt says so · Suggested by m1" })).toBeTruthy();
+  fireEvent.click(line().getByRole("button", { name: "Change" }));
+  await sent({ type: "acceptProposal", id: "p1", version: 2 });
+  fireEvent.click(line().getByRole("button", { name: "Keep" }));
+  await sent({ type: "acceptProposal" }, { type: "dismissProposals", ids: ["p1"] });
+  press("j");
+  press("k");
+  press("a");
+  await sent({ type: "acceptProposal" }, { type: "dismissProposals" }, { type: "approve", id: "t1", changeId: "p1" });
+});
+
 it("asks what to do about a bank change to a reconciled row", async () => {
   rows[0] = { ...rows[0]!, needs_review: "reconciled_changed", bank_conflict: { amount: -4600 } };
   await open();

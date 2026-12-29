@@ -44,7 +44,7 @@ function check(changes: unknown): BulkChange[] {
  * take the change (a transfer or a split can't take a category). Then each row goes through the same commands the
  * Transactions screen uses, in this order: payee, category, memo, approve.
  */
-export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cmd: Command) => unknown): BulkResult {
+export function applyChanges(ledger: Ledger, cmd: { changes: unknown; learn?: boolean }, run: (cmd: Command) => unknown): BulkResult {
   const changes = check(cmd.changes);
   const db = ledger.db;
   const skipped: { id: string; reason: string }[] = [];
@@ -105,7 +105,7 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown }, run: (cm
       const cur = ledger.getTransaction(c.id)!;
       if (!same(cur.payee, c.payee.to)) {
         const key = keyOf.get(c.id);
-        const learn = !key || ((namesByKey.get(key)?.size ?? 0) <= 1 && !keptKeys.has(key));
+        const learn = cmd.learn !== false && (!key || ((namesByKey.get(key)?.size ?? 0) <= 1 && !keptKeys.has(key)));
         const r = row();
         // A bulk change never teaches the bank's payee: rows outside its list would follow.
         setPayeeOn(ledger, r, c.payee.to, r.version, { learn, changeBack: false, teachBank: false });

@@ -291,7 +291,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         const p = proposals.get(e.entity_id);
         if (!p || !eventStands(db, p.id, e.type)) break;
         if (e.type === "proposal.accepted") {
-          if (p.kind === "split" || isFixKind(p.kind)) push(e, { kind: "proposal_accepted", proposal: p.kind, origin: originOf(p) });
+          if (p.kind === "split" || p.kind === "change" || isFixKind(p.kind)) push(e, { kind: "proposal_accepted", proposal: p.kind, origin: originOf(p) });
         } else if (e.type === "proposal.dismissed") push(e, { kind: "proposal_dismissed", proposal: p.kind, origin: originOf(p) });
         else if (data?.by === "user") push(e, { kind: "proposal_changed", proposal: p.kind, origin: originOf(p) });
         break;

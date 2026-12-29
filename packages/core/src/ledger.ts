@@ -39,7 +39,7 @@ import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
-import { APPROVABLE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
+import { APPROVABLE, CHANGE_ID, CHANGE_LIVE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
 const PAGE_MAX = 500;
@@ -672,6 +672,7 @@ export class Ledger {
       `SELECT t.id, t.version, t.approved, t.changed_by_bank, t.needs_review, t.is_starting_balance, t.transfer_peer_id, t.category_id, t.category_source,
          EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id) AS has_splits,
          (t.id IN (SELECT transaction_id FROM match_suggestions WHERE status = 'open')) AS in_suggestion,
+         ${CHANGE_ID} AS change_id,
          (${TRACKING}) AS tracking
        FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id ${w.sql} ${LIST_ORDER} LIMIT ?`,
       ...w.params,
@@ -693,6 +694,7 @@ export class Ledger {
         category_source: r.category_source ?? null,
         has_splits: !!r.has_splits,
         in_suggestion: !!r.in_suggestion,
+        change_id: r.change_id ?? null,
         tracking: !!r.tracking,
       });
     }
@@ -765,7 +767,7 @@ export class Ledger {
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
-      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${NOT_FIX_SQL} AND ${ANSWERABLE}`),
+      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${NOT_FIX_SQL} AND ${ANSWERABLE} AND (kind != 'change' OR EXISTS (SELECT 1 FROM transactions x, proposals p WHERE p.id = proposals.id AND x.id = p.transaction_id AND ${CHANGE_LIVE}))`),
       toReview: this.transactionCounts().review,
     };
   }
@@ -908,7 +910,7 @@ function parseJson(s: unknown): unknown | null {
 const STILL_WAITING = `t.transfer_state IN ${WAITING_SQL} AND NOT ${BEFORE_HISTORY}`;
 
 export const TX_SELECT = `SELECT t.*, p.name AS payee, c.name AS category, a.name AS account,
-    (a.on_budget = 0) AS tracking, ${TO_REVIEW} AS to_review, ${BEFORE_HISTORY} AS before_history
+    (a.on_budget = 0) AS tracking, ${TO_REVIEW} AS to_review, ${BEFORE_HISTORY} AS before_history, ${CHANGE_ID} AS change_id
   FROM transactions t
   LEFT JOIN payees p ON p.id = t.payee_id
   LEFT JOIN categories c ON c.id = t.category_id
@@ -930,6 +932,8 @@ export type TransactionView = Row & {
   tracking: boolean;
   /** In the To review list (txquery.ts, TO_REVIEW). */
   to_review: boolean;
+  /** An assistant's suggested change waiting on it, which approving with `changeId` takes. */
+  change_id: string | null;
   transfer_like: boolean;
   changed_by_bank: boolean;
   user_touched: boolean;
@@ -973,6 +977,7 @@ function decorate(ledger: Ledger, t: Row): TransactionView {
     deleted: !!t.deleted,
     tracking: !!t.tracking,
     to_review: !!t.to_review,
+    change_id: t.change_id ?? null,
     bank_conflict: t.bank_conflict ? JSON.parse(t.bank_conflict) : null,
     splits,
     transfer_account: peer?.account ?? null,
