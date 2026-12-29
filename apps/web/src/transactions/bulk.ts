@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, api, num, type BatchResult, type Review, type SelectionRow, type Suggestion, type Tx, type TxQuery } from "../api.ts";
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { newActionId, recordAction } from "../undo.ts";
+import type { OtherSide } from "./otherSides.ts";
 import { blocked, canUnapprove, needsApprove, pickable } from "./rowState.ts";
 
 /**
@@ -161,32 +162,52 @@ export function useBulkActions(p: {
     }
   };
 
-  /** Delete the rows the dialog was asked about, as one action for undo. */
-  const remove = async (rows: Pick<SelectionRow, "id" | "version">[]) => {
-    if (progress) return;
+  /**
+   * Delete rows, and with them the other sides of their transfers when asked. Those go after, and only where their own
+   * row went: a row that is refused keeps its other side. Says which of `rows` stayed; null when nothing was tried.
+   */
+  const remove = async (rows: Pick<SelectionRow, "id" | "version">[], others: OtherSide[] = []) => {
+    if (progress) return null;
     p.onStart();
     p.hold(true);
     const act = { id: newActionId(), undoable: false };
     let label = "Deleted transactions";
-    try {
-      let deleted = 0;
-      for (let i = 0; i < rows.length; i += CHUNK) {
-        setProgress({ verb: "Deleting", done: i, of: rows.length });
+    let deleted = 0;
+    let why = "";
+    const send = async (list: Pick<SelectionRow, "id" | "version">[], done: number) => {
+      const stayed: string[] = [];
+      for (let i = 0; i < list.length; i += CHUNK) {
+        setProgress({ verb: "Deleting", done: done + i, of: rows.length + others.length });
+        const part = list.slice(i, i + CHUNK);
         try {
-          const r = await api.command({ type: "deleteTransactions", rows: rows.slice(i, i + CHUNK).map((t) => ({ id: t.id, version: t.version })) }, act.id);
+          const r = await api.command({ type: "deleteTransactions", rows: part.map((t) => ({ id: t.id, version: t.version })) }, act.id);
           act.undoable ||= r.undoable;
           deleted += r.result.deleted;
+          stayed.push(...(r.result.refused as { id: string }[]).map((x) => x.id));
         } catch (e) {
           // A part where nothing can be deleted is refused whole: the rest still goes.
-          if (!(e instanceof ApiError) || (e.status !== 400 && e.status !== 409) || rows.length <= CHUNK) throw e;
+          if (!(e instanceof ApiError) || (e.status !== 400 && e.status !== 409)) throw e;
+          why = e.message;
+          stayed.push(...part.map((t) => t.id));
         }
       }
-      setSel(NO_SELECTION);
-      const left = rows.length - deleted;
-      label = `Deleted ${num(deleted)}${left ? `; ${num(left)} couldn't be deleted` : ""}`;
-      p.notify(label, "done", act.undoable ? act.id : undefined);
+      return stayed;
+    };
+    try {
+      const left = new Set(await send(rows, 0));
+      const going = others.filter((o) => !left.has(o.of));
+      const otherLeft = others.length - going.length + (await send(going, rows.length)).length;
+      if (!deleted && why) p.notify(why, "error");
+      else {
+        setSel(NO_SELECTION);
+        label = `Deleted ${num(deleted)}${left.size ? `; ${num(left.size)} couldn't be deleted` : ""}`;
+        if (otherLeft) label += `; ${otherLeft === 1 ? "1 other side" : `${num(otherLeft)} other sides`} stayed`;
+        p.notify(label, "done", act.undoable ? act.id : undefined);
+      }
+      return { left };
     } catch (e) {
       p.notify((e as Error).message, "error");
+      return null;
     } finally {
       if (act.undoable) recordAction({ actionId: act.id, label });
       setProgress(null);
