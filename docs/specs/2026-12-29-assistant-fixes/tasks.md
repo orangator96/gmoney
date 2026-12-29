@@ -29,11 +29,11 @@ The board is approved. Sonnet builds; Opus reviews each pull request, since they
 
 ## 4. Ask Glen suggests too (mcp, ai, server, web)
 
-- [ ] MCP: `FEATURE_SUGGESTS`, checked in `toolsFor` and `callTool`, and `forUser` on `suggest_fixes`.
-- [ ] AI: the prompt line, taking `forUser` out, `fixes` in `AskResult`. Server: `propose` for a person who can edit.
-- [ ] Web: the **Review … fixes** button under an answer.
-- [ ] An Ask question in `packages/eval/src/ai` for the case under Goal.
-- [ ] `packages/ai/design/ask-glen.md`, `packages/mcp/CLAUDE.md`.
+- [x] MCP: `FEATURE_SUGGESTS`, checked in `toolsFor` and `callTool`, and `forUser` on `suggest_fixes`.
+- [x] AI: the prompt line, taking `forUser` out, `fixes` in `AskResult`. Server: `propose` for a person who can edit.
+- [x] Web: the **Review … fixes** button under an answer.
+- [x] An Ask question in `packages/eval/src/ai` for the case under Goal.
+- [x] `packages/ai/design/ask-glen.md`, `packages/mcp/CLAUDE.md`.
 
 ## 5. Payee or category of an approved row (core, server, MCP, web; its own pull request)
 

@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskGlen } from "../src/AskGlen.tsx";
 import { askQuestion, forgetConversation, setConversationHousehold } from "../src/askConversation.ts";
-import type { AnswerReport, Category, MoneyReport, ReportSettings } from "../src/api.ts";
+import type { Account, AnswerReport, Category, MoneyReport, ReportSettings } from "../src/api.ts";
 
 let reports: AnswerReport[] = [];
+let fixes: { accountId: string; count: number }[] | undefined;
 /** The days "this month" means when the tile is drawn. */
 let month = { from: "2026-03-01", to: "2026-03-31" };
 const asked: ReportSettings[] = [];
@@ -24,7 +25,7 @@ const report = (s: ReportSettings): MoneyReport => {
 
 vi.mock("../src/api.ts", async (orig) => ({
   ...(await orig<typeof import("../src/api.ts")>()),
-  postEvents: async (_path: string, _body: unknown, on: (type: string, data: unknown) => void) => on("answer", { text: "Here.", citations: [], tools: [], model: "m", location: "network", reports }),
+  postEvents: async (_path: string, _body: unknown, on: (type: string, data: unknown) => void) => on("answer", { text: "Here.", citations: [], tools: [], model: "m", location: "network", reports, fixes }),
   api: {
     ai: async () => ({ features: [], providers: [] }),
     transactions: async () => ({ rows: [] }),
@@ -36,6 +37,7 @@ afterEach(() => {
   cleanup();
   forgetConversation();
   asked.length = 0;
+  fixes = undefined;
   month = { from: "2026-03-01", to: "2026-03-31" };
   history.replaceState(null, "", "/");
 });
@@ -46,7 +48,7 @@ const open = async (answer: AnswerReport) => {
   await askQuestion("How are we doing?", () => "");
   const props = { onPin: vi.fn(), navigate: vi.fn() };
   const categories = [{ id: "food", name: "Groceries" } as Category];
-  render(<AskGlen onClose={() => {}} openTransaction={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={categories} {...props} />);
+  render(<AskGlen onClose={() => {}} openTransaction={() => {}} reviewFixes={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={categories} {...props} />);
   return props;
 };
 const march = { from: "2026-03-01", to: "2026-03-31" };
@@ -78,5 +80,25 @@ describe("the report under one of Glen's answers", () => {
     expect(tile.getAllByText("$52").length).toBeGreaterThan(0);
     expect(tile.queryByText("In")).toBeNull();
     expect(tile.getByRole("img").getAttribute("aria-label")).toBe("Mar 2026: out $51.62");
+  });
+});
+
+describe("fixes Glen left", () => {
+  const acct = (fixes: number) => ({ id: "chk", name: "Everyday Checking", type: "checking", fixes }) as Account;
+  const panel = (accounts: Account[], reviewFixes: (id: string) => void) => (
+    <AskGlen onClose={() => {}} openTransaction={() => {}} reviewFixes={reviewFixes} settings={() => {}} seq={0} accounts={accounts} closedAccounts={[]} categories={[]} navigate={() => {}} />
+  );
+
+  it("have a button to their account's Reconcile, which counts what waits now and goes once nothing does", async () => {
+    fixes = [{ accountId: "chk", count: 6 }];
+    reports = [];
+    setConversationHousehold("home");
+    await askQuestion("Why is checking off?", () => "");
+    const reviewFixes = vi.fn();
+    const drawn = render(panel([acct(5)], reviewFixes));
+    fireEvent.click(screen.getByRole("button", { name: "Review 5 fixes in Everyday Checking" }));
+    expect(reviewFixes).toHaveBeenCalledWith("chk");
+    drawn.rerender(panel([acct(0)], reviewFixes));
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
   });
 });

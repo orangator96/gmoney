@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Ledger, openDb, proposer, type Command } from "@gmoney/core";
-import { callTool, toolSpecs, type ToolContext } from "../src/index.ts";
+import { callTool, SUGGEST_TOOLS, toolSpecs, type ToolContext } from "../src/index.ts";
 
 const setup = () => {
   const L = new Ledger(openDb(":memory:"));
@@ -24,9 +24,26 @@ describe("suggest_fixes", () => {
     expect(call("suggest_fixes", { items: [{ kind: "cleared", transactionId: first, reason: "x" }] }).value.results[0]).toMatchObject({ status: "skipped", code: "already_cleared" });
   });
 
-  it("isn't there for a read token or for gmoney's own features", () => {
+  const add = (accountId: string) => ({ items: [{ kind: "add", accountId, date: "2026-05-01", amount: -1, payee: "x", reason: "x" }] });
+  const suggestNames = (feature: string) => toolSpecs({ kind: "feature", feature }, "write").map((t) => t.name).filter((n) => SUGGEST_TOOLS.some((t) => t.name === n));
+
+  it("isn't there for a read token", () => {
     const { acct, call } = setup();
-    expect(call("suggest_fixes", { items: [{ kind: "add", accountId: acct, date: "2026-05-01", amount: -1, payee: "x", reason: "x" }] }, "read")).toMatchObject({ ok: false });
-    expect(toolSpecs({ kind: "feature", feature: "ask" }).map((t) => t.name)).not.toContain("suggest_fixes");
+    expect(call("suggest_fixes", add(acct), "read")).toMatchObject({ ok: false });
+  });
+
+  it("lets Ask Glen use this suggest tool and no other, and no other feature use any", () => {
+    const { L, acct, b } = setup();
+    expect(suggestNames("ask")).toEqual(["suggest_fixes"]);
+    expect(suggestNames("categorize")).toEqual([]);
+    const ctx = (feature: string): ToolContext => ({ ledger: L, propose: proposer(L), caller: { kind: "feature", feature }, households: { list: () => [], current: () => "home" }, feature: { model: "m9" } });
+    expect(callTool("suggest_fixes", add(acct), ctx("categorize"))).toMatchObject({ ok: false });
+    expect(callTool("suggest_categories", { items: [{ transactionId: b, categoryId: "c" }] }, ctx("ask"))).toMatchObject({ ok: false });
+    const r = callTool("suggest_fixes", add(acct), ctx("ask"));
+    expect(r).toMatchObject({ ok: true, value: { forUser: { fixes: [{ accountId: acct, count: 1 }] } } });
+    expect(L.fixesFor(null).fixes[0]!.origin).toEqual({ kind: "feature", name: "ask", model: "m9" });
+    // An outside client has no use for the app's part.
+    const mcp = callTool("suggest_fixes", add(acct), { ...ctx("ask"), scope: "suggest", caller: { kind: "mcp" } }) as { value: object };
+    expect(mcp.value).not.toHaveProperty("forUser");
   });
 });

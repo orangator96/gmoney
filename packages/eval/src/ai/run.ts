@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { addEvalResult, discardEvalRun, finishEvalRun, startEvalRun, type Ledger } from "@gmoney/core";
+import { addEvalResult, discardEvalRun, finishEvalRun, proposer, startEvalRun, type Ledger } from "@gmoney/core";
 import { AiError, ask, RateLimits, classify, type AiRunner, type Lookup } from "@gmoney/ai";
-import { buildSynthetic } from "./household.ts";
-import { askCases, grade, type Case } from "./suite.ts";
+import { buildDoubled, buildSynthetic } from "./household.ts";
+import { askCases, grade, gradeFixes, type Case } from "./suite.ts";
 import { runGuessSuite } from "./run-guesses.ts";
 import { FATAL, percentile, type EvalMetrics, type EvalRun, type RunSuiteOptions } from "./run-shared.ts";
 
@@ -63,8 +63,11 @@ export async function runSuite(o: RunSuiteOptions): Promise<EvalRun> {
     let answer = "";
     let usage = { tokensIn: 0, tokensOut: 0 };
     let bad = false;
+    // A question about fixing gets a household of its own, where Glen may leave suggestions.
+    const own = c.kind === "fixes" ? buildDoubled() : null;
+    const asked = own ?? household;
     try {
-      const askOnce = () => ask({ question: c.question, ctx: { ledger: household.ledger, households: { list: () => [], current: () => "" } }, runner: o.runner, today: household.today, eval: { providerId: o.providerId, model: o.model }, signal: o.signal });
+      const askOnce = () => ask({ question: c.question, ctx: { ledger: asked.ledger, households: { list: () => [], current: () => "" } }, runner: o.runner, today: asked.today, propose: own ? proposer(own.ledger) : undefined, eval: { providerId: o.providerId, model: o.model }, signal: o.signal });
       const r = await limits.run(askOnce, () => (t0 = Date.now())); // the wait isn't the model's time
       answer = r.text;
       usage = r.usage;
@@ -86,7 +89,7 @@ export async function runSuite(o: RunSuiteOptions): Promise<EvalRun> {
       bad = true;
     }
     const ms = Date.now() - t0;
-    const g = bad ? { passed: false, confident: false } : grade(c, answer);
+    const g = bad ? { passed: false, confident: false } : c.kind === "fixes" ? gradeFixes(own!) : grade(c, answer);
     if (g.passed) passed++;
     if (g.confident) confidentWrong++;
     if (bad) invalid++;

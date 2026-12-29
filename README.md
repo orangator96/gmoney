@@ -884,6 +884,9 @@ with the app, and says when gmoney can't do it yet. Under each answer you see th
 kinds of data went to the model, and which model answered and where it runs. Links and images in a reply are removed.
 The conversation lives in that browser tab only.
 
+Ask why an account doesn't match its bank and Glen can suggest fixes (not for someone who can only view). A **Review …
+fixes** button under the answer opens that account's Reconcile, where nothing changes until you apply them.
+
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
 size. It is advice only; turning on a Not recommended model asks once. Under **Test results**, **Run test** asks about fifty

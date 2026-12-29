@@ -1,4 +1,4 @@
-import { callTool, toolSpecs, PREVIEW_MAX, type Caller, type ChangePreview, type ReportTileRef, type ToolContext } from "@gmoney/mcp";
+import { callTool, toolSpecs, FEATURE_SUGGESTS, PREVIEW_MAX, type Caller, type ChangePreview, type ReportTileRef, type ToolContext } from "@gmoney/mcp";
 import type { Ledger } from "@gmoney/core";
 import type { ChatMessage, ToolCall } from "./adapters/index.ts";
 import type { DataClassId } from "./data-classes.ts";
@@ -28,6 +28,8 @@ export interface AskResult {
   changes?: ChangePreview;
   /** The reports Glen looked up, at most the last two, which the app draws as tiles under the answer. */
   reports?: ReportTileRef[];
+  /** Accounts Glen left suggested fixes on, with how many wait there; the app links each to its Reconcile. */
+  fixes?: { accountId: string; count: number }[];
   /** Model round trips and tokens this answer took (for evals and cost). */
   usage: { calls: number; tokensIn: number; tokensOut: number };
 }
@@ -44,11 +46,14 @@ export interface AskOptions {
   today?: string;
   onStep?: (step: AskStep) => void;
   signal?: AbortSignal;
+  /** Where fixes Glen suggests are left, and as whom. Without it (someone who can't edit), Glen isn't offered the tool. */
+  propose?: ToolContext["propose"];
+  actor?: string;
   /** Run as a built-in test of this provider and model (made-up data only; see AiRunner.call). */
   eval?: { providerId: string; model: string };
 }
 
-export function systemPrompt(today: string): string {
+export function systemPrompt(today: string, canSuggest = true): string {
   return [
     "You are Glen, a friendly bookkeeper gator helping one person understand their own money. Be brief, warm and plain.",
     `Today is ${today}.`,
@@ -61,6 +66,9 @@ export function systemPrompt(today: string): string {
     "Amounts are dollar text like $12.50; amount filters take whole cents (1250). Negative or 'out' is money spent.",
     "Cite a transaction by its id in square brackets, like [tx:ID].",
     "When asked to change transactions (rename payees, recategorize, set memos, approve), find them first, then call propose_changes once with every change. You can't change anything yourself: the user sees a preview and applies all, some or none. Say what you proposed and how many, and never say it's done.",
+    ...(canSuggest
+      ? ["For an account that doesn't match its bank, call check_account, then find_duplicates. Call suggest_fixes with only what they back up, and say the fixes wait in **Reconcile** for the user to apply; never say anything is fixed."]
+      : []),
     "Use short paragraphs, lists, **bold** and tables; no headings, links, images or code.",
     "Put each screen or Settings section you name in bold on its own, spelled as app_help spells it, like **Settings** → **Backups and data**.",
   ].join("\n");
@@ -127,17 +135,19 @@ const readable = (t: string) => stripCitations(t).length > 0;
 /** Glen's answer to one question: a model that may call the read-only tools, up to MAX_TOOL_CALLS times. */
 export async function ask(o: AskOptions): Promise<AskResult> {
   const today = o.today ?? new Date().toISOString().slice(0, 10);
-  const specs = toolSpecs(CALLER);
+  const suggests = FEATURE_SUGGESTS.ask!;
+  const specs = toolSpecs(CALLER).filter((s) => o.propose || !suggests.has(s.name));
   const toolList = specs.map(({ name, description, parameters }) => ({ name, description, parameters }));
   const classOf = new Map(specs.map((s) => [s.name, s.dataClasses]));
   const messages: ChatMessage[] = [...(o.prior ?? []).slice(-12).map((m) => ({ role: m.role, content: m.content }) as ChatMessage), { role: "user", content: o.question }];
   const sent = new Set<DataClassId>();
   const ran: { name: string; dataClasses: string[] }[] = [];
   const seen = new Set<string>();
-  const ctx: ToolContext = { ...o.ctx, caller: CALLER, today };
+  const ctx: ToolContext = { ...o.ctx, caller: CALLER, today, propose: o.propose, actor: o.actor };
+  const fixes = new Map<string, number>();
   let used = 0;
   const usage = { calls: 0, tokensIn: 0, tokensOut: 0 };
-  const last: { model?: string; location?: Location } = {};
+  const last: { model?: string; location?: Location; callId?: string } = {};
   const preview = new Map<string, NonNullable<ChangePreview["rows"]>[number]>();
   const summaries: string[] = [];
   const reports: ReportTileRef[] = [];
@@ -145,12 +155,13 @@ export async function ask(o: AskOptions): Promise<AskResult> {
 
   // Tools stay declared even when the model may not use them: a conversation with tool results needs them (Anthropic).
   const call = async (tools: boolean, maxTokens = ASK_MAX_TOKENS) => {
-    const r = await o.runner.call("ask", { system: systemPrompt(today), messages, tools: toolList, toolChoice: tools ? undefined : "none", maxTokens, dataClasses: [...sent], signal: o.signal }, evalOpts);
+    const r = await o.runner.call("ask", { system: systemPrompt(today, !!o.propose), messages, tools: toolList, toolChoice: tools ? undefined : "none", maxTokens, dataClasses: [...sent], signal: o.signal }, evalOpts);
     usage.calls++;
     usage.tokensIn += r.usage.input;
     usage.tokensOut += r.usage.output;
     last.model = r.model;
     last.location = r.location;
+    last.callId = r.callId;
     return r;
   };
   /** One reply. Cut off by the token limit: retried with more room when nothing usable came back, else continued. */
@@ -193,6 +204,8 @@ export async function ask(o: AskOptions): Promise<AskResult> {
         continue;
       }
       used++;
+      // What a suggestion is recorded as coming from: the model and the call that asked for it.
+      ctx.feature = { model: last.model, aiCallId: last.callId };
       const res = callTool(call.name, call.arguments, ctx);
       const classes = classOf.get(call.name) ?? [];
       let value = res.ok ? res.value : undefined;
@@ -201,7 +214,11 @@ export async function ask(o: AskOptions): Promise<AskResult> {
         transactionIds(res.value, seen);
         // A preview is for the user's eyes only: the model is told how many, never handed the rows back.
         const v = res.value as { forUser?: ChangePreview | ReportTileRef } | null;
-        if (v && typeof v === "object" && v.forUser && "report" in v.forUser) {
+        if (v && typeof v === "object" && v.forUser && "fixes" in v.forUser) {
+          const { forUser, ...rest } = v as unknown as { forUser: { fixes: { accountId: string; count: number }[] } };
+          for (const f of forUser.fixes) fixes.set(f.accountId, f.count);
+          value = rest;
+        } else if (v && typeof v === "object" && v.forUser && "report" in v.forUser) {
           // The tile is the app's to draw; the model has the numbers already.
           const { forUser, ...rest } = v as { forUser: ReportTileRef };
           const same = reports.findIndex((r) => JSON.stringify(r) === JSON.stringify(forUser));
@@ -233,5 +250,5 @@ export async function ask(o: AskOptions): Promise<AskResult> {
   const text = stripCitations(raw);
   const changes = preview.size ? { summary: summaries.join(" ") || "Proposed changes", rows: [...preview.values()] } : undefined;
   const fallback = changes ? "Here's what I'd change. Nothing has changed yet: pick the ones you want and apply them." : "I couldn't put an answer together from that. Try asking another way.";
-  return { text: text || fallback, citations, tools: ran, model: last.model!, location: last.location!, usage, ...(changes ? { changes } : {}), ...(reports.length ? { reports: reports.slice(-2) } : {}) };
+  return { text: text || fallback, citations, tools: ran, model: last.model!, location: last.location!, usage, ...(changes ? { changes } : {}), ...(reports.length ? { reports: reports.slice(-2) } : {}), ...(fixes.size ? { fixes: [...fixes].map(([accountId, count]) => ({ accountId, count })) } : {}) };
 }

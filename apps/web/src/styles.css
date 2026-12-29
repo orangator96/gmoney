@@ -525,6 +525,7 @@ button.clr-mark:focus-visible { outline: 2px solid var(--accent); outline-offset
 .ask-table th, .ask-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }
 .ask-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
 .ask-chip { display: inline-block; font-size: 12px; font-weight: 600; border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 9px; margin: 0 4px 4px 0; }
+.ask-review { display: block; margin: 0 0 8px; }
 .ask-changes { margin: 4px 0 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .ask-glen .ask-change-list { list-style: none; margin: 0; padding: 0; width: 100%; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .ask-change-list li { border-bottom: 1px solid var(--line); }

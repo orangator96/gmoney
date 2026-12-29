@@ -480,10 +480,13 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
       const mine = new Set(results.flatMap((r) => (r.status === "skipped" ? [] : [r.id])));
       const open = ctx.ledger.fixesFor(null);
       const touched = new Set(open.fixes.filter((f) => mine.has(f.id)).flatMap((f) => f.accountIds));
+      // For the app's button under the answer: how many wait in each account this call left fixes on.
+      const forUser = { fixes: [...touched].map((accountId) => ({ accountId, count: open.fixes.filter((f) => f.accountIds.includes(accountId)).length })) };
       return {
         note: "Nothing changed for the user yet: each fix waits for them in Reconcile.",
         results,
         accounts: open.accounts.filter((a) => touched.has(a.accountId)).map(projectFixAccount),
+        ...(ctx.caller?.kind === "feature" && touched.size ? { forUser } : {}),
       };
     },
   }),
@@ -655,11 +658,22 @@ export const FEATURE_ONLY = new Set(PLAN_TOOLS.map((t) => t.name));
 
 export type ToolResult = { ok: true; value: unknown } | { ok: false; error: string };
 
+/**
+ * The suggest tools a feature of gmoney's own is let into, whatever its scope: a feature otherwise only reads. Both
+ * `toolsFor` and `callTool` check this list, so no other feature or suggest tool gets in with it. What is suggested
+ * still needs the host's `propose`.
+ */
+export const FEATURE_SUGGESTS: Readonly<Record<string, ReadonlySet<string>>> = { ask: new Set(["suggest_fixes"]) };
+const letIn = (caller: Caller | undefined, name: string) => caller?.kind === "feature" && !!FEATURE_SUGGESTS[caller.feature]?.has(name);
+
 /** The tools a caller may use. In-app features don't get the household list; with a `scope`, only tools it allows. */
 export function toolsFor(caller: Caller | undefined, scope?: TokenScope): readonly ToolDef[] {
   let list = TOOLS;
-  list = caller?.kind === "feature" ? list.filter((t) => !FEATURE_HIDDEN.has(t.name)) : list.filter((t) => !FEATURE_ONLY.has(t.name));
-  return scope ? list.filter((t) => scopeAtLeast(scope, t.needs ?? "read")) : list;
+  list =
+    caller?.kind === "feature"
+      ? list.filter((t) => !FEATURE_HIDDEN.has(t.name) && ((t.needs ?? "read") === "read" || letIn(caller, t.name)))
+      : list.filter((t) => !FEATURE_ONLY.has(t.name));
+  return scope ? list.filter((t) => letIn(caller, t.name) || scopeAtLeast(scope, t.needs ?? "read")) : list;
 }
 
 /** The tools a caller may use, as JSON Schema, for a model's tool-calling. */
@@ -677,7 +691,7 @@ export function toolSpecs(caller: Caller | undefined, scope: TokenScope = "read"
 export function callTool(name: string, args: unknown, ctx: ToolContext): ToolResult {
   const t = TOOLS.find((x) => x.name === name);
   if (!t || !toolsFor(ctx.caller).includes(t)) return { ok: false, error: `There's no tool called ${name}.` };
-  if (!scopeAtLeast(ctx.scope ?? "read", t.needs ?? "read")) return { ok: false, error: `This token can't use ${name}: it needs ${t.needs} access.` };
+  if (!letIn(ctx.caller, t.name) && !scopeAtLeast(ctx.scope ?? "read", t.needs ?? "read")) return { ok: false, error: `This token can't use ${name}: it needs ${t.needs} access.` };
   const t0 = Date.now();
   const finish = (r: ToolResult): ToolResult => {
     if (ctx.caller?.kind !== "feature" && ctx.log) {

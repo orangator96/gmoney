@@ -983,6 +983,8 @@ export interface AskAnswer {
   citations: string[];
   /** Reports Glen looked up, drawn as tiles under the answer: at most the last two. */
   reports?: AnswerReport[];
+  /** Accounts Glen left suggested fixes on. */
+  fixes?: { accountId: string; count: number }[];
   tools: { name: string; dataClasses: string[] }[];
   model: string;
   location: "network" | "cloud";

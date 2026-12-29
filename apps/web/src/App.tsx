@@ -852,6 +852,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           onClose={() => setAskOpen(false)}
           settings={() => navigate({ kind: "settings", section: "ai" })}
           openTransaction={openTransaction}
+          reviewFixes={setReconciling}
           seq={state.seq}
           accounts={state.accounts}
           closedAccounts={state.closedAccounts ?? []}
