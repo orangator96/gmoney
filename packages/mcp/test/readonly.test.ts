@@ -26,6 +26,13 @@ describe("read-only", () => {
     // A look-alike payee question in the data: tools list it and must not change it.
     L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: "la1", date: "2026-12-06", amount: -900, description: "CORNER CAFFE", pending: false }] }] });
     expect(L.listProposals({}).filter((p) => p.kind === "payee_merge")).toHaveLength(1);
+    // An account with a bank balance that is off, so check_account runs the whole report.
+    const ds = L.createDataSource("simplefin", "Northwind", "https://u:p@bridge.example/simplefin");
+    const banked = L.ensureSourceAccount(ds, { id: "A1", name: "Banked", institution: "Northwind" });
+    L.importBatch({ source: `simplefin:${ds}`, accounts: [{ accountId: banked, transactions: [{ externalId: "b1", date: "2026-12-02", amount: -700, description: "HARDWARE BARN", pending: false }], window: { start: "2026-12-01", end: "2026-12-05" }, balance: -999, balanceDate: "2026-12-05" }] });
+    // The first import works the starting balance out from the bank's, so only a later balance can disagree.
+    L.importBatch({ source: `simplefin:${ds}`, accounts: [{ accountId: banked, transactions: [], window: { start: "2026-12-01", end: "2026-12-06" }, balance: -1234, balanceDate: "2026-12-06" }] });
+    expect(L.reconcileReport(banked).check.agrees).toBe(false);
     const args: Record<string, Record<string, unknown>> = {
       list_households: {},
       app_help: { topic: "split" },
@@ -37,6 +44,9 @@ describe("read-only", () => {
       get_transaction: { id: tx },
       get_account_balance_history: { accountId: acct, dateFrom: "2026-11-01", dateTo: "2026-12-31" },
       get_bank_balance: {},
+      check_account: { accountId: banked },
+      check_statement: { accountId: acct, date: "2026-12-31", balance: 3000 },
+      find_duplicates: { accountId: acct },
       get_budget: {},
       spending_summary: { groupBy: "payee", dateFrom: "2026-11-01" },
       in_and_out: { dateFrom: "2026-11-01", dateTo: "2026-12-31", by: "month" },

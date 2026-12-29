@@ -32,6 +32,9 @@ const TOOL_LABEL: Record<string, string> = {
   spending_summary: "spending totals",
   in_and_out: "money in and out",
   get_budget: "your budget",
+  check_account: "how an account compares with its bank",
+  check_statement: "a statement check",
+  find_duplicates: "look-alike transactions",
   propose_changes: "the changes to suggest",
   app_help: "gmoney's help",
 };

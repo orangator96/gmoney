@@ -21,6 +21,17 @@ starting balance included. If all of them don't match, it tries without the uncl
 removed rows never count. A date before the starting balance (or before the first row, with none) is `too_early`, not
 off. Investments are refused. The balance is in the ledger's sign, so money owed is below zero.
 
+### Look-alike rows
+
+`findDuplicates` (`duplicates.ts`) lists pairs in one account with the same amount, at most 3 days apart, for an
+assistant to judge (`docs/specs/2026-12-29-assistant-fixes`). Deleted rows, starting balances and pairs a person chose
+to keep apart (a rejected duplicate question) are left out. Each side carries the other side of its transfer and what
+brought it. `sameImport` means one import listed both, which usually means two real purchases. A record keeps only the
+import that created it, so the last import of its source that reported it (from `last_seen_at`) counts too: imports
+between those two that also listed it aren't known. When that last import was undone, or was a rereading after a
+corrected import setting (`reapplyRecords`), only the creating import counts: neither lists anything, and no earlier
+import is used instead.
+
 ## Why it's built this way
 
 - A statement check only reads. The question is whether it adds up, and it works for accounts with no bank balance.
