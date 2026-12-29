@@ -34,7 +34,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like one a
    person named or approved: the same account, the same direction, an amount within 10%. Any other row keeps the plain
    bank name. This takes the place of the split-description chooser for these, which would give an unlike row the
-   usual payee.
+   usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
+   named for a store makes that store's name count too, so a rename of it reaches near amounts only.
 
 ## Rules and traps
 
@@ -59,6 +60,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - A re-guess takes a learned name back off a waiting row that isn't near (`payeeWasLearned` in `undo.ts`). A payee a
   person typed, merged or brought from another app stays. The server's refresh at each start does this for rows named
   by an earlier version.
+- A rename of the bank's own payee (`bank:` alias) is neither learned nor followed when the stated name is a bank's:
+  it would reach every amount. `renamedSince` follows a whole payee renamed or merged instead.
+- Undo of a rename passes over a row whose name a later refresh already took back (`nameTakenBack` in `undo.ts`).
 - Other split descriptions keep the chooser: its amounts vary by design (wages, repaid expenses), and 10% would leave
   most of them unnamed.
 

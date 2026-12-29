@@ -90,6 +90,50 @@ describe("a description that is only a bank's name", () => {
   });
 });
 
+describe("a bank's name the bank states itself", () => {
+  const stated = (date: string, amount: number) => {
+    const externalId = `s${++n}`;
+    l.importBatch({ source: "test", accounts: [{ accountId: checking, transactions: [{ externalId, date, amount, description: BANK, pending: false, raw: { payee: "Harbor Bank" } }] }] });
+    return q.get(l.db, "SELECT transaction_id AS id FROM imported_records WHERE external_id = ?", externalId)!.id as string;
+  };
+
+  beforeEach(() => q.run(l.db, "UPDATE accounts SET institution = 'Harbor Bank'"));
+
+  it("doesn't carry a rename to other amounts, also one an older version learned", () => {
+    const first = stated("2026-07-27", -9000);
+    const far = stated("2026-07-20", -41000);
+    name(first, LANDLORD);
+    expect(tx(far).payee).toBe("Harbor Bank");
+    q.run(l.db, "INSERT INTO payee_aliases (key, payee_id) SELECT 'bank:HARBOR BANK', id FROM payees WHERE name = ?", LANDLORD);
+    expect(tx(stated("2026-09-20", -52000)).payee).toBe("Harbor Bank");
+  });
+});
+
+describe("a plain name renamed or merged on the payees page", () => {
+  const payee = (p: string) => q.get(l.db, "SELECT id, version FROM payees WHERE name = ?", p) as { id: string; version: number };
+
+  beforeEach(() => {
+    const first = sync("2026-07-27", -9000);
+    name(first, LANDLORD);
+  });
+
+  it("doesn't come back under the old name after a rename", () => {
+    sync("2026-07-20", -41000);
+    run({ type: "renamePayee", ...payee(BANK), name: "Harbor Card" });
+    expect(tx(sync("2026-09-20", -52000)).payee).toBe("Harbor Card");
+    expect(payee(BANK)).toBeUndefined();
+    expect(l.refreshWaiting()).toBe(0);
+  });
+
+  it("doesn't come back after a merge", () => {
+    sync("2026-07-20", -41000);
+    const into = payee(LANDLORD);
+    run({ type: "mergePayees", ...payee(BANK), intoId: into.id });
+    expect(tx(sync("2026-09-20", -52000)).payee).toBe(LANDLORD);
+    expect(payee(BANK)).toBeUndefined();
+  });
+});
+
 describe("waiting rows after an upgrade", () => {
   /** What an older version left: the learned name on any row, and one category for both payments. */
   const old = (id: string, categoryId: string) => {
@@ -111,6 +155,19 @@ describe("waiting rows after an upgrade", () => {
     expect(tx(second)).toMatchObject({ payee: LANDLORD, category_id: storage });
     expect(tx(approved)).toMatchObject({ payee: LANDLORD, category_id: rent });
     expect(l.refreshWaiting()).toBe(0);
+  });
+
+  it("still lets the old rename be undone", () => {
+    const first = sync("2026-07-27", -9000);
+    const far = sync("2026-07-20", -41000);
+    const renamed = name(first, LANDLORD);
+    // As an older version did: the rename took the unlike row with it, in the same action.
+    const landlord = tx(first).payee_id;
+    l.transaction(() => l.updateRow("transactions", far, { payee_id: landlord }, "transaction.reguessed", { extra: { payee_by: "alias" } }), { actor: "user", actionId: renamed.actionId });
+    l.refreshWaiting();
+    expect(tx(far).payee).toBe(BANK);
+    run({ type: "undoAction", actionId: renamed.actionId } as Command);
+    expect([tx(first).payee, tx(far).payee]).toEqual([BANK, BANK]);
   });
 
   it("keeps a typed payee and a picked category", () => {

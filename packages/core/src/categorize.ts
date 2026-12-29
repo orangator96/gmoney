@@ -8,7 +8,7 @@ import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
-import { nearAmount, PayeeLookup } from "./payee-split.ts";
+import { namesBank, nearAmount, PayeeLookup, renamedSince } from "./payee-split.ts";
 import { PayeeNames } from "./payee-names.ts";
 import { CASH_TYPES, trainingFilter } from "./training.ts";
 import { mixedStore } from "./retail-stores.ts";
@@ -120,7 +120,7 @@ export function merchantIds(db: Db, input: { description: string; key: string; p
   return [...ids];
 }
 
-type HistoryMemo = Map<string, Counted[]>;
+type HistoryMemo = Map<string, History>;
 
 /**
  * What an import keeps for its batch, so a large file doesn't read the same tables for every row: the payee names, and
@@ -144,14 +144,20 @@ function historyRows(db: Db, payeeIds: string[], exceptId?: string): Counted[] {
   return countedHistory(db, where, exceptId ? [...ids, exceptId] : ids);
 }
 
+/** The rows of some payees' past, and the default they give on their own. */
+interface History {
+  rows: Counted[];
+  usual: { categoryId: string; confidence: number } | null;
+}
+
 /**
  * The category the payees' past gives a row of this amount. Its own default (`defaultOf`), unless the rows of the same
  * account and direction with a near amount say otherwise: two or more of them, or one of exactly this amount. When they
  * differ from the default, the last three of them have to agree. So one payee billed twice, for two things, keeps both.
  */
-function categoryFor(db: Db, rows: Counted[], input: { amount: number; accountId?: string | null }): { categoryId: string; confidence: number } | null {
+function categoryFor(db: Db, { rows, usual: all }: History, input: { amount: number; accountId?: string | null }): { categoryId: string; confidence: number } | null {
   const visible = (d: { categoryId: string; confidence: number } | null) => (d && categoryVisible(db, d.categoryId) ? d : null);
-  const usual = visible(defaultOf(rows.map((r) => r.category_id)));
+  const usual = visible(all);
   const near = rows.filter((r) => r.account_id === input.accountId && nearAmount(input.amount, r.amount));
   if (near.length < 2 && !near.some((r) => r.amount === input.amount)) return usual;
   const own = visible(defaultOf(near.map((r) => r.category_id)));
@@ -163,12 +169,13 @@ function categoryFor(db: Db, rows: Counted[], input: { amount: number; accountId
 export function merchantHistory(db: Db, input: { payeeId: string | null; stated?: boolean; amount: number; accountId?: string | null }, ids: string[], exceptId?: string, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
   const of = (payeeIds: string[]) => {
     const key = payeeIds.join(",");
-    let rows = exceptId ? undefined : memo?.get(key);
-    if (!rows) {
-      rows = historyRows(db, payeeIds, exceptId);
-      if (!exceptId) memo?.set(key, rows);
+    let past = exceptId ? undefined : memo?.get(key);
+    if (!past) {
+      const rows = historyRows(db, payeeIds, exceptId);
+      past = { rows, usual: defaultOf(rows.map((r) => r.category_id)) };
+      if (!exceptId) memo?.set(key, past);
     }
-    return categoryFor(db, rows, input);
+    return categoryFor(db, past, input);
   };
   const own = input.stated && input.payeeId ? of([input.payeeId]) : null;
   return own ?? of(ids);
@@ -276,6 +283,8 @@ export function bankAliasKey(name: string): string {
 
 /** Remember that the bank's payee `name` means `payeeId`. */
 export function learnBankPayee(ledger: Ledger, name: string, payeeId: string) {
+  // A bank's own name stands for all it sends, so a rename of it is never learned (see `bankPayee`).
+  if (namesBank(ledger.db, name)) return;
   const key = bankAliasKey(name);
   const now = q.get(ledger.db, "SELECT payee_id FROM payee_aliases WHERE key = ?", key);
   if (!now) ledger.insertRow("payee_aliases", { key, payee_id: payeeId, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
@@ -284,6 +293,10 @@ export function learnBankPayee(ledger: Ledger, name: string, payeeId: string) {
 
 /** What the bank's payee means here: the payee it was renamed to, else the one of that name (no id until there is one). */
 export function bankPayee(db: Db, name: string): { id: string | null; name: string; renamed: boolean } {
+  if (namesBank(db, name)) {
+    const now = renamedSince(db, name);
+    return { id: payeeIdByName(db, now), name: now, renamed: false };
+  }
   const a = q.get(db, "SELECT p.id, p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", bankAliasKey(name));
   return a ? { id: a.id as string, name: a.name as string, renamed: true } : { id: payeeIdByName(db, name), name, renamed: false };
 }
@@ -361,7 +374,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const extra: Record<string, unknown> = {};
 
     if (!named && !keeps) {
-      const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : bank ? (bank.id ?? ledger.ensurePayee(bank.name)) : unlearn ? ledger.ensurePayee(payeeNameFromDescription(t.bank_description)) : cleanerName(ledger, t, key));
+      const payeeId = alias?.id ?? (guess.payee ? ledger.ensurePayee(guess.payee) : bank ? (bank.id ?? ledger.ensurePayee(bank.name)) : unlearn ? ledger.ensurePayee(renamedSince(db, payeeNameFromDescription(t.bank_description))) : cleanerName(ledger, t, key));
       if (payeeId && payeeId !== t.payee_id) {
         patch.payee_id = payeeId;
         extra.payee_by = alias ? alias.by : guess.payee ? "rule" : bank ? "bank" : "name";

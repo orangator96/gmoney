@@ -1,5 +1,5 @@
 // Which payee a bank description means, when it covers more than one (docs/specs/2026-12-22-payee-learning, design/payees.md).
-import { q, type Row } from "./db.ts";
+import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { payeeChosenByUser } from "./undo.ts";
@@ -123,6 +123,52 @@ export function nearAmount(cents: number, known: number): boolean {
 
 const nameWords = (name: string) => ` ${name.toUpperCase().split(/[^A-Z0-9&]+/).filter(Boolean).join(" ")} `;
 
+interface BankNames {
+  institutions: Set<string>;
+  accounts: string[];
+}
+
+function bankNames(db: Db): BankNames {
+  const accounts = q.all(db, "SELECT name, institution FROM accounts");
+  return { institutions: new Set(accounts.flatMap((a) => (a.institution ? [nameWords(a.institution)] : []))), accounts: accounts.map((a) => nameWords(a.name)) };
+}
+
+function isBankName(names: BankNames, text: string): boolean {
+  const words = nameWords(text);
+  return words.trim() !== "" && (names.institutions.has(words) || names.accounts.some((a) => a.includes(words)));
+}
+
+/** Whether all of `text` is an account's institution, or words in an account's name. */
+export function namesBank(db: Db, text: string): boolean {
+  return isBankName(bankNames(db), text);
+}
+
+/**
+ * The name a plain bank name goes by now: its own, or that of the payee it was renamed or merged into on the payees
+ * page, so that payee doesn't come back under the old one.
+ */
+export function renamedSince(db: Db, name: string): string {
+  if (q.get(db, "SELECT 1 FROM payees WHERE name = ? COLLATE NOCASE", name)) return name;
+  const rows = q.all(
+    db,
+    `SELECT CASE type WHEN 'payee.merged' THEN json_extract(data, '$.into_id') ELSE entity_id END AS id
+       FROM events WHERE (type = 'payee.renamed' AND json_extract(data, '$.undo.before.name') = ? COLLATE NOCASE)
+         OR (type = 'payee.merged' AND json_extract(data, '$.undo.row.name') = ? COLLATE NOCASE)
+      ORDER BY seq DESC`,
+    name,
+    name,
+  );
+  for (const r of rows) {
+    // Followed through later merges.
+    for (let id = r.id as string | undefined, i = 0; id && i < 50; i++) {
+      const now = q.get(db, "SELECT name FROM payees WHERE id = ?", id);
+      if (now) return now.name as string;
+      id = q.get(db, "SELECT json_extract(data, '$.into_id') AS into_id FROM events WHERE type = 'payee.merged' AND json_extract(data, '$.undo.id') = ? ORDER BY seq DESC LIMIT 1", id)?.into_id as string | undefined;
+    }
+  }
+  return name;
+}
+
 /** What `find` needs to know about a row. */
 export interface LookupRow {
   id?: string;
@@ -142,7 +188,7 @@ export class PayeeLookup {
   private rows: Map<string, Row[]> | null = null;
   private candidates = new Map<string, Candidate[]>();
   private trusted = new Map<string, Sample[]>();
-  private bankNames: { institutions: Set<string>; accounts: string[] } | null = null;
+  private bankNames: BankNames | null = null;
   private bankRows = new Map<string, BankRow[]>();
 
   constructor(ledger: Ledger) {
@@ -191,14 +237,9 @@ export class PayeeLookup {
     return q.get(this.ledger.db, "SELECT name FROM payees WHERE id = ?", id)!.name as string;
   }
 
-  /** Whether the whole description is an account's institution, or words in an account's name. */
   private namesBank(key: string): boolean {
-    if (!this.bankNames) {
-      const accounts = q.all(this.ledger.db, "SELECT name, institution FROM accounts");
-      this.bankNames = { institutions: new Set(accounts.flatMap((a) => (a.institution ? [nameWords(a.institution)] : []))), accounts: accounts.map((a) => nameWords(a.name)) };
-    }
-    const words = nameWords(key);
-    return words.trim() !== "" && (this.bankNames.institutions.has(words) || this.bankNames.accounts.some((a) => a.includes(words)));
+    this.bankNames ??= bankNames(this.ledger.db);
+    return isBankName(this.bankNames, key);
   }
 
   /**

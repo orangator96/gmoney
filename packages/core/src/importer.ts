@@ -14,7 +14,7 @@ import { recordBankBalance } from "./bank-balances.ts";
 import { adjustStartingBalance, ensureStartingBalance, recomputeStartingBalance } from "./starting-balance.ts";
 import { deletedByPerson } from "./delete.ts";
 import { amountChanged, pairTransfers, resting } from "./transfers.ts";
-import { PayeeLookup } from "./payee-split.ts";
+import { PayeeLookup, renamedSince } from "./payee-split.ts";
 import { reopenDropped, settleProposals } from "./proposals.ts";
 import { hasHistoryRecord, isHistorySource, notUndone } from "./history-records.ts";
 import type { ImportOptions, ImportSummary, ImportTx } from "./types.ts";
@@ -1051,7 +1051,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       const key = descriptionKey(row.description);
       const lookup = { id: tx.id, accountId: tx.account_id, description: row.description, date: row.date, amount: row.amount };
       const alias = batchPayeeLookup(ctx).find(lookup);
-      const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? payeeNameFromDescription(row.description) : null;
+      const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
       const stated = alias || tx.manual ? null : bankPayeeName(row);
       const bank = stated ? bankPayee(ctx.ledger.db, stated) : null;
       const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
@@ -1117,7 +1117,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const transferLike = readsLikeTransfer(row.description, row.amount, accountType(ctx, accountId));
   const lookup = { accountId, description: row.description, date: row.date, amount: row.amount };
   const alias = batchPayeeLookup(ctx).find(lookup);
-  const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? payeeNameFromDescription(row.description) : null;
+  const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
   const stated = alias ? null : bankPayeeName(row);
   const bank = stated ? bankPayee(ledger.db, stated) : null;
   const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx), ctx.memo);
