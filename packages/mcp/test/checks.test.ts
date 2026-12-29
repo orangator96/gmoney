@@ -15,7 +15,7 @@ const setup = () => {
   const manual = (L.execute({ type: "createAccount", name: "Cash Jar", startingBalance: 5000, startingDate: "2026-11-01" } as Command).result as { id: string }).id;
   const ctx: ToolContext = { ledger: L, scope: "read", households: { list: () => [], current: () => "home" } };
   const call = (name: string, args: Record<string, unknown>) => callTool(name, args, ctx) as { ok: boolean; value: any; error: string };
-  return { L, checking, manual, call };
+  return { L, checking, manual, ctx, call };
 };
 
 describe("checking tools", () => {
@@ -43,6 +43,15 @@ describe("checking tools", () => {
     const { checking, call } = setup();
     const r = call("find_duplicates", { accountId: checking, limit: 1 });
     expect(Object.keys(r.value)).toEqual(["total", "next", "pairs"]);
+  });
+
+  it("find_duplicates gives 10 pairs by default, and never more than 10 to gmoney's own features", () => {
+    const { L, manual, ctx } = setup();
+    for (let i = 0; i < 51; i++) for (const payee of ["x", "y"]) L.execute({ type: "addTransaction", accountId: manual, date: "2026-12-10", amount: -100 - i, payee } as Command);
+    const pairs = (limit: number | undefined, caller?: ToolContext["caller"]) => (callTool("find_duplicates", { accountId: manual, limit }, { ...ctx, caller }) as { value: any }).value.pairs.length;
+    expect(pairs(undefined)).toBe(10);
+    expect(pairs(50)).toBe(50);
+    expect(pairs(50, { kind: "feature", feature: "ask" })).toBe(10);
   });
 
   it("check_statement says whether the rows add up", () => {

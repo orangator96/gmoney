@@ -28,7 +28,9 @@ assistant to judge (`docs/specs/2026-12-29-assistant-fixes`). Deleted rows, star
 to keep apart (a rejected duplicate question) are left out. Each side carries the other side of its transfer and what
 brought it. `sameImport` means one import listed both, which usually means two real purchases. A record keeps only the
 import that created it, so the last import of its source that reported it (from `last_seen_at`) counts too: imports
-between those two that also listed it aren't known.
+between those two that also listed it aren't known. When that last import was undone, or was a rereading after a
+corrected import setting (`reapplyRecords`), only the creating import counts: neither lists anything, and no earlier
+import is used instead.
 
 ## Why it's built this way
 

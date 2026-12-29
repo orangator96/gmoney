@@ -30,6 +30,9 @@ describe("read-only", () => {
     const ds = L.createDataSource("simplefin", "Northwind", "https://u:p@bridge.example/simplefin");
     const banked = L.ensureSourceAccount(ds, { id: "A1", name: "Banked", institution: "Northwind" });
     L.importBatch({ source: `simplefin:${ds}`, accounts: [{ accountId: banked, transactions: [{ externalId: "b1", date: "2026-12-02", amount: -700, description: "HARDWARE BARN", pending: false }], window: { start: "2026-12-01", end: "2026-12-05" }, balance: -999, balanceDate: "2026-12-05" }] });
+    // The first import works the starting balance out from the bank's, so only a later balance can disagree.
+    L.importBatch({ source: `simplefin:${ds}`, accounts: [{ accountId: banked, transactions: [], window: { start: "2026-12-01", end: "2026-12-06" }, balance: -1234, balanceDate: "2026-12-06" }] });
+    expect(L.reconcileReport(banked).check.agrees).toBe(false);
     const args: Record<string, Record<string, unknown>> = {
       list_households: {},
       app_help: { topic: "split" },
