@@ -255,17 +255,17 @@ const CATEGORY_PATHS = `WITH RECURSIVE cat_path(id, path) AS (
   UNION ALL SELECT c.id, cat_path.path || ' › ' || c.name FROM categories c JOIN cat_path ON c.parent_id = cat_path.id
 )`;
 
-/** `eventStands(…, "transaction.payee_set")` in SQL: the user named this row's payee. */
-const PAYEE_BY_USER = `COALESCE((SELECT e.type = 'transaction.payee_set' OR json_extract(e.data, '$.redo') IS NOT NULL AND json_extract(e.data, '$.redo') != 0
-  FROM events e WHERE e.entity_id = t.id AND (e.type = 'transaction.payee_set' OR (e.type = 'undo.applied' AND json_extract(e.data, '$.of') = 'transaction.payee_set'))
-  ORDER BY e.seq DESC LIMIT 1), 0)`;
+/** "Transfer to X": the move a linked transfer is, or null for any other row. */
+const MOVE = `'Transfer ' || CASE WHEN t.amount < 0 THEN 'to ' ELSE 'from ' END || (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id)`;
+
+/** "To X" or "From X": a linked transfer's category cell, unless its payee cell already reads as the move. */
+const OTHER_ACCOUNT = `CASE WHEN COALESCE(p.name, t.bank_description) IS NULL OR COALESCE(p.name, t.bank_description) = ${MOVE} COLLATE NOCASE THEN 'Transfer'
+  ELSE COALESCE(CASE WHEN t.amount < 0 THEN 'To ' ELSE 'From ' END || (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id), 'Transfer') END`;
 
 /** What each column sorts on: what its cell shows. Over `transactions t`, `payees p` and `accounts a`. */
 const SORT_VALUES: Record<Exclude<SortColumn, "date">, string> = {
-  payee: `CASE WHEN t.transfer_peer_id IS NOT NULL AND NOT ${PAYEE_BY_USER}
-    THEN 'Transfer ' || CASE WHEN t.amount < 0 THEN 'to ' ELSE 'from ' END || (SELECT b.name FROM transactions o JOIN accounts b ON b.id = o.account_id WHERE o.id = t.transfer_peer_id)
-    ELSE COALESCE(p.name, t.bank_description, '') END`,
-  category: `CASE WHEN t.is_starting_balance THEN 'Starting balance' WHEN t.transfer_peer_id IS NOT NULL THEN 'Transfer' WHEN ${TRACKING} THEN ''
+  payee: `COALESCE(p.name, t.bank_description, ${MOVE}, '')`,
+  category: `CASE WHEN t.is_starting_balance THEN 'Starting balance' WHEN t.transfer_peer_id IS NOT NULL THEN ${OTHER_ACCOUNT} WHEN ${TRACKING} THEN ''
     WHEN EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id) THEN 'Split'
     ELSE COALESCE((SELECT path FROM cat_path WHERE cat_path.id = t.category_id), '') END`,
   account: "a.name || ''",

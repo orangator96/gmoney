@@ -911,3 +911,13 @@ it("offers no other side that is no longer linked to the row", async () => {
   await vi.waitFor(() => expect(asked).toContain("/api/transactions/o1/detail"));
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
 });
+
+it("says the move once however the payee is cased, and says which way the money came", async () => {
+  rows = [
+    tx("t1", "Corner Grocer", 650, { transfer_peer_id: "p", transfer_account: "Rainy Day", category_id: null }),
+    tx("t2", "Transfer To Rainy Day", -650, { transfer_peer_id: "q", transfer_account: "Rainy day", category_id: null }),
+  ];
+  await open();
+  expect(row("Corner Grocer").getByRole("button", { name: "From Rainy Day" })).toBeTruthy();
+  expect(row("Transfer To Rainy Day").getByRole("button", { name: "Transfer" })).toBeTruthy();
+});

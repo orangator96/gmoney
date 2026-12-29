@@ -12,7 +12,7 @@ const movePhrase = (t: Tx) => `Transfer ${t.amount < 0 ? "to" : "from"} ${t.tran
 export const payeeName = (t: Tx) => checkPayee(t.payee, t.bank_description) ?? t.payee ?? t.bank_description ?? (t.transfer_peer_id && t.transfer_account ? movePhrase(t) : null);
 
 /** What a linked transfer's category cell says: the other account and which way, unless the payee already does. */
-export const transferLabel = (t: Tx) => (!t.transfer_account || payeeName(t) === movePhrase(t) ? "Transfer" : `${t.amount < 0 ? "To" : "From"} ${t.transfer_account}`);
+export const transferLabel = (t: Tx) => (!t.transfer_account || payeeName(t)?.toLowerCase() === movePhrase(t).toLowerCase() ? "Transfer" : `${t.amount < 0 ? "To" : "From"} ${t.transfer_account}`);
 
 /** The toast after renaming a payee. `followed` is how many other rows waiting for review took the name. */
 export const renamedNote = (bankDescription: string | null | undefined, res?: { followed?: number; split?: boolean }) =>

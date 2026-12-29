@@ -60,15 +60,17 @@ describe("sorting the list", () => {
     expect(rows.map((t) => t.date)).toEqual(rows.map((t) => t.date).sort().reverse());
   });
 
-  it("sorts a transfer as the row reads, until the user names it", () => {
+  it("sorts a transfer as its row reads: its payee, and the other account as its category", () => {
     const [a, b] = ["Alpha", "beta"].map((name) => L.listAccounts().find((x) => x.name === name)!.id);
     const out = run({ type: "addTransaction", accountId: a, date: "2026-10-01", amount: -12345, payee: "Aardvark" });
     run({ type: "markTransfer", id: out.id, version: L.getTransaction(out.id)!.version, accountId: b });
-    const names = () => L.pageTransactions({ sort: "payee", sortDir: "asc" }, { limit: 500 }).rows.map((t) => t.id);
-    // "Transfer to beta" sits between Mango and Zed.
-    expect(names().indexOf(out.id)).toBeGreaterThan(20);
-    run({ type: "setPayee", id: out.id, version: L.getTransaction(out.id)!.version, payee: "Aardvark" });
-    expect(names()[0]).toBe(out.id);
+    const by = (sort: "payee" | "category") => L.pageTransactions({ sort, sortDir: "asc" }, { limit: 500 }).rows.map((t) => t.id);
+    expect(by("payee").slice(0, 2)).toContain(out.id);
+    // "To beta" sits after the blanks, art and Food, and after "From Alpha" on the other side.
+    const categories = by("category");
+    const other = L.getTransaction(out.id)!.transfer_peer_id!;
+    expect(categories.indexOf(out.id)).toBe(categories.length - 1);
+    expect(categories.indexOf(other)).toBeLessThan(categories.length - 1);
   });
 
   it("downloads in the list's order", () => {
