@@ -8,6 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
+import { useGlide } from "./glide.ts";
 import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
@@ -60,6 +61,7 @@ export function InAndOut(p: {
   onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
+  const gliding = useGlide();
   const [chartBox, room] = useRoom(phone ? 0 : AXIS);
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room, false, true);
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
@@ -233,7 +235,7 @@ export function InAndOut(p: {
   const payeesSwitch = large && !deepest && <Switch label="Payees" on={!!p.settings.payees} onChange={(on) => change({ payees: on || undefined })} />;
 
   return (
-    <section className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="in-and-out" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       {backLink}
       {large && phone && wayBack}

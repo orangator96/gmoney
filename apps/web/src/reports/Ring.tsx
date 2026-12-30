@@ -2,6 +2,8 @@ import { type FocusEvent, type PointerEvent } from "react";
 import { dollars, money, type MoneyReport } from "../api.ts";
 import { Icon } from "../Icons.tsx";
 import { cn } from "../ui/cn.ts";
+import { arcValue, figure, glide } from "./glide.ts";
+import { sector } from "./sector.ts";
 import { COLORS, payeePieces, type Filter, type Piece, type Side, type Slice } from "./ring.ts";
 
 /** A slice's color. The six are used for slices alone (docs/agents/ui.md). */
@@ -10,16 +12,6 @@ export const sliceColor = (color: Slice["color"]) =>
 
 /** The lighter shades of a category's color that its payees take. */
 const shade = (color: Slice["color"], i: number) => `color-mix(in srgb, ${sliceColor(color)} ${[62, 46, 32][i] ?? 32}%, var(--panel))`;
-
-const point = (radius: number, turn: number) => `${(100 + radius * Math.sin(turn * 2 * Math.PI)).toFixed(2)} ${(100 - radius * Math.cos(turn * 2 * Math.PI)).toFixed(2)}`;
-
-/** A piece of a ring between two radii, from and to in turns clockwise from the top. */
-export function sector(outer: number, inner: number, from: number, to: number): string {
-  // A whole circle's ends meet, which draws nothing, so it is two halves.
-  if (to - from > 0.9999) return `${sector(outer, inner, 0, 0.5)} ${sector(outer, inner, 0.5, 0.99999)}`;
-  const large = to - from > 0.5 ? 1 : 0;
-  return `M${point(outer, from)} A${outer} ${outer} 0 ${large} 1 ${point(outer, to)} L${point(inner, to)} A${inner} ${inner} 0 ${large} 0 ${point(inner, from)} Z`;
-}
 
 /** What lights one thing up: a mouse over it, or the keyboard's focus. A touch only chooses. */
 export const pointing = (key: string, over: (key: string | null) => void) => ({
@@ -181,7 +173,7 @@ function Row(p: {
       >
         <span aria-hidden="true" className={cn("tw:size-2.5 tw:flex-none tw:rounded-[3px]", !p.swatch && "tw:border-[1.5px] tw:border-muted-foreground")} style={{ background: p.swatch }} />
         <span className={cn("tw:min-w-0 tw:flex-1 tw:truncate", p.large && p.strong && "tw:font-semibold")}>{thing.label}</span>
-        <span className={cn("tw:flex-none tw:tabular-nums", p.large && p.strong && "tw:font-semibold", !amount && "tw:sr-only")} title={money(thing.cents)}>
+        <span className={cn("tw:flex-none tw:tabular-nums", p.large && p.strong && "tw:font-semibold", !amount && "tw:sr-only")} title={money(thing.cents)} {...glide(`row:${thing.key}`, { text: figure(thing.cents) })}>
           {dollars(thing.cents)}
         </span>
         <span className="tw:w-9 tw:flex-none tw:text-right tw:text-muted-foreground tw:tabular-nums">{p.percent == null ? "" : `${p.percent}%`}</span>
@@ -221,13 +213,15 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
   const shown = p.lit ?? { label: p.title, cents: p.total, percent: null };
   return (
     <div className={cn("tw:relative tw:flex-none", p.large ? "tw:aspect-square tw:w-full tw:max-w-[30rem]" : "tw:size-[152px]")}>
-      <svg viewBox="-1 -1 202 202" className="tw:block tw:size-full" role="group" aria-label={p.side === "out" ? "Money out by category" : "Money in by payee"}>
+      <svg viewBox="-1 -1 202 202" data-level={p.report.categoryId ?? ""} className="tw:block tw:size-full" role="group" aria-label={p.side === "out" ? "Money out by category" : "Money in by payee"}>
         {!drawn.length && <path d={sector(outer, inner, 0, 1)} fill="var(--line)" />}
         {arcs.map(({ s, from, to }) => (
           <path
             key={s.key}
             d={sector(outer, inner, from, to)}
             fill={sliceColor(s.color)}
+            data-fill={sliceColor(s.color)}
+            {...glide(`arc:${s.key}`, { arc: arcValue(outer, inner, from, to) }, { within: p.report.categoryId ?? undefined })}
             stroke="var(--panel)"
             strokeWidth={p.large ? 0.6 : 1.5}
             opacity={dimmed && !holds(s) ? 0.3 : 1}
@@ -245,6 +239,7 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
                 <path
                   key={piece.key}
                   d={sector(100, 79, a, Math.min(start, to))}
+                  {...glide(`arc:${piece.key}`, { arc: arcValue(100, 79, a, Math.min(start, to)) })}
                   fill={shade(s.color, i)}
                   stroke="var(--panel)"
                   strokeWidth={p.large ? 0.6 : 1.5}
@@ -261,7 +256,9 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
       </svg>
       <div aria-hidden="true" className="tw:pointer-events-none tw:absolute tw:inset-0 tw:flex tw:flex-col tw:items-center tw:justify-center tw:text-center">
         <span className={cn("tw:max-w-[52%] tw:truncate tw:text-muted-foreground", p.large ? "tw:text-sm" : "tw:text-xs")}>{shown.label}</span>
-        <span className={cn("tw:font-bold tw:tabular-nums", p.large ? "tw:text-[28px] tw:leading-9" : "tw:text-base")}>{dollars(shown.cents)}</span>
+        <span className={cn("tw:font-bold tw:tabular-nums", p.large ? "tw:text-[28px] tw:leading-9" : "tw:text-base")} {...glide(`ring:${p.lit?.key ?? "total"}`, { text: figure(shown.cents) })}>
+          {dollars(shown.cents)}
+        </span>
         {p.large && shown.percent != null && <span className="tw:text-sm tw:text-muted-foreground">{shown.percent}%</span>}
       </div>
     </div>

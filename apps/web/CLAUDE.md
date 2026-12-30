@@ -32,6 +32,9 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   header with a tab per report, figures, the ways into a category and out), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A
   number opens Transactions through `openList`, whose filter carries the report's `counted`, shown as the "In this report" chip.
+  What moves between states says where it is with `glide()` (`glide.ts`: a key, and its attributes, figure or ring arc),
+  and `useGlide` on the page moves it there by changing the DOM, so a new moving shape needs only that mark. Ring arcs are
+  drawn by `sector.ts`. It does nothing with reduced motion, and tiles (`still` charts) aren't marked.
   A chart takes the report's periods and nothing about the page, so tiles can use it. `InOutChart` measures its own width
   and `axisLabels` thins the labels to fit, so a count alone never decides how many are written.
   `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings

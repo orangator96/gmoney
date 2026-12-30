@@ -96,6 +96,12 @@ The category picker and the column filters keep their own code and get this page
 - **Phone:** a 56px bar with the menu, title and icon buttons; details and forms fill the screen with their actions in a bar at the bottom; nothing scrolls sideways
   except a tab strip.
 
+## Motion
+
+- A report glides from what it was to what it is in 400ms, slow at both ends, when its dates, accounts or category change or
+  it opens. Mark what should move (`glide()` in `apps/web/src/reports/glide.ts`); don't add a CSS transition of your own to it.
+- At rest every number is real, nothing waits for motion, and with `prefers-reduced-motion` nothing moves.
+
 ## Before the pull request
 
 Look at it with sample data (`docs/agents/running.md`) at 1440, 1280, 1024 and 390px, light and dark, and by keyboard alone. Compare it with its board side by side.

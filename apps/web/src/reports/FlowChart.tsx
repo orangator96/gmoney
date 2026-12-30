@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
+import { figure, glide } from "./glide.ts";
 import { isUncategorized, layout, layoutTree, type Branch, type Flow, type Stream } from "./flow.ts";
 import { pointing } from "./Ring.tsx";
 
@@ -138,16 +139,17 @@ export function FlowChart(p: {
   const chooses = (s: Stream) => !p.still && !!p.onChoose && !!(s.members || s.categoryId || s.list);
   const color = (s: Stream) => (isUncategorized(s) ? "var(--slice-uncategorized)" : COLOR[s.kind]);
 
+  const moving = (key: string, to: Record<string, string>) => (p.still ? {} : glide(key, to));
   const text = (x: number, y: number, s: Stream, room: number, anchor: "start" | "end") => (
-    <text x={x} y={y + 4.5} textAnchor={anchor} className="tw:fill-foreground" stroke="var(--panel)" strokeOpacity="0.8" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
+    <text x={x} y={y + 4.5} {...moving(`name:${s.key}`, { x: String(x), y: String(y + 4.5) })} textAnchor={anchor} className="tw:fill-foreground" stroke="var(--panel)" strokeOpacity="0.8" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
       {fitted(s.label, dollars(s.cents), room)}
-      <tspan className="tw:fill-muted-foreground" dx="6">
+      <tspan className="tw:fill-muted-foreground" dx="6" {...moving(`amount:${s.key}`, { text: figure(s.cents) })}>
         {dollars(s.cents)}
       </tspan>
     </text>
   );
 
-  const ribbonOf = (d: Drawn) => <path d={d.path} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />;
+  const ribbonOf = (d: Drawn) => <path d={d.path} {...moving(`ribbon:${d.stream.key}`, { d: d.path })} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />;
 
   const stream = (d: Drawn, withRibbon: boolean) => {
     const s = d.stream;
@@ -175,7 +177,7 @@ export function FlowChart(p: {
       >
         <title>{`${s.label}, ${money(s.cents)}`}</title>
         {withRibbon && ribbonOf(d)}
-        <rect x={d.bar.x} y={d.bar.y} width={BAR} height={d.bar.h} rx="2" fill={color(s)} opacity={dim(s) ? 0.3 : 1} />
+        <rect x={d.bar.x} y={d.bar.y} width={BAR} height={d.bar.h} {...moving(`bar:${s.key}`, { x: String(d.bar.x), y: String(d.bar.y), height: String(d.bar.h) })} rx="2" fill={color(s)} opacity={dim(s) ? 0.3 : 1} />
         {text(d.label.x, d.bar.y + d.bar.h / 2, s, d.label.room, d.label.anchor)}
       </g>
     );
@@ -198,7 +200,7 @@ export function FlowChart(p: {
             {ribbonOf(d)}
           </g>
         ))}
-      <rect x={middle.x} y={middle.y} width={BAR} height={middle.h} rx="2" fill="var(--accent)" />
+      <rect x={middle.x} y={middle.y} width={BAR} height={middle.h} {...moving("middle", { x: String(middle.x), y: String(middle.y), height: String(middle.h) })} rx="2" fill="var(--accent)" />
       {picture.drawn.map((d) => stream(d, !p.tree))}
     </svg>
   );

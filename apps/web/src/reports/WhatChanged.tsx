@@ -3,6 +3,7 @@ import { dollars, money, num, type Account, type ChangeCategory, type ChangePaye
 import { showDate } from "../dates.ts";
 import { Icon } from "../Icons.tsx";
 import { PHONE, useMedia } from "../layout.ts";
+import { useGlide } from "./glide.ts";
 import { cameFrom, type Navigate, type Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
@@ -44,6 +45,7 @@ export function WhatChanged(p: {
   onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
+  const gliding = useGlide();
   const { result, failed, current } = useChanges(p.settings, p.seq);
   const [over, setOver] = useState<string | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -262,7 +264,7 @@ export function WhatChanged(p: {
 
   const nothing = result && !now ? "Nothing in these dates" : result && !compared && !result.totals.now ? "Nothing in these dates" : null;
   return (
-    <section className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="what-changed" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       {inside ? (
         <WayBack to="All categories" name={inside.name} onUp={leave} />
