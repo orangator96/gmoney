@@ -25,6 +25,10 @@
   --color-warning: var(--warn);
   --color-success: var(--pos);
   --color-spend: var(--spend);
+  --color-story: var(--story);
+  --color-story-text: var(--story-text);
+  --color-story-soft: var(--story-soft);
+  --color-story-bar: var(--story-bar);
   --color-slice-1: var(--slice-1);
   --color-slice-2: var(--slice-2);
   --color-slice-3: var(--slice-3);

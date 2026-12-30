@@ -10,13 +10,24 @@ import { cn } from "../ui/cn.ts";
 import { figure, figureText, glide } from "./glide.ts";
 import { REPORTS } from "./registry.ts";
 import type { ReportList } from "./ReportTable.tsx";
+import { useYears } from "./useYears.ts";
 
 /** A link-like button. */
 export const LINK = "tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-primary tw:hover:underline tw:pointer-coarse:min-h-11";
 
+/** Scrolls a row of tabs so that the current one is in sight. */
+function showCurrent(nav: HTMLElement | null) {
+  const current = nav?.querySelector<HTMLElement>("[aria-current]");
+  if (nav && current) nav.scrollLeft = current.offsetLeft + current.offsetWidth - nav.offsetLeft - nav.clientWidth;
+}
+
 /** The title, Pin to Today (in the phone's bar) and a tab for each report. Dates and accounts stay when switching. */
-export function ReportHeader(p: { report: ReportName; settings: ReportSettings; phone: boolean; onPin?: () => void; navigate: Navigate }) {
+export function ReportHeader(p: { report: ReportName | "year"; settings: ReportSettings; phone: boolean; onPin?: () => void; navigate: Navigate }) {
   const bar = useContext(PhoneBarContext);
+  const { years } = useYears(p.settings.accounts);
+  // Year in review is no report to pin, and has no tab until there is a year to tell.
+  const tabs: { id: ReportName | "year"; name: string; route: Route }[] = (Object.keys(REPORTS) as ReportName[]).map((id) => ({ id, name: REPORTS[id].name, route: REPORTS[id].route(p.settings) }));
+  if (years?.length || p.report === "year") tabs.push({ id: "year", name: "Year in review", route: { kind: "report", report: "year", settings: p.settings } });
   return (
     <>
       {/* On a phone the bar names it. */}
@@ -40,20 +51,18 @@ export function ReportHeader(p: { report: ReportName; settings: ReportSettings; 
           </Button>,
           bar.actions,
         )}
-      <nav aria-label="Report" className="tw:flex tw:self-start tw:rounded-lg tw:border tw:border-border tw:p-px">
-        {(Object.keys(REPORTS) as ReportName[]).map((id) => {
-          const route = REPORTS[id].route(p.settings);
-          return (
-            <a
-              key={id}
-              {...linkProps(route, () => p.navigate(route))}
-              aria-current={id === p.report ? "page" : undefined}
-              className={cn("tw:flex tw:h-7 tw:items-center tw:rounded-md tw:px-3 tw:text-sm tw:whitespace-nowrap tw:no-underline tw:pointer-coarse:h-10", id === p.report ? "tw:bg-primary tw:font-semibold tw:text-primary-foreground" : "tw:text-secondary-foreground")}
-            >
-              {REPORTS[id].name}
-            </a>
-          );
-        })}
+      {/* Four names are more than a small phone holds: the row scrolls, to the page shown. */}
+      <nav ref={showCurrent} aria-label="Report" className="tw:flex tw:max-w-full tw:self-start tw:overflow-x-auto tw:rounded-lg tw:border tw:border-border tw:p-px">
+        {tabs.map(({ id, name, route }) => (
+          <a
+            key={id}
+            {...linkProps(route, () => p.navigate(route))}
+            aria-current={id === p.report ? "page" : undefined}
+            className={cn("tw:flex tw:h-7 tw:flex-none tw:items-center tw:rounded-md tw:px-3 tw:text-sm tw:whitespace-nowrap tw:no-underline tw:pointer-coarse:h-10 tw:max-lg:px-2", id === p.report ? "tw:bg-primary tw:font-semibold tw:text-primary-foreground" : "tw:text-secondary-foreground")}
+          >
+            {name}
+          </a>
+        ))}
       </nav>
     </>
   );
