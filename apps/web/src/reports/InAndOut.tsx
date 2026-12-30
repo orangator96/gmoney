@@ -8,6 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
+import { useGlide } from "./glide.ts";
 import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
@@ -60,6 +61,7 @@ export function InAndOut(p: {
   onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
+  const gliding = useGlide();
   const [chartBox, room] = useRoom(phone ? 0 : AXIS);
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room, false, true);
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
@@ -156,7 +158,7 @@ export function InAndOut(p: {
     figures = (
       <>
         <Figure label={categoryName} cents={amount} dot={side === "out" ? "tw:bg-spend" : "tw:bg-success"} open={() => list(side)} />
-        {months > 1 && <Stat label="A month" value={dollars(Math.round(amount / months))} title={money(Math.round(amount / months))} />}
+        {months > 1 && <Stat label="A month" cents={Math.round(amount / months)} title={money(Math.round(amount / months))} />}
         {whole && whole[side] > 0 && amount > 0 && <Stat label={side === "out" ? "Of money out" : "Of money in"} value={`${Math.round((amount * 100) / whole[side])}%`} />}
       </>
     );
@@ -233,7 +235,7 @@ export function InAndOut(p: {
   const payeesSwitch = large && !deepest && <Switch label="Payees" on={!!p.settings.payees} onChange={(on) => change({ payees: on || undefined })} />;
 
   return (
-    <section className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="in-and-out" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       {backLink}
       {large && phone && wayBack}

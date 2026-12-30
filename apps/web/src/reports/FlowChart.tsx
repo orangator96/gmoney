@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
+import { figure, glide } from "./glide.ts";
 import { isUncategorized, layout, layoutTree, type Branch, type Flow, type Stream } from "./flow.ts";
 import { pointing } from "./Ring.tsx";
 
@@ -31,6 +32,8 @@ function fitted(label: string, amount: string, room: number) {
 interface Drawn {
   stream: Stream;
   path: string;
+  /** The same ribbon with nothing in it, which it grows from. */
+  flat: string;
   bar: { x: number; y: number; h: number };
   label: { x: number; room: number; anchor: "start" | "end" };
   strength: number;
@@ -61,15 +64,15 @@ function flowPicture(flow: Flow, payees: Stream[], width: number, wanted: number
     drawn: [
       ...left.map((s, i): Drawn => {
         const b = at.left[i]!;
-        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
+        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), flat: ribbon(leftRoom + BAR, b.y, middleX, b.at, 0), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
       }),
       ...flow.right.map((s, i): Drawn => {
         const b = at.right[i]!;
-        return { stream: s, path: ribbon(middleX + BAR, b.from, rightX, b.y, b.h), bar: { x: rightX, ...b }, label: { x: rightX + BAR + 8, room: payees.length ? last - rightX - BAR - 8 : rightRoom - BAR - 8, anchor: "start" }, strength: 0.4 };
+        return { stream: s, path: ribbon(middleX + BAR, b.from, rightX, b.y, b.h), flat: ribbon(middleX + BAR, b.from, rightX, b.y, 0), bar: { x: rightX, ...b }, label: { x: rightX + BAR + 8, room: payees.length ? last - rightX - BAR - 8 : rightRoom - BAR - 8, anchor: "start" }, strength: 0.4 };
       }),
       ...payees.map((s, i): Drawn => {
         const b = at.payees[i]!;
-        return { stream: s, path: ribbon(rightX + BAR, b.from, last, b.y, b.h), bar: { x: last, ...b }, label: { x: last + BAR + 8, room: rightRoom - BAR - 8, anchor: "start" }, strength: 0.22 };
+        return { stream: s, path: ribbon(rightX + BAR, b.from, last, b.y, b.h), flat: ribbon(rightX + BAR, b.from, last, b.y, 0), bar: { x: last, ...b }, label: { x: last + BAR + 8, room: rightRoom - BAR - 8, anchor: "start" }, strength: 0.22 };
       }),
     ],
   };
@@ -96,13 +99,13 @@ function treePicture(flow: Flow, tree: Branch[], payees: Stream[], width: number
     drawn: [
       ...left.map((s, i): Drawn => {
         const b = at.left[i]!;
-        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
+        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), flat: ribbon(leftRoom + BAR, b.y, middleX, b.at, 0), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
       }),
       ...at.placed.map((n): Drawn => {
         const from = (n.stream.parent ? xs.get(n.stream.parent)! : middleX) + BAR;
         const to = x(n.column);
         const room = (n.column === at.columns - 1 ? lastRoom : column) - BAR - 8;
-        return { stream: n.stream, path: ribbon(from, n.from, to, n.bar.y, n.bar.h), bar: { x: to, ...n.bar }, label: { x: to + BAR + 8, room, anchor: "start" }, strength: payees.includes(n.stream) ? 0.22 : 0.4 };
+        return { stream: n.stream, path: ribbon(from, n.from, to, n.bar.y, n.bar.h), flat: ribbon(from, n.from, to, n.bar.y, 0), bar: { x: to, ...n.bar }, label: { x: to + BAR + 8, room, anchor: "start" }, strength: payees.includes(n.stream) ? 0.22 : 0.4 };
       }),
     ],
   };
@@ -138,16 +141,17 @@ export function FlowChart(p: {
   const chooses = (s: Stream) => !p.still && !!p.onChoose && !!(s.members || s.categoryId || s.list);
   const color = (s: Stream) => (isUncategorized(s) ? "var(--slice-uncategorized)" : COLOR[s.kind]);
 
+  const moving = (key: string, to: Record<string, string>, from?: Record<string, string>) => (p.still ? {} : glide(key, to, { from }));
   const text = (x: number, y: number, s: Stream, room: number, anchor: "start" | "end") => (
-    <text x={x} y={y + 4.5} textAnchor={anchor} className="tw:fill-foreground" stroke="var(--panel)" strokeOpacity="0.8" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
+    <text x={x} y={y + 4.5} {...moving(`name:${s.key}`, { x: String(x), y: String(y + 4.5) })} textAnchor={anchor} className="tw:fill-foreground" stroke="var(--panel)" strokeOpacity="0.8" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke">
       {fitted(s.label, dollars(s.cents), room)}
-      <tspan className="tw:fill-muted-foreground" dx="6">
+      <tspan className="tw:fill-muted-foreground" dx="6" {...moving(`amount:${s.key}`, { text: figure(s.cents) })}>
         {dollars(s.cents)}
       </tspan>
     </text>
   );
 
-  const ribbonOf = (d: Drawn) => <path d={d.path} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />;
+  const ribbonOf = (d: Drawn) => <path d={d.path} {...moving(`ribbon:${d.stream.key}`, { d: d.path }, { d: d.flat })} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />;
 
   const stream = (d: Drawn, withRibbon: boolean) => {
     const s = d.stream;
@@ -175,7 +179,7 @@ export function FlowChart(p: {
       >
         <title>{`${s.label}, ${money(s.cents)}`}</title>
         {withRibbon && ribbonOf(d)}
-        <rect x={d.bar.x} y={d.bar.y} width={BAR} height={d.bar.h} rx="2" fill={color(s)} opacity={dim(s) ? 0.3 : 1} />
+        <rect x={d.bar.x} y={d.bar.y} width={BAR} height={d.bar.h} {...moving(`bar:${s.key}`, { x: String(d.bar.x), y: String(d.bar.y), height: String(d.bar.h) }, { x: String(d.bar.x), y: String(d.bar.y), height: "0" })} rx="2" fill={color(s)} opacity={dim(s) ? 0.3 : 1} />
         {text(d.label.x, d.bar.y + d.bar.h / 2, s, d.label.room, d.label.anchor)}
       </g>
     );
@@ -198,7 +202,7 @@ export function FlowChart(p: {
             {ribbonOf(d)}
           </g>
         ))}
-      <rect x={middle.x} y={middle.y} width={BAR} height={middle.h} rx="2" fill="var(--accent)" />
+      <rect x={middle.x} y={middle.y} width={BAR} height={middle.h} {...moving("middle", { x: String(middle.x), y: String(middle.y), height: String(middle.h) })} rx="2" fill="var(--accent)" />
       {picture.drawn.map((d) => stream(d, !p.tree))}
     </svg>
   );

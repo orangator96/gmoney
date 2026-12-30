@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { IntervalId, ReportPeriod } from "../api.ts";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
+import { glide } from "./glide.ts";
 import { scale } from "./InOutChart.tsx";
 import { axisLabels, periodName } from "./labels.ts";
 import { sliceColor } from "./Ring.tsx";
@@ -79,6 +80,7 @@ export function StackedChart(p: {
         <span
           key={s.key}
           data-piece={s.key}
+          {...(p.still ? {} : glide(`stack:${i}:${s.key}`, { bottom: `${at(from)}%`, height: `${(Math.abs(cents) / all) * 100}%` }, { from: { bottom: `${at(0)}%`, height: "0%" } }))}
           className={cn("tw:absolute tw:left-1/2 tw:box-border tw:w-4/5 tw:max-w-16 tw:-translate-x-1/2 tw:rounded-[2px]", p.onChoose && "tw:cursor-pointer")}
           style={{
             bottom: `${at(from)}%`,

@@ -7,6 +7,7 @@ import { PhoneBarContext } from "../phoneBar.ts";
 import { cameFrom, linkProps, type Navigate, type Route } from "../route.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
+import { figure, figureText, glide } from "./glide.ts";
 import { REPORTS } from "./registry.ts";
 import type { ReportList } from "./ReportTable.tsx";
 
@@ -75,27 +76,33 @@ export function WayBack({ to, name, onUp }: { to: string; name: string; onUp: ()
 }
 
 export function Figure(p: { label: string; cents: number; dot?: string; signed?: boolean; open: () => void }) {
-  const sign = p.signed && p.cents > 0 ? "+" : "";
   return (
     <button type="button" className="tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-foreground" aria-label={`${p.label}: ${money(p.cents)}`} onClick={p.open}>
       <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">
         {p.dot && <span className={cn("tw:size-3 tw:rounded-[4px]", p.dot)} />}
         {p.label}
       </div>
-      <div className={cn("tw:text-xl tw:font-bold tw:tabular-nums", p.signed && p.cents > 0 && "tw:text-success")} title={money(p.cents)}>
-        {sign + dollars(p.cents)}
+      <div className={cn("tw:text-xl tw:font-bold tw:tabular-nums", p.signed && p.cents > 0 && "tw:text-success")} title={money(p.cents)} {...glide(`fig:${p.label}`, { text: figure(p.cents, p.signed) })}>
+        {figureText(p.cents, p.signed)}
       </div>
     </button>
   );
 }
 
 /** A figure with nothing behind it to open. */
-export function Stat({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
+export function Stat({ label, value, title, cents, signed }: { label: string; value?: ReactNode; title?: string; cents?: number; signed?: boolean }) {
   return (
     <div>
       <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
       <div className="tw:text-xl tw:font-bold tw:tabular-nums" title={title}>
-        {value}
+        {/* Money glides; a screen reader gets the new amount at once. */}
+        {cents === undefined ? (
+          value
+        ) : (
+          <span role="img" aria-label={figureText(cents, signed)} {...glide(`stat:${label}`, { text: figure(cents, signed) })}>
+            {figureText(cents, signed)}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import { cn } from "../ui/cn.ts";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
 import { allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
 import { FlowChart } from "./FlowChart.tsx";
+import { useGlide } from "./glide.ts";
 import { accountsText, PRESET_LABELS, rangeText } from "./labels.ts";
 import { AccountsPicker, DatesPicker } from "./Pickers.tsx";
 import type { ReportList } from "./ReportTable.tsx";
@@ -50,6 +51,7 @@ export function MoneyFlow(p: {
   onPin?: () => void;
 }) {
   const phone = useMedia(PHONE);
+  const gliding = useGlide();
   const [measure, width] = useWidth();
   // There is no time axis here, so "By" asks for nothing; it stays in the settings for In and out.
   const { by: _, chart: __, ...asked } = p.settings;
@@ -133,7 +135,7 @@ export function MoneyFlow(p: {
   );
 
   return (
-    <section className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="money-flow" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         <DatesPicker

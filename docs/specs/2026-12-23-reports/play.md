@@ -11,6 +11,17 @@ look differs, the boards are right.
 - With `prefers-reduced-motion`, nothing glides: every change is one step.
 - Nothing waits for motion: a click during it works, and the new page's text is there for a screen reader at once.
 
+How the motion is built, and why:
+
+- React draws the new state at once; `apps/web/src/reports/glide.ts` then moves what is marked from where it was, by
+  changing the DOM. Safari can't animate a path's shape with CSS, and nothing has to render on each frame.
+- Going into a category, the slices inside it start within its slice and take over the ring in one motion, their colors
+  coming out of its color; coming back, the slice draws back to its place. Money flow's streams grow from nothing when
+  they are new.
+- What doesn't glide: tiles, on Today and under Glen's answers; percentages and What changed's "More than" amount,
+  which are written their own way; and What changed's chart of steps on a wide screen, which draws its steps again, one
+  after another ([what-changed.md](what-changed.md)).
+
 ## Play
 
 On In and out (inside a category and on the large ring too) and Money flow (inside a category too): a play button, a bar to drag, *Adding up* or *One at a time*, and the speed. Not on tiles or What changed.

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { IntervalId, ReportPeriod } from "../api.ts";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
+import { glide } from "./glide.ts";
 import { axisLabels, periodName } from "./labels.ts";
 
 /** About four steps of a round size that reach the largest amount (cents). */
@@ -51,9 +52,9 @@ export function InOutChart(p: {
     return () => watch.disconnect();
   }, []);
   const labels = axisLabels(p.periods, p.interval, width);
-  const bar = (cents: number, color: string, part?: number) =>
+  const bar = (cents: number, color: string, key: string, part?: number) =>
     cents > 0 && (
-      <span className="tw:relative tw:block tw:min-w-0 tw:flex-1" style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }}>
+      <span className="tw:relative tw:block tw:min-w-0 tw:flex-1" style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} {...(p.still ? {} : glide(key, { height: `${(cents / top) * 100}%` }, { from: { height: "0%" } }))}>
         <span className={cn("tw:absolute tw:inset-0 tw:rounded-t-[4px]", color, p.share && "tw:opacity-30")} />
         {/* A share below zero has nothing to draw. */}
         {part !== undefined && part > 0 && <span data-share className={cn("tw:absolute tw:inset-x-0 tw:bottom-0", color)} style={{ height: `${Math.min(1, part / cents) * 100}%` }} />}
@@ -98,8 +99,8 @@ export function InOutChart(p: {
               if (p.still)
                 return (
                   <span key={x.from} className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:items-end tw:justify-center tw:gap-0.5 tw:px-px">
-                    {!p.outOnly && bar(x.in, "tw:bg-success")}
-                    {bar(x.out, "tw:bg-spend")}
+                    {!p.outOnly && bar(x.in, "tw:bg-success", `in:${i}`)}
+                    {bar(x.out, "tw:bg-spend", `out:${i}`)}
                   </span>
                 );
               return (
@@ -119,8 +120,8 @@ export function InOutChart(p: {
                     p.selected && p.selected !== x.from && "tw:opacity-45",
                   )}
                 >
-                  {!p.outOnly && bar(x.in, "tw:bg-success")}
-                  {bar(x.out, "tw:bg-spend", p.share?.[i])}
+                  {!p.outOnly && bar(x.in, "tw:bg-success", `in:${i}`)}
+                  {bar(x.out, "tw:bg-spend", `out:${i}`, p.share?.[i])}
                 </button>
               );
             })}

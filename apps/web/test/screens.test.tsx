@@ -2729,6 +2729,14 @@ describe("report tiles on Today", () => {
     expect(screen.getByRole("rowheader", { name: "Food" }).closest("tr")!.className).toContain("tw:bg-accent");
   });
 
+  it("glides what the page draws, from nothing when it opens", async () => {
+    insideFood();
+    // No frame is run, so what is new stays where it starts.
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    await at("");
+    await waitFor(() => expect(document.querySelector<HTMLElement>('[data-glide="out:0"]')?.style.height).toBe("0%"));
+  });
+
   /** Every request for Food's own report fails from here on. */
   const failFood = () => {
     const plain = globalThis.fetch;
