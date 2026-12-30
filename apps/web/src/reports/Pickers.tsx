@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Account, type ClosedAccount, type DatePresetId, type MoneyReport, type ReportAccounts, type ReportBy, type ReportSettings } from "../api.ts";
+import { api, type Against, type AgainstId, type Account, type ClosedAccount, type DatePresetId, type MoneyReport, type ReportAccounts, type ReportBy, type ReportSettings } from "../api.ts";
 import { accountLabel } from "../accountLabel.ts";
 import { accountSections } from "../AccountsNav.tsx";
 import { BAD_DATE, parseDay, showDate } from "../dates.ts";
@@ -10,6 +10,7 @@ import { PHONE, useMedia } from "../layout.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Modal } from "../ui/modal.tsx";
+import { AGAINST_LABELS } from "./changes.ts";
 import { INTERVAL_LABELS, PRESET_LABELS } from "./labels.ts";
 
 /** A control that opens a choice: a popover under it, or on a phone the whole screen. */
@@ -128,6 +129,66 @@ export function DatesPicker(p: { value: ReportSettings["dates"]; label: ReactNod
                 }}
               >
                 {PRESET_LABELS[id]}
+              </Button>
+            ))}
+          </div>
+          <div className="tw:grid tw:grid-cols-2 tw:gap-2">
+            <label className="field">
+              From
+              <DateField value={from} onText={typed(setFrom)} onBad={() => setBad(true)} />
+            </label>
+            <label className="field">
+              To
+              <DateField value={to} onText={typed(setTo)} onBad={() => setBad(true)} />
+            </label>
+          </div>
+        </>
+      )}
+    </Picker>
+  );
+}
+
+/** What "What changed" compares with: a named choice, or two days picked by hand. */
+export function AgainstPicker(p: { value?: Against; label: ReactNode; onChange: (v: Against) => void; className?: string }) {
+  const [named, setNamed] = useState<AgainstId>();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [bad, setBad] = useState(false);
+  const day = { from: parseDay(from), to: parseDay(to) };
+  const unread = !!(from.trim() && !day.from) || !!(to.trim() && !day.to);
+  const reversed = !!day.from && !!day.to && day.from > day.to;
+  const custom = day.from && day.to && !reversed ? { from: day.from, to: day.to } : null;
+  const start = () => {
+    const value = p.value ?? "before";
+    setNamed(typeof value === "string" ? value : undefined);
+    setFrom(typeof value === "string" ? "" : showDate(value.from));
+    setTo(typeof value === "string" ? "" : showDate(value.to));
+    setBad(false);
+  };
+  const typed = (set: (text: string) => void) => (text: string) => {
+    setNamed(undefined);
+    setBad(false);
+    set(text);
+  };
+  const note = reversed ? "The start date is after the end date." : bad && unread ? BAD_DATE : undefined;
+  return (
+    <Picker title="Against" icon="calendar" label={p.label} className={p.className} onOpen={start} apply={{ run: () => p.onChange(named ?? custom!), can: !!(named || custom), note }}>
+      {() => (
+        <>
+          <div className="tw:flex tw:flex-col tw:gap-2" role="group" aria-label="Compare with">
+            {(Object.keys(AGAINST_LABELS) as AgainstId[]).map((id) => (
+              <Button
+                key={id}
+                variant="outline"
+                className={cn(CHOICE, "opt")}
+                aria-pressed={named === id}
+                onClick={() => {
+                  setNamed(id);
+                  setFrom("");
+                  setTo("");
+                }}
+              >
+                {AGAINST_LABELS[id]}
               </Button>
             ))}
           </div>

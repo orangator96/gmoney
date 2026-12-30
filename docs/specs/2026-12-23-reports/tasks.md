@@ -81,9 +81,9 @@ Useful alone: Glen can say why spending changed.
 
 ## 9. What changed: the page (web; Sonnet review)
 
-- [ ] The tab, Against, the steps chart, the table, phone, the tile, also in Glen's answer
-- [ ] Test 5; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
-- [ ] `apps/web/CLAUDE.md`, `routing.md`, `help.ts`
+- [x] The tab, Against, the steps chart, the table, phone, the tile, also in Glen's answer
+- [x] Test 5; compare with the boards at 1440, 1280, 1024 and 390px, light and dark, and by keyboard
+- [x] `apps/web/CLAUDE.md`, `routing.md`, `help.ts`
 
 ## 10. Motion and Play (web; Sonnet review)
 

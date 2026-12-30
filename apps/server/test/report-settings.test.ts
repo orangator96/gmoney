@@ -49,6 +49,9 @@ describe("/reports/settings", () => {
     const compared = { ...tile, settings: { against: { from: "2026-01-01", to: "2026-01-31" } } };
     expect((await save(h.req, { last: { against: "average-3" }, tiles: [compared] })).status).toBe(200);
     expect(await read(h.req("/reports/settings"))).toEqual({ last: { against: "average-3" }, tiles: [compared] });
+    const changes = { id: "c", report: "what-changed", settings: { against: "average-3" }, visual: "changes", width: "full" };
+    expect((await save(h.req, { tiles: [changes] })).status).toBe(200);
+    expect(await read(h.req("/reports/settings"))).toMatchObject({ tiles: [changes] });
     for (const against of ["forever", 3, { from: "2026-01-01" }]) expect((await save(h.req, { last: { against } })).status).toBe(400);
   });
 

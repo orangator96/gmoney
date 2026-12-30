@@ -13,7 +13,9 @@ import { tileFlow, tileInside, type Flow } from "./flow.ts";
 import { FlowChart } from "./FlowChart.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
-import { AccountsPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
+import { AccountsPicker, AgainstPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
+import { againstLabel, againstWords } from "./changes.ts";
+import { useChangeTile } from "./ChangeTile.tsx";
 import { REPORTS } from "./registry.ts";
 import { AvailableCard } from "../budget/TodayCard.tsx";
 import type { TodayBudget } from "../budget/today.ts";
@@ -22,6 +24,7 @@ import { RunningChart } from "./RunningChart.tsx";
 import { sliceColor } from "./Ring.tsx";
 import { levelItems, slices, stackPieces, type Side } from "./ring.ts";
 import { StackedChart } from "./StackedChart.tsx";
+import { useChanges } from "./useChanges.ts";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 /** What any tile needs, on Today or under Glen's answer. */
@@ -215,10 +218,45 @@ function TileMenu({ tile, ...p }: Shared & { tile: ReportTile }) {
 }
 
 function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportTile }) {
+  const Drawing = tile.report === "what-changed" ? ChangesTile : Tile;
   return (
-    <Tile tile={tile} {...p} onOpen={(route) => p.navigate(route)}>
+    <Drawing tile={tile} {...p} onOpen={(route) => p.navigate(route)}>
       <TileMenu tile={tile} onChange={onChange} onRemove={onRemove} {...p} />
-    </Tile>
+    </Drawing>
+  );
+}
+
+/**
+ * `asOf` draws the figures as of that day, `named` is what the tile calls them, and `opens` where it goes: an answer
+ * of Glen's from an earlier day.
+ */
+function ChangesTile({ tile, asOf, named = tile.settings, opens, onOpen, children, ...p }: Look & { tile: ReportTile; asOf?: string; named?: ReportSettings; opens?: Route; onOpen: (route: Route) => void; children?: ReactNode }) {
+  const full = tile.width === "full";
+  const { body, difference, result, words } = useChangeTile(tile.settings, p.seq, full, asOf);
+  const accounts = tile.settings.accounts ?? "on-budget";
+  const against = named === tile.settings ? words : againstWords(named, result);
+  const about = `${datesText(named.dates === "all-time" ? "year-to-date" : named.dates)} against ${against} · ${accountsText(accounts, p.accounts, p.closedAccounts)}`;
+  const route = opens ?? REPORTS["what-changed"].route(named);
+  return (
+    <Card role="group" aria-label={`What changed, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4 tw:has-[[aria-expanded=true]]:z-20", SPANS[full ? "full" : "half"])}>
+      <div className="tw:flex tw:items-start tw:gap-2">
+        <div className="tw:min-w-0 tw:flex-1">
+          <h2 className="tw:m-0 tw:text-[16px] tw:font-semibold">
+            <a {...linkProps(route, () => onOpen(route))} className="tw:text-foreground tw:no-underline tw:after:absolute tw:after:inset-0 tw:after:rounded-2xl">
+              What changed
+            </a>
+          </h2>
+          <div className="tw:text-xs tw:text-muted-foreground">{about}</div>
+        </div>
+        {difference !== null && (
+          <span className="tw:text-base tw:font-bold tw:tabular-nums" title={money(difference)}>
+            {(difference > 0 ? "+" : "") + dollars(difference)}
+          </span>
+        )}
+        {children}
+      </div>
+      {body}
+    </Card>
   );
 }
 
@@ -227,7 +265,49 @@ function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportT
  * names the preset ("This month") while that still means them, and the dates after. Pinning keeps the preset, so the
  * pinned tile moves on.
  */
-export function AnswerTile({ answer, onPin, onOpen, ...p }: Look & { answer: AnswerReport; onPin?: (settings: ReportSettings, visual: TileVisual) => void; onOpen: () => void }) {
+export function AnswerTile(props: Look & { answer: AnswerReport; onPin?: (settings: ReportSettings, visual: TileVisual, report: ReportName) => void; onOpen: () => void }) {
+  return props.answer.report === "what-changed" ? <ChangesAnswer {...props} /> : <InAndOutAnswer {...props} />;
+}
+
+function PinButton({ onPin }: { onPin: () => void }) {
+  return (
+    <Button variant="icon" size="icon" className="tw:relative tw:z-10 tw:-my-1 tw:-mr-2" aria-label="Pin to Today" title="Pin to Today" onClick={onPin}>
+      <Icon name="pin" size={16} />
+    </Button>
+  );
+}
+
+/**
+ * The same for why spending changed. Its figures are counted as of the day it was asked, so both ranges, an average's
+ * too, stay the ones Glen spoke of. Once the preset means other days, it names the days, and opens them: an average
+ * can't be written as days, so that one opens as the preset means now.
+ */
+function ChangesAnswer({ answer, onPin, onOpen, ...p }: Parameters<typeof AnswerTile>[0]) {
+  const preset = typeof answer.settings.dates !== "object";
+  const now = useChanges(preset ? answer.settings : null, p.seq);
+  if (preset && !now.result && !now.failed) return <Card className="tw:p-4 tw:text-sm tw:text-muted-foreground">Loading…</Card>;
+  const days = now.result?.now;
+  const moved = !!days && (days.from !== answer.days.from || days.to !== answer.days.to);
+  const named = moved ? { ...answer.settings, dates: answer.days, ...(answer.earlier ? { against: answer.earlier } : {}) } : answer.settings;
+  const average = !answer.earlier && typeof answer.settings.against === "string" && answer.settings.against.startsWith("average-");
+  return (
+    <ChangesTile
+      tile={{ id: "answer", report: "what-changed", settings: answer.settings, visual: "changes", width: "half" }}
+      asOf={moved ? answer.asked : undefined}
+      named={named}
+      opens={REPORTS["what-changed"].route(average ? answer.settings : named)}
+      {...p}
+      onOpen={(route) => {
+        p.navigate(route);
+        onOpen();
+      }}
+    >
+      {onPin && <PinButton onPin={() => onPin(answer.settings, "changes", "what-changed")} />}
+    </ChangesTile>
+  );
+}
+
+function InAndOutAnswer({ answer, onPin, onOpen, ...p }: Parameters<typeof AnswerTile>[0]) {
   const preset = typeof answer.settings.dates !== "object";
   // What the preset means today, which only the server can say.
   const now = useReport(preset ? answer.settings : null, p.seq);
@@ -244,11 +324,7 @@ export function AnswerTile({ answer, onPin, onOpen, ...p }: Look & { answer: Ans
         onOpen();
       }}
     >
-      {onPin && (
-        <Button variant="icon" size="icon" className="tw:relative tw:z-10 tw:-my-1 tw:-mr-2" aria-label="Pin to Today" title="Pin to Today" onClick={() => onPin(answer.settings, answer.visual)}>
-          <Icon name="pin" size={16} />
-        </Button>
-      )}
+      {onPin && <PinButton onPin={() => onPin(answer.settings, answer.visual, "in-and-out")} />}
     </Tile>
   );
 }
@@ -351,9 +427,10 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
   const dates = draft.settings.dates ?? "this-month";
   const accounts = draft.settings.accounts ?? "on-budget";
   const flow = draft.visual === "flow";
+  const changes = draft.visual === "changes";
   const budget = draft.report === "budget";
   // Which intervals these dates allow, which is the server's to say. Bars have none.
-  const { report } = useReport(draft.visual === "bars" || flow || budget ? null : draft.settings, p.seq, draft.visual === "running-total");
+  const { report } = useReport(draft.visual === "bars" || flow || changes || budget ? null : draft.settings, p.seq, draft.visual === "running-total");
   const heading = "tw:text-xs tw:font-semibold tw:text-muted-foreground";
   const body = (
     <>
@@ -366,8 +443,14 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
         <span className={heading}>Accounts</span>
         <AccountsPicker value={accounts} label={accountsText(accounts, p.accounts, p.closedAccounts)} accounts={p.accounts} closedAccounts={p.closedAccounts} onChange={(v) => set({ accounts: v })} />
       </div>
-      {/* Money flow is drawn one way, with no time axis. */}
-      {!flow && <div className="tw:flex tw:flex-col tw:gap-1">
+      {changes && (
+        <div className="tw:flex tw:flex-col tw:gap-1">
+          <span className={heading}>Against</span>
+          <AgainstPicker value={draft.settings.against} label={againstLabel(draft.settings)} onChange={(v) => set({ against: v === "before" ? undefined : v })} />
+        </div>
+      )}
+      {/* Money flow and What changed are drawn one way, with no time axis. */}
+      {!flow && !changes && <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Show</span>
         <div className="tw:flex tw:flex-wrap tw:gap-2" role="group" aria-label="Show">
           {VISUALS.map(([id, label, icon]) => (
@@ -378,7 +461,7 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
           ))}
         </div>
       </div>}
-      {draft.visual !== "bars" && !flow && report && (
+      {draft.visual !== "bars" && !flow && !changes && report && (
         <div className="tw:flex tw:flex-col tw:items-start tw:gap-1">
           <span className={heading}>By</span>
           <ByMenu by={draft.settings.by ?? "auto"} report={report} onChange={(by) => set({ by })} />
@@ -387,8 +470,8 @@ function TileSettings({ tile, anchor, close, ...p }: Shared & { tile: ReportTile
       </>}
       <div className="tw:flex tw:flex-col tw:gap-1">
         <span className={heading}>Width</span>
-        <div className={cn("tw:grid tw:gap-2", flow || budget ? "tw:grid-cols-2" : "tw:grid-cols-3")} role="group" aria-label="Width">
-          {WIDTHS.filter(([id]) => !(flow || budget) || id !== "quarter").map(([id, label]) => (
+        <div className={cn("tw:grid tw:gap-2", flow || changes || budget ? "tw:grid-cols-2" : "tw:grid-cols-3")} role="group" aria-label="Width">
+          {WIDTHS.filter(([id]) => !(flow || changes || budget) || id !== "quarter").map(([id, label]) => (
             <Button key={id} variant="outline" className={cn(CHOICE, "opt")} aria-pressed={draft.width === id} disabled={id === "quarter" && draft.visual !== "bars"} title={id === "quarter" && !budget && draft.visual !== "bars" ? "Quarter is for bars only" : undefined} onClick={() => setDraft((d) => ({ ...d, width: id }))}>
               {label}
             </Button>

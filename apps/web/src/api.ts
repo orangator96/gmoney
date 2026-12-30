@@ -339,11 +339,15 @@ export interface ReportSettings {
   levels?: boolean;
   /** Stacked spending bars in place of money in and out. */
   chart?: "spending";
+  /** What changed only: what the dates are compared with. The range before when left out. */
+  against?: Against;
 }
-export type TileVisual = "bars" | "over-time" | "running-total" | "stacked" | "flow" | "available";
+export type AgainstId = "before" | "last-year" | "average-3" | "average-12";
+export type Against = AgainstId | DayRange;
+export type TileVisual = "bars" | "over-time" | "running-total" | "stacked" | "flow" | "changes" | "available";
 export type TileWidth = "quarter" | "half" | "full";
 /** A report pinned to Today: its own settings, how it's drawn and how wide. */
-export type ReportName = "in-and-out" | "money-flow";
+export type ReportName = "in-and-out" | "money-flow" | "what-changed";
 export interface ReportTile {
   id: string;
   /** A report, or "budget": the "Available to spend" card. */
@@ -408,6 +412,45 @@ export interface MoneyReport extends DayRange {
   /** With `detail` and a category chosen: the whole report's money in and out. */
   whole?: { in: number; out: number };
   before?: (DayRange & { periods: ReportPeriod[] }) | null;
+}
+
+export type ChangeReason = "new" | "notLastTime" | "notThisTime" | "moreOften" | "lessOften" | "more" | "less" | "costsMore" | "costsLess" | "refund";
+export interface ChangeFigures {
+  times: number;
+  charges: number;
+  refunds: number;
+}
+export interface ChangePayee {
+  id: string | null;
+  name: string;
+  before: ChangeFigures;
+  now: ChangeFigures;
+  change: number;
+  reasons: Partial<Record<ChangeReason, number>>;
+  tag: ChangeReason | null;
+}
+export interface ChangeCategory {
+  id: string | null;
+  name: string;
+  kind: "category" | "uncategorized" | "tracking";
+  before: number;
+  now: number;
+  change: number;
+  biggest: { payeeId: string | null; payee: string; tag: ChangeReason; change: number } | null;
+  payees: ChangePayee[];
+}
+/** Money out in the report's days against an earlier stretch (core's report-changes.ts). */
+export interface WhatChanged {
+  now: DayRange | null;
+  against: Against;
+  earlier: DayRange[];
+  accounts: ReportAccounts;
+  accountIds: string[];
+  nothingBefore: string | null;
+  totals: { now: number; before: number | null; change: number | null };
+  categories: ChangeCategory[];
+  unapproved: Waiting;
+  leftOut: Waiting;
 }
 
 export type FacetColumn = "category" | "account" | "payee";
@@ -974,10 +1017,14 @@ export interface BulkResult {
 }
 /** A report behind Glen's answer. `days` are what its dates meant when it was asked. */
 export interface AnswerReport {
-  report: "in-and-out";
+  report: "in-and-out" | "what-changed";
   settings: ReportSettings;
   days: DayRange;
-  visual: "bars" | "over-time";
+  /** What changed: the range compared with, unless it was an average. */
+  earlier?: DayRange;
+  /** What changed: the day it was asked. */
+  asked?: string;
+  visual: "bars" | "over-time" | "changes";
 }
 export interface AskAnswer {
   text: string;
@@ -1426,6 +1473,11 @@ export const api = {
     if (before) qs.set("before", "1");
     if (detail) qs.set("detail", "1");
     return call<MoneyReport>(`/reports/in-and-out?${qs}`);
+  },
+  whatChanged: (settings: ReportSettings, today: string) => {
+    const qs = reportParams(settings);
+    qs.set("today", today);
+    return call<WhatChanged>(`/reports/what-changed?${qs}`);
   },
   budget: (today: string, from: string, to: string) => call<BudgetView>(`/budget?today=${today}&from=${from}&to=${to}`),
   budgetSuggestion: (today: string, until?: string) => call<BudgetSuggestion>(`/budget/suggestion?today=${today}${until ? `&until=${until}` : ""}`),

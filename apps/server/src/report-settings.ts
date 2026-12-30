@@ -14,7 +14,7 @@ export interface ReportSettingsStore {
 
 const MAX_TILES = 12;
 /** Each report and how its tile can be drawn. `budget` is Today's "Available to spend" card. */
-const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"], budget: ["available"] };
+const VISUALS: Record<string, string[]> = { "in-and-out": ["bars", "over-time", "running-total", "stacked"], "money-flow": ["flow"], "what-changed": ["changes"], budget: ["available"] };
 const WIDTHS = ["quarter", "half", "full"];
 
 /** The budget's card doesn't count: it is one, and isn't shown while nobody budgets. */

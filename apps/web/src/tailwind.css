@@ -69,3 +69,21 @@
   /* One unit is 4px. The app spaces with six steps only: 1, 2, 3, 4, 6 and 8 (4, 8, 12, 16, 24, 32px). */
   --spacing: 4px;
 }
+
+/* What changed: the steps draw one after another (docs/specs/2026-12-23-reports/what-changed.md). */
+@keyframes step-in {
+  from {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+}
+.step-in {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: step-in 400ms ease-in-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-in {
+    animation: none;
+  }
+}

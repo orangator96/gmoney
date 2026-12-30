@@ -5,7 +5,7 @@
  * The server answers any address with the app (apps/server/src/index.ts), so a new page needs nothing there.
  */
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import type { DatePresetId, IntervalId, ReportAccounts, ReportSettings, TxList } from "./api.ts";
+import type { AgainstId, DatePresetId, IntervalId, ReportAccounts, ReportSettings, TxList } from "./api.ts";
 
 export const SETTINGS_SECTION_IDS = ["banks", "categories", "payees", "ai", "access", "households", "people", "backups", "help"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTION_IDS)[number];
@@ -19,12 +19,16 @@ export type Route =
   /** `id`: the payee or category to show, on those two sections. */
   | { kind: "settings"; section: SettingsSection; id?: string }
   /** A report, In and out unless it names another. Its settings are its query, so it can be linked, reloaded and gone back to. */
-  | { kind: "report"; report?: "money-flow"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" };
+  | { kind: "report"; report?: "money-flow"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" }
+  /** `inside`: the category whose payees a phone shows as a page of its own. A wide screen ignores it. */
+  | { kind: "report"; report: "what-changed"; settings: ReportSettings; inside?: string; view?: undefined };
 
 const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"];
 const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
 const REPORT_PATH = "/reports/in-and-out";
 const FLOW_PATH = "/reports/money-flow";
+const CHANGED_PATH = "/reports/what-changed";
+const AGAINST: readonly AgainstId[] = ["before", "last-year", "average-3", "average-12"];
 
 /** A day the server takes: a real one, from 1900 to 2199. */
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= "1900-01-01" && v <= "2199-12-31" && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().startsWith(v);
@@ -39,6 +43,7 @@ export function reportParams(s: ReportSettings): URLSearchParams {
   if (s.payees) qs.set("payees", "1");
   if (s.levels) qs.set("levels", "1");
   if (s.chart) qs.set("chart", s.chart);
+  if (s.against && s.against !== "before") qs.set("against", typeof s.against === "string" ? s.against : `${s.against.from}..${s.against.to}`);
   return qs;
 }
 
@@ -66,6 +71,13 @@ function parseReport(search: string): ReportSettings {
   if (qs.get("payees") === "1") out.payees = true;
   if (qs.get("levels") === "1") out.levels = true;
   if (qs.get("chart") === "spending") out.chart = "spending";
+  const against = qs.get("against");
+  if (against && against !== "before") {
+    const [from, to, more] = against.split("..");
+    const named = AGAINST.find((a) => a === against);
+    if (named) out.against = named;
+    else if (to !== undefined && more === undefined && isDay(from!) && isDay(to) && from! <= to) out.against = { from: from!, to };
+  }
   return out;
 }
 
@@ -83,8 +95,9 @@ export function formatRoute(r: Route): string {
     // Commas and dots stay readable.
     const params = reportParams(r.settings);
     if (r.view) params.set("view", r.view);
+    if (r.report === "what-changed" && r.inside) params.set("inside", r.inside);
     const query = params.toString().replace(/%2C/g, ",");
-    const path = r.report === "money-flow" ? FLOW_PATH : REPORT_PATH;
+    const path = r.report === "money-flow" ? FLOW_PATH : r.report === "what-changed" ? CHANGED_PATH : REPORT_PATH;
     return query ? `${path}?${query}` : path;
   }
   if (r.kind === "settings") {
@@ -104,6 +117,10 @@ export function parseRoute(address: string): Route {
   if (first === "reports") {
     const settings = parseReport(search);
     if (second === "money-flow") return { kind: "report", report: "money-flow", settings };
+    if (second === "what-changed") {
+      const inside = new URLSearchParams(search).get("inside");
+      return inside && inside.length <= 100 ? { kind: "report", report: "what-changed", settings, inside } : { kind: "report", report: "what-changed", settings };
+    }
     return new URLSearchParams(search).get("view") === "ring" ? { kind: "report", settings, view: "ring" } : { kind: "report", settings };
   }
   const tabOr = (t: string | undefined, accountId?: string) => TABS.find((x) => x === t) ?? defaultTab(accountId);

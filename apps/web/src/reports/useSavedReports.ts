@@ -85,7 +85,13 @@ export function useSavedReports(look: boolean, notify: Notify) {
       if (now().filter((t) => t.report !== "budget").length >= MAX_TILES) return notify(`Today holds ${MAX_TILES} tiles. Remove one first.`, "trouble");
       const pinned = REPORTS[report].pinned;
       // A tile has no room for payees or every level, and its visual says how it's drawn.
-      const { payees: _, levels: __, chart: ___, ...kept } = settings;
+      const { payees: _, levels: __, chart: ___, against, ...kept } = settings;
+      // What changed is about two ranges of every category: it has no interval, and nothing chosen.
+      if (report === "what-changed") {
+        delete kept.by;
+        delete kept.categoryId;
+        if (against) Object.assign(kept, { against });
+      }
       const tile: ReportTile = { ...pinned, visual: visual ?? (report === "in-and-out" && settings.chart === "spending" ? "stacked" : pinned.visual), id: newActionId(), report, settings: kept };
       write({ tiles: [...now(), tile] });
       notify("Pinned to Today", "done", () => write({ tiles: now().filter((t) => t.id !== tile.id) }));
