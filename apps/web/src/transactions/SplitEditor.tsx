@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, categoryLabel as pathOf, money, parseMoney, shortCategoryLabel, type Category, type ReviewProposal, type TransactionOrder, type Tx } from "../api.ts";
+import { api, money, parseMoney, shortCategoryLabel, type Category, type ReviewProposal, type TransactionOrder, type Tx } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import { newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
 import { ItemSplit } from "./ItemSplit.tsx";
 import { categoryMaker } from "./newCategory.ts";
 import type { Batch } from "./types.ts";
+import { TipButton } from "../ui/tip-button.tsx";
+import { categoryTip } from "./CategoryCell.tsx";
 
 /** `memo`: what the part paid for, when an order said; the editor shows it and saves it back. */
 type SplitPart = { categoryId: string; amount: string; memo?: string | null; create?: NewCategory };
@@ -78,9 +80,9 @@ function AmountSplit({ t, proposal, categories, batch, onDone }: Props) {
         return (
           <div key={i} className="part">
             <span className="cat-wrap">
-              <button data-picker-toggle className={`cat-button ${cat || p.create ? "" : "none"}`} title={p.create ? `New category ${newCategoryLabel(p.create)}` : cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}` : "Choose a category"} onClick={() => setPicking(picking === i ? null : i)}>
+              <TipButton data-picker-toggle className={`cat-button ${cat || p.create ? "" : "none"}`} tip={p.create ? `New category ${newCategoryLabel(p.create)}` : cat ? categoryTip(cat) : null} quiet={picking === i} onClick={() => setPicking(picking === i ? null : i)}>
                 {p.create ? `${newCategoryLabel(p.create)} (new)` : cat ? shortCategoryLabel(cat) : "Uncategorized"}
-              </button>
+              </TipButton>
               {picking === i && (
                 <CategoryPicker
                   categories={categories}

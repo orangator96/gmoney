@@ -1,13 +1,15 @@
 // Filing a suggested order match item by item (board CostcoReceipts, 2): each item gets a category, and the split is
 // what they come to. The amounts are the server's shares and aren't edited here; "Split by amount" is for that.
 import { useState } from "react";
-import { categoryLabel as pathOf, money, shortCategoryLabel, type Category, type TransactionOrder, type Tx } from "../api.ts";
+import { money, shortCategoryLabel, type Category, type TransactionOrder, type Tx } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import { newCategoryLabel, type NewCategory } from "../categoryPaths.ts";
 import { Button } from "../ui/button.tsx";
 import { categoryMaker } from "./newCategory.ts";
 import { SourceMark } from "./SourceMark.tsx";
 import type { Batch } from "./types.ts";
+import { TipButton } from "../ui/tip-button.tsx";
+import { categoryTip } from "./CategoryCell.tsx";
 
 type Item = NonNullable<TransactionOrder["byItem"]>[number];
 type Row = Item & { create?: NewCategory; guessed: boolean };
@@ -59,15 +61,16 @@ export function ItemSplit(p: { t: Tx; order: TransactionOrder; categories: Categ
         return (
           <div key={r.itemId} className="part">
             <span className="cat-wrap">
-              <button
+              <TipButton
                 data-picker-toggle
                 aria-label={`Category of ${r.name}: ${label(r)}`}
                 className={`cat-button ${r.create || cat ? (r.guessed ? "guessed" : "") : "none"}`}
-                title={r.create ? `New category ${newCategoryLabel(r.create)}` : cat ? pathOf(cat) : "Choose a category"}
+                tip={r.create ? `New category ${newCategoryLabel(r.create)}` : cat ? categoryTip(cat) : null}
+                quiet={picking === r.itemId}
                 onClick={() => setPicking(picking === r.itemId ? null : r.itemId)}
               >
                 {r.guessed && cat && <SourceMark source="order" />} {label(r)}
-              </button>
+              </TipButton>
               {picking === r.itemId && (
                 <CategoryPicker
                   categories={p.categories}

@@ -5,6 +5,7 @@ import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
 import { go } from "../route.ts";
 import { cn } from "../ui/cn.ts";
+import { TipButton } from "../ui/tip-button.tsx";
 import { markOf, SourceMark } from "./SourceMark.tsx";
 import { splitGuess } from "./StoreOrder.tsx";
 import { transferAccounts } from "./transfers.ts";
@@ -17,6 +18,9 @@ export const GUESS = "tw:border-dashed tw:border-input";
 export const EMPTY = "tw:border-input tw:text-muted-foreground";
 /** Text that isn't a control, lined up with the text inside one. */
 const TEXT = "tw:block tw:truncate tw:px-2 tw:border tw:border-transparent";
+
+/** The whole path, which the control may cut off. */
+export const categoryTip = (c: Category) => `${pathOf(c)}${c.visible ? "" : " (hidden)"}`;
 
 const splitNames = (t: Tx, categories: Category[]) => t.splits.map((x) => categories.find((c) => c.id === x.category_id)?.name ?? x.category ?? "?").join(" · ");
 
@@ -64,9 +68,9 @@ export function CategoryCell(p: {
   if (t.splits.length) {
     const text = `Split into ${t.splits.length} · ${splitNames(t, p.categories)}`;
     return (
-      <button type="button" className={cn(CONTROL, SETTLED)} onClick={p.onSplit} title={text}>
+      <TipButton className={cn(CONTROL, SETTLED)} onClick={p.onSplit} tip={text}>
         <span className="tw:truncate">{text}</span>
-      </button>
+      </TipButton>
     );
   }
   const split = splitGuess(t, p.splitProposal);
@@ -82,19 +86,19 @@ export function CategoryCell(p: {
   const guessed = !t.approved && t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <div className="cat">
-      <button
-        type="button"
+      <TipButton
         data-picker-toggle
         className={cn(CONTROL, guessed ? GUESS : cat || t.approved || none === "Transfer" ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
         onClick={() => p.onPicking(!p.picking)}
-        title={cat ? `${pathOf(cat)}${cat.visible ? "" : " (hidden)"}. Change the category (C)` : "Choose a category (C)"}
+        tip={cat ? categoryTip(cat) : null}
+        quiet={p.picking}
       >
         {guessed && <SourceMark source={markOf(t, p.orderGuess)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">
           {cat ? shortCategoryLabel(cat) : none}
           {cat && !cat.visible && <span className="hidden-tag"> hidden</span>}
         </span>
-      </button>
+      </TipButton>
       {p.picking && (
         <CategoryPicker
           categories={p.categories}
