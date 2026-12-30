@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MoneyReport, ReportLine } from "../src/api.ts";
 import { amountAt, begun, fillAt, nextSpeed, playBy, settle, switched } from "../src/reports/play.ts";
 import { frameAt, largest, playStreams } from "../src/reports/playFlow.ts";
-import { total, type Stream } from "../src/reports/flow.ts";
+import { topFlow, total, type Stream } from "../src/reports/flow.ts";
 
 const series = [1000, 0, -250, 4000];
 
@@ -147,7 +147,7 @@ describe("Money flow while it plays", () => {
     const many = generated();
     const none = Array.from({ length: n }, () => 0);
     for (let i = 0; i < 14; i++) {
-      const by = none.map((_, p) => (p === 1 && i === 13 ? -5000 : 100 + i));
+      const by = none.map((_, p) => (p === 1 && i === 13 ? -100 : 100 + i));
       many.out.categories.push({ id: `s${i}`, name: `S${i}`, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by });
       many.in.payees!.push({ id: `p${i}`, name: `P${i}`, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by });
     }
@@ -160,6 +160,30 @@ describe("Money flow while it plays", () => {
       if (source) expect(f.says.get(m.key), m.key).toBe(source.periods![1]);
     }
     expect(members.some((m) => f.says.get(m.key)! < 0)).toBe(true);
+  });
+
+  it("comes to the report's amounts at the end, with small refunded and returned lines gathered in Other", () => {
+    const months = 4;
+    const at = (first: number, last: number) => Array.from({ length: months }, (_, i) => (i === 0 ? first : i === months - 1 ? last : 0));
+    const line = (id: string, by: number[]) => ({ id, name: id, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by });
+    const base = generated();
+    const report: MoneyReport = {
+      ...base,
+      periods: base.periods.slice(0, months),
+      in: { ...base.in, categories: [], payees: [line("job", at(500_000, 0)), line("back1", at(1000, -3000)), line("back2", at(1000, -3000))] },
+      out: { ...base.out, categories: [line("home", at(300_000, 0)), line("ref1", at(1000, -3000)), line("ref2", at(1000, -3000))] },
+    };
+    const flat = (streams: Stream[]) => streams.flatMap((s) => s.members ?? [s]);
+    const whole = topFlow(report);
+    const sumOf = (streams: Stream[], test: (key: string) => boolean) => total(flat(streams).filter((s) => test(s.key)));
+    const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
+    const f = frameAt(flow, months, "add");
+    const spare = (streams: Stream[]) => sumOf(streams, (k) => k === "spare");
+    expect(spare(f.right)).toBe(spare(whole.right));
+    expect(sumOf(f.left, (k) => k === "refunded")).toBe(sumOf(whole.left, (k) => k.endsWith(":refunded")));
+    expect(sumOf(f.right, (k) => k.endsWith(":returned"))).toBe(sumOf(whole.right, (k) => k.endsWith(":returned")));
+    expect(flat(f.right).filter((s) => s.key.includes(":refunded"))).toEqual([]);
+    expect(total(f.left)).toBe(total(f.right));
   });
 
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {

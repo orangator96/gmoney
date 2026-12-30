@@ -29,13 +29,23 @@ const ever = (n: number, mode: PlayMode, test: (p: number) => boolean) => stops(
 
 /** The whole report's streams: those of the range in their order, with what only some intervals need. */
 function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: Stream[]; right: Stream[] } {
-  const flow = topFlow(report);
+  const top = topFlow(report);
+  // A line below zero over the whole range crossed to the other side, maybe into "Other". While playing it has no
+  // stream there: what is below zero at a position is worked out then.
+  const crossed = (s: Stream) => /:(refunded|returned)$/.test(s.key);
+  const uncrossed = (side: Stream[]) =>
+    side.flatMap((s): Stream[] => {
+      if (!s.members) return crossed(s) ? [] : [s];
+      const members = s.members.filter((m) => !crossed(m));
+      return members.length ? [{ ...s, label: `Other (${members.length})`, members }] : [];
+    });
+  const flow = { left: uncrossed(top.left), right: uncrossed(top.right) };
   const out = levelItems({ ...report, categoryId: null }, "out");
-  const incoming = flow.left.filter((s) => s.kind === "in" && !s.key.endsWith(":refunded"));
+  const incoming = flow.left.filter((s) => s.kind === "in");
   // A payer whose money came and went back within the range has no stream over the whole of it.
-  const listed = new Set([...incoming.flatMap((s) => s.members ?? [s]).map((s) => s.key), ...flow.right.map((s) => s.key.replace(/:returned$/, ""))]);
+  const listed = new Set(incoming.flatMap((s) => s.members ?? [s]).map((s) => s.key));
   const passed = incomingItems(report)
-    .filter((i) => i.cents === 0 && !listed.has(i.key) && i.periods.some(Boolean))
+    .filter((i) => i.cents >= 0 && !listed.has(i.key) && i.periods.some(Boolean))
     .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "in", list: i.list, periods: i.periods }));
   const payers = [...incoming.flatMap((s) => s.members ?? [s]), ...passed];
   // Something below zero over the whole range stood on the left; it has its own line with the categories.
@@ -43,8 +53,13 @@ function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: S
   const rest = out
     .filter((i) => !known.has(i.key))
     .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "out", categoryId: i.categoryId, list: i.list, payeesOf: i.payeesOf, periods: i.periods }));
-  const categories = [...flow.right.filter((s) => s.kind === "out" && !s.key.endsWith(":returned")), ...rest];
-  const returned = [...payers, ...flow.right.filter((s) => s.key.endsWith(":returned")).map((s) => ({ ...s, key: s.key.replace(/:returned$/, "") }))]
+  const categories = [...flow.right.filter((s) => s.kind === "out"), ...rest];
+  // Money that only ever went back to who paid has no stream on the left.
+  const gave = new Set(payers.map((s) => s.key));
+  const back = incomingItems(report)
+    .filter((i) => i.cents < 0 && !gave.has(i.key))
+    .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "in", list: i.list, periods: i.periods }));
+  const returned = [...payers, ...back]
     .filter((s) => ever(n, mode, (p) => signed(s, p, mode) < 0))
     .map((s): Stream => ({ ...s, key: `${s.key}:returned`, label: `${s.label.replace(/, returned$/, "")}, returned`, kind: "out", categoryId: undefined, payeesOf: undefined }));
   const everyOut = categories.flatMap((s) => s.members ?? [s]);
