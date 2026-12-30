@@ -15,7 +15,8 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Field } from "../ui/field.tsx";
 import { Kbd } from "../ui/kbd.tsx";
-import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { categoryTip, CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { TipButton } from "../ui/tip-button.tsx";
 import { ClearedMark } from "./ClearedMark.tsx";
 import { Guesses } from "./Guesses.tsx";
 import { markOf, SourceMark } from "./SourceMark.tsx";
@@ -486,10 +487,10 @@ function CategoryField({ t, onOtherSide, categories, accounts, run, batch, onSpl
   const guessed = !t.approved && t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <span className="cat-wrap tw:w-full">
-      <button type="button" data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat || t.approved ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} title={cat ? `${cat.path.join(" › ")}${cat.visible ? "" : " (hidden)"}. Change the category` : "Choose a category"}>
+      <TipButton data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat || t.approved ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} tip={cat ? categoryTip(cat) : null}>
         {guessed && <SourceMark source={markOf(t, orderGuess)} />}
         <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
-      </button>
+      </TipButton>
       {picking && (
         <CategoryPicker
           categories={categories}

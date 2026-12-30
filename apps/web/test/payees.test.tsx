@@ -205,7 +205,7 @@ it("goes from a row's payee to that payee, dropping what was half typed", async 
 it("goes from a row's category to that category", async () => {
   await at("/transactions");
   await screen.findByRole("button", { name: "Corner Grocer" });
-  fireEvent.click(screen.getByTitle(/Change the category/));
+  fireEvent.click(screen.getByRole("button", { name: /Groceries/ }));
   fireEvent.click(screen.getByRole("button", { name: "Manage categories" }));
   expect(location.pathname).toBe("/settings/categories/food");
   await waitFor(() => expect(screen.getByRole("treeitem", { name: /Groceries/ }).getAttribute("aria-selected")).toBe("true"));
@@ -233,7 +233,7 @@ it("hides with the new version when the click also saves a new name", async () =
 it("comes back from Settings to the rows it had loaded", async () => {
   await at("/transactions");
   await screen.findByRole("button", { name: "Corner Grocer" });
-  fireEvent.click(screen.getByTitle(/Change the category/));
+  fireEvent.click(screen.getByRole("button", { name: /Groceries/ }));
   fireEvent.click(screen.getByRole("button", { name: "Manage categories" }));
   await screen.findByRole("treeitem", { name: /Groceries/ });
   asked = [];

@@ -12,7 +12,8 @@ import { Kbd } from "../ui/kbd.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { Icon } from "../Icons.tsx";
 import { matchPayees, payeeNamed, PayeeList } from "../payees/PayeeOptions.tsx";
-import { CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { categoryTip, CONTROL, EMPTY, GUESS, SETTLED } from "./CategoryCell.tsx";
+import { TipButton } from "../ui/tip-button.tsx";
 import { BankMark } from "./ClearedMark.tsx";
 import { SourceMark } from "./SourceMark.tsx";
 
@@ -263,16 +264,16 @@ function CategoryBox({ f }: { f: Fields }) {
   const [picking, setPicking] = useState(false);
   const name = f.newCat ? f.categoryName(NEW) : f.categoryName(f.category);
   if (f.tracking) return null;
+  const chosen = f.newCat ? undefined : f.categories.find((c) => c.id === f.category);
   return (
     <div className="add-cat">
       <div className="cat-wrap">
-        <button
-          type="button"
+        <TipButton
           data-picker-toggle
           data-add-category
           className={cn(CONTROL, "tw:h-8 tw:bg-card", f.fromPayee ? GUESS : name ? cn("tw:border-input", SETTLED) : EMPTY)}
           aria-label="Category"
-          title={f.category ? `${f.categories.find((c) => c.id === f.category)?.path.join(" › ") ?? ""}. Choose a category (C)` : "Choose a category (C)"}
+          tip={chosen ? categoryTip(chosen) : null}
           onClick={() => setPicking(!picking)}
           onKeyDown={(e) => {
             if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -283,7 +284,7 @@ function CategoryBox({ f }: { f: Fields }) {
         >
           {f.fromPayee && <SourceMark source="history" label="From the payee" />}
           <span className="tw:truncate">{name ?? "Uncategorized"}</span>
-        </button>
+        </TipButton>
         {picking && (
           <CategoryPicker
             categories={f.categories}
