@@ -182,6 +182,7 @@ export function FlowChart(p: {
         role={button ? "button" : undefined}
         tabIndex={button ? 0 : undefined}
         aria-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
+        data-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
         aria-expanded={button && s.members ? !!p.opened?.has(s.key) : undefined}
         className={cn(button && "tw:cursor-pointer tw:outline-none tw:focus-visible:[&>rect]:stroke-ring tw:focus-visible:[&>rect]:stroke-2")}
         onClick={button ? () => (setOver(null), p.onChoose!(s)) : undefined}

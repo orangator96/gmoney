@@ -101,6 +101,8 @@ The category picker and the column filters keep their own code and get this page
 - A report glides from what it was to what it is in 400ms, slow at both ends, when its dates, accounts or category change or
   it opens. Mark what should move (`glide()` in `apps/web/src/reports/glide.ts`); don't add a CSS transition of your own to it.
 - At rest every number is real, nothing waits for motion, and with `prefers-reduced-motion` nothing moves.
+- While a report plays, bars fill from pale to solid and small light dots run along Money flow's streams
+  (`tailwind.css`); the dots stay still and unseen with reduced motion.
 
 ## Before the pull request
 

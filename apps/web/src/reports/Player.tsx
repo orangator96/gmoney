@@ -33,6 +33,11 @@ export interface Player {
   speed: number;
   toggle: () => void;
   drag: (p: number) => void;
+  /** A finger or mouse went down on the bar. */
+  hold: () => void;
+  /** The first or last interval. */
+  jump: (to: "first" | "last") => void;
+  stop: () => void;
   release: () => void;
   step: (by: number) => void;
   setMode: (mode: PlayMode) => void;
@@ -62,6 +67,7 @@ export function usePlayer(o: {
   // The latest of everything, for the frames.
   const now = useRef({ mode, speed, paint: o.paint, n, periods: o.periods, interval: o.interval });
   now.current = { mode, speed, paint: o.paint, n, periods: o.periods, interval: o.interval };
+  const held = useRef(false);
   // While a finger or mouse is on the bar, its thumb is theirs: only the charts follow.
   const dragging = useRef(false);
   const isActive = useRef(false);
@@ -189,12 +195,25 @@ export function usePlayer(o: {
       setPlaying(true);
       run();
     },
+    hold: () => {
+      held.current = true;
+    },
+    jump: (to) => {
+      cancel();
+      setPlaying(false);
+      const [first, last] = mode === "add" ? [1, n] : [0, n - 1];
+      take(isActive.current ? position.current : last);
+      rest(to === "first" ? first : last);
+    },
+    stop,
     drag: (p) => {
       cancel();
-      dragging.current = true;
       setPlaying(false);
       take(p);
       target.current = p;
+      // Moved by something that neither holds nor lets go, as a screen reader does: straight to a whole interval.
+      if (!held.current) return rest(settle(p, mode, n));
+      dragging.current = true;
       const tick = () => {
         const away = target.current - position.current;
         position.current = reducedMotion() || Math.abs(away) < n * 0.0005 ? target.current : position.current + away * CATCH_UP;
@@ -204,6 +223,7 @@ export function usePlayer(o: {
       tick();
     },
     release: () => {
+      held.current = false;
       if (!dragging.current) return;
       dragging.current = false;
       cancel();
@@ -243,6 +263,14 @@ export function PlayerBar({ player, periods }: { player: Player; periods: DayRan
   const range = { from: periods[0]!.from, to: periods[periods.length - 1]!.to };
   const max = player.mode === "add" ? periods.length : periods.length - 1;
   const keys = (e: KeyboardEvent) => {
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      return player.jump(e.key === "Home" ? "first" : "last");
+    }
+    if (e.key === "PageUp" || e.key === "PageDown") {
+      e.preventDefault();
+      return player.step(e.key === "PageUp" ? 1 : -1);
+    }
     const by = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
     if (!by) return;
     e.preventDefault();
@@ -266,7 +294,9 @@ export function PlayerBar({ player, periods }: { player: Player; periods: DayRan
           aria-label="Position in the dates"
           className="tw:m-0 tw:block tw:h-6 tw:w-full tw:accent-primary tw:pointer-coarse:h-10"
           onChange={(e) => player.drag(Number(e.currentTarget.value))}
+          onPointerDown={player.hold}
           onPointerUp={player.release}
+          onPointerCancel={player.release}
           onKeyDown={keys}
           onBlur={player.release}
         />

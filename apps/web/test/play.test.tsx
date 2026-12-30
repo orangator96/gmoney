@@ -123,10 +123,24 @@ describe("Money flow while it plays", () => {
             const own = children.filter((c) => c.parent === parent.key);
             if (!own.length) continue;
             const sum = total(own);
-            if (sum) expect(Math.abs(sum - parent.cents), `${parent.key} ${mode} ${p}`).toBeLessThanOrEqual(3);
+            if (sum) expect(Math.abs(sum - parent.cents), `${parent.key} ${mode} ${p}`).toBeLessThanOrEqual(Number.isInteger(p) ? 0 : 3);
           }
       }
     }
+  });
+
+  it("never says a gap or a spare below zero, and keeps what came and went back within the range", () => {
+    const passing = generated();
+    const none = Array.from({ length: n }, () => 0);
+    passing.in.payees!.push({ id: "gift", name: "Gift", parentId: null, amounts: [], total: 0, periods: none.map((_, i) => (i === 0 ? 70_000 : i === 2 ? -70_000 : 0)) });
+    const flow = playStreams(passing, { side: "out", chosen: false, levels: false, payees: true, room: 1000 })!;
+    expect(frameAt(flow, 1, "add").left.find((s) => s.key === "payer:gift")?.cents).toBe(70_000);
+    for (let p = 0; p < n; p++)
+      for (const mode of ["add", "one"] as const) {
+        const f = frameAt(flow, p, mode);
+        for (const key of ["gap", "spare"]) expect(f.says.get(key) ?? 0).toBeGreaterThanOrEqual(0);
+        expect(total(f.left)).toBe(total(f.right));
+      }
   });
 
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {

@@ -55,14 +55,19 @@ function group(streams: Stream[], most: number, under: number, key: string): Str
   return [...named, { key, label: `Other (${rest.length})`, cents: total(rest), kind: rest[0]!.kind, members: rest }];
 }
 
-/** Every line that isn't zero, on the side it flows: below zero it crosses over, as "refunded" or "returned". */
-function sides(report: MoneyReport) {
+/** Who money came from: payers, what tracking accounts gave, and what has no category. */
+export function incomingItems(report: MoneyReport): Item[] {
   const inIds = report.in.categories.map((c) => c.id!);
-  const incoming: Item[] = [
+  return [
     ...(report.in.payees ?? []).map((p) => ({ key: `payer:${p.id ?? "none"}`, label: p.name, cents: p.total, periods: p.periods ?? [], list: { categoryIds: inIds, payees: [{ id: p.id ?? "none", name: p.name }], counted: "in" as const } })),
     ...levelItems(report, "in").filter((i) => i.key.startsWith("in:")),
     ...(report.in.uncategorized ? [{ key: "uncategorized:in", label: "Uncategorized", cents: report.in.uncategorized.total, periods: report.in.uncategorized.periods ?? [], list: { categoryIds: ["uncategorized"], counted: "in" as const } }] : []),
   ];
+}
+
+/** Every line that isn't zero, on the side it flows: below zero it crosses over, as "refunded" or "returned". */
+function sides(report: MoneyReport) {
+  const incoming = incomingItems(report);
   const outgoing = levelItems({ ...report, categoryId: null }, "out");
   const stream = (i: Item, kind: Stream["kind"], label = i.label): Stream => ({ key: i.key, label, cents: Math.abs(i.cents), kind, categoryId: i.categoryId, list: i.list ?? (i.categoryId ? { categoryIds: [i.categoryId], counted: "out" } : undefined), payeesOf: i.payeesOf, periods: i.periods });
   // Something below zero opens its transactions: there is no stream out of it to go inside.
@@ -114,12 +119,12 @@ export function tileInside(report: MoneyReport, side: Side): { flow: Flow | null
  * What is inside the chosen category: the categories directly in it, or its payees. With a line below zero there are no
  * streams to draw, and `lines` holds them all for a list.
  */
-export function insideFlow(report: MoneyReport, side: Side, most = MOST.inside): { flow: Flow | null; lines: Stream[] } {
+export function insideFlow(report: MoneyReport, side: Side, most = MOST.inside, playing = false): { flow: Flow | null; lines: Stream[] } {
   const lines = levelItems(report, side)
-    .filter((i) => i.cents !== 0)
+    .filter((i) => i.cents !== 0 || (playing && i.periods.some(Boolean)))
     .map((i): Stream => ({ key: i.key, label: i.label, cents: i.cents, kind: side === "out" ? "out" : "in", categoryId: i.categoryId, list: i.list, payeesOf: i.payeesOf, periods: i.periods }))
     .sort(bySize);
-  if (lines.some((l) => l.cents < 0)) return { flow: null, lines };
+  if (!playing && lines.some((l) => l.cents < 0)) return { flow: null, lines };
   return { flow: { left: [], right: group(lines, most, 0, "other") }, lines };
 }
 
@@ -127,9 +132,9 @@ export function insideFlow(report: MoneyReport, side: Side, most = MOST.inside):
  * The last column: up to three payees for each category, or none for it (below zero somewhere, or not a category).
  * When there are more than `most` lines, the categories with the least go without until the rest fit.
  */
-export function payeeColumn(report: MoneyReport, side: Side, right: Stream[], most: number): Stream[] {
+export function payeeColumn(report: MoneyReport, side: Side, right: Stream[], most: number, playing = false): Stream[] {
   const found = right.map((s) => {
-    const pieces = payeePieces(report, side, s as unknown as Slice);
+    const pieces = payeePieces(report, side, s as unknown as Slice, playing);
     return { stream: s, pieces };
   });
   const have = found.filter((f): f is { stream: Stream; pieces: Piece[] } => !!f.pieces);
@@ -253,11 +258,11 @@ export interface Branch {
  * A stream and everything under it, the largest first. One with a line below zero directly in it can't be split into
  * streams and stops there: going inside it lists the lines.
  */
-function branch(report: MoneyReport, side: Side, stream: Stream): Branch {
+export function branch(report: MoneyReport, side: Side, stream: Stream, playing = false): Branch {
   const id = stream.categoryId;
   if (!id || !report[side].categories.some((c) => c.parentId === id)) return { stream, children: [] };
-  const { flow } = insideFlow({ ...report, categoryId: id }, side, Infinity);
-  return { stream, children: (flow?.right ?? []).map((s) => branch(report, side, { ...s, parent: stream.key })) };
+  const { flow } = insideFlow({ ...report, categoryId: id }, side, Infinity, playing);
+  return { stream, children: (flow?.right ?? []).map((s) => branch(report, side, { ...s, parent: stream.key }, playing)) };
 }
 
 /**

@@ -165,6 +165,7 @@ function Row(p: {
         type="button"
         aria-expanded={p.expanded}
         data-name={thing.label}
+        data-label={[thing.label, dollars(thing.cents), p.percent == null ? "" : `${p.percent}%`].filter(Boolean).join(" ")}
         aria-label={[thing.label, dollars(thing.cents), p.percent == null ? "" : `${p.percent}%`].filter(Boolean).join(" ")}
         className={cn(
           "tw:m-0 tw:flex tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11",
@@ -263,7 +264,11 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
         <span className={cn("tw:font-bold tw:tabular-nums", p.large ? "tw:text-[28px] tw:leading-9" : "tw:text-base")} {...glide(`ring:${p.lit?.key ?? "total"}`, { text: figure(shown.cents) })}>
           {dollars(shown.cents)}
         </span>
-        {p.large && shown.percent != null && <span className="tw:text-sm tw:text-muted-foreground">{shown.percent}%</span>}
+        {p.large && shown.percent != null && (
+          <span data-pct={`ring:${p.lit?.key}`} data-rest={`${shown.percent}%`} className="tw:text-sm tw:text-muted-foreground">
+            {`${shown.percent}%`}
+          </span>
+        )}
       </div>
     </div>
   );

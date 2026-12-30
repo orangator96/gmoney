@@ -7,7 +7,7 @@ import { cn } from "../ui/cn.ts";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
 import { total, allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
 import { FlowChart, flowPicture, treePicture } from "./FlowChart.tsx";
-import { paintFigures, paintFlow, writeAll } from "./paint.ts";
+import { paintFigures, paintFlow, paintSaid } from "./paint.ts";
 import { begun, playBy, type PlayMode } from "./play.ts";
 import { PlayerBar, usePlayer } from "./Player.tsx";
 import { cutTo, frameAt, largest, playStreams } from "./playFlow.ts";
@@ -137,7 +137,7 @@ export function MoneyFlow(p: {
     // Every level keeps its scale by giving everything together the height its amount takes.
     const picture = f.tree ? treePicture(f, f.tree, f.payees, chartWidth, peak.k * total(f.tree.map((b) => b.stream)), hasLeft) : flowPicture(f, f.payees, chartWidth, height, hasLeft, false, peak.k);
     paintFlow(el, picture, f.says);
-    for (const x of f.left) writeAll(el, `said:${x.key}`, { text: figure(x.cents) });
+    paintSaid(el, [...f.left, ...f.right, ...f.payees], f.says);
   };
 
   const figures = shown && !category && (
@@ -152,7 +152,7 @@ export function MoneyFlow(p: {
 
   /** A line of a list under the chart: what a stream would do, for those a stream can't stand for. */
   const row = (s: Stream) => (
-    <li key={s.key}>
+    <li key={s.key} data-said={s.kind === "gap" ? s.key : undefined}>
       {s.kind === "gap" ? (
         <span className="tw:flex tw:min-h-8 tw:items-center tw:justify-between tw:gap-3 tw:text-sm">
           <span>{s.label}</span>

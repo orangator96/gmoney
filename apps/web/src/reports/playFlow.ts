@@ -3,7 +3,7 @@
  * at a position. The order and what is in "Other" are those of the whole range. Both sides always add up to the same.
  */
 import type { MoneyReport } from "../api.ts";
-import { allFlow, insideFlow, payeeColumn, topFlow, total, type Branch, type Stream } from "./flow.ts";
+import { branch, incomingItems, insideFlow, payeeColumn, topFlow, total, type Branch, type Stream } from "./flow.ts";
 import { amountAt, type PlayMode } from "./play.ts";
 import { levelItems, type Side } from "./ring.ts";
 
@@ -32,7 +32,12 @@ function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: S
   const flow = topFlow(report);
   const out = levelItems({ ...report, categoryId: null }, "out");
   const incoming = flow.left.filter((s) => s.kind === "in" && !s.key.endsWith(":refunded"));
-  const payers = incoming.flatMap((s) => s.members ?? [s]);
+  // A payer whose money came and went back within the range has no stream over the whole of it.
+  const listed = new Set([...incoming.flatMap((s) => s.members ?? [s]).map((s) => s.key), ...flow.right.map((s) => s.key.replace(/:returned$/, ""))]);
+  const passed = incomingItems(report)
+    .filter((i) => i.cents === 0 && !listed.has(i.key) && i.periods.some(Boolean))
+    .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "in", list: i.list, periods: i.periods }));
+  const payers = [...incoming.flatMap((s) => s.members ?? [s]), ...passed];
   // Something below zero over the whole range stood on the left; it has its own line with the categories.
   const known = new Set(flow.right.flatMap((s) => s.members ?? [s]).map((s) => s.key));
   const rest = out
@@ -43,7 +48,7 @@ function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: S
     .filter((s) => ever(n, mode, (p) => signed(s, p, mode) < 0))
     .map((s): Stream => ({ ...s, key: `${s.key}:returned`, label: `${s.label.replace(/, returned$/, "")}, returned`, kind: "out", categoryId: undefined, payeesOf: undefined }));
   const everyOut = categories.flatMap((s) => s.members ?? [s]);
-  const left = [...incoming];
+  const left = [...incoming, ...passed];
   const right = [...categories, ...returned];
   if (ever(n, mode, (p) => everyOut.some((s) => signed(s, p, mode) < 0))) left.push({ key: "refunded", label: "Refunded", cents: 0, kind: "in" });
   const came = (p: number) => sum(payers, p, mode) + everyOut.reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
@@ -59,20 +64,18 @@ const sum = (streams: Stream[], p: number, mode: PlayMode) => streams.reduce((a,
 export function playStreams(report: MoneyReport, o: { side: Side; chosen: boolean; levels: boolean; payees: boolean; room: number }): PlayFlow | null {
   const n = report.periods.length;
   const mode: PlayMode = "add";
-  const every = o.levels ? allFlow(report, o.side, o.chosen) : undefined;
-  const top = o.chosen ? insideFlow(report, o.side).flow : wholeStreams(report, n, mode);
-  if (o.levels && !every) return null;
-  if (!top) return null;
-  let tree = every?.tree;
+  // Where Money flow draws a list in place of streams, there is nothing to play.
+  if (o.chosen && !insideFlow(report, o.side).flow) return null;
+  const top = o.chosen ? insideFlow(report, o.side, undefined, true).flow! : wholeStreams(report, n, mode);
   let right = top.right;
-  if (tree) {
-    // The tree's own top streams, with what only some intervals need, in the places the flat flow has them.
-    const branches = new Map(tree.map((b) => [b.stream.key, b]));
-    tree = top.right.flatMap((s) => (s.members ?? [s]).map((x): Branch => branches.get(x.key) ?? { stream: x, children: [] }));
+  let tree: Branch[] | undefined;
+  if (o.levels) {
+    // Every level: nothing is grouped, so "Other" is its members again.
+    tree = top.right.flatMap((s) => s.members ?? [s]).map((s) => branch(report, o.side, s, true));
     right = tree.map((b) => b.stream);
   }
   const ends: Stream[] = tree ? leaves(tree) : right;
-  const payees = o.payees ? payeeColumn(report, o.side, ends, o.levels ? Infinity : o.room) : [];
+  const payees = o.payees ? payeeColumn(report, o.side, ends, o.levels ? Infinity : o.room, true) : [];
   return { left: o.chosen ? [] : top.left, right, payees, tree, whole: !o.chosen };
 }
 
@@ -115,9 +118,9 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
     left = left.map((s) => (s.key === "refunded" ? set(s, back) : s));
     const came = total(left.filter((s) => s.key !== "gap"));
     const went = total(right.filter((s) => s.key !== "spare"));
-    left = left.map((s) => (s.key === "gap" ? set(s, went - came) : s));
+    left = left.map((s) => (s.key === "gap" ? set(s, Math.max(0, went - came)) : s));
     const spare = right.findIndex((s) => s.key === "spare");
-    if (spare >= 0) right[spare] = set(right[spare]!, came - went);
+    if (spare >= 0) right[spare] = set(right[spare]!, Math.max(0, came - went));
   }
   const members = (s: Stream) => s.members?.map((m) => ({ ...m, cents: Math.max(0, signed(m, p, mode)) }));
   const framed = new Map<string, Stream>(right.map((s) => [s.key, { ...s, members: members(s) }]));

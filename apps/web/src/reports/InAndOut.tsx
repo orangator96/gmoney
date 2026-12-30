@@ -8,7 +8,7 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
-import { useGlide } from "./glide.ts";
+import { figure, glide, useGlide } from "./glide.ts";
 import { paintBars, paintFigures, paintRing } from "./paint.ts";
 import { begun, playBy, type PlayMode } from "./play.ts";
 import { PlayerBar, usePlayer } from "./Player.tsx";
@@ -84,6 +84,11 @@ export function InAndOut(p: {
     what: JSON.stringify([p.settings.dates, p.settings.accounts, p.settings.categoryId]),
     paint: (at, mode) => paint.current(at, mode),
   });
+  // A tapped bar ends the playing and shows its interval; playing by day, the one that holds the day.
+  const pick = (from: string | null) => {
+    player.stop();
+    setPicked(from && (report?.periods.find((x) => x.from <= from && from <= x.to)?.from ?? from));
+  };
   // What is drawn: the report asked for, or the one being played.
   const drawnFrom = player.active && playable ? playable : report;
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
@@ -196,13 +201,13 @@ export function InAndOut(p: {
         axis={!phone}
         height={phone ? 200 : 232}
         selected={period?.from}
-        onSelect={phone ? setPicked : undefined}
+        onSelect={phone ? pick : undefined}
         over={over}
         onOver={setOver}
         onChoose={phone ? undefined : choose}
       />
     ) : (
-      <InOutChart periods={range.periods} interval={range.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
+      <InOutChart periods={range.periods} interval={range.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? pick : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
     ));
   const chartSwitch = <ChartSwitch spending={spending} onChange={(on) => change({ chart: on ? "spending" : undefined })} />;
   // On a phone the stacked pieces are too small to aim at, so their names go inside, listed under the bars.
@@ -213,7 +218,7 @@ export function InAndOut(p: {
           <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground" onClick={() => choose(s)} {...pointing(s.key, setOver)}>
             <span aria-hidden="true" className="tw:size-2.5 tw:flex-none tw:rounded-[3px]" style={{ background: sliceColor(s.color) }} />
             <span className="tw:min-w-0 tw:flex-1 tw:truncate">{s.label}</span>
-            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
+            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)} {...glide(`row:${s.key}`, { text: figure(s.cents) })}>
               {dollars(s.cents)}
             </span>
           </button>
@@ -223,7 +228,9 @@ export function InAndOut(p: {
                 <li key={m.key}>
                   <button type="button" className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:justify-between tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground" onClick={() => choose(m)}>
                     <span className="tw:truncate">{m.label}</span>
-                    <span className="tw:tabular-nums">{dollars(m.cents)}</span>
+                    <span className="tw:tabular-nums" {...glide(`row:${m.key}`, { text: figure(m.cents) })}>
+                      {dollars(m.cents)}
+                    </span>
                   </button>
                 </li>
               ))}

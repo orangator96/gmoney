@@ -5,16 +5,14 @@
 import { dollars, money } from "../api.ts";
 import { arcValue, figure, restore, write } from "./glide.ts";
 import { amountAt, fillAt, type PlayMode } from "./play.ts";
+import type { Stream } from "./flow.ts";
 import { middleLine, ribbon, type Picture } from "./FlowChart.tsx";
 import { percentages, type Piece, type Slice } from "./ring.ts";
 
 export const at = (root: Element, key: string) => root.querySelectorAll(`[data-glide="${CSS.escape(key)}"]`);
 
-/** A name said while playing; `paintRest` puts back the one React wrote. */
-function relabel(el: Element, name: string) {
-  if (!el.hasAttribute("data-rest-label")) el.setAttribute("data-rest-label", el.getAttribute("aria-label") ?? "");
-  el.setAttribute("aria-label", name);
-}
+/** A name said while playing. React keeps the real one in `data-label`, which `paintRest` puts back. */
+const relabel = (el: Element, name: string) => el.hasAttribute("data-label") && el.setAttribute("aria-label", name);
 
 export function writeAll(root: Element, key: string, values: Record<string, string>) {
   for (const el of at(root, key)) for (const [name, value] of Object.entries(values)) write(el, name, value);
@@ -36,7 +34,7 @@ export function paintFigures(root: Element, series: Record<string, number[]>, p:
     const cents = amountAt(values, p, mode);
     writeAll(root, `fig:${label}`, { text: figure(cents, signed) });
     for (const el of at(root, `fig:${label}`)) {
-      const button = el.closest("button[aria-label]");
+      const button = el.closest("button[data-label]");
       if (button) relabel(button, `${label}: ${money(cents)}`);
     }
   }
@@ -72,8 +70,13 @@ export function paintRing(root: Element, slices: Slice[], pieces: Map<string, Pi
   for (const el of root.querySelectorAll<SVGElement>("[data-nothing]")) el.style.display = spent ? "none" : "";
   for (const el of root.querySelectorAll('[data-glide^="ring:"]')) {
     const key = el.getAttribute("data-glide")!.slice("ring:".length);
-    const slice = slices.find((s) => s.key === key);
-    write(el, "text", figure(slice ? now(slice.periods) : now(total)));
+    const every = [...slices, ...slices.flatMap((s) => s.members ?? []), ...[...pieces.values()].flat().flatMap((x) => [x, ...(x.members ?? [])])];
+    const lit = every.find((x) => x.key === key);
+    write(el, "text", figure(lit ? now(lit.periods) : now(total)));
+  }
+  for (const el of root.querySelectorAll('[data-pct^="ring:"]')) {
+    const i = slices.findIndex((s) => `ring:${s.key}` === el.getAttribute("data-pct"));
+    if (el.firstChild) el.firstChild.nodeValue = i >= 0 && shown[i] ? `${percent[i]}%` : "";
   }
 }
 
@@ -88,7 +91,7 @@ function ringArc(root: Element, key: string, from: number, to: number) {
 function writeRow(root: Element, key: string, cents: number, percent?: string) {
   writeAll(root, `row:${key}`, { text: figure(cents) });
   for (const el of at(root, `row:${key}`)) {
-    const button = el.closest("button[aria-label]");
+    const button = el.closest("button[data-label]");
     if (button) relabel(button, [button.getAttribute("data-name"), dollars(cents), percent].filter(Boolean).join(" "));
   }
   if (percent === undefined) return;
@@ -106,10 +109,8 @@ export function paintRest(root: Element) {
     el.style.display = "";
     el.style.opacity = "";
   }
-  for (const el of root.querySelectorAll("[data-rest-label]")) {
-    el.setAttribute("aria-label", el.getAttribute("data-rest-label")!);
-    el.removeAttribute("data-rest-label");
-  }
+  for (const el of root.querySelectorAll("[data-label]")) el.setAttribute("aria-label", el.getAttribute("data-label")!);
+  for (const el of root.querySelectorAll<HTMLElement>("[data-said]")) el.style.display = "";
   for (const el of root.querySelectorAll("[data-stream] title")) {
     if (el.firstChild) el.firstChild.nodeValue = el.parentElement!.getAttribute("data-title");
   }
@@ -135,11 +136,22 @@ export function paintFlow(root: Element, picture: Picture, says: Map<string, num
       const name = `${d.stream.label}, ${money(said)}`;
       const title = el.querySelector("title")?.firstChild;
       if (title) title.nodeValue = name;
-      if (el.hasAttribute("aria-label")) relabel(el, name);
+      relabel(el, name);
     }
     for (const el of root.querySelectorAll<SVGElement>(`[data-dot="${CSS.escape(key)}"]`)) {
       el.setAttribute("d", middleLine(d.ends));
       el.setAttribute("stroke-width", String(cents > 0 && h >= 2 ? Math.min(7, h / 2) : 0));
     }
+  }
+}
+
+/** What is said in words under or over the chart: a phone's left side, and the opened lists. */
+export function paintSaid(root: Element, streams: Stream[], says: Map<string, number>) {
+  for (const s of streams) {
+    const cents = says.get(s.key) ?? s.cents;
+    writeAll(root, `said:${s.key}`, { text: figure(cents) });
+    // "More out than in" comes and goes.
+    if (s.kind === "gap") for (const el of root.querySelectorAll<HTMLElement>(`[data-said="${CSS.escape(s.key)}"]`)) el.style.display = cents ? "" : "none";
+    paintSaid(root, s.members ?? [], says);
   }
 }

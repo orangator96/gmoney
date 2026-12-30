@@ -130,9 +130,9 @@ const PIECES = 3;
  * other"): all of them up to three, or the two largest and the rest together. Null where there are none to draw: not a
  * category, or a payee is below zero.
  */
-export function payeePieces(report: MoneyReport, side: Side, slice: Slice): Piece[] | null {
+export function payeePieces(report: MoneyReport, side: Side, slice: Slice, playing = false): Piece[] | null {
   const of = slice.payeesOf;
-  if (!of || slice.cents <= 0) return null;
+  if (!of || (slice.cents <= 0 && !playing)) return null;
   const lines = report[side].categories;
   const under = new Set([of.categoryId]);
   // The lines come parents first.
@@ -147,8 +147,9 @@ export function payeePieces(report: MoneyReport, side: Side, slice: Slice): Piec
       byPayee.set(p.id, sum);
     }
   }
-  const all = [...byPayee].filter(([, p]) => p.cents !== 0).sort((a, b) => b[1].cents - a[1].cents || a[1].name.localeCompare(b[1].name));
-  if (!all.length || all.some(([, p]) => p.cents < 0)) return null;
+  const all = [...byPayee].filter(([, p]) => p.cents !== 0 || (playing && p.periods.some(Boolean))).sort((a, b) => b[1].cents - a[1].cents || a[1].name.localeCompare(b[1].name));
+  // While playing, a payee below zero is dealt with at each position.
+  if (!all.length || (!playing && all.some(([, p]) => p.cents < 0))) return null;
   const pieces = all.map<Piece>(([id, p]) => ({
     key: `${slice.key}:payee:${id ?? "none"}`,
     label: p.name,
