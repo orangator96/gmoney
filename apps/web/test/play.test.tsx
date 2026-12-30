@@ -238,6 +238,17 @@ describe("Money flow while it plays", () => {
     expect(flow.right.map((s) => s.key)).toContain("food:own");
   });
 
+  it("keeps the names of subcategories below zero over the range, with every level", () => {
+    const report = generated();
+    for (const c of report.out.categories)
+      if (c.parentId) {
+        c.periods = c.periods!.map((_, i) => (i ? -100 : 50));
+        c.total = c.periods.reduce((a, b) => a + b, 0);
+      }
+    const flow = playStreams(report, { side: "out", chosen: false, levels: true, payees: false, room: 1000 })!;
+    expect(flow.tree!.flatMap((b) => b.children.map((c) => c.stream.key)).sort()).toEqual(["food1", "food2", "fun1", "fun2", "home1", "home2"]);
+  });
+
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {
     const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
     expect(Number.isInteger(largest(flow, n, "add"))).toBe(true);

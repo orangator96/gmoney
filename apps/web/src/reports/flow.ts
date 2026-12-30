@@ -44,7 +44,8 @@ const bySize = (a: Stream, b: Stream) => b.cents - a.cents || a.label.localeComp
  */
 function group(streams: Stream[], most: number, under: number, key: string): Stream[] {
   const sorted = [...streams].sort(bySize);
-  const big = sorted.filter((s) => s.cents >= under);
+  // With nothing counting as small, a line below zero (only there while playing) keeps its name too.
+  const big = sorted.filter((s) => !under || s.cents >= under);
   const named = big.slice(0, most);
   const rest = sorted.filter((s) => !named.includes(s));
   if (rest.length === 1) {
