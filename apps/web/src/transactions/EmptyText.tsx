@@ -8,11 +8,24 @@ export interface EmptyProps {
   filtered: boolean;
   searching: boolean;
   search: string;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }
 
 /** What a list with no rows says, in the table and on the phone. */
 export function EmptyText(p: EmptyProps) {
   const canEdit = useCanEdit();
+  if (p.failed)
+    return (
+      <p>
+        Couldn&rsquo;t load these transactions.{" "}
+        <button className="link" onClick={p.onRetry}>
+          Try again
+        </button>
+      </p>
+    );
+  if (p.loading) return <p role="status">Loading…</p>;
   return (
     <p>
       {p.filtered ? (

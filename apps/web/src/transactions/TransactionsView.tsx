@@ -51,6 +51,11 @@ const PIN_KEY = "gmoney.detailsPinned";
 export function TransactionsView(p: {
   list: { rows: Tx[]; total: number; approvable: number; query: TxQuery | null };
   loadingMore: boolean;
+  /** This account's or tab's list hasn't arrived, so `list` is empty. */
+  loading: boolean;
+  /** It couldn't be loaded. */
+  failed: boolean;
+  onRetry: () => void;
   loadMore: () => Promise<"ok" | "busy" | "failed">;
   search: string;
   onSearch: (text: string) => void;
@@ -96,10 +101,11 @@ export function TransactionsView(p: {
   const [keptFresh, setKeptFresh] = useState<Map<string, Tx | null>>(new Map());
   const shownRef = useRef<Tx[]>([]);
   const rows = useMemo(() => {
+    if (p.loading) return (shownRef.current = serverRows);
     const out = keepInPlace(serverRows, shownRef.current, kept, keptFresh, !!p.sort);
     shownRef.current = out;
     return out;
-  }, [serverRows, kept, keptFresh, p.sort]);
+  }, [serverRows, kept, keptFresh, p.sort, p.loading]);
   // Kept rows the list no longer holds are fetched by id, so they show their new state (approved, categorized).
   useEffect(() => {
     const here = new Set(serverRows.map((t) => t.id));
@@ -589,7 +595,7 @@ export function TransactionsView(p: {
   }, []);
 
   // All done shows as soon as nothing is left to review, even with just-approved rows still kept in view.
-  const reviewEmpty = p.tab === "review" && serverRows.length === 0 && !searching && !filtered && !adding && pinnedRows.length === 0;
+  const reviewEmpty = !p.loading && p.tab === "review" && serverRows.length === 0 && !searching && !filtered && !adding && pinnedRows.length === 0;
   // Glen's rule ideas (proposals): current ones only. gmoney makes no rule ideas of its own: the payee's history
   // already guesses the category it was filed under before, and the user approves it there.
   const glenRules = useMemo(() => (p.tab === "review" ? (p.review?.proposals ?? []).filter((x) => x.kind === "rule" && !x.stale && x.pattern) : []), [p.tab, p.review]);
@@ -694,7 +700,7 @@ export function TransactionsView(p: {
   );
   const phoneSearch = { label: "Search transactions", searchBox, open: searchOpen || searching, setOpen: setSearchOpen, text, setText, onSearch: p.onSearch };
   const filterColumns: FilterColumn[] = [...(p.tab === "review" ? [] : ["status" as const]), "date", "payee", "category", ...(p.account ? [] : ["account" as const]), "amount"];
-  const emptyProps = { tab: p.tab, onFilters: p.onFilters, filtered, searching, search: p.search };
+  const emptyProps = { tab: p.tab, onFilters: p.onFilters, filtered, searching, search: p.search, loading: p.loading, failed: p.failed, onRetry: p.onRetry };
 
   return (
     <section className="transactions tw:flex tw:flex-col tw:gap-4">
@@ -724,6 +730,7 @@ export function TransactionsView(p: {
         setText={setText}
         onSearch={p.onSearch}
         total={total}
+        loading={p.loading}
         matching={searching || filtered}
       />
 
@@ -750,7 +757,7 @@ export function TransactionsView(p: {
         categories={p.categories}
         accounts={p.accounts}
         closedAccounts={p.closedAccounts}
-        total={total}
+        total={p.loading ? null : total}
         showAccount={!p.account}
         disabled={!!progress}
         onChange={p.onFilters}
@@ -811,6 +818,9 @@ export function TransactionsView(p: {
           filtered={filtered}
           searching={searching}
           search={p.search}
+          loading={p.loading}
+          failed={p.failed}
+          onRetry={p.onRetry}
         />
       )}
       </div>

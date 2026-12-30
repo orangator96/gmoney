@@ -57,6 +57,11 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 ## Rules and traps
 
+**One history per refresh.** `reguessWaiting` reads each payee's history once and keeps it for its whole run
+(`CategorizeMemo`), as an import does, since the server answers nothing while it works. A write added to that loop that
+changes what counts toward a payee's history (approved rows, and rows with a category the person picked) has to empty
+`memo.history`. `PayeeNames` sees new payees but not a rename or delete, so neither may happen while one is held.
+
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
 then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category, and rows of a near amount in the same account can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or

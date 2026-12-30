@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, type Command, type ImportTx } from "../src/index.ts";
+import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
 import { categorize, defaultOf } from "../src/categorize.ts";
 
 let L: Ledger;
@@ -99,5 +99,20 @@ describe("inflows", () => {
     expect(t).toMatchObject({ category_id: rta(), category_source: "inflow", approved: false });
     const h = L.transactionDetail(t.id)!.history;
     expect(h.find((e: any) => e.kind === "category_guessed")).toMatchObject({ how: "inflow" });
+  });
+});
+
+describe("bringing the waiting rows up to date", () => {
+  it("reads a payee's history again once a row with a picked category moves to it", () => {
+    const acct = (run({ type: "createAccount", name: "Memo card", accountType: "credit" }).result as any).id;
+    const row = (description: string, day: number): ImportTx => ({ externalId: `m${day}`, date: `2026-03-0${day}`, amount: -900, description, pending: false });
+    sync(acct, [row("CORNER CAFE", 1), row("GROVE MARKET", 2), row("CORNER CAFE", 3)]);
+    const rows = () => L.listTransactions({ accountId: acct }).filter((t) => !t.is_starting_balance).sort((a, b) => a.date.localeCompare(b.date));
+    const [first, market] = rows();
+    run({ type: "categorize", id: market!.id, version: market!.version, categoryId: cat("Household") });
+    // The market's description is now learned as the cafe, so the refresh renames that row, and its picked category joins the cafe's past.
+    q.run(L.db, "INSERT INTO payee_aliases (key, payee_id) VALUES ('GROVE MARKET', ?)", first!.payee_id);
+    L.refreshWaiting();
+    expect(rows().map((t) => t.category_id === cat("Household"))).toEqual([false, true, true]);
   });
 });

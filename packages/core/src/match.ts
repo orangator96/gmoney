@@ -21,8 +21,20 @@ export function shift(date: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
+// Store order matching asks about the same few thousand days millions of times, and reading the text each time was
+// most of its cost.
+const noons = new Map<string, number>();
+function noon(day: string): number {
+  let at = noons.get(day);
+  if (at === undefined) {
+    at = Date.parse(day + "T12:00:00Z");
+    if (noons.size < 20_000) noons.set(day, at);
+  }
+  return at;
+}
+
 export function dayDiff(a: string, b: string) {
-  return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86_400_000);
+  return Math.round((noon(b) - noon(a)) / 86_400_000);
 }
 
 /**

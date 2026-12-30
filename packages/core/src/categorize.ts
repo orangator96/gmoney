@@ -123,7 +123,7 @@ export function merchantIds(db: Db, input: { description: string; key: string; p
 type HistoryMemo = Map<string, History>;
 
 /**
- * What an import keeps for its batch, so a large file doesn't read the same tables for every row: the payee names, and
+ * What an import keeps for its batch, and a re-guess for its run, so many rows don't read the same tables each time: the payee names, and
  * `historyCategory` by payees. Whoever keeps one empties `history` when a row that may count toward a default changes.
  */
 export interface CategorizeMemo {
@@ -352,6 +352,8 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
   let count = 0;
   const similar = similarModel(ledger);
   const payees = new PayeeLookup(ledger);
+  // Rows of one payee share its history, read once rather than for each row.
+  const memo = categorizeMemo(db);
   for (const t of rows) {
     const key = descriptionKey(t.bank_description);
     // The payee another app had for the row is the user's own choice too.
@@ -369,7 +371,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const stated = read && followsBank(db, t.id, read) ? read : null;
     const bank = stated && !named ? bankPayee(db, stated) : null;
     const payee = keeps ? t.payee_id : bank ? bank.id : (alias?.id ?? (unlearn ? null : t.payee_id) ?? null);
-    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split, stated: !!stated }, similar);
+    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split, stated: !!stated }, similar, memo);
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 
@@ -418,6 +420,8 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
 
     if (Object.keys(patch).length) {
       ledger.updateRow("transactions", t.id, patch, "transaction.reguessed", { extra });
+      // A category the user picked counts toward a payee's history before approval, so renaming its payee moves it.
+      if (t.category_source === "user" && "payee_id" in patch) memo.history.clear();
       opts.changed?.(t.id, "payee_id" in patch);
       count++;
     }

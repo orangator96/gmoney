@@ -3,7 +3,7 @@ import { HouseholdSwitcher } from "./Households.tsx";
 import { SettingsPage } from "./settings/SettingsPage.tsx";
 import { SETTINGS_SECTIONS } from "./settings/sections.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type RetailPreview, ApiError, api, onRefused, type Household, type Sort, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxQuery, type InvestmentNews, seenHousehold } from "./api.ts";
+import { type RetailPreview, ApiError, api, onRefused, type Household, type Sort, type ClosedAccount, type MigrationInfo, type MigrationIssue, money, subscribe, type ImportPreview, type Review, type State, type Tx, type TxList, type TxPage, type TxQuery, type InvestmentNews, seenHousehold } from "./api.ts";
 import { NewRowsContext, TransactionsView, type Batch } from "./transactions/index.ts";
 import { showDate, showMoment } from "./dates.ts";
 import { ImportDialog, ImportWorking, describeImport, historyBatch, type ImportResult } from "./ImportDialog.tsx";
@@ -46,6 +46,9 @@ import { COSTCO_PROBLEMS, costcoCsv, PASTED_COSTCO_NAME, readCostcoPage, type Co
 import { PASTED_SAMS_NAME, readSamsPage, SAMS_PROBLEMS, samsCsv, type SamsCopy, type SamsProblem } from "./orders/samsPage.ts";
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
+/** Whether a query asked for this account and tab. */
+const sameList = (q: TxQuery, v: { accountId?: string; tab: TxList }) => q.accountId === v.accountId && q.show === v.tab;
+
 /** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null; end?: string | null };
 
@@ -77,6 +80,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [sort, setSort] = useState<Sort | null>(null);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
   const [loadingMore, setLoadingMore] = useState(false);
+  // The query whose list couldn't be loaded, so its screen offers to try again instead of loading for good.
+  const [failed, setFailed] = useState<string | null>(null);
   // What Today says is new in investment accounts. Kept while the app is open, so the account's list can tag the rows.
   const [news, setNews] = useState<InvestmentNews[]>([]);
   const newRows = useMemo(() => new Set(news.flatMap((a) => a.transactionIds)), [news]);
@@ -114,6 +119,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const listRef = useRef(list);
   const listKey = useRef("");
   const generation = useRef(0);
+  const applied = useRef(0);
   const loadingRef = useRef(false);
   const held = useRef({ on: false, pending: false });
   const setList = useCallback((l: TxListState) => {
@@ -150,6 +156,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const query = queryNow();
     const key = query ? JSON.stringify(query) : "";
     const myGen = query ? ++generation.current : generation.current;
+    if (query) setFailed(null);
     const last = listRef.current.rows[listRef.current.rows.length - 1];
     const through = listRef.current.end;
     const win = !reset && !!last && !!through && key === listKey.current;
@@ -166,16 +173,29 @@ export function App({ joined }: { /** The household just joined by invite, said 
         setGate({ issues: e.body.issues, build: e.body.build });
         return;
       }
+      if (query && myGen === generation.current) setFailed(key);
       throw e;
     }
     setGate(null);
     seqRef.current = s.seq;
     setState(s);
     if (query && lists) {
-      const [page0, r, c] = await lists;
-      // More than 5000 rows loaded (the server stops there): start over from the top. Rare.
-      const page = win && (page0.next || (page0.rows.length === 0 && page0.total > 0)) ? await api.transactions(query) : page0;
-      if (myGen !== generation.current) return;
+      let page: TxPage, r: Review, c: { review: number; uncategorized: number };
+      try {
+        const [page0, ...rest] = await lists;
+        [r, c] = rest;
+        // More than 5000 rows loaded (the server stops there): start over from the top. Rare.
+        page = win && (page0.next || (page0.rows.length === 0 && page0.total > 0)) ? await api.transactions(query) : page0;
+      } catch (e) {
+        if (myGen === generation.current) setFailed(key);
+        throw e;
+      }
+      // A newer request for the same list doesn't throw this answer away: on a slow server, changes arriving faster
+      // than the answers would keep the list from ever appearing. An answer for another list, or older than the one
+      // shown, is dropped.
+      const now = queryNow();
+      if (myGen <= applied.current || !now || JSON.stringify(now) !== key) return;
+      applied.current = myGen;
       listKey.current = key;
       setList({ rows: page.rows, total: page.total, approvable: page.approvable, query, end: page.end });
       setReview(r);
@@ -189,13 +209,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const last = l.rows[l.rows.length - 1];
     const query = queryNow();
     if (loadingRef.current) return "busy"; // the page already on its way will do
-    if (!last || !l.end || !query || l.rows.length >= l.total) return "failed";
+    if (!last || !l.end || !query || JSON.stringify(query) !== listKey.current || l.rows.length >= l.total) return "failed";
     loadingRef.current = true;
     setLoadingMore(true);
     const myGen = generation.current;
     try {
       const page = await api.transactions(query, { cursor: l.end ?? undefined });
-      if (myGen !== generation.current) return "failed"; // the list was refreshed or restarted meanwhile
+      // The list was refreshed or restarted meanwhile: the page no longer follows on from its last row.
+      if (myGen !== generation.current || listRef.current.end !== l.end) return "failed";
       const now = listRef.current; // append to the list as it is now, never to the snapshot from before the request
       const known = new Set(now.rows.map((t) => t.id));
       setList({ rows: [...now.rows, ...page.rows.filter((t) => !known.has(t.id))], total: page.total, approvable: page.approvable, query: now.query, end: page.end ?? now.end });
@@ -800,6 +821,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
     viewOnly: canEdit ? undefined : open?.name,
     onAsk: fromMenu(() => setAskOpen((o) => !o)),
   };
+  // The loaded list is another account's or tab's until this one's arrives: none of it may show under this one's name.
+  const otherList = view.kind === "transactions" && !(list.query && sameList(list.query, view));
   const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : view.kind === "budget" ? "Budget" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
@@ -885,7 +908,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
         {view.kind === "transactions" && state.accounts.length > 0 && (
           <TransactionsView
             key={view.accountId ?? "all"}
-            list={list}
+            list={otherList ? { rows: [], total: 0, approvable: 0, query: null } : list}
+            loading={otherList}
+            failed={otherList && !!failed && sameList(JSON.parse(failed), view)}
+            onRetry={() => reload(true).catch((e) => notify(e.message, "error"))}
             loadingMore={loadingMore}
             loadMore={loadMore}
             search={search}
@@ -899,7 +925,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             reload={reload}
             hold={hold}
             review={review}
-            counts={counts}
+            counts={otherList && list.query?.accountId !== view.accountId ? null : counts}
             tab={view.tab}
             onTab={(tab) => navigate({ ...view, tab })}
             account={state.accounts.find((a) => a.id === view.accountId)}
