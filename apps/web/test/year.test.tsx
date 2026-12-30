@@ -94,6 +94,12 @@ describe("the cards", () => {
     expect(said(card(cards, "month")!)).toBe("B and A were $800 of it.");
   });
 
+  it("names no category that had nothing, or more refunds than spending, in the month", () => {
+    // Refunds outweigh the year's spending, so both have an average below zero.
+    const cards = yearCards(report({ categories: [line("Home", at({ 1: 10_000, 2: 30_000 })), line("Fun", at({ 3: -90_000 })), line("Work", at({ 2: -1000, 3: -90_000 }))] }), later);
+    expect(said(card(cards, "month")!)).toBe("Home was $300 of it.");
+  });
+
   it("keeps the earlier month and the person's order on a tie", () => {
     const cards = yearCards(report({ categories: [line("Home", every(100_000)), line("A", at({ 4: 50_000 })), line("B", at({ 4: 50_000 }))] }), later);
     expect(card(cards, "month")!.title).toBe("April was the big one");

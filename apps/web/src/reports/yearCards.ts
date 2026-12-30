@@ -96,7 +96,8 @@ export function yearCards(report: MoneyReport, today: string): Card[] {
     // Furthest above its own monthly average; the larger amount on a tie.
     const above = subjects
       .map((s) => ({ s, over: s.months[big]! - (months > 0 ? s.line.total / months : 0) }))
-      .filter((x) => x.over > 0)
+      // Money went to it that month: with more refunds than spending in the year, nothing is above its average.
+      .filter((x) => x.over > 0 && x.s.months[big]! > 0)
       .sort((a, b) => b.over - a.over || b.s.months[big]! - a.s.months[big]!)
       .slice(0, 2)
       .map((x) => x.s);
