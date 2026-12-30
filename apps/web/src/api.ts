@@ -1022,6 +1022,8 @@ export interface AnswerReport {
   days: DayRange;
   /** What changed: the range compared with, unless it was an average. */
   earlier?: DayRange;
+  /** What changed: the day it was asked. */
+  asked?: string;
   visual: "bars" | "over-time" | "changes";
 }
 export interface AskAnswer {

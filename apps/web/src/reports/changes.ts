@@ -52,7 +52,7 @@ export function earlierName(r: Pick<WhatChanged, "against" | "earlier" | "now">)
 /** The choice as its button names it. */
 export function againstLabel(settings: ReportSettings, result?: Pick<WhatChanged, "earlier">): string {
   const against = settings.against ?? "before";
-  if (typeof against !== "string") return "These dates";
+  if (typeof against !== "string") return `${showDate(against.from)} – ${showDate(against.to)}`;
   if (against === "average-3" || against === "average-12") return result?.earlier.length ? `Average of ${result.earlier.length}` : AGAINST_LABELS[against];
   if (against === "before") {
     const dates = settings.dates ?? "this-month";
@@ -63,10 +63,8 @@ export function againstLabel(settings: ReportSettings, result?: Pick<WhatChanged
 }
 
 /** The same in the middle of a sentence, for a tile: "This month against last month". */
-export function againstWords(settings: ReportSettings): string {
-  const against = settings.against ?? "before";
-  if (typeof against !== "string") return `${showDate(against.from)} – ${showDate(against.to)}`;
-  const label = againstLabel(settings);
+export function againstWords(settings: ReportSettings, result?: Pick<WhatChanged, "earlier">): string {
+  const label = againstLabel(settings, result);
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 

@@ -14,7 +14,7 @@ import { FlowChart } from "./FlowChart.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { INTERVAL_LABELS, PRESET_LABELS, accountsText, rangeText } from "./labels.ts";
 import { AccountsPicker, AgainstPicker, ByMenu, CHOICE, DatesPicker } from "./Pickers.tsx";
-import { againstLabel } from "./changes.ts";
+import { againstLabel, againstWords } from "./changes.ts";
 import { useChangeTile } from "./ChangeTile.tsx";
 import { REPORTS } from "./registry.ts";
 import { AvailableCard } from "../budget/TodayCard.tsx";
@@ -226,12 +226,17 @@ function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportT
   );
 }
 
-function ChangesTile({ tile, onOpen, children, ...p }: Look & { tile: ReportTile; onOpen: (route: Route) => void; children?: ReactNode }) {
+/**
+ * `asOf` draws the figures as of that day, and `named` is then what the tile calls them and opens: an answer of Glen's
+ * from an earlier day.
+ */
+function ChangesTile({ tile, asOf, named = tile.settings, onOpen, children, ...p }: Look & { tile: ReportTile; asOf?: string; named?: ReportSettings; onOpen: (route: Route) => void; children?: ReactNode }) {
   const full = tile.width === "full";
-  const { body, difference, words } = useChangeTile(tile.settings, p.seq, full);
+  const { body, difference, result, words } = useChangeTile(tile.settings, p.seq, full, asOf);
   const accounts = tile.settings.accounts ?? "on-budget";
-  const about = `${datesText(tile.settings.dates === "all-time" ? "year-to-date" : tile.settings.dates)} against ${words} · ${accountsText(accounts, p.accounts, p.closedAccounts)}`;
-  const route = REPORTS["what-changed"].route(tile.settings);
+  const against = named === tile.settings ? words : againstWords(named, result);
+  const about = `${datesText(named.dates === "all-time" ? "year-to-date" : named.dates)} against ${against} · ${accountsText(accounts, p.accounts, p.closedAccounts)}`;
+  const route = REPORTS["what-changed"].route(named);
   return (
     <Card role="group" aria-label={`What changed, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4 tw:has-[[aria-expanded=true]]:z-20", SPANS[full ? "full" : "half"])}>
       <div className="tw:flex tw:items-start tw:gap-2">
@@ -272,20 +277,27 @@ function PinButton({ onPin }: { onPin: () => void }) {
   );
 }
 
-/** The same for why spending changed: once the preset means other days, it shows the two ranges asked about. */
+/**
+ * The same for why spending changed. Its figures are counted as of the day it was asked, so both ranges, an average's
+ * too, stay the ones Glen spoke of. Once the preset means other days, it names the days, and opens them: an average
+ * can't be written as days, so that one opens as the preset means now.
+ */
 function ChangesAnswer({ answer, onPin, onOpen, ...p }: Parameters<typeof AnswerTile>[0]) {
   const preset = typeof answer.settings.dates !== "object";
   const now = useChanges(preset ? answer.settings : null, p.seq);
   if (preset && !now.result && !now.failed) return <Card className="tw:p-4 tw:text-sm tw:text-muted-foreground">Loading…</Card>;
   const days = now.result?.now;
   const moved = !!days && (days.from !== answer.days.from || days.to !== answer.days.to);
-  const settings = moved ? { ...answer.settings, dates: answer.days, ...(answer.earlier ? { against: answer.earlier } : {}) } : answer.settings;
+  const named = moved ? { ...answer.settings, dates: answer.days, ...(answer.earlier ? { against: answer.earlier } : {}) } : answer.settings;
+  const average = !answer.earlier && typeof answer.settings.against === "string" && answer.settings.against.startsWith("average-");
   return (
     <ChangesTile
-      tile={{ id: "answer", report: "what-changed", settings, visual: "changes", width: "half" }}
+      tile={{ id: "answer", report: "what-changed", settings: answer.settings, visual: "changes", width: "half" }}
+      asOf={moved ? answer.asked : undefined}
+      named={named}
       {...p}
-      onOpen={(route) => {
-        p.navigate(route);
+      onOpen={() => {
+        p.navigate(REPORTS["what-changed"].route(average ? answer.settings : named));
         onOpen();
       }}
     >

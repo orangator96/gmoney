@@ -10,6 +10,7 @@ let fixes: { accountId: string; count: number }[] | undefined;
 /** The days "this month" means when the tile is drawn. */
 let month = { from: "2026-03-01", to: "2026-03-31" };
 const asked: ReportSettings[] = [];
+const askedAsOf: string[] = [];
 
 const report = (s: ReportSettings): MoneyReport => {
   const range = typeof s.dates === "object" ? s.dates : month;
@@ -30,8 +31,9 @@ vi.mock("../src/api.ts", async (orig) => ({
     ai: async () => ({ features: [], providers: [] }),
     transactions: async () => ({ rows: [] }),
     inAndOut: async (s: ReportSettings) => (asked.push(s), report(s)),
-    whatChanged: async (s: ReportSettings) => (
+    whatChanged: async (s: ReportSettings, today: string) => (
       asked.push(s),
+      askedAsOf.push(today),
       { now: typeof s.dates === "object" ? s.dates : month, against: s.against ?? "before", earlier: [{ from: "2026-02-01", to: "2026-02-28" }], accounts: "on-budget", accountIds: ["chk"], nothingBefore: null, totals: { now: 5000, before: 3000, change: 2000 }, categories: [{ id: "food", name: "Groceries", kind: "category", before: 3000, now: 5000, change: 2000, biggest: null, payees: [] }], unapproved: { count: 0, amount: 0 }, leftOut: { count: 0, amount: 0 } }
     ),
   },
@@ -41,6 +43,7 @@ afterEach(() => {
   cleanup();
   forgetConversation();
   asked.length = 0;
+  askedAsOf.length = 0;
   fixes = undefined;
   month = { from: "2026-03-01", to: "2026-03-31" };
   history.replaceState(null, "", "/");
@@ -106,13 +109,25 @@ describe("fixes Glen left", () => {
     expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
   });
 
-  it("shows why spending changed, and keeps both ranges once the month turns", async () => {
+  it("counts why spending changed as of the day asked, and names the days once the month turns", async () => {
     month = { from: "2026-04-01", to: "2026-04-30" };
-    const p = await open({ report: "what-changed", settings: {}, days: march, earlier: { from: "2026-02-01", to: "2026-02-28" }, visual: "changes" });
+    const p = await open({ report: "what-changed", settings: {}, days: march, earlier: { from: "2026-02-01", to: "2026-02-28" }, asked: "2026-03-31", visual: "changes" });
     const tile = within(await screen.findByRole("group", { name: "What changed, 03/01/2026 – 03/31/2026 against 02/01/2026 – 02/28/2026 · On budget" }));
     await tile.findByText("Groceries");
-    expect(asked.at(-1)).toEqual({ dates: march, against: { from: "2026-02-01", to: "2026-02-28" } });
+    await waitFor(() => expect(askedAsOf.at(-1)).toBe("2026-03-31"));
+    expect(asked.at(-1)).toEqual({});
+    expect(tile.getByRole("link", { name: "What changed" }).getAttribute("href")).toBe("/reports/what-changed?dates=2026-03-01..2026-03-31&against=2026-02-01..2026-02-28");
     fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
     expect(p.onPin).toHaveBeenCalledWith({}, "changes", "what-changed");
+  });
+
+  it("keeps an average's ranges on a later day, and opens it by its preset", async () => {
+    month = { from: "2026-03-01", to: "2026-03-24" };
+    const p = await open({ report: "what-changed", settings: { against: "average-3" }, days: { from: "2026-03-01", to: "2026-03-23" }, asked: "2026-03-23", visual: "changes" });
+    const tile = within(await screen.findByRole("group", { name: "What changed, 03/01/2026 – 03/23/2026 against average of 1 · On budget" }));
+    await waitFor(() => expect(askedAsOf.at(-1)).toBe("2026-03-23"));
+    expect(asked.at(-1)).toEqual({ against: "average-3" });
+    fireEvent.click(tile.getByRole("link", { name: "What changed" }));
+    expect(p.navigate).toHaveBeenCalledWith({ kind: "report", report: "what-changed", settings: { against: "average-3" } });
   });
 });

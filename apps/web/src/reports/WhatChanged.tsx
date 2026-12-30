@@ -289,7 +289,7 @@ export function WhatChanged(p: {
             label={
               <>
                 <span>{againstLabel(p.settings, result)}</span>
-                {!phone && span && <span className="tw:text-muted-foreground tw:tabular-nums">{rangeText(span)}</span>}
+                {!phone && span && typeof (p.settings.against ?? "before") === "string" && <span className="tw:text-muted-foreground tw:tabular-nums">{rangeText(span)}</span>}
               </>
             }
             onChange={(v) => change({ against: v === "before" ? undefined : v })}

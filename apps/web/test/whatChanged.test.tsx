@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChangePayee, ReportSettings, WhatChanged as Result } from "../src/api.ts";
+import type { ChangePayee, ReportSettings, ReportTile, WhatChanged as Result } from "../src/api.ts";
+import { Tiles } from "../src/reports/Tiles.tsx";
+import { useSavedReports } from "../src/reports/useSavedReports.ts";
 import { againstLabel, payeeDetail, scale, shortRange, steps, MAX_STEPS } from "../src/reports/changes.ts";
 import { WhatChanged } from "../src/reports/WhatChanged.tsx";
 import { formatRoute, parseRoute } from "../src/route.ts";
@@ -62,9 +64,14 @@ describe("the words", () => {
 
 let answer: Result;
 const asked: ReportSettings[] = [];
+const saved: ReportTile[] = [];
 vi.mock("../src/api.ts", async (orig) => ({
   ...(await orig<typeof import("../src/api.ts")>()),
-  api: { whatChanged: async (s: ReportSettings) => (asked.push(s), answer) },
+  api: {
+    whatChanged: async (s: ReportSettings) => (asked.push(s), answer),
+    reportSettings: async () => ({ for: "home/sam", last: null, tiles: [] }),
+    saveReportSettings: async (patch: { tiles?: ReportTile[] }) => void saved.push(...(patch.tiles ?? [])),
+  },
 }));
 
 const bistro = payee("Corner Bistro", figures(2, 8200), figures(4, 16400));
@@ -91,8 +98,14 @@ const open = (over: Partial<Result> = {}) => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   asked.length = 0;
+  saved.length = 0;
+  history.replaceState(null, "", "/");
 });
+
+const onPhone = () => vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === "(max-width: 1023px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+const five = ["A", "B", "C", "D", "E", "F"].map((name, i) => ({ ...result.categories[0]!, id: name, name, change: 600 - i * 100 }));
 
 describe("the What changed page", () => {
   it("shows the difference, opens a category's payees, and each amount's own rows", async () => {
@@ -125,5 +138,115 @@ describe("the What changed page", () => {
   it("says so for dates that all lie ahead", async () => {
     open({ now: null, earlier: [], categories: [], totals: { now: 0, before: null, change: null } });
     await waitFor(() => expect(screen.getByText("Nothing in these dates")).toBeTruthy());
+  });
+});
+
+describe("What changed on a phone", () => {
+  const page = (inside?: string) => {
+    const navigate = vi.fn();
+    render(<WhatChanged settings={{}} inside={inside} navigate={navigate} onSettings={vi.fn()} seq={0} accounts={[]} closedAccounts={[]} openList={vi.fn()} />);
+    return navigate;
+  };
+
+  it("lists the steps as rows, and opens one as a page of its own", async () => {
+    onPhone();
+    answer = result;
+    const navigate = page();
+    fireEvent.click(await screen.findByRole("button", { name: /Food/ }));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(navigate).toHaveBeenCalledWith({ kind: "report", report: "what-changed", settings: {}, inside: "food" });
+  });
+
+  it("shows a category's payees, with the way back to all of them", async () => {
+    onPhone();
+    answer = result;
+    const navigate = page("food");
+    expect(await screen.findByText("2 → 4 times, $41 each")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "All categories" }));
+    expect(navigate).toHaveBeenCalledWith({ kind: "report", report: "what-changed", settings: {}, inside: undefined }, { replace: true });
+  });
+
+  it("is ignored on a wide screen", async () => {
+    answer = result;
+    page("food");
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "All categories" })).toBeNull();
+    // Another tab's address has no place for it.
+    expect(screen.getByRole("link", { name: "In and out" }).getAttribute("href")).toBe("/reports/in-and-out");
+  });
+
+  it("shows hand-picked days on the Against button", async () => {
+    onPhone();
+    answer = result;
+    render(<WhatChanged settings={{ against: { from: "2026-01-01", to: "2026-01-31" } }} navigate={vi.fn()} onSettings={vi.fn()} seq={0} accounts={[]} closedAccounts={[]} openList={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /01\/01\/2026 – 01\/31\/2026/ })).toBeTruthy();
+  });
+});
+
+describe("choosing what to compare with", () => {
+  it("takes a named choice or two days, and no days that run backwards", async () => {
+    answer = result;
+    const onSettings = vi.fn();
+    render(<WhatChanged settings={{ dates: "all-time" }} navigate={vi.fn()} onSettings={onSettings} seq={0} accounts={[]} closedAccounts={[]} openList={vi.fn()} />);
+    // All has nothing before it.
+    expect(await screen.findByRole("button", { name: /Year to date/ })).toBeTruthy();
+    const open = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Last year/ }));
+      return within(screen.getByRole("dialog", { name: "Against" }));
+    };
+    let picker = open();
+    fireEvent.click(picker.getByRole("button", { name: "Average of the 3 before" }));
+    fireEvent.click(picker.getByRole("button", { name: "Apply" }));
+    expect(onSettings).toHaveBeenLastCalledWith({ dates: "all-time", against: "average-3" });
+    picker = open();
+    const type = (name: string, value: string) => fireEvent.change(picker.getByRole("textbox", { name }), { target: { value } });
+    type("From", "02/01/2026");
+    type("To", "01/01/2026");
+    expect((picker.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    type("To", "02/28/2026");
+    fireEvent.click(picker.getByRole("button", { name: "Apply" }));
+    expect(onSettings).toHaveBeenLastCalledWith({ dates: "all-time", against: { from: "2026-02-01", to: "2026-02-28" } });
+  });
+});
+
+describe("the What changed tile", () => {
+  const tile = (over: Partial<ReportTile> = {}): ReportTile => ({ id: "c", report: "what-changed", settings: {}, visual: "changes", width: "half", ...over });
+  const draw = (t: ReportTile) => render(<Tiles tiles={[t]} budget={null} seq={0} accounts={[]} closedAccounts={[]} categories={[]} navigate={vi.fn()} onChange={vi.fn()} onRemove={vi.fn()} />);
+
+  it("shows three changes at half width and five at full", async () => {
+    answer = { ...result, categories: five };
+    draw(tile());
+    expect(await screen.findByText("C")).toBeTruthy();
+    expect(screen.queryByText("D")).toBeNull();
+    cleanup();
+    draw(tile({ width: "full" }));
+    expect(await screen.findByText("E")).toBeTruthy();
+    expect(screen.queryByText("F")).toBeNull();
+  });
+
+  it("names the average it really is, and reads All as Year to date", async () => {
+    answer = { ...result, against: "average-3", earlier: [result.earlier[0]!, result.earlier[0]!] };
+    draw(tile({ settings: { dates: "all-time", against: "average-3" } }));
+    expect(await screen.findByRole("group", { name: "What changed, Year to date against average of 2 · On budget" })).toBeTruthy();
+  });
+
+  it("has Against in its settings, and no Show, By or Quarter", async () => {
+    answer = result;
+    draw(tile({ settings: { against: { from: "2026-01-01", to: "2026-01-31" } } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Tile settings" }));
+    const panel = within(screen.getByRole("dialog", { name: "Tile settings" }));
+    expect(panel.getByRole("button", { name: /01\/01\/2026 – 01\/31\/2026/ })).toBeTruthy();
+    expect(panel.queryByRole("group", { name: "Show" })).toBeNull();
+    expect(panel.queryByRole("button", { name: /^By / })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Quarter" })).toBeNull();
+  });
+
+  it("is pinned with what it is compared with, without an interval or a category", async () => {
+    const { result: reports } = renderHook(() => useSavedReports(true, vi.fn()));
+    await waitFor(() => expect(reports.current.tiles).toEqual([]));
+    reports.current.pin("what-changed", { against: "last-year", by: "week", categoryId: "food", dates: "this-year" });
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ report: "what-changed", visual: "changes", width: "half", settings: { against: "last-year", dates: "this-year" } });
+    expect(Object.keys(saved[0]!.settings).sort()).toEqual(["against", "dates"]);
   });
 });

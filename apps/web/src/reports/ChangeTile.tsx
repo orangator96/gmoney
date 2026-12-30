@@ -4,8 +4,8 @@ import { ChangeBar } from "./ChangeBar.tsx";
 import { againstWords, changeKey } from "./changes.ts";
 import { useChanges } from "./useChanges.ts";
 
-export function useChangeTile(settings: ReportSettings, seq: number, full: boolean) {
-  const { result, failed } = useChanges(settings, seq);
+export function useChangeTile(settings: ReportSettings, seq: number, full: boolean, asOf?: string) {
+  const { result, failed } = useChanges(settings, seq, asOf);
   const shown = [...(result?.categories ?? [])]
     .filter((c) => c.change !== 0)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
@@ -35,5 +35,5 @@ export function useChangeTile(settings: ReportSettings, seq: number, full: boole
       ))}
     </ul>
   );
-  return { body, difference, result, words: againstWords(settings) };
+  return { body, difference, result, words: againstWords(settings, result) };
 }
