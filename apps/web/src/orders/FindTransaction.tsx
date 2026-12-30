@@ -9,10 +9,13 @@ import { cn } from "../ui/cn.ts";
 import { AccountName } from "./AccountName.tsx";
 
 /** How far the row is from the order, said before it's attached: the difference is shared across the items. */
-function difference(amount: number, total: number | null): string | null {
-  if (total === null) return null;
-  const more = -amount - total;
-  return more === 0 ? "Same amount" : `${money(Math.abs(more))} ${more > 0 ? "more" : "less"} than the order`;
+function difference(amount: number, order: OrderListing): string | null {
+  // With part on a gift card, the bank row is compared with what's left for the card.
+  const byCard = !!order.giftCard && order.cardPart !== null;
+  const want = byCard ? order.cardPart : order.total;
+  if (want === null) return null;
+  const more = -amount - want;
+  return more === 0 ? "Same amount" : `${money(Math.abs(more))} ${more > 0 ? "more" : "less"} than ${byCard ? "the card part" : "the order"}`;
 }
 
 export function FindTransaction({ order, seq, run, onDone }: { order: OrderListing; seq: number; run: Run; onDone: () => void }) {
@@ -57,7 +60,7 @@ export function FindTransaction({ order, seq, run, onDone }: { order: OrderListi
       {!!rows?.length && (
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:overflow-hidden tw:rounded-lg tw:border tw:border-border tw:p-0">
           {rows.map((row) => {
-            const off = difference(row.amount, order.total);
+            const off = difference(row.amount, order);
             return (
               <li key={row.transactionId} className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:border-border tw:px-3 tw:py-2 tw:first:border-t-0">
                 <div className="tw:min-w-0 tw:flex-1">

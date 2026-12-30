@@ -3,7 +3,7 @@ import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { proposeFromOrder } from "./proposals.ts";
 import { decided, suggest } from "./retail-match.ts";
-import { acceptDecided, chargesOfOrder, releaseCharge } from "./retail-settle.ts";
+import { acceptDecided, cardPartOf, chargesOfOrder, paidByGiftCard, releaseCharge, canSayGiftCard, ordersOfCharge } from "./retail-settle.ts";
 import { itemAnswers } from "./item-answers.ts";
 import type { Retailer } from "./retail-stores.ts";
 import { isWaiting } from "./transfer-wait.ts";
@@ -39,6 +39,7 @@ const SHOWN = 20;
 function refusal(db: Db, order: Row): string | null {
   if (order.cancelled) return "This order was cancelled.";
   if (order.status === "ignored") return "This order is ignored.";
+  if (paidByGiftCard(db, order)) return "A gift card paid all of this order.";
   if (!q.get(db, "SELECT 1 FROM retail_items WHERE order_id = ?", order.id)) return "This order has no items.";
   // One charge takes all the items, so there is no second one to make.
   if (chargesOfOrder(db, order.id).some((c) => c.amount < 0 && (c.state === "accepted" || c.kind === "hand"))) return "This order already has a charge. Take it off first.";
@@ -60,7 +61,7 @@ export function findOrderTransactions(db: Db, orderId: string, text = ""): Order
     const lo = digits.whole + Number((digits.dec ?? "").padEnd(2, "0"));
     return -cents >= lo && -cents <= (digits.dec ? lo : lo + 99);
   };
-  const total = (order.card_total ?? order.total) as number | null;
+  const total = cardPartOf(db, order) ?? (order.total as number | null);
   const days = (date: string) => Math.abs(dayDiff(order.date, date));
   return q
     .all(db, `SELECT t.id, t.version, t.date, t.amount, t.bank_description, p.name AS payee, a.name AS account, a.last4 ${ALLOWED}`)
@@ -123,4 +124,46 @@ export function matchOrderByHand(ledger: Ledger, orderId: string, txId: string, 
     if (proposalId) ledger.updateRow("retail_charges", charge.id, { proposal_id: proposalId }, "retail_charge.updated");
   }
   return { transactionId: t.id as string };
+}
+
+const hasCharge = (db: Db, orderId: string) => chargesOfOrder(db, orderId).some((c) => c.amount < 0 && (c.state === "accepted" || c.kind === "hand"));
+const CHARGED = "This order has a card charge. Press Not this order on it first.";
+
+/**
+ * An undo or redo changes the order row alone, which attaching a charge doesn't touch, so nothing else would refuse
+ * putting a gift card figure back under a charge. Throws, so the undo writes nothing.
+ */
+export function checkGiftCardUndo(db: Db, orderIds: string[], chargeIds: string[]) {
+  if (orderIds.some((id) => hasCharge(db, id))) throw new CommandError(CHARGED);
+  // And the other way round: a charge put back under a figure that says a gift card paid it all.
+  for (const id of chargeIds) {
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND amount < 0 AND (state = 'accepted' OR (kind = 'hand' AND state = 'suggested'))", id);
+    for (const orderId of c ? ordersOfCharge(db, c) : []) {
+      const order = q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId)!;
+      if (order.gift_card_user != null && paidByGiftCard(db, order)) throw new CommandError("A gift card paid all of this order. Change the gift card amount on it first.");
+    }
+  }
+}
+
+/**
+ * Says what a gift card paid of an order (the `setOrderGiftCard` command): null takes the saying back, 0 says none was
+ * used. Guesses at its charge are let go, for the matcher to make again against what's left for the card.
+ */
+export function setOrderGiftCard(ledger: Ledger, orderId: string, amount: number | null, version: number) {
+  const db = ledger.db;
+  const order = q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId);
+  if (!order) throw new CommandError("Order not found", "not_found");
+  if (order.version !== version) throw new ConflictError(order);
+  if (order.cancelled) throw new CommandError("This order was cancelled.");
+  if (order.status === "ignored") throw new CommandError("This order is ignored.");
+  if (hasCharge(db, order.id)) throw new CommandError(CHARGED);
+  if (amount !== null) {
+    if (!canSayGiftCard(order)) throw new CommandError("This order's total isn't known, and the store's card amount already leaves out any gift card.");
+    const total = (order.total as number | null) ?? Number.MAX_SAFE_INTEGER;
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > total) throw new CommandError("Enter an amount from zero to the order's total.");
+  }
+  if (((order.gift_card_user as number | null) ?? null) === amount) return { orderId };
+  for (const c of chargesOfOrder(db, order.id, { candidates: true })) if (c.amount < 0) releaseCharge(ledger, c);
+  ledger.updateRow("retail_orders", order.id as string, { gift_card_user: amount }, "retail_order.gift_card_set");
+  return { orderId };
 }

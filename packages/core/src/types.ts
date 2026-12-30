@@ -187,6 +187,11 @@ export type Command =
    */
   | { type: "matchOrder"; orderId: string; transactionId: string; version: number }
   /**
+   * What a gift card paid of a store order (retail-hand.ts): null takes it back, 0 says none was used. `version` is
+   * the order's. Refused while the order has a charge accepted or attached by hand.
+   */
+  | { type: "setOrderGiftCard"; orderId: string; amount: number | null; version: number }
+  /**
    * File a suggested store match item by item (retail-split.ts): every item of the charge once, each with a category.
    * It accepts the match and stores one split per category, or the one category on the whole row.
    */

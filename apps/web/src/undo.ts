@@ -178,6 +178,7 @@ const LABELS: Record<string, string> = {
   dismissOrderMatch: "Took off an order",
   attachOrder: "Attached an order",
   matchOrder: "Attached an order",
+  setOrderGiftCard: "Changed a gift card amount",
   renamePayee: "Renamed a payee",
   mergePayees: "Merged payees",
   setPayeesHidden: "Changed payees' visibility",

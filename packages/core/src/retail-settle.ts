@@ -50,19 +50,53 @@ export const chargesOfOrder = (db: Db, orderId: string, opts: { candidates?: boo
 export const entriesOfOrder = (db: Db, order: Row) =>
   q.all(db, "SELECT date, amount, paid_with FROM retail_entries WHERE retailer = ? AND order_ref = ? ORDER BY date, rowid", order.retailer, order.order_ref);
 
-/** What a gift card paid: what a source said, else what the store's list of payments shows; null when neither does. */
-export function giftCardOf(db: Db, order: Row): number | null {
+/** What the sources say a gift card paid: one's own figure, else the store's list of payments; null when neither does. */
+function sourceGiftCard(db: Db, order: Row): number | null {
   if (order.gift_card != null) return order.gift_card as number;
   const paid = entriesOfOrder(db, order).filter((e) => e.paid_with === "gift_card" && e.amount < 0);
   return paid.length ? paid.reduce((s, e) => s - (e.amount as number), 0) : null;
 }
 
+/** Whether the user has said something about the gift card that the sources don't. */
+export const giftCardOverruled = (db: Db, order: Row) => order.gift_card_user != null && order.gift_card_user !== sourceGiftCard(db, order);
+
+/** What a gift card paid: what the user said, over what the sources say; null when nothing does. */
+export const giftCardOf = (db: Db, order: Row): number | null => (order.gift_card_user as number | null) ?? sourceGiftCard(db, order);
+
+/** The order's whole total. A pasted order may not say it: then it's what the card and any gift card paid, by the sources. */
+export function wholeTotal(db: Db, order: Row): number | null {
+  if (order.total != null) return order.total as number;
+  if (order.cancelled || order.card_total == null) return null;
+  return (order.card_total as number) + (sourceGiftCard(db, order) ?? 0) || null;
+}
+
 /** What the card paid in all; null when nothing says. */
 export function cardPartOf(db: Db, order: Row): number | null {
+  const said = order.gift_card_user as number | null;
+  const gift = sourceGiftCard(db, order);
+  // With no total, the card figure is all a store gave, and it already leaves any gift card out. A figure that only
+  // repeats the sources' says nothing new, so their card part stands, a part paid in cash included.
+  if (said != null && order.total != null && said !== gift) {
+    // A later import may have lowered the total below what was said.
+    return Math.max(0, (order.total as number) - said);
+  }
   if (order.card_total != null) return order.card_total as number;
-  const gift = giftCardOf(db, order);
   return order.total == null || gift == null ? null : (order.total as number) - gift;
 }
+
+/** Whether a gift card paid all of an order, so no card charge is to be looked for. */
+export function paidByGiftCard(db: Db, order: Row): boolean {
+  // With no total, a card figure above nothing means the card paid some of it, whatever was said before.
+  if (order.cancelled || (order.total == null && ((order.card_total as number | null) ?? 0) > 0)) return false;
+  const gift = giftCardOf(db, order) ?? 0;
+  const total = wholeTotal(db, order);
+  // A pasted order that the card paid nothing of has no total to compare with: the user's word is enough.
+  if (total === null) return order.card_total === 0 && gift > 0;
+  return total > 0 && gift >= total;
+}
+
+/** Whether the user can say what a gift card paid: there is a total, or the store's card figure is nothing. */
+export const canSayGiftCard = (order: Row): boolean => !order.cancelled && order.status !== "ignored" && (order.total != null || order.card_total === 0);
 
 /**
  * How many charges to the card of this amount the store's list of payments explains. For money coming back, the

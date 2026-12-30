@@ -645,6 +645,14 @@ export interface OrderListing {
   closest: ClosestCharge[];
   /** A suggested charge that the items' prices would let gmoney split */
   needsPrices: boolean;
+  version: number;
+  /** What a gift card paid; null when nothing says */
+  giftCard: number | null;
+  giftCardByUser: number | null;
+  /** What the card paid in all; null when nothing says */
+  cardPart: number | null;
+  paidByGiftCard: boolean;
+  canSayGiftCard: boolean;
   /** The store's list of payments names this order */
   hasEntries: boolean;
 }

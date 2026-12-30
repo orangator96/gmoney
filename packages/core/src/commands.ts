@@ -7,7 +7,7 @@ import { matchRetail } from "./retail-match.ts";
 import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { deleteRefusal } from "./row-holds.ts";
 import { fileByItem } from "./retail-split.ts";
-import { matchOrderByHand } from "./retail-hand.ts";
+import { checkGiftCardUndo, matchOrderByHand, setOrderGiftCard } from "./retail-hand.ts";
 import { attachOrderCharge, crowded, dismissOrderCharge, dropDoubles, dropStrandedOrderGuesses, releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { MATCH, shift } from "./match.ts";
@@ -679,6 +679,12 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       matchRetail(ledger);
       return r;
     }
+    case "setOrderGiftCard": {
+      const r = setOrderGiftCard(ledger, cmd.orderId, cmd.amount, cmd.version);
+      // What's left for the card may now have one explanation, or none.
+      matchRetail(ledger);
+      return r;
+    }
     case "dismissOrderMatch": {
       const r = dismissOrderCharge(ledger, cmd.chargeId, cmd.version);
       // The charge and the order are free again: either may now have one other explanation.
@@ -716,7 +722,14 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       ).map((c) => c.id as string);
       dropDoubles(ledger, [...restored, ...standing]);
       dropStrandedOrderGuesses(ledger, ledger.actionId!);
-      if (crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
+      // A gift card amount put back changes what the card paid, also for what has synced since.
+      const gifted = q.all(
+        db,
+        `SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_orders' AND json_type(data, '$.undo.before.gift_card_user') IS NOT NULL`,
+        ledger.actionId,
+      ).map((e) => e.id as string);
+      checkGiftCardUndo(db, gifted, restored);
+      if (gifted.length || crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }
 

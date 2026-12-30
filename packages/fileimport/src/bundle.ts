@@ -125,6 +125,7 @@ const RULES: Record<string, Record<string, Rule>> = {
   import_category_maps: { id: "keep", key: "keep", source_category: "text", category_id: "keep", created_at: "stamp", updated_at: "stamp", version: "keep" },
   retail_orders: {
     id: "keep", retailer: "keep", order_ref: "id", date: "date", total: "amount", tax: "amount", shipping: "amount", gift_card: "amount",
+    gift_card_user: "amount",
     card_total: "amount", refunded: "amount", digital: "keep", cancelled: "keep", last4: "id", status: "keep", source_rows: "null", batch_id: "keep", created_at: "stamp",
     updated_at: "stamp", version: "keep",
   },
@@ -153,7 +154,7 @@ const SAFE_KEYS = new Set(
    match_score score count payee_by op table pk of role subtype interest_rate payment_due_day origin_kind match_type by similar_count category_key started_by paid_with
    split style goal_kind goal_n goal_unit goal_after auto`.split(/\s+/).filter(Boolean),
 );
-const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|card_total|refunded|owed)s?$/i;
+const AMOUNT_KEY = /(^|_)(amount|balance|bank_balance|total|price|value|available|transaction_amount|delta|limit|tax|shipping|gift_card|gift_card_user|card_total|refunded|owed)s?$/i;
 const ID_KEY = /(^|_)(id|fitid|external_id|external_account_id|acctid|last4|account_key|order_ref|product_ref|product_key|shipment_ref)$|^(order ?id|asin)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_SOURCE = /^file:[a-z]+:[0-9a-f-]{36}$/i;

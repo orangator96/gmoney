@@ -66,7 +66,7 @@ function passes(o: OrderListing, f: OrderFilters, except?: Column): boolean {
     const { min, max } = f.total;
     if (o.total === null || (min !== undefined && o.total < min) || (max !== undefined && o.total > max)) return false;
   }
-  if (except !== "charge" && f.charge && (f.charge === "matched") !== o.charges.length > 0) return false;
+  if (except !== "charge" && f.charge && (f.charge === "matched") !== (o.charges.length > 0 || o.paidByGiftCard)) return false;
   return true;
 }
 
@@ -179,7 +179,7 @@ export function OrdersView(p: {
   };
 
   const all = useMemo(() => (orders ?? []).filter((o) => o.status !== "cancelled"), [orders]);
-  const unmatched = useMemo(() => all.filter((o) => !o.charges.length), [all]);
+  const unmatched = useMemo(() => all.filter((o) => !o.charges.length && !o.paidByGiftCard), [all]);
   // Copying a page is a computer job, so nothing about it is offered on a phone.
   const unpriced = useMemo(() => (phone ? [] : all.filter((o) => o.needsPrices)), [all, phone]);
   const tab = p.tab === "prices" && !unpriced.length ? "all" : p.tab;
@@ -347,7 +347,7 @@ export function OrdersView(p: {
                 {o.closest.map((m) => (
                   <ClosestMatch key={m.chargeId} match={m} open={p.openCharge} run={p.run} onFailed={refetch} canEdit={canEdit} boxed />
                 ))}
-                {!o.charges.length && !o.closest.length && <span className="tw:text-muted-foreground">No match</span>}
+                {!o.charges.length && !o.closest.length && <span className="tw:text-muted-foreground">{o.paidByGiftCard ? "Gift card" : "No match"}</span>}
               </div>
             );
           })}
@@ -393,7 +393,7 @@ export function OrdersView(p: {
                   <td className={cn(td, "tw:text-right tw:tabular-nums")}>{o.total !== null && money(o.total)}</td>
                   <td className={cn(td, !narrow && "tw:pl-6", o.closest.length > 0 && "tw:py-1.5")}>
                     {!o.charges.length ? (
-                      !o.closest.length && <span className="tw:text-muted-foreground">No match</span>
+                      !o.closest.length && <span className="tw:text-muted-foreground">{o.paidByGiftCard ? "Gift card" : "No match"}</span>
                     ) : compact ? (
                       <span className="tw:flex tw:items-center tw:gap-2">
                         <Charge charge={o.charges[o.charges.length - 1]} open={p.openCharge} digitsOnly={digitsOnly} />
