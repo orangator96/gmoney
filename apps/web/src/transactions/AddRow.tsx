@@ -274,6 +274,7 @@ function CategoryBox({ f }: { f: Fields }) {
           className={cn(CONTROL, "tw:h-8 tw:bg-card", f.fromPayee ? GUESS : name ? cn("tw:border-input", SETTLED) : EMPTY)}
           aria-label="Category"
           tip={chosen ? categoryTip(chosen) : null}
+          quiet={picking}
           onClick={() => setPicking(!picking)}
           onKeyDown={(e) => {
             if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {

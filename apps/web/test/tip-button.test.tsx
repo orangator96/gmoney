@@ -67,4 +67,22 @@ describe("a button's tip", () => {
     await pass(1000);
     expect(tip()).toBeNull();
   });
+
+  it("goes and stays away while its picker is open", async () => {
+    const view = (quiet: boolean) => (
+      <TipButton tip={PATH} quiet={quiet}>
+        Bills › Sub…
+      </TipButton>
+    );
+    cleanup();
+    const { rerender } = render(view(false));
+    await pointer("pointerover", "mouse");
+    await pass(200);
+    expect(tip()).toBe(PATH);
+    rerender(view(true));
+    expect(tip()).toBeNull();
+    await pointer("pointerover", "mouse");
+    await pass(200);
+    expect(tip()).toBeNull();
+  });
 });

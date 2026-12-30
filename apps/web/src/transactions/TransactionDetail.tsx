@@ -487,7 +487,7 @@ function CategoryField({ t, onOtherSide, categories, accounts, run, batch, onSpl
   const guessed = !t.approved && t.category_id && t.category_source && t.category_source !== "user" && t.category_source !== "system";
   return (
     <span className="cat-wrap tw:w-full">
-      <TipButton data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat || t.approved ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} tip={cat ? categoryTip(cat) : null}>
+      <TipButton data-picker-toggle className={cn(CONTROL, guessed ? GUESS : cat || t.approved ? SETTLED : EMPTY)} onClick={() => setPicking(!picking)} tip={cat ? categoryTip(cat) : null} quiet={picking}>
         {guessed && <SourceMark source={markOf(t, orderGuess)} />}
         <span className="tw:truncate">{cat ? shortCategoryLabel(cat) : "Uncategorized"}</span>
       </TipButton>

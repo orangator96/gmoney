@@ -91,6 +91,7 @@ export function CategoryCell(p: {
         className={cn(CONTROL, guessed ? GUESS : cat || t.approved || none === "Transfer" ? SETTLED : EMPTY, cat && !cat.visible && "tw:italic tw:opacity-70")}
         onClick={() => p.onPicking(!p.picking)}
         tip={cat ? categoryTip(cat) : null}
+        quiet={p.picking}
       >
         {guessed && <SourceMark source={markOf(t, p.orderGuess)} label={t.category_source === "imported" && t.category_hint ? `From ${t.category_hint.label}: “${t.category_hint.text}”. Approve to keep it, or pick another category.` : undefined} />}
         <span className="tw:truncate">

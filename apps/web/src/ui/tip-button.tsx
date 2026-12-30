@@ -9,9 +9,10 @@ const LINGER_MS = 2500;
 /**
  * A button with a tip for text that may be cut off, in place of `title`: the browser's own is late, comes and goes as
  * Safari pleases and never shows on a touch screen. It shows on hover, on keyboard focus and when a finger is held, and
- * a held finger doesn't press the button. Over a child with its own `title` it keeps out of the way.
+ * a held finger doesn't press the button. Over a child with its own `title` it keeps out of the way, and while `quiet`
+ * (its picker is open) there is no tip.
  */
-export function TipButton({ tip, onClick, ...props }: ComponentProps<"button"> & { tip: string | null }) {
+export function TipButton({ tip, quiet, onClick, onKeyDown, ...props }: ComponentProps<"button"> & { tip: string | null; quiet?: boolean }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -29,6 +30,10 @@ export function TipButton({ tip, onClick, ...props }: ComponentProps<"button"> &
     }, ms);
   };
   useEffect(() => stop, []);
+  // Whatever opened the picker (a click, or a key with the pointer resting here), the tip must not cover it.
+  useEffect(() => {
+    if (quiet) hide();
+  }, [quiet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -84,6 +89,11 @@ export function TipButton({ tip, onClick, ...props }: ComponentProps<"button"> &
         onContextMenu={(e) => held.current && e.preventDefault()}
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && showAfter(e.currentTarget, HOVER_MS)}
         onBlur={hide}
+        // A held finger that sent no click mustn't swallow the next key press.
+        onKeyDown={(e) => {
+          held.current = false;
+          onKeyDown?.(e);
+        }}
         onClick={(e) => {
           if (held.current) {
             held.current = false;
@@ -95,7 +105,7 @@ export function TipButton({ tip, onClick, ...props }: ComponentProps<"button"> &
           onClick?.(e);
         }}
       />
-      {tip && at && (
+      {tip && at && !quiet && (
         <span
           ref={box}
           popover="manual"
