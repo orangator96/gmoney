@@ -630,6 +630,9 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
         const ready = !!f.uses.providerId && !!f.uses.model;
         const why = ready ? undefined : f.follows ? "Choose a model for Ask Glen first" : "Choose a model first";
         const guesses = f.enabled ? f.guesses : undefined;
+        // On, but the permission doesn't cover it: an update can make a feature send more, or its provider can move.
+        const needsAllow = f.enabled && !f.consented && !f.providerUnavailable && provider?.location === "cloud";
+        const line = guesses?.line ?? (needsAllow ? `Paused: ${provider.name} isn't allowed yet` : null);
         return (
           <div key={f.id} data-feature={f.id} className={cn(ROW_LINE, "tw:py-2 tw:pr-2 tw:pl-4")}>
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -700,10 +703,10 @@ function Features({ ai, apply, notify, reload, test, pick }: { ai: AiState; appl
                     Stop
                   </button>
                 </span>
-              ) : guesses?.line ? (
+              ) : line ? (
                 <span role="status" className="tw:flex tw:items-center tw:gap-2">
-                  <span className="tw:text-warning">{guesses.line}</span>
-                  {guesses.paused && provider && (
+                  <span className="tw:text-warning">{line}</span>
+                  {needsAllow && (
                     <button type="button" className="link" onClick={() => permit(f, provider, false)}>
                       Allow
                     </button>
