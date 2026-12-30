@@ -21,13 +21,16 @@ export type Route =
   /** A report, In and out unless it names another. Its settings are its query, so it can be linked, reloaded and gone back to. */
   | { kind: "report"; report?: "money-flow"; settings: ReportSettings; /** The ring, opened large. */ view?: "ring" }
   /** `inside`: the category whose payees a phone shows as a page of its own. A wide screen ignores it. */
-  | { kind: "report"; report: "what-changed"; settings: ReportSettings; inside?: string; view?: undefined };
+  | { kind: "report"; report: "what-changed"; settings: ReportSettings; inside?: string; view?: undefined }
+  /** Year in review: the reports' settings are carried along for the other tabs; only their accounts count here. */
+  | { kind: "report"; report: "year"; settings: ReportSettings; year?: number; view?: undefined };
 
 const PRESETS: readonly DatePresetId[] = ["this-month", "last-month", "last-3-months", "last-6-months", "last-12-months", "year-to-date", "this-year", "last-year", "all-time"];
 const BY: readonly IntervalId[] = ["day", "week", "2-weeks", "month", "quarter", "year"];
 const REPORT_PATH = "/reports/in-and-out";
 const FLOW_PATH = "/reports/money-flow";
 const CHANGED_PATH = "/reports/what-changed";
+const YEAR_PATH = "/reports/year-in-review";
 const AGAINST: readonly AgainstId[] = ["before", "last-year", "average-3", "average-12"];
 
 /** A day the server takes: a real one, from 1900 to 2199. */
@@ -96,8 +99,9 @@ export function formatRoute(r: Route): string {
     const params = reportParams(r.settings);
     if (r.view) params.set("view", r.view);
     if (r.report === "what-changed" && r.inside) params.set("inside", r.inside);
+    if (r.report === "year" && r.year) params.set("year", String(r.year));
     const query = params.toString().replace(/%2C/g, ",");
-    const path = r.report === "money-flow" ? FLOW_PATH : r.report === "what-changed" ? CHANGED_PATH : REPORT_PATH;
+    const path = r.report === "money-flow" ? FLOW_PATH : r.report === "what-changed" ? CHANGED_PATH : r.report === "year" ? YEAR_PATH : REPORT_PATH;
     return query ? `${path}?${query}` : path;
   }
   if (r.kind === "settings") {
@@ -117,6 +121,10 @@ export function parseRoute(address: string): Route {
   if (first === "reports") {
     const settings = parseReport(search);
     if (second === "money-flow") return { kind: "report", report: "money-flow", settings };
+    if (second === "year-in-review") {
+      const year = Number(new URLSearchParams(search).get("year"));
+      return Number.isInteger(year) && year >= 1900 && year <= 2199 ? { kind: "report", report: "year", settings, year } : { kind: "report", report: "year", settings };
+    }
     if (second === "what-changed") {
       const inside = new URLSearchParams(search).get("inside");
       return inside && inside.length <= 100 ? { kind: "report", report: "what-changed", settings, inside } : { kind: "report", report: "what-changed", settings };

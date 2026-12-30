@@ -17,6 +17,14 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026 from the worki
 - Glen's lines are short and never judge spending (`docs/brand/README.md`).
 - Reduced motion: no counting up.
 
+## How it is built
+
+- All in the web app: `yearCards.ts` (the rules), `YearInReview.tsx` (the card), `useYears.ts` (which years there are).
+- Which years there are comes from the report of all time by month, asked with `before=1` so that many years fit by month. A month
+  is counted when money came in or went out in it.
+- It is not a report in `registry.ts`, since it can't be pinned, so the server knows nothing of it.
+- A chart shows January to December, with a month below zero drawn downward.
+
 ## Tests
 
 1. Each rule: found, not found, a tie, a month below zero, a year with 6 months, nothing in.

@@ -33,6 +33,7 @@ import { BudgetPage } from "./budget/BudgetPage.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
 import { MoneyFlow } from "./reports/MoneyFlow.tsx";
 import { WhatChanged } from "./reports/WhatChanged.tsx";
+import { YearInReview } from "./reports/YearInReview.tsx";
 import { REPORTS } from "./reports/registry.ts";
 import { Tiles } from "./reports/Tiles.tsx";
 import { useSavedReports } from "./reports/useSavedReports.ts";
@@ -60,7 +61,7 @@ function pageTitle(view: Route, state: State | null) {
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
     : view.kind === "orders" ? "Store orders"
     : view.kind === "budget" ? "Budget"
-    : view.kind === "report" ? REPORTS[view.report ?? "in-and-out"].name
+    : view.kind === "report" ? (view.report === "year" ? "Year in review" : REPORTS[view.report ?? "in-and-out"].name)
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -974,6 +975,18 @@ export function App({ joined }: { /** The household just joined by invite, said 
             categories={state.categories}
             openList={openReportList}
             onPin={reports.tiles && (() => reports.pin("money-flow", view.settings))}
+          />
+        )}
+        {view.kind === "report" && view.report === "year" && (
+          <YearInReview
+            settings={view.settings}
+            year={view.year}
+            navigate={navigate}
+            covered={askOpen || menuOpen}
+            seq={state.seq}
+            accounts={state.accounts}
+            closedAccounts={state.closedAccounts ?? []}
+            openList={openReportList}
           />
         )}
         {view.kind === "report" && view.report === "what-changed" && (

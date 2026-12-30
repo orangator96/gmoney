@@ -94,9 +94,9 @@ Useful alone: Glen can say why spending changed.
 
 ## 11. Year in review (web; Sonnet review)
 
-- [ ] The rules as plain functions, the cards, the year's menu
-- [ ] `year-in-review.md`'s tests; phone, dark, keyboard
-- [ ] `README.md`, `help.ts`
+- [x] The rules as plain functions, the cards, the year's menu
+- [x] `year-in-review.md`'s tests; phone, dark, keyboard
+- [x] `README.md`, `help.ts`
 
 ## Later, in the backlog
 

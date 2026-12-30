@@ -39,6 +39,9 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   `paint` that writes a position over what React drew (`paint.ts`, by glide keys; Money flow's streams are `playFlow.ts`),
   and `paintRest` puts everything back. While `data-playing` is on the page, the glide stands still. A new figure or shape
   on these two reports needs painting, or it keeps the whole range's value.
+  Year in review is `YearInReview.tsx`; which cards it tells and their numbers are plain functions in `yearCards.ts`. It isn't in
+  `registry.ts`, since it can't be pinned: the header adds its tab once `useYears.ts` finds a year, which is a request of its
+  own on every report page, so a test that mocks `api` for one answers `inAndOut`.
   A chart takes the report's periods and nothing about the page, so tiles can use it. `InOutChart` measures its own width
   and `axisLabels` thins the labels to fit, so a count alone never decides how many are written.
   `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings

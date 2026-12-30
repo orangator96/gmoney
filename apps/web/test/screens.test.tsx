@@ -2558,7 +2558,8 @@ describe("report tiles on Today", () => {
   });
   const tile = () => screen.findByRole("group", { name: /^In and out, / });
   const BUDGET = { id: "budget", report: "budget", settings: {}, visual: "available", width: "half" };
-  const reportAsked = () => asked.filter((u) => u.startsWith("/api/reports/in-and-out?"));
+  // Apart from the header's own request, for the years there are to tell.
+  const reportAsked = () => asked.filter((u) => u.startsWith("/api/reports/in-and-out?") && !u.includes("dates=all-time&by=month"));
 
   it("shows this month in full width to start with, and a click opens the report", async () => {
     await open();
@@ -3245,7 +3246,7 @@ describe("the In and out report", () => {
     history.replaceState(null, "", "/reports/in-and-out?dates=last-month&by=day");
     render(<App />);
     await screen.findByRole("table", { name: "By category" });
-    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}&detail=1$/);
+    expect(asked.find((u) => u.startsWith("/api/reports/in-and-out") && !u.includes("dates=all-time"))).toMatch(/dates=last-month&by=day&today=\d{4}-\d{2}-\d{2}&detail=1$/);
     fireEvent.click(screen.getByRole("button", { name: /^Last month/ }));
     const dates = within(screen.getByRole("dialog", { name: "Dates" }));
     fireEvent.click(dates.getByRole("button", { name: "All" }));

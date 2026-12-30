@@ -69,6 +69,8 @@ vi.mock("../src/api.ts", async (orig) => ({
   ...(await orig<typeof import("../src/api.ts")>()),
   api: {
     whatChanged: async (s: ReportSettings) => (asked.push(s), answer),
+    // What the header asks for, to know whether there is a year to tell.
+    inAndOut: async () => ({ periods: [] }),
     reportSettings: async () => ({ for: "home/sam", last: null, tiles: [] }),
     saveReportSettings: async (patch: { tiles?: ReportTile[] }) => void saved.push(...(patch.tiles ?? [])),
   },

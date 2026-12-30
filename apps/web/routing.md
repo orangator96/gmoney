@@ -15,6 +15,8 @@
   `replace`, so Back leaves the report. Two moves add an entry instead: choosing a category, and `view=ring` (the ring
   opened large). Such an entry keeps the address it came from in `history.state`, which `cameFrom` reads.
   A third: on a phone, choosing a category on What changed (`/reports/what-changed?inside=<id>`), which a change of tab drops.
+- Year in review is `/reports/year-in-review?year=2025`, the year left out for the latest. Changing it or the accounts is a `replace`.
+  Its address carries the other reports' settings for the other tabs; only the accounts count on it.
 - Search, filters, the Transactions details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
   half-typed edits on the page are dropped without asking. A dialog that is open stays open over the new page.
 - Changing household, signing out and reloading after a crash go through `restartAtHome()`: an account's address belongs to one

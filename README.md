@@ -292,6 +292,10 @@ year, an average of the 3 or 12 before, or dates of your own. A month in progres
 steps from the one total to the other by category, and the table says why each changed: a new payee, more or less often,
 costlier or cheaper each time, or a refund, worked out from your transactions.
 
+**Year in review** tells one year as a few cards: what you kept, the biggest month, and two categories worth a look.
+Turn them with **Next**, **Back**, the arrow keys or a swipe, and press a number for its transactions. The tab shows once
+a year has six months of transactions. It can't be pinned.
+
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. While you
 budget, Today also shows what is left in your everyday envelopes (**Available to spend**) and what needs covering. A tile's
 corner button changes its dates, accounts, what it shows (the two bars, bars over time, or money out adding up against
