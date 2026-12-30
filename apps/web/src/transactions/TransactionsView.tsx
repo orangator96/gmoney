@@ -99,13 +99,19 @@ export function TransactionsView(p: {
   const [kept, setKept] = useState<Set<string>>(() => new Set());
   const keep = (ids: string[]) => setKept((k) => (ids.every((id) => k.has(id)) ? k : new Set([...k, ...ids])));
   const [keptFresh, setKeptFresh] = useState<Map<string, Tx | null>>(new Map());
+  // What the server answered for a row approved or unapproved here, shown while the list still holds an older copy of
+  // it: an approved row leaves To review, and is fetched by id only after that.
+  const [answered, setAnswered] = useState<Map<string, { older: Set<number>; row: Tx }>>(() => new Map());
   const shownRef = useRef<Tx[]>([]);
   const rows = useMemo(() => {
     if (p.loading) return (shownRef.current = serverRows);
-    const out = keepInPlace(serverRows, shownRef.current, kept, keptFresh, !!p.sort);
+    const out = keepInPlace(serverRows, shownRef.current, kept, keptFresh, !!p.sort).map((t) => {
+      const a = answered.get(t.id);
+      return a?.older.has(t.version) ? a.row : t;
+    });
     shownRef.current = out;
     return out;
-  }, [serverRows, kept, keptFresh, p.sort, p.loading]);
+  }, [serverRows, kept, keptFresh, answered, p.sort, p.loading]);
   // Kept rows the list no longer holds are fetched by id, so they show their new state (approved, categorized).
   useEffect(() => {
     const here = new Set(serverRows.map((t) => t.id));
@@ -279,6 +285,7 @@ export function TransactionsView(p: {
     setOpen(null);
     setKept(new Set());
     setKeptFresh(new Map());
+    setAnswered(new Map());
     settle();
   }, [p.tab, p.search, p.filters, p.sort, p.account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -324,7 +331,10 @@ export function TransactionsView(p: {
   const whileSaving = (t: Tx, work: () => Promise<any>) => {
     inFlight.current.add(t.id);
     setSaving(new Set(inFlight.current));
-    return work().finally(() => {
+    return work().then((row: Tx | undefined) => {
+      if (row) setAnswered((m) => new Map(m).set(t.id, { older: new Set([...(m.get(t.id)?.older ?? []), t.version]), row }));
+      return row;
+    }).finally(() => {
       inFlight.current.delete(t.id);
       setSaving(new Set(inFlight.current));
     });
