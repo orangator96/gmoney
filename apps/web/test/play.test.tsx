@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import type { MoneyReport, ReportLine } from "../src/api.ts";
+import { amountAt, begun, fillAt, nextSpeed, playBy, settle, switched } from "../src/reports/play.ts";
+import { frameAt, largest, playStreams } from "../src/reports/playFlow.ts";
+import { total, type Stream } from "../src/reports/flow.ts";
+
+const series = [1000, 0, -250, 4000];
+
+describe("a position", () => {
+  it("is the report's amounts to the cent at whole intervals, and part of the next one between", () => {
+    expect([0, 1, 2, 3, 4].map((p) => amountAt(series, p, "add"))).toEqual([0, 1000, 1000, 750, 4750]);
+    expect(amountAt(series, 3.5, "add")).toBe(2750);
+    expect([0, 1, 2, 3].map((p) => amountAt(series, p, "one"))).toEqual(series);
+    // Held for a third, then on its way to the next.
+    expect(amountAt(series, 0.3, "one")).toBe(1000);
+    expect(amountAt(series, 0.5, "one")).toBeLessThan(1000);
+    expect(amountAt([500], 0.5, "add")).toBe(250);
+    expect(amountAt([500], 1, "one")).toBe(500);
+    expect(amountAt([], 0, "add")).toBe(0);
+  });
+
+  it("fills the bars so far, or shows one", () => {
+    expect(fillAt(3, 1.5, "add")).toEqual([1, 0.5, 0]);
+    expect(fillAt(3, 1, "one")).toEqual([0, 1, 0]);
+    const between = fillAt(3, 1.8, "one");
+    expect(between[1]! + between[2]!).toBeCloseTo(1);
+  });
+
+  it("settles on a whole interval, for both ways, and keeps its place between them", () => {
+    expect(settle(2.4, "add", 4)).toBe(2);
+    expect(settle(0.1, "add", 4)).toBe(1);
+    expect(settle(9, "add", 4)).toBe(4);
+    expect(settle(1.5, "one", 4)).toBe(1);
+    expect(settle(1.8, "one", 4)).toBe(2);
+    expect(settle(4, "one", 4)).toBe(3);
+    expect(switched(3, "one", 4)).toBe(2);
+    expect(switched(2, "add", 4)).toBe(3);
+    expect([1, 2, 4, 0.25, 0.5].map(nextSpeed)).toEqual([2, 4, 0.25, 0.5, 1]);
+  });
+});
+
+const day = (n: number) => new Date(Date.UTC(2026, 0, n)).toISOString().slice(0, 10);
+const month = (m: number) => ({ from: `2026-${String(m).padStart(2, "0")}-01`, to: `2026-${String(m).padStart(2, "0")}-28` });
+const range = (days: number, periods = [{ from: day(1), to: day(days) }]) => ({ from: day(1), to: day(days), interval: "month" as const, periods: periods.map((x) => ({ ...x, in: 0, out: 0, running: 0 })) });
+
+describe("the interval played", () => {
+  it("is days for a short range, weeks past 62, the one drawn from 4 on, and none for a day", () => {
+    const later = "2027-01-01";
+    expect(playBy(range(1), later)).toBeNull();
+    expect(playBy(range(2), later)).toBe("day");
+    expect(playBy(range(10), later)).toBe("day");
+    expect(playBy(range(62), later)).toBe("day");
+    expect(playBy(range(63), later)).toBe("week");
+    expect(playBy(range(90, [1, 2, 3].map(month)), later)).toBe("week");
+    expect(playBy(range(120, [1, 2, 3, 4].map(month)), later)).toBe("month");
+  });
+
+  it("stops at today", () => {
+    const months = [1, 2, 3, 4, 5, 6].map(month);
+    expect(begun(months, "2026-03-10")).toHaveLength(3);
+    expect(playBy(range(180, months), "2026-01-01")).toBeNull();
+    expect(playBy(range(180, months), "2026-01-20")).toBe("day");
+  });
+});
+
+/** Amounts that swing, with refunds in a category, in one inside another, and from a payee, and a returned payment. */
+function generated(): MoneyReport {
+  let seed = 7;
+  const random = (low: number) => ((seed = (seed * 16807) % 2147483647), (seed % 100_000) - low);
+  const n = 8;
+  const line = (id: string | null, name: string, parentId: string | null, periods: number[], more: Partial<ReportLine> = {}): ReportLine => ({ id, name, parentId, amounts: [], total: periods.reduce((a, b) => a + b, 0), periods, ...more });
+  const some = (low: number) => Array.from({ length: n }, () => random(low));
+  const add = (...lists: number[][]) => lists[0]!.map((_, i) => lists.reduce((a, l) => a + l[i]!, 0));
+  const inner = (id: string, parent: string) => {
+    const payees = [line(`${id}-a`, "A", null, some(20_000)), line(`${id}-b`, "B", null, some(10_000))];
+    return line(id, id, parent, add(...payees.map((x) => x.periods!)), { payees });
+  };
+  const top = (id: string) => {
+    const children = [inner(`${id}1`, id), inner(`${id}2`, id)];
+    return [line(id, id, null, add(...children.map((c) => c.periods!))), ...children];
+  };
+  const categories = [...top("food"), ...top("home"), ...top("fun")];
+  const payers = [line("job", "Job", null, some(1000)), line("sale", "Sale", null, some(60_000))];
+  const out = add(...categories.filter((c) => !c.parentId).map((c) => c.periods!));
+  const into = add(...payers.map((x) => x.periods!));
+  return {
+    from: "2026-01-01",
+    to: "2026-08-28",
+    accounts: "on-budget",
+    accountIds: [],
+    categoryId: null,
+    by: "month",
+    interval: "month",
+    intervals: [],
+    totals: { in: 0, out: 0, net: 0 },
+    periods: into.map((x, i) => ({ ...month(i + 1), in: x, out: out[i]!, running: 0 })),
+    columns: [],
+    in: { total: 0, amounts: [], uncategorized: null, categories: [line("rta", "Ready", null, into)], tracking: [], payees: payers },
+    out: { total: out.reduce((a, b) => a + b, 0), amounts: [], uncategorized: null, categories, tracking: [] },
+    counted: 1,
+    unapproved: { count: 0, amount: 0 },
+    leftOut: { count: 0, amount: 0 },
+  };
+}
+
+describe("Money flow while it plays", () => {
+  const report = generated();
+  const n = report.periods.length;
+
+  it.each([
+    ["flat", false, true],
+    ["with every level", true, true],
+  ])("keeps its two sides equal and each parent's streams adding up, %s", (_, levels, payees) => {
+    const flow = playStreams(report, { side: "out", chosen: false, levels, payees, room: 1000 })!;
+    for (let i = 0; i <= 50; i++) {
+      const p = (i / 50) * n;
+      for (const mode of ["add", "one"] as const) {
+        const f = frameAt(flow, p, mode);
+        expect(Math.abs(total(f.left) - total(f.right)), `${mode} ${p}`).toBe(0);
+        const columns: [Stream[], Stream[]][] = [[f.right, f.payees], ...(f.tree ?? []).map((b): [Stream[], Stream[]] => [[b.stream], b.children.map((c) => c.stream)])];
+        for (const [parents, children] of columns)
+          for (const parent of parents) {
+            const own = children.filter((c) => c.parent === parent.key);
+            if (!own.length) continue;
+            const sum = total(own);
+            if (sum) expect(Math.abs(sum - parent.cents), `${parent.key} ${mode} ${p}`).toBeLessThanOrEqual(3);
+          }
+      }
+    }
+  });
+
+  it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {
+    const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
+    expect(Number.isInteger(largest(flow, n, "add"))).toBe(true);
+    const below = Array.from({ length: n }, (_, p) => frameAt(flow, p, "one")).find((f) => [...f.says.values()].some((v) => v < 0));
+    expect(below).toBeDefined();
+    for (const s of [...below!.left, ...below!.right]) expect(s.cents).toBeGreaterThanOrEqual(0);
+  });
+});

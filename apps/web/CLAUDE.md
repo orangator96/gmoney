@@ -35,6 +35,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   What moves between states says where it is with `glide()` (`glide.ts`: a key, and its attributes, figure or ring arc),
   and `useGlide` on the page moves it there by changing the DOM, so a new moving shape needs only that mark. Ring arcs are
   drawn by `sector.ts`. It does nothing with reduced motion, and tiles (`still` charts) aren't marked.
+  The player is `Player.tsx` (the position, outside React), with its arithmetic in `play.ts`. Each page gives it a
+  `paint` that writes a position over what React drew (`paint.ts`, by glide keys; Money flow's streams are `playFlow.ts`),
+  and `paintRest` puts everything back. While `data-playing` is on the page, the glide stands still. A new figure or shape
+  on these two reports needs painting, or it keeps the whole range's value.
   A chart takes the report's periods and nothing about the page, so tiles can use it. `InOutChart` measures its own width
   and `axisLabels` thins the labels to fit, so a count alone never decides how many are written.
   `registry.ts` is the list of reports that Today and pinning know, `Tiles.tsx` draws the pinned ones and their settings

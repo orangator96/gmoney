@@ -116,6 +116,8 @@ export interface Piece {
   key: string;
   label: string;
   cents: number;
+  /** Its amount in each interval the report draws. */
+  periods: number[];
   list?: Filter;
   /** What "2 more" holds. */
   members?: Piece[];
@@ -135,12 +137,13 @@ export function payeePieces(report: MoneyReport, side: Side, slice: Slice): Piec
   const under = new Set([of.categoryId]);
   // The lines come parents first.
   if (!of.own) for (const c of lines) if (c.parentId && under.has(c.parentId)) under.add(c.id!);
-  const byPayee = new Map<string | null, { name: string; cents: number }>();
+  const byPayee = new Map<string | null, { name: string; cents: number; periods: number[] }>();
   for (const c of lines) {
     if (!under.has(c.id!)) continue;
     for (const p of c.payees ?? []) {
-      const sum = byPayee.get(p.id) ?? { name: p.name, cents: 0 };
+      const sum = byPayee.get(p.id) ?? { name: p.name, cents: 0, periods: [] as number[] };
       sum.cents += p.total;
+      sum.periods = addUp([p.periods ?? [], sum.periods]);
       byPayee.set(p.id, sum);
     }
   }
@@ -150,11 +153,12 @@ export function payeePieces(report: MoneyReport, side: Side, slice: Slice): Piec
     key: `${slice.key}:payee:${id ?? "none"}`,
     label: p.name,
     cents: p.cents,
+    periods: p.periods,
     list: { categoryIds: [of.categoryId], ...(of.own ? { exactCategory: true } : {}), payees: [{ id: id ?? "none", name: p.name }], counted: side },
   }));
   if (pieces.length <= PIECES) return pieces;
   const more = pieces.slice(PIECES - 1);
-  return [...pieces.slice(0, PIECES - 1), { key: `${slice.key}:more`, label: `${more.length} more`, cents: more.reduce((a, b) => a + b.cents, 0), members: more }];
+  return [...pieces.slice(0, PIECES - 1), { key: `${slice.key}:more`, label: `${more.length} more`, cents: more.reduce((a, b) => a + b.cents, 0), periods: addUp(more.map((m) => m.periods)), members: more }];
 }
 
 const DAY = 86_400_000;

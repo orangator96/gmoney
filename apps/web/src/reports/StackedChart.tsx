@@ -81,7 +81,7 @@ export function StackedChart(p: {
           key={s.key}
           data-piece={s.key}
           {...(p.still ? {} : glide(`stack:${i}:${s.key}`, { bottom: `${at(from)}%`, height: `${(Math.abs(cents) / all) * 100}%` }, { from: { bottom: `${at(0)}%`, height: "0%" } }))}
-          className={cn("tw:absolute tw:left-1/2 tw:box-border tw:w-4/5 tw:max-w-16 tw:-translate-x-1/2 tw:rounded-[2px]", p.onChoose && "tw:cursor-pointer")}
+          className={cn("play-fill tw:absolute tw:left-1/2 tw:box-border tw:w-4/5 tw:max-w-16 tw:-translate-x-1/2 tw:rounded-[2px]", p.onChoose && "tw:cursor-pointer")}
           style={{
             bottom: `${at(from)}%`,
             height: `${(Math.abs(cents) / all) * 100}%`,
@@ -150,6 +150,7 @@ export function StackedChart(p: {
               return (
                 <button
                   key={x.from}
+                  data-col={i}
                   type="button"
                   aria-label={text(x)}
                   aria-pressed={p.onSelect ? p.selected === x.from : undefined}

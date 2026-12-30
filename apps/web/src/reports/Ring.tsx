@@ -164,6 +164,7 @@ function Row(p: {
       <button
         type="button"
         aria-expanded={p.expanded}
+        data-name={thing.label}
         aria-label={[thing.label, dollars(thing.cents), p.percent == null ? "" : `${p.percent}%`].filter(Boolean).join(" ")}
         className={cn(
           "tw:m-0 tw:flex tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11",
@@ -177,7 +178,7 @@ function Row(p: {
         <span className={cn("tw:flex-none tw:tabular-nums", p.large && p.strong && "tw:font-semibold", !amount && "tw:sr-only")} title={money(thing.cents)} {...glide(`row:${thing.key}`, { text: figure(thing.cents) })}>
           {dollars(thing.cents)}
         </span>
-        <span className="tw:w-9 tw:flex-none tw:text-right tw:text-muted-foreground tw:tabular-nums">{p.percent == null ? "" : `${p.percent}%`}</span>
+        <span data-pct={p.percent === undefined ? undefined : thing.key} data-rest={p.percent == null ? "" : `${p.percent}%`} className="tw:w-9 tw:flex-none tw:text-right tw:text-muted-foreground tw:tabular-nums">{p.percent == null ? "" : `${p.percent}%`}</span>
         {p.large && <span aria-hidden="true" className="tw:flex tw:w-3 tw:flex-none tw:text-muted-foreground tw:lg:hidden">{thing.categoryId && <Icon name="chevronRight" size={12} />}</span>}
       </button>
     </div>
@@ -216,6 +217,8 @@ function Donut(p: Look & { pieces: Map<string, Piece[]>; lit?: { key: string; la
     <div className={cn("tw:relative tw:flex-none", p.large ? "tw:aspect-square tw:w-full tw:max-w-[30rem]" : "tw:size-[152px]")}>
       <svg viewBox="-1 -1 202 202" data-level={p.report.categoryId ?? ""} className="tw:block tw:size-full" role="group" aria-label={p.side === "out" ? "Money out by category" : "Money in by payee"}>
         {!drawn.length && <path d={sector(outer, inner, 0, 1)} fill="var(--line)" />}
+        {/* Shown while playing, at a moment when nothing was spent. */}
+        <path data-nothing d={sector(outer, inner, 0, 1)} fill="var(--line)" style={{ display: "none" }} />
         {arcs.map(({ s, from, to }) => (
           <path
             key={s.key}

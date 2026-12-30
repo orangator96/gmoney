@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { dollars, money, type Account, type Category, type ClosedAccount, type MoneyReport, type ReportSettings } from "../api.ts";
 import { PHONE, useMedia } from "../layout.ts";
 import type { Navigate, Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
-import { allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
-import { FlowChart } from "./FlowChart.tsx";
-import { useGlide } from "./glide.ts";
+import { total, allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
+import { FlowChart, flowPicture, treePicture } from "./FlowChart.tsx";
+import { paintFigures, paintFlow, writeAll } from "./paint.ts";
+import { begun, playBy, type PlayMode } from "./play.ts";
+import { PlayerBar, usePlayer } from "./Player.tsx";
+import { cutTo, frameAt, largest, playStreams } from "./playFlow.ts";
+import { localToday } from "../dates.ts";
+import { figure, glide, useGlide } from "./glide.ts";
 import { accountsText, PRESET_LABELS, rangeText } from "./labels.ts";
 import { AccountsPicker, DatesPicker } from "./Pickers.tsx";
 import type { ReportList } from "./ReportTable.tsx";
@@ -56,6 +61,22 @@ export function MoneyFlow(p: {
   // There is no time axis here, so "By" asks for nothing; it stays in the settings for In and out.
   const { by: _, chart: __, ...asked } = p.settings;
   const { report, failed, current } = useReport(asked, p.seq, false, true);
+  const playedBy = report && current ? playBy(report, localToday()) : null;
+  const finer = useReport(report && playedBy && playedBy !== report.interval ? { ...asked, by: playedBy } : null, p.seq, false, true);
+  const playable = playedBy && report ? (playedBy === report.interval ? report : finer.current ? finer.report : undefined) : undefined;
+  const root = useRef<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLElement | null) => {
+    root.current = el;
+    return gliding(el);
+  }, [gliding]);
+  const paint = useRef<(at: number, mode: PlayMode) => void>(() => {});
+  const player = usePlayer({
+    root,
+    periods: playable ? begun(playable.periods, localToday()) : [],
+    interval: playable?.interval ?? "month",
+    what: JSON.stringify([p.settings.dates, p.settings.accounts, p.settings.categoryId]),
+    paint: (at, mode) => paint.current(at, mode),
+  });
   // Only a report of the category now chosen shows under its name.
   const shown = report && report.categoryId === (p.settings.categoryId ?? null) ? report : undefined;
   // What is open in the lists under the chart, at the level it was opened on: the browser's Back changes the level too.
@@ -94,8 +115,30 @@ export function MoneyFlow(p: {
   const ends = every ? streams.filter((s) => !streams.some((c) => c.parent === s.key)) : (flow?.right ?? []);
   const payees = withPayees ? payeeColumn(shown!, side, ends, every ? Infinity : Math.floor(height / PAYEE_LINE)) : [];
   const all = flow ? [...flow.left, ...streams, ...payees] : [];
+  // While it plays, the chart holds every stream there can be, sized for the moment with the most, and frames are drawn over it.
+  const played = player.active && playable && playable.categoryId === (p.settings.categoryId ?? null) ? playable : undefined;
+  const count = played ? begun(played.periods, localToday()).length : 0;
+  const trimmed = played && cutTo(played, count);
+  const structure = trimmed ? playStreams(trimmed, { side, chosen: !!category, levels, payees: withPayees, room: Math.floor(height / PAYEE_LINE) }) : null;
+  const top = structure ? frameAt(structure, largest(structure, count, player.mode), player.mode) : undefined;
+  const hasLeft = !phone || !!category;
+  const chartWidth = width || 800;
+  const peak = top && (top.tree ? treePicture(top, top.tree, top.payees, chartWidth, height, hasLeft) : flowPicture(top, top.payees, chartWidth, height, hasLeft, false));
   // A phone draws no left side, so what only stands there is said in words.
-  const unsaid = phone && !category ? (flow?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key.endsWith(":refunded")) : [];
+  const unsaid = phone && !category ? ((top ?? flow)?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key === "refunded" || s.key.endsWith(":refunded")) : [];
+  paint.current = (position, mode) => {
+    const el = root.current;
+    if (!el || !played || !structure || !peak) return;
+    const periods = played.periods.slice(0, count);
+    const ins = periods.map((x) => x.in);
+    const outs = periods.map((x) => x.out);
+    paintFigures(el, category ? { [name!]: side === "out" ? outs : ins } : { In: ins, Out: outs, Difference: periods.map((x) => x.in - x.out) }, position, mode);
+    const f = frameAt(structure, position, mode);
+    // Every level keeps its scale by giving everything together the height its amount takes.
+    const picture = f.tree ? treePicture(f, f.tree, f.payees, chartWidth, peak.k * total(f.tree.map((b) => b.stream)), hasLeft) : flowPicture(f, f.payees, chartWidth, height, hasLeft, false, peak.k);
+    paintFlow(el, picture, f.says);
+    for (const x of f.left) writeAll(el, `said:${x.key}`, { text: figure(x.cents) });
+  };
 
   const figures = shown && !category && (
     <>
@@ -113,14 +156,14 @@ export function MoneyFlow(p: {
       {s.kind === "gap" ? (
         <span className="tw:flex tw:min-h-8 tw:items-center tw:justify-between tw:gap-3 tw:text-sm">
           <span>{s.label}</span>
-          <span className="tw:font-semibold tw:text-destructive tw:tabular-nums" title={money(s.cents)}>
+          <span className="tw:font-semibold tw:text-destructive tw:tabular-nums" title={money(s.cents)} {...glide(`said:${s.key}`, { text: figure(s.cents) })}>
             {dollars(s.cents)}
           </span>
         </span>
       ) : (
         <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-8 tw:w-full tw:cursor-pointer tw:items-center tw:justify-between tw:gap-3 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11" onClick={() => choose(s)}>
           <span className="tw:min-w-0 tw:truncate">{s.label}</span>
-          <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
+          <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)} {...glide(`said:${s.key}`, { text: figure(s.cents) })}>
             {dollars(s.cents)}
           </span>
         </button>
@@ -135,7 +178,7 @@ export function MoneyFlow(p: {
   );
 
   return (
-    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={attach} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="money-flow" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         <DatesPicker
@@ -163,6 +206,7 @@ export function MoneyFlow(p: {
         )}
       </div>
       {category && <WayBack to={upLabel} name={name!} onUp={up} />}
+      {playable && flow && <PlayerBar player={player} periods={begun(playable.periods, localToday())} />}
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
       {!shown && !failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>}
       <Card className={cn("tw:gap-6 tw:p-4 tw:lg:p-6", !shown && "tw:hidden", !current && "tw:opacity-60")} aria-busy={!current}>
@@ -180,7 +224,7 @@ export function MoneyFlow(p: {
           {shown && shown.counted === 0 ? (
             <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Nothing in these dates</p>
           ) : flow ? (
-            flow.right.length > 0 && <FlowChart flow={flow} tree={every?.tree} payees={payees} width={width || 800} height={height} left={!phone || !!category} onChoose={choose} opened={opened} />
+            flow.right.length > 0 && <FlowChart flow={top ?? flow} tree={top ? top.tree : every?.tree} payees={top ? top.payees : payees} width={chartWidth} height={height} left={hasLeft} onChoose={choose} opened={opened} dots={!!top} />
           ) : (
             within && listed(within.lines, `Inside ${name}`)
           )}

@@ -134,7 +134,7 @@ describe("useGlide", () => {
     }
     const { container, rerender } = render(<Page categoryId={null} keys={["food", "home"]} />);
     await frame(GLIDE_MS);
-    const arcs = () => [...container.querySelectorAll("svg path")];
+    const arcs = () => [...container.querySelectorAll("svg path[data-glide]")];
     const home = arcs()[1]!;
     const [color, whole] = [home.getAttribute("fill")!, home.getAttribute("d")!];
     rerender(<Page categoryId="home" keys={["rent", "power"]} />);

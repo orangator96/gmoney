@@ -88,9 +88,9 @@ Useful alone: Glen can say why spending changed.
 ## 10. Motion and Play (web; Sonnet review)
 
 - [x] The glide between states, on every report (its own pull request, before the player)
-- [ ] The player on In and out and Money flow
-- [ ] `play.md`'s tests; reduced motion; a real phone's size and a slow processor (6x in the browser's tools)
-- [ ] `docs/agents/ui.md` (motion), `apps/web/CLAUDE.md`, `help.ts`
+- [x] The player on In and out and Money flow
+- [x] `play.md`'s tests; reduced motion; a real phone's size and a slow processor (6x in the browser's tools)
+- [x] `docs/agents/ui.md` (motion), `apps/web/CLAUDE.md`, `help.ts`
 
 ## 11. Year in review (web; Sonnet review)
 

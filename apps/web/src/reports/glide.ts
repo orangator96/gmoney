@@ -63,7 +63,7 @@ export function startArc(to: string, within: string | undefined, around: string 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 /** Writes one value on an element. */
-function write(el: Element, name: string, value: string) {
+export function write(el: Element, name: string, value: string) {
   if (name === "text") {
     const [cents, signed] = value.split(" ").map(Number) as [number, number];
     // The node React made is the one changed, so React can still write to it.
@@ -84,6 +84,11 @@ interface Thing {
   /** A ring slice's own color, and the one it glides in from. */
   color?: string;
   fill?: string;
+}
+
+/** Writes every gliding thing under an element as React last drew it. */
+export function restore(root: Element) {
+  for (const el of root.querySelectorAll("[data-glide]")) for (const [name, value] of Object.entries(JSON.parse(el.getAttribute("data-to")!) as Values)) write(el, name, value);
 }
 
 /**
@@ -126,7 +131,8 @@ export function useGlide() {
     const scan = () => {
       const found = [...root.querySelectorAll("[data-glide]")];
       // While a report loads there is nothing: what was there is still where things come from.
-      if (!found.length || reducedMotion()) return;
+      // While it plays, the player draws.
+      if (!found.length || reducedMotion() || root.hasAttribute("data-playing")) return;
       const ring = root.querySelector("[data-level]")?.getAttribute("data-level") ?? null;
       const turned = ring !== null && level.current !== null && ring !== level.current;
       const around = turned ? found.find((el) => el.getAttribute("data-glide") === `arc:${level.current}`) : undefined;
