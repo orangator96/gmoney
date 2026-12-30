@@ -21,8 +21,9 @@ export { transactionWhere, normalizeTransactionQuery, parseAmountSearch, APPROVA
 export { CATEGORY_SCHEMES, ENVELOPE_STARTER, categoryScheme, flattenScheme, type CategoryScheme, type SchemeNode } from "./category-schemes.ts";
 export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, CATEGORY_REFS, READY_TO_ASSIGN, MAX_NAME, type CategoryNode } from "./categories.ts";
 export { summarize, type Summary, type SummaryGroup, type SummaryGroupBy } from "./summary.ts";
+export { CHANGE_REASONS, type ChangeReason, type ChangeFigures, type ChangePayee, type ChangeCategory, type WhatChanged } from "./report-changes.ts";
 export { moneyReport, parseReportSettings, reportDay, type Waiting, type MoneyReport, type ReportSettings, type ReportAccounts, type ReportLine, type ReportSide, type ReportPeriod } from "./report.ts";
-export { DATE_PRESETS, BY_CHOICES, MAX_BARS, MAX_POINTS, type DatePresetId, type DayRange, type IntervalId, type ReportBy, type IntervalChoice } from "./report-dates.ts";
+export { AGAINST_CHOICES, DATE_PRESETS, BY_CHOICES, MAX_BARS, MAX_POINTS, type Against, type AgainstId, type DatePresetId, type DayRange, type IntervalId, type ReportBy, type IntervalChoice } from "./report-dates.ts";
 export { bankBalances, type BankBalance } from "./bank-balances.ts";
 export { type BankCheck, type ReconcileCause, type ReconcileReport, type ReconcileRow, type StatementCheck, type TypedPair } from "./reconcile.ts";
 export { DUPLICATE_PAGE, DUPLICATE_APART, type DuplicatePage, type DuplicatePair, type DuplicateSide, type DuplicateQuery } from "./duplicates.ts";

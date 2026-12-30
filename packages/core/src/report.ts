@@ -6,7 +6,7 @@
  */
 import { listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
 import { q, type Db } from "./db.ts";
-import { BY_CHOICES, DATE_PRESETS, chooseInterval, intervalsIn, periodBefore, presetRange, type DatePresetId, type DayRange, type IntervalChoice, type IntervalId, type ReportBy } from "./report-dates.ts";
+import { AGAINST_CHOICES, BY_CHOICES, DATE_PRESETS, chooseInterval, intervalsIn, periodBefore, presetRange, type Against, type AgainstId, type DatePresetId, type DayRange, type IntervalChoice, type IntervalId, type ReportBy } from "./report-dates.ts";
 import { CommandError, type TransactionQuery } from "./types.ts";
 import { POSSIBLE_TRANSFER, REPORTABLE, SETTLED_TRANSFER, transactionWhere } from "./txquery.ts";
 
@@ -119,6 +119,8 @@ export interface ReportSettings {
   levels?: boolean;
   /** How screens draw In and out: stacked spending bars in place of the pairs. The numbers are the same. */
   chart?: "spending";
+  /** What changed only: what the dates are compared with. The range before when left out. */
+  against?: Against;
 }
 
 const bad = (message: string) => new CommandError(message, "bad_query");
@@ -135,16 +137,22 @@ export function reportDay(value: unknown, name: string): string {
   return value;
 }
 
-/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`, `payees=1`, `levels=1`, `chart=spending`. */
+/** `from..to` as two days, or null when the value isn't two. */
+function dayRange(value: string, name: string): DayRange | null {
+  const days = value.split("..");
+  if (days.length !== 2) return null;
+  const [from, to] = days.map((d) => reportDay(d, name)) as [string, string];
+  if (from > to) throw bad(`${name} can't start after it ends`);
+  return { from, to };
+}
+
+/** Settings as an address holds them: `dates=last-6-months` or `2026-07-01..2026-09-15`, `accounts=all` or `id,id`, `by`, `category`, `payees=1`, `levels=1`, `chart=spending`, `against=last-year` or two days. */
 export function parseReportSettings(raw: Record<string, string | undefined>): ReportSettings {
   const out: ReportSettings = {};
   if (raw.dates) {
-    const days = raw.dates.split("..");
-    if (days.length === 2) {
-      const [from, to] = days.map((d) => reportDay(d, "dates")) as [string, string];
-      if (from > to) throw bad("dates can't start after they end");
-      out.dates = { from, to };
-    } else if (DATE_PRESETS.includes(raw.dates as DatePresetId)) out.dates = raw.dates as DatePresetId;
+    const range = dayRange(raw.dates, "dates");
+    if (range) out.dates = range;
+    else if (DATE_PRESETS.includes(raw.dates as DatePresetId)) out.dates = raw.dates as DatePresetId;
     else throw bad(`dates must be ${DATE_PRESETS.join(", ")} or two dates joined by ".."`);
   }
   if (raw.accounts) {
@@ -172,6 +180,12 @@ export function parseReportSettings(raw: Record<string, string | undefined>): Re
   if (raw.chart) {
     if (raw.chart !== "spending") throw bad("chart must be spending");
     out.chart = "spending";
+  }
+  if (raw.against) {
+    const range = dayRange(raw.against, "against");
+    if (range) out.against = range;
+    else if (AGAINST_CHOICES.includes(raw.against as AgainstId)) out.against = raw.against as AgainstId;
+    else throw bad(`against must be ${AGAINST_CHOICES.join(", ")} or two dates joined by ".."`);
   }
   return out;
 }
@@ -267,7 +281,7 @@ export interface MoneyReport {
   before?: (DayRange & { periods: ReportPeriod[] }) | null;
 }
 
-function accountsFor(db: Db, wanted: ReportAccounts): { accounts: ReportAccounts; accountIds: string[] } {
+export function accountsFor(db: Db, wanted: ReportAccounts): { accounts: ReportAccounts; accountIds: string[] } {
   const all = q.all(db, "SELECT id, on_budget FROM accounts").map((a) => ({ id: a.id as string, onBudget: !!a.on_budget }));
   let accounts = wanted;
   if (Array.isArray(accounts)) {
@@ -281,7 +295,7 @@ function accountsFor(db: Db, wanted: ReportAccounts): { accounts: ReportAccounts
 }
 
 /** The walk over a report's accounts and days, with only the parts in its category. */
-function reportRows(db: Db, accountIds: string[], range: Partial<DayRange>, category: Set<string> | null): ReportRow[] {
+export function reportRows(db: Db, accountIds: string[], range: Partial<DayRange>, category: Set<string> | null): ReportRow[] {
   const rows = walkRows(db, { accountIds, dateFrom: range.from, dateTo: range.to }, accountIds.length ? [] : ["0"]);
   const counted = rows.filter((r) => r.kind !== "transfer");
   return category ? inCategory(counted, category) : counted;

@@ -879,7 +879,8 @@ Switch on **Ask Glen** under Settings → AI (pick a model for it first) and an 
 the **G** key opens it too when no field has focus. Type a question in plain words, such as "how much did we spend on
 dining out in October?" or "what was my biggest charge this year?". Glen looks things up with the same read-only tools
 an outside assistant gets (below), so every total comes from a tool that adds up exactly, never from the model's own
-arithmetic. It also answers how to do something in gmoney ("where do I download a copy of my data?") from short help topics that ship
+arithmetic. Ask why you spent more this month and Glen names the largest reasons, worked out from your transactions.
+It also answers how to do something in gmoney ("where do I download a copy of my data?") from short help topics that ship
 with the app, and says when gmoney can't do it yet. Under each answer you see the transactions it cites (click one to open its details), which tools ran, which
 kinds of data went to the model, and which model answered and where it runs. Links and images in a reply are removed.
 The conversation lives in that browser tab only.
@@ -942,6 +943,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `get_transaction` | one transaction with what each bank record said and its history |
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month, and how much is not approved (counted as uncategorized) |
 | `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
+| `what_changed` | why money out changed against an earlier stretch of time: by category and payee, with whether it was new, more often, costlier or a refund |
 | `get_account_balance_history` | an account's running balance (all rows, cleared, posted) by day (up to 366) or month (up to 120), with money in and out |
 | `get_budget` | the envelope budget as the Budget screen shows it: to distribute, card debt, each envelope's allocated, spent, available, goal and whether it is ahead of usual, what is below zero, and each card |
 | `get_bank_balance` | the balance each bank last reported, when, and how far gmoney is from it |

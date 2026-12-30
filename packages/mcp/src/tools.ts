@@ -1,4 +1,4 @@
-import { BY_CHOICES, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -113,6 +113,67 @@ function categoryAndUnder(tree: Category[], id: string): Set<string> {
   const ids = new Set([id]);
   for (const c of tree) if (c.parent_id && ids.has(c.parent_id)) ids.add(c.id);
   return ids;
+}
+
+/** How many categories that changed, and payees in each, an answer lists. The rest are counted and added up. */
+const CHANGE_CATEGORIES = 8;
+const CHANGE_PAYEES = 5;
+
+const REASON_WORDS: Record<ChangeReason, string> = {
+  new: "new",
+  notLastTime: "not last time",
+  notThisTime: "not this time",
+  moreOften: "more often",
+  lessOften: "less often",
+  more: "more",
+  less: "less",
+  costsMore: "costs more",
+  costsLess: "costs less",
+  refund: "refund",
+};
+
+/** The largest changes, in the order given (most added first), and what is left out so the sums still add up. */
+function largest<T extends { change: number }>(lines: T[], limit: number) {
+  const kept = new Set(lines.filter((l) => l.change !== 0).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, limit));
+  const rest = lines.filter((l) => !kept.has(l));
+  return { kept: lines.filter((l) => kept.has(l)), rest: rest.length ? { count: rest.length, ...both("change", rest.reduce((sum, l) => sum + l.change, 0)) } : null };
+}
+
+function projectChanges(r: WhatChanged) {
+  const categories = largest(r.categories, CHANGE_CATEGORIES);
+  const average = typeof r.against === "string" && r.against.startsWith("average-");
+  return {
+    now: r.now,
+    against: r.against,
+    comparedWith: r.earlier.length ? { ranges: r.earlier.length, from: r.earlier.at(-1)!.from, to: r.earlier[0]!.to } : null,
+    ...(r.nothingBefore ? { nothingBefore: r.nothingBefore } : {}),
+    moneyOut: {
+      ...both("now", r.totals.now),
+      ...(r.totals.before === null ? {} : { ...both("before", r.totals.before), ...both("change", r.totals.change!) }),
+    },
+    categories: categories.kept.map((c) => {
+      const payees = largest(c.payees, CHANGE_PAYEES);
+      return {
+        category: maskNumbers(c.name),
+        ...(c.kind === "tracking" ? { trackingAccount: true } : {}),
+        ...both("now", c.now),
+        ...both("before", c.before),
+        ...both("change", c.change),
+        payees: payees.kept.map((p) => ({
+          payee: maskNumbers(p.name),
+          ...both("change", p.change),
+          timesNow: p.now.times,
+          // Against an average the counts are of all its ranges together, which reads as a rise in how often.
+          ...(average ? {} : { timesBefore: p.before.times }),
+          reasons: Object.entries(p.reasons).map(([reason, cents]) => ({ reason: REASON_WORDS[reason as ChangeReason], ...both("amount", cents) })),
+        })),
+        ...(payees.rest ? { otherPayees: payees.rest } : {}),
+      };
+    }),
+    ...(categories.rest ? { otherCategories: categories.rest } : {}),
+    ...(r.unapproved.count ? { notApproved: waiting(r.unapproved) } : {}),
+    ...(r.leftOut.count ? { leftOut: { count: r.leftOut.count, ...both("amount", r.leftOut.amount) } } : {}),
+  };
 }
 
 /**
@@ -290,6 +351,39 @@ const READ_TOOLS: readonly ToolDef[] = [
       // A category's tile draws money out, so one holding Ready to Assign (money in) would read wrong: no tile.
       const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.role === READY_TO_ASSIGN);
       return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
+    },
+  }),
+  tool({
+    name: "what_changed",
+    title: "What changed in spending",
+    description:
+      "Why spending went up or down: money out over a date range against an earlier one, by top-level category and payee, with the reasons worked out from the transactions. Use it for \"why did I spend more this month?\" or what differs between two stretches of time. A range still running is cut off at today and compared with the same days. `against` is the range before (the default), the same range last year, or the average of the 3 or 12 ranges before; againstFrom and againstTo give any other range. A payee's reasons add up to its change, payees to their category and categories to the total. Repeat the reasons given and don't add your own. When comparedWith is null there is nothing to compare with. Only the largest changes are listed; otherCategories and otherPayees hold the rest. Money in isn't compared. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. A transaction not yet approved counts as uncategorized; when notApproved is there, say how much is waiting. Amounts are integer cents, and a change above zero is more money spent.",
+    shares: "money spent in two periods by category, payee names with how much and how often each was paid, tracking account names, and how many transactions are not approved or left out",
+    dataClasses: ["amounts", "dates", "categories", "payees", "accounts"],
+    inputSchema: {
+      dates: z.enum(DATE_PRESETS).optional().describe("A preset; all-time is read as year-to-date"),
+      dateFrom: date.optional().describe("First day, YYYY-MM-DD, instead of a preset"),
+      dateTo: date.optional().describe("Last day; today when left out"),
+      accounts: z.enum(["on-budget", "all", "tracking"]).optional().describe("Default on-budget"),
+      accountIds: z.array(z.string()).optional().describe("Only these accounts"),
+      against: z.enum(AGAINST_CHOICES).optional().describe("Default before"),
+      againstFrom: date.optional().describe("First day of another range to compare with, instead of `against`"),
+      againstTo: date.optional().describe("Its last day"),
+    },
+    handler: (ctx, { dates, dateFrom, dateTo, accounts, accountIds, against, againstFrom, againstTo }) => {
+      const today = ctx.today ?? serverDay();
+      if (!dateFrom && dateTo) throw new CommandError("Give dateFrom with dateTo, or a preset in dates.");
+      if (!againstFrom !== !againstTo) throw new CommandError("Give againstFrom and againstTo together.");
+      const ids = accountIds?.length ? [...new Set(accountIds)] : undefined;
+      const settings = parseReportSettings({
+        dates: dateFrom ? `${dateFrom}..${dateTo ?? today}` : dates,
+        accounts: ids ? ids.join(",") : accounts,
+        against: againstFrom ? `${againstFrom}..${againstTo}` : against,
+      });
+      const report = ctx.ledger.whatChanged(settings, { today });
+      // As in in_and_out: the report would answer for the accounts on budget instead.
+      if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
+      return projectChanges(report);
     },
   }),
   tool({

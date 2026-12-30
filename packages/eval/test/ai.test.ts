@@ -36,6 +36,11 @@ describe("synthetic household", () => {
     expect((byId.get("spend-4") as any).expected).toBe(out({ dateFrom: "2026-04-01", dateTo: "2026-04-30" }));
     const net = (callTool("in_and_out", { dateFrom: "2026-04-01", dateTo: "2026-06-30" }, ctx) as any).value;
     expect((byId.get("income-q2") as any).expected).toBe(net.totals.in);
+    // "Why did I spend more" must be asked about a month that did cost more, mostly at the payee expected.
+    const changed = (callTool("what_changed", { dateFrom: "2026-05-01", dateTo: "2026-05-31" }, ctx) as any).value;
+    expect(changed.moneyOut.change).toBeGreaterThan(0);
+    const payees = changed.categories.flatMap((c: any) => c.payees).sort((a: any, b: any) => b.change - a.change);
+    expect((byId.get("why-more") as any).expected).toEqual([payees[0].payee]);
   });
 });
 

@@ -181,3 +181,34 @@ describe("caller checks", () => {
     for (const t of TOOLS) expect(Array.isArray(t.dataClasses), t.name).toBe(true);
   });
 });
+
+describe("what_changed", () => {
+  const at = { today: "2026-12-17" };
+
+  it("gives the change with its reasons, by payee", () => {
+    add(acct, "2026-11-03", -1000, "Corner Cafe");
+    add(acct, "2026-12-02", -1000, "Corner Cafe");
+    add(acct, "2026-12-03", -1000, "Corner Cafe");
+    const r = ok("what_changed", {}, at);
+    expect(r).toMatchObject({ now: { from: "2026-12-01", to: "2026-12-17" }, against: "before", comparedWith: { ranges: 1, from: "2026-11-01", to: "2026-11-17" }, moneyOut: { now: 2000, before: 1000, change: 1000, changeText: "$10.00" } });
+    expect(r.categories).toEqual([expect.objectContaining({ category: "Uncategorized", change: 1000, payees: [expect.objectContaining({ payee: "Corner Cafe", timesNow: 2, timesBefore: 1, reasons: [{ reason: "more often", amount: 1000, amountText: "$10.00" }] })] })]);
+    expect(r.notApproved).toBeUndefined();
+  });
+
+  it("lists the largest changes and adds up the rest, so the sums hold", () => {
+    add(acct, "2026-11-01", -100, "Start");
+    for (let i = 1; i <= 8; i++) add(acct, "2026-12-02", -100 * i, `Payee ${i}`);
+    const c = ok("what_changed", {}, at).categories[0];
+    expect(c.payees.map((p: any) => p.payee)).toEqual(["Payee 8", "Payee 7", "Payee 6", "Payee 5", "Payee 4"]);
+    expect(c.otherPayees).toMatchObject({ count: 4 });
+    expect(c.payees.reduce((sum: number, p: any) => sum + p.change, c.otherPayees.change)).toBe(c.change);
+  });
+
+  it("says when there is nothing to compare with, and refuses what it can't answer", () => {
+    add(acct, "2026-12-02", -700, "Cafe");
+    expect(ok("what_changed", { against: "last-year" }, at)).toMatchObject({ comparedWith: null, moneyOut: { now: 700 }, categories: [] });
+    for (const args of [{ against: "sometime" }, { againstFrom: "2026-01-01" }, { accountIds: ["nope"] }, { dateTo: "2026-12-01" }]) {
+      expect(callTool("what_changed", args, ctx(at)).ok, JSON.stringify(args)).toBe(false);
+    }
+  });
+});

@@ -21,6 +21,8 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   carries `forUser` (`ReportTileRef`: the settings, the days they meant, bars or over time) for the app's tile; an outside
   client gets numbers only (and a report about Ready to Assign, or a group holding it, has no tile, since a category's tile draws money out), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
   means. An account id the report doesn't know is refused here, since the report itself would fall back to on budget.
+- `what_changed` is core's `whatChanged`, projected: the largest changes by category and payee, with the rest counted and
+  added up so the sums hold. Glen is told to repeat its reasons and add none. It has no tile yet.
 - `spending_summary` and `in_and_out` use the reports' rule (`packages/core/design/reports.md`): money out is net
   of refunds and can be below zero, and likely transfers are left out. Their descriptions say so; keep them true. Both count a row not yet approved as uncategorized and give `notApproved`.
 - `check_account`, `check_statement` and `find_duplicates` only expose what core works out (`reconcile.ts`,

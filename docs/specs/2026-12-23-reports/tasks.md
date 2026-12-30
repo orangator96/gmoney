@@ -73,10 +73,11 @@ Useful alone: the whole report, linkable. Until step 3 the sidebar always opens 
 
 Useful alone: Glen can say why spending changed.
 
-- [ ] The two ranges, `whatChanged`, its route; `against` in a report's settings and the server's check of them
-- [ ] The `what_changed` tool and Glen's prompt (its tile comes with step 9)
-- [ ] `what-changed.md`'s tests 1 to 4 and 6; the Ask Glen eval before and after
-- [ ] The three packages' `CLAUDE.md`, `help.ts`, `README.md`
+- [x] The two ranges, `whatChanged`, its route; `against` in a report's settings and the server's check of them
+- [x] The `what_changed` tool and Glen's prompt (its tile comes with step 9)
+- [x] `what-changed.md`'s tests 1 to 4; test 6 as a question in the Ask Glen eval
+- [ ] The Ask Glen eval before and after (needs a reachable model)
+- [x] The three packages' `CLAUDE.md`, `help.ts`, `README.md`
 
 ## 9. What changed: the page (web; Sonnet review)
 

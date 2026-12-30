@@ -81,13 +81,13 @@ describe("/mcp", () => {
     expect(listAiCalls(opened.ledger)[0]).toMatchObject({ feature: "mcp", model: "list_categories", status: "ok", data_classes: ["categories"], provider_id: null });
   });
 
-  it("initializes and lists exactly the fifteen read-only tools", async () => {
+  it("initializes and lists exactly the sixteen read-only tools", async () => {
     const { app } = setup();
     const client = new Client({ name: "t", version: "1" });
     await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } }, fetch: ((u: any, i: any) => app.request(new Request(u, i))) as typeof fetch }));
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["app_help", "check_account", "check_statement", "find_duplicates", "find_payees", "get_account_balance_history", "get_bank_balance", "get_budget", "get_transaction", "in_and_out", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "spending_summary"].sort(),
+      ["app_help", "check_account", "check_statement", "find_duplicates", "find_payees", "get_account_balance_history", "get_bank_balance", "get_budget", "get_transaction", "in_and_out", "list_accounts", "list_categories", "list_households", "list_suggestions", "list_transactions", "spending_summary", "what_changed"].sort(),
     );
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
     await client.close();

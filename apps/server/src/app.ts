@@ -282,6 +282,11 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const today = c.req.query("today");
     return c.json(ledger.moneyReport(settings, { today: today ? reportDay(today, "today") : localDay(), before: c.req.query("before") === "1", detail: c.req.query("detail") === "1" }));
   });
+  api.get("/reports/what-changed", (c) => {
+    const settings = parseReportSettings({ dates: c.req.query("dates"), accounts: c.req.query("accounts"), against: c.req.query("against") });
+    const today = c.req.query("today");
+    return c.json(ledger.whatChanged(settings, { today: today ? reportDay(today, "today") : localDay() }));
+  });
   // Envelope budgeting, read only; changes are commands. `today` is the person's own day, `from` and `to` the window.
   const budgetWindow = (c: Context) => {
     const day = (name: string) => {

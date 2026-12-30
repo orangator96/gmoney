@@ -44,6 +44,14 @@ describe("/reports/settings", () => {
     expect((await save(h.req, { tiles: [{ ...tile, settings: { categoryId: 3 } }] })).status).toBe(400);
   });
 
+  it("keeps what a report is compared with", async () => {
+    const h = signedInApp();
+    const compared = { ...tile, settings: { against: { from: "2026-01-01", to: "2026-01-31" } } };
+    expect((await save(h.req, { last: { against: "average-3" }, tiles: [compared] })).status).toBe(200);
+    expect(await read(h.req("/reports/settings"))).toEqual({ last: { against: "average-3" }, tiles: [compared] });
+    for (const against of ["forever", 3, { from: "2026-01-01" }]) expect((await save(h.req, { last: { against } })).status).toBe(400);
+  });
+
   it("saves the last report without its category, and a tile without payees or chart", async () => {
     const h = signedInApp();
     const flow = { ...tile, id: "t2", report: "money-flow", visual: "flow" };

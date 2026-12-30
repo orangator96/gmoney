@@ -33,6 +33,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_bank_balance: "the bank's balance",
   spending_summary: "spending totals",
   in_and_out: "money in and out",
+  what_changed: "what changed in spending",
   get_budget: "your budget",
   check_account: "how an account compares with its bank",
   check_statement: "a statement check",

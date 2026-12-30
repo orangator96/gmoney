@@ -50,6 +50,7 @@ describe("read-only", () => {
       get_budget: {},
       spending_summary: { groupBy: "payee", dateFrom: "2026-11-01" },
       in_and_out: { dateFrom: "2026-11-01", dateTo: "2026-12-31", by: "month" },
+      what_changed: { dates: "this-month", against: "average-3" },
     };
     const [a, b] = InMemoryTransport.createLinkedPair();
     await createMcpServer({ ledger: L, scope: "read", households: { list: () => [{ id: "home", name: "Home" }], current: () => "home" } }).connect(b);

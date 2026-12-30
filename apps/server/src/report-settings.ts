@@ -27,7 +27,7 @@ const text = (v: unknown, max = 100) => typeof v === "string" && v.length > 0 &&
 /** A report's settings as sent, held to what the report's own route takes. */
 function settings(value: unknown): ReportSettings {
   if (!isObject(value)) throw bad("A report's settings must be an object");
-  const { dates, accounts, by, categoryId, payees, levels, chart } = value;
+  const { dates, accounts, by, categoryId, payees, levels, chart, against } = value;
   const list = Array.isArray(accounts) && accounts.every((a) => text(a) && !(a as string).includes(","));
   if (accounts !== undefined && !list && !["on-budget", "all", "tracking"].includes(accounts as string)) throw bad("accounts must be a preset or a list of ids");
   if (by !== undefined && !(BY_CHOICES as readonly string[]).includes(by as string)) throw bad(`by must be ${BY_CHOICES.join(", ")}`);
@@ -37,6 +37,7 @@ function settings(value: unknown): ReportSettings {
   if (payees !== undefined && typeof payees !== "boolean") throw bad("payees must be true or false");
   if (levels !== undefined && typeof levels !== "boolean") throw bad("levels must be true or false");
   if (chart !== undefined && chart !== "spending") throw bad("chart must be spending");
+  if (against !== undefined && typeof against !== "string" && !(isObject(against) && text(against.from) && text(against.to))) throw bad("against must be a name or { from, to }");
   return parseReportSettings({
     dates: isObject(dates) ? `${dates.from as string}..${dates.to as string}` : (dates as string | undefined),
     accounts: list ? (accounts as string[]).join(",") : (accounts as string | undefined),
@@ -45,6 +46,7 @@ function settings(value: unknown): ReportSettings {
     payees: payees ? "1" : undefined,
     levels: levels ? "1" : undefined,
     chart: chart as string | undefined,
+    against: isObject(against) ? `${against.from as string}..${against.to as string}` : (against as string | undefined),
   });
 }
 
