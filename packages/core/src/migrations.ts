@@ -786,4 +786,10 @@ UPDATE budget SET style = 'envelopes';`,
     sql: `ALTER TABLE proposals ADD COLUMN other_transaction_id TEXT REFERENCES transactions(id);
 CREATE INDEX idx_proposals_other_tx ON proposals(other_transaction_id);`,
   },
+  {
+    version: 31,
+    // What the user says a gift card paid of an order, in cents: null when they said nothing, 0 for none. Only the
+    // `setOrderGiftCard` command writes it, so no import overwrites it.
+    sql: `ALTER TABLE retail_orders ADD COLUMN gift_card_user INTEGER;`,
+  },
 ];

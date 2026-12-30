@@ -424,6 +424,9 @@ The imported orders have their own list, **Store orders**, in the sidebar (in th
 Open one there to see its items and what paid for it. If gmoney found no charge, **Find transaction** offers the
 likeliest ones and searches by payee or amount. **Attach** works even when the amount differs (a hold, a tip): the screen
 says by how much, and the difference is shared across the items. **Not this order** takes it off again.
+If a gift card paid all or part of an order, press **Paid with gift card** in its details and say how much. Paid in
+full, the order needs no card charge. Paid in part, gmoney looks for the smaller charge. These purchases add no
+transaction, so what a gift card paid is in no spending report.
 
 The export takes days to arrive. Until it does, copy pages at Amazon and paste them into gmoney on a computer: the
 Orders page (items and what your card paid), one order's own page (prices), and Transactions (each charge and refund).

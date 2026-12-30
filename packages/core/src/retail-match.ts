@@ -471,6 +471,8 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
   // Orders whose card payments and refunds the store listed: each one not yet explained looks for its own bank row.
   {
     for (const o of listed) {
+      // The user's word that a gift card paid it all stands over the card payments a store listed.
+      if (o.gift_card_user != null && cardPart(o) === 0 && !entriesOfOrder(db, o).some((e) => e.amount > 0)) continue;
       const card = entries.get(o.id)!;
       const all = entriesOfOrder(db, o);
       // The amounts the list speaks for: card charges, and any refund, also one that went to a gift card.

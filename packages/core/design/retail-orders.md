@@ -101,6 +101,13 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
   matcher runs as part of that command (`handUnsettled`): an accepted charge for the same order or row stands, else the hand match made later does. A waiting one whose row is
   now decided is accepted, and one whose row no longer may hold it (transfer, deleted, tracking-only) is released.
   Cancelling an order releases it for good: undoing that order import doesn't bring it back.
+- **What a gift card paid** (`setOrderGiftCard`). The user's figure is `retail_orders.gift_card_user`, which no import
+  writes. Null means they said nothing and the sources' figure applies; 0 means no gift card was used. Read the gift card
+  part through `giftCardOf` and the card's part through `cardPartOf`, never the columns: the card's part is the total less
+  the user's figure, never under zero, and all of an order's charges together add up to it. An order paid in full
+  (`paidByGiftCard`) reads as matched with no charge, and no charge is looked for. The command takes 0 to the total, lets
+  go of guesses at the charge for the matcher to make again, and is refused while a charge is accepted or attached by
+  hand. It creates no transaction, so gift card purchases are in no spending report (backlog).
 - What screens read about orders is in `retail-view.ts`: `listRetailOrders`, `transactionOrder` (the detail's `order`)
   and each row's `store_order`. A candidate shows only as an order's `closest`, the detail's `possibleOrder` and a row's
   `possible_order`. Read only.
@@ -113,6 +120,7 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
 
 | Choice | Why |
 |---|---|
+| The user's gift card figure has a column of its own | A later file stating 0 would otherwise overwrite what the user said. |
 | A match made by hand takes any amount and shares the difference over the items | Holds, tips and missing tax make the charge differ, which is when matching by hand is needed. The screen says the difference before attaching. |
 | Matching by hand releases a guess without asking | Someone who knows the right charge shouldn't have to turn down the wrong one first. One undo restores it. |
 | Nothing is learned about payees or stores from a match by hand | Only what the products are is learned, as for any match. |

@@ -2147,6 +2147,19 @@ describe("the list of imported orders", () => {
     });
   }
 
+  it("says what a gift card paid, offering the whole total", async () => {
+    windowWidth(1440);
+    listed = [{ ...listing("o1", "112-1", "Dish soap", 4512, []), version: 3, giftCard: null, giftCardByUser: null, cardPart: null, paidByGiftCard: false } as never];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    fireEvent.click(await screen.findByText("$45.12"));
+    const panel = within(screen.getByRole("complementary", { name: "Order" }));
+    fireEvent.click(panel.getByRole("button", { name: "Paid with gift card" }));
+    expect((panel.getByLabelText("Gift card paid") as HTMLInputElement).value).toBe("45.12");
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(commands).toEqual([{ type: "setOrderGiftCard", orderId: "o1", amount: 4512, version: 3 }]));
+  });
+
   it("lays the details over the list where a wide window leaves the screen little room", async () => {
     windowWidth(1280);
     // What the sidebar leaves of it.

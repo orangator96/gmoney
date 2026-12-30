@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import { itemAmounts, itemCategory, itemRows, priced, suggestParts, totalled } from "./retail-match.ts";
 import { itemAnswers } from "./item-answers.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
-import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge } from "./retail-settle.ts";
+import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge, paidByGiftCard, wholeTotal } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
 
 /** Store orders as screens read them (docs/specs/2026-12-16-retail-orders). Read only; money is cents, as the store writes it. */
@@ -96,15 +96,18 @@ export interface RetailOrderListing extends RetailOrderSummary {
   closest: RetailClosestMatch[];
   /** A suggested charge that the items' prices would let gmoney split */
   needsPrices: boolean;
+  /** What `setOrderGiftCard` takes */
+  version: number;
+  /** What a gift card paid, the user's figure over the sources'; null when nothing says */
+  giftCard: number | null;
+  /** The user's own figure; null when they said nothing */
+  giftCardByUser: number | null;
+  /** What the card paid in all; null when nothing says */
+  cardPart: number | null;
+  /** A gift card paid it all: no card charge is looked for */
+  paidByGiftCard: boolean;
   /** The store's list of payments names this order */
   hasEntries: boolean;
-}
-
-/** A pasted order may not say its whole total: then it's what the card and any gift card paid. */
-function wholeTotal(db: Db, o: Row): number | null {
-  if (o.total != null) return o.total as number;
-  if (o.cancelled || o.card_total == null) return null;
-  return (o.card_total as number) + (giftCardOf(db, o) ?? 0) || null;
 }
 
 function summary(db: Db, o: Row): RetailOrderSummary {
@@ -192,6 +195,8 @@ export function transactionOrder(db: Db, txId: string, opts: { possible?: boolea
 function statusOf(db: Db, o: Row): RetailOrderStatus {
   if (o.cancelled) return "cancelled";
   if (orderMatched(db, o.id)) return "matched";
+  // Paid in full by gift card: nothing is left to match.
+  if (paidByGiftCard(db, o) && !chargesOfOrder(db, o.id).some((c) => c.amount < 0)) return "matched";
   return o.status === "ignored" ? "ignored" : "open";
 }
 
@@ -217,6 +222,11 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
         status,
         reason: status === "open" && o.total != null && cardPartOf(db, o) == null ? ("gift_card_unknown" as const) : null,
         needsPrices: status === "open" && needsPrices(db, o),
+        version: o.version as number,
+        giftCard: giftCardOf(db, o),
+        giftCardByUser: (o.gift_card_user as number | null) ?? null,
+        cardPart: cardPartOf(db, o),
+        paidByGiftCard: paidByGiftCard(db, o),
         hasEntries: entriesOfOrder(db, o).length > 0,
         items: q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id).map(itemView),
         charges: chargesOfOrder(db, o.id)

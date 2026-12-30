@@ -9,6 +9,7 @@ import { cn } from "../ui/cn.ts";
 import { Charge } from "./Charge.tsx";
 import { ClosestMatch } from "./ClosestMatch.tsx";
 import { FindTransaction } from "./FindTransaction.tsx";
+import { GiftCard } from "./GiftCard.tsx";
 import { storeName } from "./stores.ts";
 
 const Line = ({ label, value, strong }: { label: string; value: string; strong?: boolean }) => (
@@ -21,7 +22,7 @@ const Line = ({ label, value, strong }: { label: string; value: string; strong?:
 export function OrderDetails({ order: o, seq, open, run, onFailed, canEdit, onClose }: { order: OrderListing; seq: number; open: (transactionId: string) => void; run: Run; onFailed: () => void; canEdit: boolean; onClose: () => void }) {
   const [finding, setFinding] = useState(false);
   // One charge of the user's takes all the items, so a second can't be made until that one is taken off.
-  const canFind = canEdit && o.status !== "ignored" && o.items.length > 0 && !o.charges.some((c) => c.amount < 0 && (c.state === "accepted" || c.byHand));
+  const canFind = canEdit && o.status !== "ignored" && !o.paidByGiftCard && o.items.length > 0 && !o.charges.some((c) => c.amount < 0 && (c.state === "accepted" || c.byHand));
   const takeOff = async (c: OrderCharge) => {
     if (!(await run({ type: "dismissOrderMatch", chargeId: c.chargeId, version: c.version }, "Order taken off"))) onFailed();
   };
@@ -64,6 +65,7 @@ export function OrderDetails({ order: o, seq, open, run, onFailed, canEdit, onCl
           {subtotal !== null && <Line label="Subtotal" value={money(subtotal)} />}
           {o.tax !== null && <Line label="Tax" value={money(o.tax)} />}
           {o.total !== null && <Line label="Total" value={money(o.total)} strong />}
+          {!!o.giftCard && <Line label="Gift card" value={money(-o.giftCard)} />}
         </div>
       )}
       <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:pt-3">
@@ -81,12 +83,13 @@ export function OrderDetails({ order: o, seq, open, run, onFailed, canEdit, onCl
         {o.closest.map((m) => (
           <ClosestMatch key={m.chargeId} match={m} open={open} run={run} onFailed={onFailed} canEdit={canEdit} boxed />
         ))}
-        {!o.charges.length && !o.closest.length && <div className="tw:text-muted-foreground">No match</div>}
+        {!o.charges.length && !o.closest.length && <div className="tw:text-muted-foreground">{o.paidByGiftCard ? "Paid with gift card" : "No match"}</div>}
         {canFind && (
           <Button variant={o.charges.length || o.closest.length ? "outline" : "primary"} size="control" className="tw:self-start" onClick={() => setFinding(true)}>
             Find transaction
           </Button>
         )}
+        {canEdit && o.status !== "cancelled" && o.total !== null && <GiftCard order={o} run={run} onFailed={onFailed} />}
       </div>
         </>
       )}

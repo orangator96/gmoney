@@ -50,18 +50,39 @@ export const chargesOfOrder = (db: Db, orderId: string, opts: { candidates?: boo
 export const entriesOfOrder = (db: Db, order: Row) =>
   q.all(db, "SELECT date, amount, paid_with FROM retail_entries WHERE retailer = ? AND order_ref = ? ORDER BY date, rowid", order.retailer, order.order_ref);
 
-/** What a gift card paid: what a source said, else what the store's list of payments shows; null when neither does. */
-export function giftCardOf(db: Db, order: Row): number | null {
+/** What the sources say a gift card paid: one's own figure, else the store's list of payments; null when neither does. */
+function sourceGiftCard(db: Db, order: Row): number | null {
   if (order.gift_card != null) return order.gift_card as number;
   const paid = entriesOfOrder(db, order).filter((e) => e.paid_with === "gift_card" && e.amount < 0);
   return paid.length ? paid.reduce((s, e) => s - (e.amount as number), 0) : null;
 }
 
+/** What a gift card paid: what the user said, over what the sources say; null when nothing does. */
+export const giftCardOf = (db: Db, order: Row): number | null => (order.gift_card_user as number | null) ?? sourceGiftCard(db, order);
+
+/** The order's whole total. A pasted order may not say it: then it's what the card and any gift card paid, by the sources. */
+export function wholeTotal(db: Db, order: Row): number | null {
+  if (order.total != null) return order.total as number;
+  if (order.cancelled || order.card_total == null) return null;
+  return (order.card_total as number) + (sourceGiftCard(db, order) ?? 0) || null;
+}
+
 /** What the card paid in all; null when nothing says. */
 export function cardPartOf(db: Db, order: Row): number | null {
+  if (order.gift_card_user != null) {
+    const total = wholeTotal(db, order);
+    // A later import may have lowered the total below what was said.
+    return total == null ? null : Math.max(0, total - (order.gift_card_user as number));
+  }
   if (order.card_total != null) return order.card_total as number;
-  const gift = giftCardOf(db, order);
+  const gift = sourceGiftCard(db, order);
   return order.total == null || gift == null ? null : (order.total as number) - gift;
+}
+
+/** Whether a gift card paid all of an order, so no card charge is to be looked for. */
+export function paidByGiftCard(db: Db, order: Row): boolean {
+  const total = wholeTotal(db, order);
+  return !order.cancelled && !!total && total > 0 && (giftCardOf(db, order) ?? 0) >= total;
 }
 
 /**
