@@ -16,9 +16,11 @@ How the motion is built, and why:
 - React draws the new state at once; `apps/web/src/reports/glide.ts` then moves what is marked from where it was, by
   changing the DOM. Safari can't animate a path's shape with CSS, and nothing has to render on each frame.
 - Going into a category, the slices inside it start within its slice and take over the ring in one motion, their colors
-  coming out of its color; coming back, the slice draws back to its place. A category's new streams in Money flow are
-  simply there.
-- Tiles, on Today and under Glen's answers, don't glide.
+  coming out of its color; coming back, the slice draws back to its place. Money flow's streams grow from nothing when
+  they are new.
+- What doesn't glide: tiles, on Today and under Glen's answers; percentages and What changed's "More than" amount,
+  which are written their own way; and What changed's chart of steps on a wide screen, which draws its steps again, one
+  after another ([what-changed.md](what-changed.md)).
 
 ## Play
 

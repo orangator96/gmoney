@@ -3,7 +3,7 @@ import { dollars, money, num, type Account, type ChangeCategory, type ChangePaye
 import { showDate } from "../dates.ts";
 import { Icon } from "../Icons.tsx";
 import { PHONE, useMedia } from "../layout.ts";
-import { useGlide } from "./glide.ts";
+import { figure, glide, useGlide } from "./glide.ts";
 import { cameFrom, type Navigate, type Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
@@ -94,7 +94,9 @@ export function WhatChanged(p: {
         onClick={() => p.openList({ from: now.from, to: now.to, accountIds: result.accountIds, counted: "out", ...(inside ? { ...listOf(result, now, inside) } : {}) })}
       >
         <div className="tw:text-sm tw:text-muted-foreground">Out, {nowName}</div>
-        <div className="tw:text-xl tw:font-bold tw:tabular-nums">{dollars(inside ? inside.now : result.totals.now)}</div>
+        <div role="img" aria-label={dollars(inside ? inside.now : result.totals.now)} className="tw:text-xl tw:font-bold tw:tabular-nums" {...glide("fig:now", { text: figure(inside ? inside.now : result.totals.now) })}>
+          {dollars(inside ? inside.now : result.totals.now)}
+        </div>
       </button>
       {compared &&
         (() => {
@@ -228,23 +230,26 @@ export function WhatChanged(p: {
     levels.push(...placed.map((s) => s.to));
     const low = Math.min(...levels);
     const width = Math.max(...levels) - low || 1;
-    const bar = (from: number, to: number, color: string) => (
+    const bar = (key: string, from: number, to: number, color: string) => {
+      const at = { left: `${((Math.min(from, to) - low) / width) * 100}%`, width: `${(Math.abs(to - from) / width) * 100}%` };
+      return (
       <span aria-hidden="true" className="tw:relative tw:block tw:h-3 tw:w-full">
-        <span className={cn("tw:absolute tw:inset-y-0 tw:min-w-0.5 tw:rounded-[3px]", color)} style={{ left: `${((Math.min(from, to) - low) / width) * 100}%`, width: `${(Math.abs(to - from) / width) * 100}%` }} />
+        <span className={cn("tw:absolute tw:inset-y-0 tw:min-w-0.5 tw:rounded-[3px]", color)} style={at} {...glide(`change:${key}`, at, { from: { left: at.left, width: "0%" } })} />
       </span>
-    );
-    const end = (label: string, cents: number) => (
+      );
+    };
+    const end = (key: string, label: string, cents: number) => (
       <li className="tw:flex tw:flex-col tw:gap-1 tw:border-t tw:border-border tw:py-2 tw:first:border-t-0">
         <span className="tw:flex tw:justify-between tw:gap-3 tw:pr-5 tw:text-sm">
           <span>{label}</span>
           <span className="tw:font-semibold tw:tabular-nums" title={money(cents)}>{dollars(cents)}</span>
         </span>
-        {bar(0, cents, "tw:bg-muted-foreground")}
+        {bar(key, 0, cents, "tw:bg-muted-foreground")}
       </li>
     );
     return (
       <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">
-        {end(before, total.before!)}
+        {end("before", before, total.before!)}
         {placed.map(({ c, from, to }) => (
           <li key={`${c.kind}:${changeKey(c)}`} className="tw:border-t tw:border-border">
             <button type="button" className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:flex-col tw:gap-1 tw:border-0 tw:bg-transparent tw:px-0 tw:py-2 tw:text-left tw:text-sm tw:text-foreground" onClick={() => p.navigate(route(changeKey(c)))}>
@@ -253,11 +258,11 @@ export function WhatChanged(p: {
                 <span className="tw:font-semibold tw:tabular-nums">{signed(c.change)}</span>
                 <Icon name="chevronRight" size={12} />
               </span>
-              {bar(from, to, c.change > 0 ? "tw:bg-spend" : "tw:bg-success")}
+              {bar(`${c.kind}:${changeKey(c)}`, from, to, c.change > 0 ? "tw:bg-spend" : "tw:bg-success")}
             </button>
           </li>
         ))}
-        {end(nowName, total.now)}
+        {end("now", nowName, total.now)}
       </ul>
     );
   };

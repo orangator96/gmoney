@@ -158,7 +158,7 @@ export function InAndOut(p: {
     figures = (
       <>
         <Figure label={categoryName} cents={amount} dot={side === "out" ? "tw:bg-spend" : "tw:bg-success"} open={() => list(side)} />
-        {months > 1 && <Stat label="A month" value={dollars(Math.round(amount / months))} title={money(Math.round(amount / months))} />}
+        {months > 1 && <Stat label="A month" cents={Math.round(amount / months)} title={money(Math.round(amount / months))} />}
         {whole && whole[side] > 0 && amount > 0 && <Stat label={side === "out" ? "Of money out" : "Of money in"} value={`${Math.round((amount * 100) / whole[side])}%`} />}
       </>
     );

@@ -164,6 +164,7 @@ function Row(p: {
       <button
         type="button"
         aria-expanded={p.expanded}
+        aria-label={[thing.label, dollars(thing.cents), p.percent == null ? "" : `${p.percent}%`].filter(Boolean).join(" ")}
         className={cn(
           "tw:m-0 tw:flex tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:pointer-coarse:min-h-11",
           p.large ? "tw:min-h-10" : "tw:min-h-7",

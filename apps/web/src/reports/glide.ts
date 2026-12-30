@@ -71,7 +71,7 @@ function write(el: Element, name: string, value: string) {
   } else if (name === "arc") {
     const [outer, inner, from, to] = value.split(" ").map(Number) as [number, number, number, number];
     el.setAttribute("d", sector(outer, inner, from, to));
-  } else if (el instanceof HTMLElement && (name === "height" || name === "bottom")) el.style[name] = value;
+  } else if (el instanceof HTMLElement && (name === "height" || name === "bottom" || name === "left" || name === "width")) el.style[name] = value;
   else el.setAttribute(name, value);
 }
 
@@ -81,7 +81,8 @@ interface Thing {
   now: Values;
   target: Values;
   start: number;
-  /** A ring slice's color while it glides in from another. */
+  /** A ring slice's own color, and the one it glides in from. */
+  color?: string;
   fill?: string;
 }
 
@@ -149,17 +150,15 @@ export function useGlide() {
         if (fresh && target.arc) {
           const within = el.getAttribute("data-within");
           const parent = turned && within ? things.current.get(`arc:${within}`) : undefined;
-          if (parent) fill = parent.now.fill;
+          if (parent) fill = parent.color;
           from = { arc: startArc(target.arc, parent?.now.arc, aroundArc) };
         }
-        const thing: Thing = { to, target, from: from ?? target, now: from ?? target, start: now, fill };
-        const own = el.getAttribute("data-fill");
-        if (own) thing.now = { ...thing.now, fill: own };
-        things.current.set(key, thing);
-        if (!from) continue;
-        for (const [name, value] of Object.entries(from)) write(el, name, value);
-        if (fill) el.setAttribute("fill", fill);
-        next.set(key, el);
+        const color = el.getAttribute("data-fill") ?? undefined;
+        things.current.set(key, { to, target, from: from ?? target, now: from ?? target, start: now, color, fill });
+        // Written even with nowhere to come from: React leaves alone what it last wrote, and this may have changed it.
+        for (const [name, value] of Object.entries(from ?? target)) write(el, name, value);
+        if (color) el.setAttribute("fill", fill ?? color);
+        if (from) next.set(key, el);
       }
       present.current = seen;
       if (ring !== null) level.current = ring;
@@ -169,7 +168,7 @@ export function useGlide() {
 
     scan();
     const watch = new MutationObserver(scan);
-    watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-to", "data-level"] });
+    watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glide", "data-to", "data-level"] });
     stop.current = () => {
       watch.disconnect();
       cancelAnimationFrame(frame);

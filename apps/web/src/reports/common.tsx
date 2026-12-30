@@ -90,12 +90,19 @@ export function Figure(p: { label: string; cents: number; dot?: string; signed?:
 }
 
 /** A figure with nothing behind it to open. */
-export function Stat({ label, value, title }: { label: string; value: ReactNode; title?: string }) {
+export function Stat({ label, value, title, cents, signed }: { label: string; value?: ReactNode; title?: string; cents?: number; signed?: boolean }) {
   return (
     <div>
       <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
       <div className="tw:text-xl tw:font-bold tw:tabular-nums" title={title}>
-        {value}
+        {/* Money glides; a screen reader gets the new amount at once. */}
+        {cents === undefined ? (
+          value
+        ) : (
+          <span role="img" aria-label={figureText(cents, signed)} {...glide(`stat:${label}`, { text: figure(cents, signed) })}>
+            {figureText(cents, signed)}
+          </span>
+        )}
       </div>
     </div>
   );

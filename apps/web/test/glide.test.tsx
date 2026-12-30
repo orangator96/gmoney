@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RingView } from "../src/reports/Ring.tsx";
+import { slices, type Item } from "../src/reports/ring.ts";
 import { arcValue, between, figure, glide, GLIDE_MS, startArc, useGlide } from "../src/reports/glide.ts";
 
 let frames: FrameRequestCallback[] = [];
@@ -98,6 +100,50 @@ describe("useGlide", () => {
     rerender(<Bars tall={100} cents={1000} />);
     await frame(0);
     expect(getByTestId("bar").style.height).toBe("50%");
+  });
+
+  it("writes what React drew where a key changes and its text does not", async () => {
+    function Center({ name, cents }: { name: string; cents: number }) {
+      const ref = useGlide();
+      return (
+        <div ref={ref}>
+          <b data-testid="sum" {...glide(name, { text: figure(cents) })}>
+            {name === "total" && cents === 100_000 ? "$1,000" : "$500"}
+          </b>
+        </div>
+      );
+    }
+    const { getByTestId, rerender } = render(<Center name="total" cents={50_000} />);
+    rerender(<Center name="total" cents={100_000} />);
+    await frame(GLIDE_MS / 2);
+    rerender(<Center name="slice" cents={100_000} />);
+    await frame(0);
+    expect(getByTestId("sum").textContent).toBe("$1,000");
+  });
+
+  it("splits the chosen slice into what is inside it, out of its color", async () => {
+    const items = (keys: string[]): Item[] => keys.map((key) => ({ key, label: key, cents: 100, periods: [], categoryId: key }));
+    function Page({ categoryId, keys }: { categoryId: string | null; keys: string[] }) {
+      const ref = useGlide();
+      const report = { categoryId } as Parameters<typeof RingView>[0]["report"];
+      return (
+        <div ref={ref}>
+          <RingView report={report} side="out" slices={slices(items(keys))} title="Out" total={200} over={null} onOver={() => {}} onInside={() => {}} openList={() => {}} opened={new Set()} onToggle={() => {}} />
+        </div>
+      );
+    }
+    const { container, rerender } = render(<Page categoryId={null} keys={["food", "home"]} />);
+    await frame(GLIDE_MS);
+    const arcs = () => [...container.querySelectorAll("svg path")];
+    const home = arcs()[1]!;
+    const [color, whole] = [home.getAttribute("fill")!, home.getAttribute("d")!];
+    rerender(<Page categoryId="home" keys={["rent", "power"]} />);
+    await frame(0);
+    // Both start inside the chosen slice, in its color.
+    for (const arc of arcs()) expect(arc.getAttribute("fill")).toMatch(new RegExp(` 0%, ${color.replace(/[()]/g, "\\$&")}\\)$`));
+    expect(arcs()[0]!.getAttribute("d")).not.toBe(whole);
+    await frame(GLIDE_MS);
+    expect(arcs().map((a) => a.getAttribute("fill"))).toEqual(arcs().map((a) => a.getAttribute("data-fill")));
   });
 
   it("moves nothing with reduced motion", async () => {
