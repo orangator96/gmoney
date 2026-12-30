@@ -27,6 +27,7 @@ import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
 import { summarize, type SummaryGroupBy } from "./summary.ts";
 import { moneyReport, type ReportSettings } from "./report.ts";
+import { whatChanged } from "./report-changes.ts";
 import { compareGuesses, type WayResult } from "./compare-guesses.ts";
 import { listImportCategories, type ImportCategorySetting } from "./import-categories.ts";
 import { importLabel, importedHint } from "./import-hints.ts";
@@ -495,6 +496,11 @@ export class Ledger {
   /** Money in and out for a report's settings (see report.ts). Read only. */
   moneyReport(settings: ReportSettings, opts: { today: string; before?: boolean; detail?: boolean }) {
     return moneyReport(this.db, settings, opts);
+  }
+
+  /** Money out against an earlier stretch, and why (see report-changes.ts). Read only. */
+  whatChanged(settings: ReportSettings, opts: { today: string }) {
+    return whatChanged(this.db, settings, opts);
   }
 
   getAccount(id: string) {

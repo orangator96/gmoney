@@ -31,6 +31,7 @@ limits and what leaves the machine. Design: [DESIGN.md](DESIGN.md) and its `desi
   route gives a slow name lookup 300 ms before it answers with the stored location.
 - Providers belong to a person and live in `users.db`, usable in a household when shared or when the owner is a member. AI settings
   change only through the server's `/api/ai` routes, never `/api/commands`.
+- For why spending changed Glen calls `what_changed`; the reasons are worked out from the rows, never by the model.
 - A tool result's `forUser` is for the app and never reaches the model: a preview of changes, a report to draw as a
   tile, or the accounts Glen left fixes on (`fixes` in the answer). An answer carries the last two reports (`reports`).
 - Passing `ask()` a `propose` is what lets Glen use `suggest_fixes` (no other suggest tool). Pass it only for someone who

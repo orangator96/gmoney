@@ -142,3 +142,49 @@ export function chooseInterval(range: DayRange, by: ReportBy, running = false): 
   return { interval: intervals[at]!.id, intervals };
 }
 
+
+/** What "What changed" compares the report's dates with: a name, or two days picked by hand. */
+export const AGAINST_CHOICES = ["before", "last-year", "average-3", "average-12"] as const;
+export type AgainstId = (typeof AGAINST_CHOICES)[number];
+export type Against = AgainstId | DayRange;
+
+export interface Comparison {
+  /** The report's days cut off at today; null when all of them are after it. */
+  now: DayRange | null;
+  /** The earlier ranges, the nearest first: one, or the 3 or 12 of an average. */
+  earlier: DayRange[];
+}
+
+/** A day `months` months on (or back), the month's last where it is shorter. */
+const sameDay = (day: string, months: number) => {
+  const end = monthEnd(day, months);
+  const same = monthStart(day, months).slice(0, 8) + day.slice(8);
+  return same > end ? end : same;
+};
+
+/**
+ * The ranges of "What changed" (docs/specs/2026-12-23-reports/what-changed.md). All has nothing before it, so Year to
+ * date stands in. A range of whole months is as many months long, any other as many days as are left after cutting it at
+ * today. Each earlier range of an average is counted from the report's days, never from the one after it. This is not
+ * `periodBefore`, which draws the running total's line by other rules.
+ */
+export function comparisonRanges(dates: DatePresetId | DayRange, against: Against, today: string): Comparison {
+  const preset = dates === "all-time" ? "year-to-date" : dates;
+  const full = typeof preset === "string" ? presetRange(preset, today, null) : preset;
+  if (full.from > today) return { now: null, earlier: [] };
+  const now = { from: full.from, to: full.to > today ? today : full.to };
+  let months: number | null = null;
+  if (typeof preset === "string") months = preset === "this-month" || preset === "last-month" ? 1 : preset.startsWith("last-") && preset.endsWith("-months") ? Number(preset.split("-")[1]) : 12;
+  else if (full.from === monthStart(full.from) && full.to === monthEnd(full.to)) months = monthsTouched(full);
+  // A range that ends on a month's last day ends on the last day there too.
+  const monthsBack = (n: number): DayRange => ({ from: sameDay(now.from, -n), to: now.to === monthEnd(now.to) ? monthEnd(now.to, -n) : sameDay(now.to, -n) });
+  if (typeof against !== "string") return { now, earlier: [against] };
+  if (against === "last-year") return { now, earlier: [monthsBack(12)] };
+  const step = (k: number): DayRange => {
+    if (months !== null) return monthsBack(months * k);
+    const days = daysIn(now) * k;
+    return { from: addDays(now.from, -days), to: addDays(now.to, -days) };
+  };
+  const count = against === "average-3" ? 3 : against === "average-12" ? 12 : 1;
+  return { now, earlier: Array.from({ length: count }, (_, i) => step(i + 1)) };
+}

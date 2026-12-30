@@ -7,7 +7,7 @@ The tools an assistant gets and what they reveal. Outside assistants and gmoney'
 ## How it works
 
 - **MCP server** (Dec 2026): `POST /mcp` (stateless Streamable HTTP, off until switched on, and every request needs a personal API token as a Bearer token, or the read-only shared `GMONEY_MCP_TOKEN` fallback) and `gmoney mcp` (stdio)
-  give an assistant fifteen read-only tools (the ten below, plus `list_suggestions`, `get_budget`, `check_account`, `check_statement` and `find_duplicates`, described under them): households, accounts with the bank-balance difference, categories, payees,
+  give an assistant sixteen read-only tools (the ten below, plus `list_suggestions`, `get_budget`, `check_account`, `check_statement`, `find_duplicates` and `what_changed`, the last described in core's reports design and the others under them): households, accounts with the bank-balance difference, categories, payees,
   filtered transactions, one transaction's detail and history, spending totals, net change, an account's balance series, the bank's reported balance.
   Tools receive a `ReadLedger` with no writer; outputs are field-by-field projections that never include credentials,
   `last4`, bank or record ids or raw records, and any run of six or more digits is masked as `••••`. What a tool returns

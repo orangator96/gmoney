@@ -6,6 +6,13 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 **Money in and out** (`report.ts`, `report-dates.ts`, `docs/specs/2026-12-23-reports`)
 
+- **What changed** (`report-changes.ts`, `docs/specs/2026-12-23-reports/what-changed.md`) walks the same rows and keeps only
+  the parts on the out side, by top category and payee. Its ranges are `comparisonRanges`, not `periodBefore`: cut at
+  today, stepped by months or days. It reads the whole history each time, for the first counted day and who is new. Against
+  an average, a payee's figures are each rounded to a cent and everything above is a sum of payees, so it adds up, but the
+  total can differ by cents from averaging the money report's totals. When there is nothing to compare with, it gives the
+  total for now and no categories.
+
 - Which rows count is SQL beside `TRACKING` in `txquery.ts`, so the list behind a number (`counted`, `exactCategory`) holds
   the rows that make it. The side is decided twice, `sideOf` (report.ts) and `moneyIn` (txquery.ts): change both, with the
   test that compares each number with its list. The same goes for a row's parts (`somePart`): a split that no longer adds up

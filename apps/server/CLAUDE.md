@@ -69,7 +69,8 @@ SimpleFIN allows 24 requests a day. A request that failed leaves `last_sync_at`,
 **Reports:** `GET /api/reports/in-and-out` takes a report's settings as the page's address holds them (`dates`, `accounts`,
 `by`, `category`, `payees`, `levels`, `chart`), plus the person's local `today` (else the server's day), `before=1` for the running total
 and `detail=1` for payees, amounts per interval and, inside a category, the whole report's totals. The list
-behind a number is `/api/transactions` with `counted` and `exact`. `GET` and `PUT /api/reports/settings`
+behind a number is `/api/transactions` with `counted` and `exact`. `GET /api/reports/what-changed` takes `dates`, `accounts`,
+`against` and `today` the same way and answers core's `whatChanged`. `GET` and `PUT /api/reports/settings`
 (`report-settings.ts`) keep the person's pinned tiles and last settings in `users.db`. The shape is checked both ways: a
 stored tile that can't be read isn't shown but survives every save. Each report has its own visuals (`VISUALS`); `last` is
 kept without a category and a tile without `payees`, `levels` or `chart`. `PUT` writes only the fields sent, and names the
