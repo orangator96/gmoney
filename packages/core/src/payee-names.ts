@@ -1,4 +1,4 @@
-// The payee names, held for one import batch: reading the table for every row made a large file take minutes.
+// The payee names, held for one import batch or re-guess: reading the table for every row made a large file take minutes.
 import { q, type Db } from "./db.ts";
 import { ATM_PAYEE } from "./payee.ts";
 
@@ -15,7 +15,7 @@ const sqlUpper = (s: string) => s.replace(/[a-z]+/g, (m) => m.toUpperCase());
 
 /**
  * Every payee by name. Each question first reads the payees made since the last one, so it answers what a query of the
- * table would. An import never renames or deletes a payee; don't keep one of these across anything that does.
+ * table would. An import or re-guess never renames or deletes a payee; don't keep one of these across anything that does.
  */
 export class PayeeNames {
   private db: Db;

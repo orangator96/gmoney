@@ -123,7 +123,7 @@ export function merchantIds(db: Db, input: { description: string; key: string; p
 type HistoryMemo = Map<string, History>;
 
 /**
- * What an import keeps for its batch, so a large file doesn't read the same tables for every row: the payee names, and
+ * What an import keeps for its batch, and a re-guess for its run, so many rows don't read the same tables each time: the payee names, and
  * `historyCategory` by payees. Whoever keeps one empties `history` when a row that may count toward a default changes.
  */
 export interface CategorizeMemo {
