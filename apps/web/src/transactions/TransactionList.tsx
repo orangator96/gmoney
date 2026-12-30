@@ -59,6 +59,9 @@ export function TransactionList(p: {
   filtered: boolean;
   searching: boolean;
   search: string;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }) {
   const canEdit = useCanEdit();
   const { virt, items } = p.window;

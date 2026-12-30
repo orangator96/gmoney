@@ -387,7 +387,8 @@ export function FilterChips(p: {
   categories: Category[];
   accounts: Account[];
   closedAccounts?: { id: string; name: string }[];
-  total: number;
+  /** Null while the list is on its way: there is nothing to count yet. */
+  total: number | null;
   /** The Account column is hidden when an account is open in the sidebar. */
   showAccount: boolean;
   disabled?: boolean;
@@ -442,9 +443,9 @@ export interface Chip {
 }
 
 /** The "Filtered by" row itself, for any table. */
-export function Chips({ chips, ...p }: { chips: Chip[]; total: number; disabled?: boolean; onClear: () => void; onSelectAll?: () => void }) {
+export function Chips({ chips, ...p }: { chips: Chip[]; total: number | null; disabled?: boolean; onClear: () => void; onSelectAll?: () => void }) {
   if (!chips.length) return null;
-  const n = p.total.toLocaleString("en-US");
+  const n = p.total?.toLocaleString("en-US");
   return (
     <div role="group" aria-label="Filters in use" className="filter-chips">
       <span>Filtered by</span>
@@ -461,7 +462,7 @@ export function Chips({ chips, ...p }: { chips: Chip[]; total: number; disabled?
       <button type="button" className="link" disabled={p.disabled} onClick={p.onClear}>
         Clear filters
       </button>
-      <span className="chips-total">
+      {p.total !== null && <span className="chips-total">
         {n} matching
         {p.onSelectAll && p.total > 0 && (
           <>
@@ -471,7 +472,7 @@ export function Chips({ chips, ...p }: { chips: Chip[]; total: number; disabled?
             </button>
           </>
         )}
-      </span>
+      </span>}
     </div>
   );
 }
