@@ -31,6 +31,8 @@
   view gets an empty list with `loading`, never the previous rows, counts or total. An answer is applied if it is for the
   query now showing, even when a newer request is on its way, or a slow server that keeps reporting changes would never
   show the list.
+- Approving and unapproving mark the row's check at once (`saving`), until the reload that follows has been drawn; a
+  refused or lost save says "Couldn't approve …" and the check goes back. A second press meanwhile sends nothing.
 - A category control that may be cut off uses `ui/tip-button.tsx`, not `title`: the browser's own tip is late or missing in
   Safari and never shows on a touch screen. It shows on hover, focus and a held finger, which doesn't open the picker.
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, only visible rows drawn. A row

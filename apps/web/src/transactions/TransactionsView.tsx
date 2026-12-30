@@ -23,7 +23,7 @@ import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
-import { approval, approveAnswers, blocked, canCategorize, canUnapprove, pickable, ruleRow } from "./rowState.ts";
+import { approval, approveAnswers, blocked, canCategorize, canUnapprove, payeeName, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
@@ -125,6 +125,9 @@ export function TransactionsView(p: {
   const [cursor, setCursor] = useState<string | null>(null);
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
   const [picking, setPicking] = useState<string | null>(null);
+  // Rows whose approval (or its taking back) is on its way to the server: their check says so at once.
+  const [saving, setSaving] = useState<Set<string>>(() => new Set());
+  const inFlight = useRef(new Set<string>());
   const [splitting, setSplitting] = useState<string | null>(null);
   const [finding, setFinding] = useState<Tx | null>(null);
   // The details panel follows the cursor row; a click on a row only moves the cursor, D or the row's button opens it.
@@ -317,7 +320,17 @@ export function TransactionsView(p: {
     setCursor(id);
     setPicking(null);
   };
+  /** Run an approve or unapprove, marking its row until the answer is shown. A second press meanwhile does nothing. */
+  const whileSaving = (t: Tx, work: () => Promise<any>) => {
+    inFlight.current.add(t.id);
+    setSaving(new Set(inFlight.current));
+    return work().finally(() => {
+      inFlight.current.delete(t.id);
+      setSaving(new Set(inFlight.current));
+    });
+  };
   const approveOne = (t: Tx) => {
+    if (inFlight.current.has(t.id)) return Promise.resolve();
     const r = ruleOf(t);
     if (blocked(r)) return p.run({ type: "approve", id: t.id, version: t.version }); // the server says what to fix first
     if (!approveAnswers(r)) return Promise.resolve();
@@ -331,16 +344,16 @@ export function TransactionsView(p: {
     const moved = reviewList && cursor === t.id;
     advanceFrom(t.id);
     // The cursor moves on at once. A refused approval brings it back, so "try again" means this row.
-    return p.run(approval(r)).then((res) => {
+    return whileSaving(t, () => p.run(approval(r), undefined, `Couldn't approve ${payeeName(t)}`)).then((res) => {
       if (res === undefined && moved) setCursor(t.id);
     });
   };
 
   /** Take an approval back. The row stays where it is, waiting again. */
   const unapproveOne = (t: Tx) => {
-    if (!canUnapprove(ruleOf(t))) return;
+    if (!canUnapprove(ruleOf(t)) || inFlight.current.has(t.id)) return;
     keep([t.id]);
-    return p.run({ type: "unapprove", id: t.id, version: t.version });
+    return whileSaving(t, () => p.run({ type: "unapprove", id: t.id, version: t.version }, undefined, `Couldn't unapprove ${payeeName(t)}`));
   };
 
   /** Set the category, without approving; `next` moves the cursor to the following row first. */
@@ -642,6 +655,7 @@ export function TransactionsView(p: {
     change: changes.get(t.id),
     picking: picking === t.id,
     splitting: splitting === t.id,
+    saving: saving.has(t.id),
     h: handlers,
     run: rowRun,
     batch: p.batch,
@@ -671,6 +685,7 @@ export function TransactionsView(p: {
       orderGuess={orderGuesses.has(cursorRow.id)}
       t={cursorRow}
       full={phone}
+      saving={saving.has(cursorRow.id)}
       categories={p.categories}
       accounts={p.accounts}
       run={rowRun}

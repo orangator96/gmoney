@@ -1110,6 +1110,28 @@ describe("main screens", () => {
     await screen.findByText("Back Again");
   });
 
+  it("marks a row at once when it is approved, and says so if the save fails", async () => {
+    await toList();
+    const plain = globalThis.fetch;
+    let answer = () => {};
+    let sent = 0;
+    const held = new Promise<void>((done) => (answer = done));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/commands") return plain(url, init);
+      sent++;
+      await held;
+      return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    const busy = screen.getByRole("button", { name: "Saving Corner Grocer" }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    fireEvent.click(busy);
+    await act(async () => answer());
+    await screen.findByText("Couldn't approve Corner Grocer: the server is busy");
+    expect(screen.getByRole("button", { name: "Approve Corner Grocer" })).toBeTruthy();
+    expect(sent).toBe(1);
+  });
+
   it("opens an account's page from the sidebar", async () => {
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));

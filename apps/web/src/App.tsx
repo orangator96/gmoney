@@ -131,7 +131,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   /** `undo`: an action id, or for what isn't an action (an import), how to take it back. */
   const notify = useCallback((text: string, kind: Notice = "info", undo?: string | (() => void)) => {
     setToast({ text, kind, undo });
-    toastTimers.current.push(window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 8000 : 4000));
+    toastTimers.current.push(window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo || kind === "error" ? 8000 : 4000));
   }, []);
   // A toast's timer outliving the app sets state on nothing, which fails a test run that has already torn the page down.
   const toastTimers = useRef<number[]>([]);
@@ -327,7 +327,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
 
   /** Run a command; on a version conflict show the current data instead of overwriting it. */
   const run = useCallback(
-    async (cmd: Record<string, unknown>, done?: Done) => {
+    async (cmd: Record<string, unknown>, done?: Done, failed?: string) => {
       try {
         const r = await api.command(cmd, newActionId());
         await reload();
@@ -338,9 +338,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
         return r.result;
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
-          notify("That changed since you loaded it (maybe a sync or another device). Showing the latest; try again.", "error");
+          notify(`${failed ? `${failed}. ` : ""}That changed since you loaded it (maybe a sync or another device). Showing the latest; try again.`, "error");
           await reload();
-        } else notify((e as Error).message, "error");
+          // A refusal for your role says the whole of it by itself.
+        } else notify(failed && !(e instanceof ApiError && e.status === 403) ? `${failed}: ${(e as Error).message}` : (e as Error).message, "error");
       }
     },
     [reload, notify],
