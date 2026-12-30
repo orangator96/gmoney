@@ -9,7 +9,23 @@ import type { Stream } from "./flow.ts";
 import { middleLine, ribbon, type Picture } from "./FlowChart.tsx";
 import { percentages, type Piece, type Slice } from "./ring.ts";
 
-export const at = (root: Element, key: string) => root.querySelectorAll(`[data-glide="${CSS.escape(key)}"]`);
+/** A frame of Money flow writes hundreds of things: found once for the whole frame, not one search each. */
+let found: Map<string, Element[]> | null = null;
+
+function index(root: Element) {
+  found = new Map();
+  for (const el of root.querySelectorAll("[data-glide], [data-stream], [data-dot]"))
+    for (const kind of ["data-glide", "data-stream", "data-dot"]) {
+      const key = el.getAttribute(kind);
+      if (key === null) continue;
+      const list = found.get(`${kind} ${key}`);
+      if (list) list.push(el);
+      else found.set(`${kind} ${key}`, [el]);
+    }
+}
+
+const by = (root: Element, kind: string, key: string): Iterable<Element> => (found ? (found.get(`${kind} ${key}`) ?? []) : root.querySelectorAll(`[${kind}="${CSS.escape(key)}"]`));
+const at = (root: Element, key: string) => by(root, "data-glide", key);
 
 /** A name said while playing. React keeps the real one in `data-label`, which `paintRest` puts back. */
 const relabel = (el: Element, name: string) => el.hasAttribute("data-label") && el.setAttribute("aria-label", name);
@@ -81,7 +97,7 @@ export function paintRing(root: Element, slices: Slice[], pieces: Map<string, Pi
 }
 
 function ringArc(root: Element, key: string, from: number, to: number) {
-  for (const el of at(root, key) as NodeListOf<SVGElement>) {
+  for (const el of at(root, key) as Iterable<SVGElement>) {
     const [outer, inner] = (JSON.parse(el.getAttribute("data-to")!) as { arc: string }).arc.split(" ").map(Number) as [number, number];
     el.style.display = to > from ? "" : "none";
     if (to > from) write(el, "arc", arcValue(outer, inner, from, to));
@@ -120,6 +136,7 @@ export function paintRest(root: Element) {
 
 /** Money flow at a position: the picture of its streams then, written over the one drawn. */
 export function paintFlow(root: Element, picture: Picture, says: Map<string, number>) {
+  index(root);
   writeAll(root, "middle", { x: String(picture.middle.x), y: String(picture.middle.y), height: String(picture.middle.h) });
   for (const d of picture.drawn) {
     const { key, cents } = d.stream;
@@ -129,29 +146,36 @@ export function paintFlow(root: Element, picture: Picture, says: Map<string, num
     writeAll(root, `bar:${key}`, { x: String(d.bar.x), y: String(d.bar.y), height: String(d.bar.h) });
     writeAll(root, `name:${key}`, { x: String(d.label.x), y: String(d.bar.y + d.bar.h / 2 + 4.5) });
     writeAll(root, `amount:${key}`, { text: figure(said) });
-    for (const el of at(root, `ribbon:${key}`) as NodeListOf<SVGElement>) el.style.display = cents > 0 ? "" : "none";
+    for (const el of at(root, `ribbon:${key}`) as Iterable<SVGElement>) el.style.display = cents > 0 ? "" : "none";
     // With nothing and nothing to say, a stream goes; a category below zero keeps its name and minus amount.
-    for (const el of root.querySelectorAll<SVGElement>(`[data-stream="${CSS.escape(key)}"]`)) {
+    for (const el of by(root, "data-stream", key) as Iterable<SVGElement>) {
       el.style.opacity = cents > 0 || said < 0 ? "" : "0";
       const name = `${d.stream.label}, ${money(said)}`;
       const title = el.querySelector("title")?.firstChild;
       if (title) title.nodeValue = name;
       relabel(el, name);
     }
-    for (const el of root.querySelectorAll<SVGElement>(`[data-dot="${CSS.escape(key)}"]`)) {
+    for (const el of by(root, "data-dot", key) as Iterable<SVGElement>) {
       el.setAttribute("d", middleLine(d.ends));
       el.setAttribute("stroke-width", String(cents > 0 && h >= 2 ? Math.min(7, h / 2) : 0));
     }
   }
+  found = null;
 }
 
 /** What is said in words under or over the chart: a phone's left side, and the opened lists. */
 export function paintSaid(root: Element, streams: Stream[], says: Map<string, number>) {
+  index(root);
+  said(root, streams, says);
+  found = null;
+}
+
+function said(root: Element, streams: Stream[], says: Map<string, number>) {
   for (const s of streams) {
     const cents = says.get(s.key) ?? s.cents;
     writeAll(root, `said:${s.key}`, { text: figure(cents) });
     // "More out than in" comes and goes.
     if (s.kind === "gap") for (const el of root.querySelectorAll<HTMLElement>(`[data-said="${CSS.escape(s.key)}"]`)) el.style.display = cents ? "" : "none";
-    paintSaid(root, s.members ?? [], says);
+    said(root, s.members ?? [], says);
   }
 }
