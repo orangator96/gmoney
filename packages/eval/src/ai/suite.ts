@@ -66,8 +66,8 @@ export function askCases(h: Synthetic): Case[] {
   name("top-payee-no-rent", "Leaving out rent, which payee got the most money from me in 2026?", [String(one(`SELECT p.name AS v FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE ${NOT_TRANSFER} AND t.amount < 0 AND t.category_id != ? GROUP BY p.id ORDER BY SUM(t.amount) ASC LIMIT 1`, catId("Rent or Mortgage")).v)]);
 
   // Why spending changed: the answer names who the largest part of the change went to.
-  name("why-more", "Why did I spend more in October 2026 than in September? Who accounts for most of the difference?", [
-    String(one(`SELECT p.name AS v FROM transactions t JOIN payees p ON p.id = t.payee_id LEFT JOIN categories c ON c.id = t.category_id WHERE ${NOT_TRANSFER} AND (c.role IS NULL OR c.role != 'ready_to_assign') AND t.date BETWEEN '2026-09-01' AND '2026-10-31' GROUP BY p.id ORDER BY SUM(CASE WHEN t.date >= '2026-10-01' THEN -t.amount ELSE t.amount END) DESC, p.name LIMIT 1`).v),
+  name("why-more", "Why did I spend more in May 2026 than in April? Who accounts for most of the difference?", [
+    String(one(`SELECT p.name AS v FROM transactions t JOIN payees p ON p.id = t.payee_id LEFT JOIN categories c ON c.id = t.category_id WHERE ${NOT_TRANSFER} AND (c.role IS NULL OR c.role != 'ready_to_assign') AND t.date BETWEEN '2026-04-01' AND '2026-05-31' GROUP BY p.id ORDER BY SUM(CASE WHEN t.date >= '2026-05-01' THEN -t.amount ELSE t.amount END) DESC, p.name LIMIT 1`).v),
   ]);
 
   for (const [payee, from, to, label] of [

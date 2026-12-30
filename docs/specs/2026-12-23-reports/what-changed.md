@@ -19,7 +19,7 @@ pinning are those of [spec.md](spec.md). Money in isn't compared.
 - This is new code in `report-dates.ts`. `periodBefore` there draws the running total's gray line by other rules (whole ranges, not cut at today); leave it as it is.
 - The button names the choice and its days. With This month it reads "Last month", with This year or Year to date "Last year"; an average reads "Average of 3".
 - All has nothing before it, so this report shows Year to date in its place; the setting stays as it was for the other reports. "By" and a chosen category don't apply either.
-- When the accounts' first counted row is later than the start of an earlier range, a line says "Nothing before 11/09/2026". When there is nothing in it at all, the page says "Nothing to compare with" and
+- When the accounts' first counted row is later than the start of an earlier range, a line says "Nothing before 11/09/2026". When the earlier range ends before that row (an earlier range the history covers but that holds no rows compares as $0), the page says "Nothing to compare with" and
   shows only the figures for now. An average uses only the periods that start on or after that row's day, divides by how many those are, and says so ("Average of 2"); with none, there is nothing to compare with.
 
 ## Why
