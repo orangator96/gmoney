@@ -45,6 +45,7 @@ export function Header(p: {
   setText: (text: string) => void;
   onSearch: (text: string) => void;
   total: number;
+  loading: boolean;
   /** A search or a column filter is on. */
   matching: boolean;
 }) {
@@ -94,7 +95,7 @@ export function Header(p: {
         <div className="tw:flex tw:items-baseline tw:gap-3">
           <h1 className="tw:m-0 tw:text-xl tw:font-bold">{p.account?.name ?? "Transactions"}</h1>
           <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
-            {num(p.total)}
+            {!p.loading && num(p.total)}
             {p.matching && " matching"}
           </span>
           {details}

@@ -27,6 +27,10 @@
   anything that edits a row from the list has to `keep` it first.
 - **Unapprove** is the gray check in the table, U, the details' button, and the bulk bar when every checked row is
   approved. The phone list's check does nothing, so a stray tap takes nothing back.
+- A loaded list belongs to the account and tab it was asked for (`sameList` in `App.tsx`). Until this one's arrives the
+  view gets an empty list with `loading`, never the previous rows, counts or total. An answer is applied if it is for the
+  query now showing, even when a newer request is on its way, or a slow server that keeps reporting changes would never
+  show the list.
 - **Speed is the point of Transactions** (the bar is YNAB): keyboard first, type to filter, only visible rows drawn. A row
   click only moves the cursor; D or the details button opens the details panel.
 - A row is approved only by approving it (A, Enter, the check, Approve). Choosing a category, a transfer or "Uncategorized",

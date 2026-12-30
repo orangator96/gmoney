@@ -1028,6 +1028,33 @@ describe("main screens", () => {
     expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
   });
 
+  it("never shows another list's rows under an account's name while its own are on the way", async () => {
+    const plain = globalThis.fetch;
+    let answer = () => {};
+    let fails = false;
+    const held = new Promise<void>((done) => (answer = done));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/transactions?") && url.includes("accountId=chk")) {
+        await held;
+        if (fails) return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
+      }
+      return plain(url, init);
+    });
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await screen.findByText("Corner Grocer");
+    fails = true;
+    fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+    expect(screen.getByRole("heading", { level: 1, name: "Everyday Checking" })).toBeTruthy();
+    expect(screen.queryByText("Corner Grocer")).toBeNull();
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    answer();
+    await screen.findByText(/Couldn’t load these transactions/);
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Corner Grocer");
+  });
+
   it("opens an account's page from the sidebar", async () => {
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));
