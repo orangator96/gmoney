@@ -59,6 +59,8 @@ export const Row = memo(function Row(p: {
   picking: boolean;
   splitting: boolean;
   detailing: boolean;
+  /** An approve or unapprove of this row is on its way. */
+  saving: boolean;
   /** Bumped when E asks this row to start editing its date and amount. */
   editReq: number;
   notify: (text: string, kind?: "info" | "error" | "done" | "trouble") => void;
@@ -157,7 +159,7 @@ export const Row = memo(function Row(p: {
           {canEdit && <input type="checkbox" className="tw:m-0 tw:block tw:size-4 tw:accent-primary" aria-label={`Select ${payeeName(t)}`} checked={p.checked} onChange={() => h.check(t.id)} onClick={(e) => e.stopPropagation()} />}
         </td>
         <td className={cn(cell, "status tw:px-0 tw:text-center")}>
-          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={p.compact} onApprove={() => h.approve(t)} onUnapprove={canEdit && canUnapprove(rule) ? () => h.unapprove(t) : undefined} />
+          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={p.compact} saving={p.saving} onApprove={() => h.approve(t)} onUnapprove={canEdit && canUnapprove(rule) ? () => h.unapprove(t) : undefined} />
         </td>
         <td className={cn(cell, "d tw:whitespace-nowrap tw:tabular-nums", !t.pending && "tw:text-secondary-foreground")}>
           {edit ? (
@@ -257,7 +259,7 @@ function DateText({ t, editable, onEdit }: { t: Tx; editable: boolean; onEdit: (
 }
 
 /** The approve column: a ringed green check waits, a bare gray one is done. */
-export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; onApprove: () => void; /** Left out where a tap on the gray check shouldn't take the approval back. */ onUnapprove?: () => void }) {
+export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact: boolean; saving?: boolean; onApprove: () => void; /** Left out where a tap on the gray check shouldn't take the approval back. */ onUnapprove?: () => void }) {
   const { t } = p;
   const check = (width: number) => (
     <svg width={width} height={width} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -265,6 +267,19 @@ export function Approval(p: { t: Tx; waiting: boolean; canEdit: boolean; compact
     </svg>
   );
   if (p.waiting && !p.canEdit) return <span className="sr-only">To review</span>;
+  // Filled and pulsing from the press until the server's answer is on screen.
+  if (p.saving)
+    return (
+      <button
+        type="button"
+        disabled
+        aria-busy="true"
+        className={cn("saving tw:m-0 tw:inline-flex tw:animate-pulse tw:items-center tw:justify-center tw:rounded-full tw:border tw:border-primary tw:bg-primary tw:p-0 tw:align-middle tw:text-primary-foreground tw:pointer-coarse:size-11", p.compact ? "tw:size-5" : "tw:size-6")}
+        aria-label={`Saving ${payeeName(t)}`}
+      >
+        {check(p.compact ? 12 : 14)}
+      </button>
+    );
   if (p.waiting)
     return (
       <button

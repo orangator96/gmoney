@@ -1110,6 +1110,62 @@ describe("main screens", () => {
     await screen.findByText("Back Again");
   });
 
+  it("marks a row at once when it is approved, and says so if the save fails", async () => {
+    await toList();
+    const plain = globalThis.fetch;
+    let answer = () => {};
+    let sent = 0;
+    const held = new Promise<void>((done) => (answer = done));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/commands") return plain(url, init);
+      sent++;
+      await held;
+      return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" }));
+    const busy = screen.getByRole("button", { name: "Saving Corner Grocer" }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    fireEvent.click(busy);
+    await act(async () => answer());
+    await screen.findByText("Couldn't approve Corner Grocer: the server is busy");
+    expect(screen.getByRole("button", { name: "Approve Corner Grocer" })).toBeTruthy();
+    expect(sent).toBe(1);
+  });
+
+  /** Approving Corner Grocer is saved, and the list no longer holds it. `broken` fails the refresh that follows. */
+  const approves = (broken = false) => {
+    const plain = globalThis.fetch;
+    let saved = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/commands") {
+        saved = true;
+        return new Response(JSON.stringify({ seq: 2, actionId: "a", undoable: false, result: { ...BANK_ROWS[0], approved: true, version: 2 } }));
+      }
+      if (saved && broken && url === "/api/state") return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
+      // Fetched by id, to keep it on screen: never answered here.
+      if (saved && url.startsWith("/api/transactions?") && /[?&]id=/.test(url)) return new Promise<Response>(() => {});
+      if (saved && url.startsWith("/api/transactions?")) return new Response(JSON.stringify({ rows: [BANK_ROWS[1]], total: 1, approvable: 1, next: null, end: "e" }));
+      return plain(url, init);
+    });
+  };
+
+  it("shows a saved approval as approved while its row, gone from To review, is still being fetched", async () => {
+    await toList();
+    approves();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" })));
+    await screen.findByRole("button", { name: "Unapprove Corner Grocer" });
+    expect(screen.queryByRole("button", { name: "Approve Corner Grocer" })).toBeNull();
+  });
+
+  it("doesn't call an approval failed when only the refresh after it did", async () => {
+    await toList();
+    approves(true);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Approve Corner Grocer" })));
+    await screen.findByText("the server is busy");
+    expect(screen.queryByText(/Couldn't approve/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve Corner Grocer" })).toBeNull();
+  });
+
   it("opens an account's page from the sidebar", async () => {
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));

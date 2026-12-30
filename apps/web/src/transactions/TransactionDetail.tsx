@@ -37,6 +37,8 @@ export function TransactionDetail(p: {
   t: Tx;
   /** On a phone it fills the screen: its own bar with the way back, and the actions in a bar at the bottom. */
   full?: boolean;
+  /** An approve or unapprove of this row is on its way. */
+  saving?: boolean;
   categories: Category[];
   /** Open accounts, offered as transfers in the category picker. */
   accounts: Account[];
@@ -129,9 +131,9 @@ export function TransactionDetail(p: {
   const actions = (approvable || unapprovable || splittable) && (
     <div className="tw:flex tw:gap-2">
       {approvable && (
-        <Button variant="primary" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Approve" onClick={p.onApprove}>
-          Approve
-          {!p.full && (
+        <Button variant="primary" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Approve" disabled={p.saving} onClick={p.onApprove}>
+          {p.saving ? "Saving…" : "Approve"}
+          {!p.full && !p.saving && (
             <Kbd aria-hidden="true" className="tw:border-primary-foreground/40 tw:bg-transparent tw:text-primary-foreground">
               A
             </Kbd>
@@ -139,9 +141,9 @@ export function TransactionDetail(p: {
         </Button>
       )}
       {unapprovable && (
-        <Button variant="outline" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Unapprove" onClick={p.onUnapprove!}>
-          Unapprove
-          {!p.full && <Kbd aria-hidden="true">U</Kbd>}
+        <Button variant="outline" size="control" className={cn("tw:flex-1", p.full && "tw:h-11")} aria-label="Unapprove" disabled={p.saving} onClick={p.onUnapprove!}>
+          {p.saving ? "Saving…" : "Unapprove"}
+          {!p.full && !p.saving && <Kbd aria-hidden="true">U</Kbd>}
         </Button>
       )}
       {splittable && (

@@ -66,6 +66,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
   change?: ReviewProposal;
   picking: boolean;
   splitting: boolean;
+  saving: boolean;
   h: RowHandlers;
   run: Run;
   batch: Batch;
@@ -84,7 +85,7 @@ export const PhoneRow = memo(function PhoneRow(p: {
       <div className="tw:flex tw:min-h-16 tw:items-stretch tw:pr-4 tw:pl-1" onClick={open}>
         {/* The approve ring is 28px to the eye and 44px to a finger. */}
         <div className="tw:flex tw:w-11 tw:flex-none tw:items-center tw:justify-center tw:[&>button]:relative tw:[&>button]:size-7 tw:[&>button]:after:absolute tw:[&>button]:after:-inset-2" onClick={(e) => e.stopPropagation()}>
-          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={false} onApprove={() => h.approve(t)} />
+          <Approval t={t} waiting={waiting} canEdit={canEdit} compact={false} saving={p.saving} onApprove={() => h.approve(t)} />
         </div>
         <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:justify-center tw:gap-1 tw:py-1.5">
           <div className="tw:flex tw:items-baseline tw:gap-3">
