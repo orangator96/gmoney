@@ -105,6 +105,23 @@ describe("the Category guesses row", () => {
   });
 });
 
+describe("the Ask Glen row", () => {
+  it("shows that a switched-on feature needs allowing again, and allows it", async () => {
+    features = [{ ...askGlen, consented: false }, guesses()];
+    await show();
+    const row = within(document.querySelector<HTMLElement>('[data-feature="ask"]')!);
+    expect(row.getByText("Paused: OpenRouter isn't allowed yet")).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Allow" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(sent("POST /api/ai/features/ask")).toEqual([{ providerId: "cloud", model: "small", consent: true, version: 1 }]));
+  });
+
+  it("says nothing about permission once it's allowed", async () => {
+    await show();
+    expect(within(document.querySelector<HTMLElement>('[data-feature="ask"]')!).queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+});
+
 describe("changing what the row uses", () => {
   const picker = (row: ReturnType<typeof within>) => row.getByRole("combobox", { name: "Model provider for Category guesses" });
   const own = { enabled: true, consented: true, follows: false, providerId: "home", model: "big", uses: { providerId: "home", model: "big", consentEpoch: 3, location: "network" } };

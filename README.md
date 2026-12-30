@@ -715,7 +715,8 @@ model, check what this computer can run, see how well a model suits each feature
 Two kinds of model connect: anything that speaks the OpenAI chat format (Ollama, LM Studio, llama.cpp, vLLM, OpenAI,
 OpenRouter, Groq and more) and Anthropic's Claude. A model at an address on this computer or your home network (or
 Tailscale) shows as "On your network". Anything else is "Cloud", and each feature needs your permission for each cloud
-provider. API keys are encrypted like your bank link and never shown again.
+provider. If an update makes a feature send more than you allowed, the feature pauses, and its row under Settings → AI
+says so with an **Allow** button. API keys are encrypted like your bank link and never shown again.
 
 ### Run a model at home
 
