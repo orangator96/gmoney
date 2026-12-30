@@ -757,7 +757,7 @@ export function TransactionsView(p: {
         categories={p.categories}
         accounts={p.accounts}
         closedAccounts={p.closedAccounts}
-        total={total}
+        total={p.loading ? null : total}
         showAccount={!p.account}
         disabled={!!progress}
         onChange={p.onFilters}

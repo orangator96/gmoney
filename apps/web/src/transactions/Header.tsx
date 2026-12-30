@@ -96,7 +96,7 @@ export function Header(p: {
           <h1 className="tw:m-0 tw:text-xl tw:font-bold">{p.account?.name ?? "Transactions"}</h1>
           <span className="tw:text-sm tw:whitespace-nowrap tw:text-muted-foreground tw:tabular-nums" aria-live="polite">
             {!p.loading && num(p.total)}
-            {p.matching && " matching"}
+            {!p.loading && p.matching && " matching"}
           </span>
           {details}
         </div>

@@ -1043,16 +1043,71 @@ describe("main screens", () => {
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
     await screen.findByText("Corner Grocer");
+    // A search carries over to the next account, with its "matching" and chip counts.
+    fireEvent.change(screen.getByRole("textbox", { name: "Search transactions" }), { target: { value: "Corner" } });
+    await waitFor(() => expect(screen.getByText(/matching/)).toBeTruthy());
     fails = true;
     fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
     expect(screen.getByRole("heading", { level: 1, name: "Everyday Checking" })).toBeTruthy();
     expect(screen.queryByText("Corner Grocer")).toBeNull();
     expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.queryByText(/matching/)).toBeNull();
     answer();
     await screen.findByText(/Couldn’t load these transactions/);
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("Corner Grocer");
+  });
+
+  /** Holds every transactions request from now on; each is let go by hand, with the rows it should answer with. */
+  const holdLists = () => {
+    const plain = globalThis.fetch;
+    const held: { url: string; answer: (...names: string[]) => void }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.startsWith("/api/transactions?")) return plain(url, init);
+      const names = await new Promise<string[]>((answer) => held.push({ url, answer: (...n) => answer(n) }));
+      const list = names.map((name, i) => tx(`held${i}-${name}`, name, -100));
+      return new Response(JSON.stringify({ rows: list, total: list.length, approvable: 0, next: null, end: "e" }));
+    });
+    return held;
+  };
+  const toList = async () => {
+    await open();
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await screen.findByText("Corner Grocer");
+  };
+  const again = () => act(async () => void window.dispatchEvent(new Event("gmoney:signed-in")));
+
+  it("shows the answer for the list on screen though a newer one is on its way, and never an older one over a newer", async () => {
+    await toList();
+    const held = holdLists();
+    fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+    await waitFor(() => expect(held.length).toBe(1));
+    await again();
+    await again();
+    await waitFor(() => expect(held.length).toBe(3));
+    await act(async () => held[0].answer("First Answer"));
+    await screen.findByText("First Answer");
+    await act(async () => held[2].answer("Third Answer"));
+    await screen.findByText("Third Answer");
+    await act(async () => held[1].answer("Second Answer"));
+    expect(screen.queryByText("Second Answer")).toBeNull();
+    expect(screen.getByText("Third Answer")).toBeTruthy();
+  });
+
+  it("drops an answer for a list that was left, and shows no count while the next one loads", async () => {
+    await toList();
+    const held = holdLists();
+    fireEvent.click(sidebar().getByRole("link", { name: /Everyday Checking/ }));
+    await waitFor(() => expect(held.length).toBe(1));
+    // No tab count from the list that was left.
+    expect(screen.getByRole("tab", { name: /^To review/ }).textContent).toBe("To review");
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await waitFor(() => expect(held.length).toBe(2));
+    await act(async () => held[0].answer("Left Behind"));
+    expect(screen.queryByText("Left Behind")).toBeNull();
+    await act(async () => held[1].answer("Back Again"));
+    await screen.findByText("Back Again");
   });
 
   it("opens an account's page from the sidebar", async () => {

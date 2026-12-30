@@ -46,10 +46,10 @@ import { COSTCO_PROBLEMS, costcoCsv, PASTED_COSTCO_NAME, readCostcoPage, type Co
 import { PASTED_SAMS_NAME, readSamsPage, SAMS_PROBLEMS, samsCsv, type SamsCopy, type SamsProblem } from "./orders/samsPage.ts";
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
 
-/** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 /** Whether a query asked for this account and tab. */
 const sameList = (q: TxQuery, v: { accountId?: string; tab: TxList }) => q.accountId === v.accountId && q.show === v.tab;
 
+/** The loaded rows and the query they answer, so bulk actions act on the list the user is looking at. */
 type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQuery | null; end?: string | null };
 
 /** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
@@ -215,7 +215,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
     const myGen = generation.current;
     try {
       const page = await api.transactions(query, { cursor: l.end ?? undefined });
-      if (myGen !== generation.current) return "failed"; // the list was refreshed or restarted meanwhile
+      // The list was refreshed or restarted meanwhile: the page no longer follows on from its last row.
+      if (myGen !== generation.current || listRef.current.end !== l.end) return "failed";
       const now = listRef.current; // append to the list as it is now, never to the snapshot from before the request
       const known = new Set(now.rows.map((t) => t.id));
       setList({ rows: [...now.rows, ...page.rows.filter((t) => !known.has(t.id))], total: page.total, approvable: page.approvable, query: now.query, end: page.end ?? now.end });
