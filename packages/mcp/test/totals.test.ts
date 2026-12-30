@@ -211,4 +211,13 @@ describe("what_changed", () => {
       expect(callTool("what_changed", args, ctx(at)).ok, JSON.stringify(args)).toBe(false);
     }
   });
+
+  it("gives gmoney a tile of the two ranges, and an outside client numbers only", () => {
+    add(acct, "2026-11-03", -1000, "Corner Cafe");
+    add(acct, "2026-12-02", -2000, "Corner Cafe");
+    const feature = { ...at, caller: { kind: "feature", feature: "ask" } };
+    expect(ok("what_changed", {}, feature).forUser).toEqual({ report: "what-changed", settings: {}, days: { from: "2026-12-01", to: "2026-12-17" }, earlier: { from: "2026-11-01", to: "2026-11-17" }, visual: "changes" });
+    expect(ok("what_changed", { against: "average-3" }, feature).forUser).not.toHaveProperty("earlier");
+    expect(ok("what_changed", {}, at)).not.toHaveProperty("forUser");
+  });
 });

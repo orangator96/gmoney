@@ -118,10 +118,11 @@ export const HELP_TOPICS = {
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
-      "**Reports** in the sidebar holds two reports, chosen by the tabs under its title: **In and out** and **Money flow**. **In and out** is a chart of money in and out, and a table by category. Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
+      "**Reports** in the sidebar holds three reports, chosen by the tabs under its title: **In and out**, **Money flow** and **What changed**. **In and out** is a chart of money in and out, and a table by category. Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
       "Above the bars, **Spending** draws money out alone, one bar for each interval split by category; click a piece to go inside that category. **Pin to Today** then pins that drawing.",
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. **All levels** shows every level of categories at once, with none grouped into Other; the chart gets as tall as it needs, and on a narrow screen you swipe it sideways. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",
+      "**What changed** compares money out in the dates with an earlier stretch of time, and says why: new, not this time, more or less often, costs more or less, or a refund. Choose what to compare with beside the dates: the period before, the same dates last year, an average, or your own. A month still running is compared with the same days. Open a category in the table for its payees; on a phone, tap it. A pinned tile shows the largest changes, and its button's **Against** changes the comparison.",
       "**Pin to Today** adds a tile with what's on screen; Today starts with one for this month, and with **Available to spend** while you budget. The button in a tile's corner changes its dates, accounts and width, or removes it. **Show** there picks the two bars, **Over time** (bars for each interval) or **Running total** (money out adding up, with the period before in gray), and **By** picks the interval. **Reports** opens the report as you last left it.",
       "Any amount opens the transactions behind it; **Clear filters** brings the whole list back. Transfers between your accounts don't count, and likely ones that aren't confirmed are left out and counted beside the dates. Transactions not approved count as uncategorized; the line beside the dates that says how many are not approved, and how much, opens them.",
     ],
@@ -202,7 +203,7 @@ export const HELP_TOPICS = {
   "not-available": {
     title: "What gmoney can't do yet",
     text: [
-      "Not built yet: reports other than In and out and Money flow, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
+      "Not built yet: reports other than In and out, Money flow and What changed, locking transactions against a balance you type, bill reminders, investment holdings and performance, moving transactions to another account, removing a bank connection, and QIF or Excel import.",
       "gmoney never moves money, pays bills or stores a bank password. There is no separate phone app; it works in a phone's browser, where the sidebar is behind the menu button.",
     ],
   },

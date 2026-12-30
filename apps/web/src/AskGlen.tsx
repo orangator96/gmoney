@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "rea
 import { accountLabel } from "./accountLabel.ts";
 import { showDate } from "./dates.ts";
 import { fixWord } from "./fixWords.ts";
-import { api, money, type Account, type AiFeature, type BulkResult, type Category, type ClosedAccount, type PreviewRow, type ReportSettings, type TileVisual, type Tx } from "./api.ts";
+import { api, money, type Account, type AiFeature, type BulkResult, type Category, type ClosedAccount, type PreviewRow, type ReportName, type ReportSettings, type TileVisual, type Tx } from "./api.ts";
 import {
   askQuestion,
   cancelQuestion,
@@ -271,7 +271,7 @@ export function AskGlen(p: {
   /** Opens an account's Reconcile panel, where the fixes Glen suggested wait. */
   reviewFixes: (accountId: string) => void;
   /** Left out until the person's tiles are known. */
-  onPin?: (settings: ReportSettings, visual: TileVisual) => void;
+  onPin?: (settings: ReportSettings, visual: TileVisual, report: ReportName) => void;
 }) {
   const [feature, setFeature] = useState<AiFeature | null>(null);
   const [provider, setProvider] = useState<{ name: string; location: string } | null>(null);

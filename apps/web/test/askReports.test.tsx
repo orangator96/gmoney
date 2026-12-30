@@ -30,6 +30,10 @@ vi.mock("../src/api.ts", async (orig) => ({
     ai: async () => ({ features: [], providers: [] }),
     transactions: async () => ({ rows: [] }),
     inAndOut: async (s: ReportSettings) => (asked.push(s), report(s)),
+    whatChanged: async (s: ReportSettings) => (
+      asked.push(s),
+      { now: typeof s.dates === "object" ? s.dates : month, against: s.against ?? "before", earlier: [{ from: "2026-02-01", to: "2026-02-28" }], accounts: "on-budget", accountIds: ["chk"], nothingBefore: null, totals: { now: 5000, before: 3000, change: 2000 }, categories: [{ id: "food", name: "Groceries", kind: "category", before: 3000, now: 5000, change: 2000, biggest: null, payees: [] }], unapproved: { count: 0, amount: 0 }, leftOut: { count: 0, amount: 0 } }
+    ),
   },
 }));
 
@@ -59,7 +63,7 @@ describe("the report under one of Glen's answers", () => {
     const tile = within(await screen.findByRole("group", { name: "In and out, This month · On budget" }));
     await tile.findAllByText("+$948");
     fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
-    expect(p.onPin).toHaveBeenCalledWith({}, "bars");
+    expect(p.onPin).toHaveBeenCalledWith({}, "bars", "in-and-out");
     fireEvent.click(tile.getByRole("link", { name: "In and out" }));
     expect(p.navigate).toHaveBeenCalledWith({ kind: "report", settings: {} });
   });
@@ -71,7 +75,7 @@ describe("the report under one of Glen's answers", () => {
     await waitFor(() => expect(asked.at(-1)).toEqual({ dates: march }));
     expect(tile.getByRole("link", { name: "In and out" }).getAttribute("href")).toBe("/reports/in-and-out?dates=2026-03-01..2026-03-31");
     fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
-    expect(p.onPin).toHaveBeenCalledWith({}, "bars");
+    expect(p.onPin).toHaveBeenCalledWith({}, "bars", "in-and-out");
   });
 
   it("is one category's name, total and money out", async () => {
@@ -100,5 +104,15 @@ describe("fixes Glen left", () => {
     expect(reviewFixes).toHaveBeenCalledWith("chk");
     drawn.rerender(panel([acct(0)], reviewFixes));
     expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
+  });
+
+  it("shows why spending changed, and keeps both ranges once the month turns", async () => {
+    month = { from: "2026-04-01", to: "2026-04-30" };
+    const p = await open({ report: "what-changed", settings: {}, days: march, earlier: { from: "2026-02-01", to: "2026-02-28" }, visual: "changes" });
+    const tile = within(await screen.findByRole("group", { name: "What changed, 03/01/2026 – 03/31/2026 against 02/01/2026 – 02/28/2026 · On budget" }));
+    await tile.findByText("Groceries");
+    expect(asked.at(-1)).toEqual({ dates: march, against: { from: "2026-02-01", to: "2026-02-28" } });
+    fireEvent.click(tile.getByRole("button", { name: "Pin to Today" }));
+    expect(p.onPin).toHaveBeenCalledWith({}, "changes", "what-changed");
   });
 });

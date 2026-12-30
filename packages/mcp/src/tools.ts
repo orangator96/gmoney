@@ -95,10 +95,12 @@ const NEVER = "never account numbers, last four digits, bank ids or connection s
  * `forUser`, only for gmoney's own features. `days` are what the settings' dates meant when asked.
  */
 export interface ReportTileRef {
-  report: "in-and-out";
+  report: "in-and-out" | "what-changed";
   settings: ReportSettings;
   days: { from: string; to: string };
-  visual: "bars" | "over-time";
+  /** What changed: the range compared with, unless it was an average. */
+  earlier?: { from: string; to: string };
+  visual: "bars" | "over-time" | "changes";
 }
 
 const serverDay = () => {
@@ -383,7 +385,9 @@ const READ_TOOLS: readonly ToolDef[] = [
       const report = ctx.ledger.whatChanged(settings, { today });
       // As in in_and_out: the report would answer for the accounts on budget instead.
       if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
-      return projectChanges(report);
+      const [earlier, ...more] = report.earlier;
+      const tile: ReportTileRef | null = report.now ? { report: "what-changed", settings, days: report.now, ...(earlier && !more.length ? { earlier } : {}), visual: "changes" } : null;
+      return { ...projectChanges(report), ...(tile && ctx.caller?.kind === "feature" ? { forUser: tile } : {}) };
     },
   }),
   tool({

@@ -16,6 +16,7 @@ export interface ReportKind {
 export const REPORTS: Record<ReportName, ReportKind> = {
   "in-and-out": { name: "In and out", route: (settings) => ({ kind: "report", settings }), pinned: { visual: "bars", width: "half" } },
   "money-flow": { name: "Money flow", route: (settings) => ({ kind: "report", report: "money-flow", settings }), pinned: { visual: "flow", width: "half" } },
+  "what-changed": { name: "What changed", route: (settings) => ({ kind: "report", report: "what-changed", settings }), pinned: { visual: "changes", width: "half" } },
 };
 
 /** The "Available to spend" card, which shows while the household budgets. */

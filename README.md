@@ -263,7 +263,7 @@ Nothing needs reviewing; clicking a line opens the account with those rows tagge
 
 ## Reports
 
-**Reports** in the sidebar holds two reports, chosen by the tabs under its title.
+**Reports** in the sidebar holds three reports, chosen by the tabs under its title.
 
 **In and out** is money in and out as a chart, and a table by category. Pick the dates
 (this month to all of them, year to date, or your own), the accounts and the interval, which the chart and the table's columns both follow;
@@ -283,6 +283,11 @@ payees around it.
 (or **More out than in**) so both sides add up. Click a category to go inside it, and anything else to open its
 transactions. **All levels** shows every level of categories at once, on a phone too; where the chart is wider than the
 screen, swipe it sideways. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
+
+**What changed** compares money out in the dates with an earlier stretch of time: the period before, the same dates last
+year, an average of the 3 or 12 before, or dates of your own. A month in progress is compared with the same days. A chart
+steps from the one total to the other by category, and the table says why each changed: a new payee, more or less often,
+costlier or cheaper each time, or a refund, worked out from your transactions.
 
 **Pin to Today** puts a tile with the report's dates and accounts on Today; it starts with one for this month. While you
 budget, Today also shows what is left in your everyday envelopes (**Available to spend**) and what needs covering. A tile's

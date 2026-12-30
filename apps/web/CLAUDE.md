@@ -43,6 +43,10 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   tile under one of Glen's answers: it loads its own numbers, names the preset while that still means the days asked
   about and shows those days after, and pins the preset. A report about one category (`categoryId`) is named for it,
   draws money out alone, and every list behind its numbers is filtered to it.
+  What changed is `WhatChanged.tsx` (from `GET /reports/what-changed`, through `useChanges.ts`), with `StepsChart.tsx`,
+  `ChangeTile.tsx` and the words and chart arithmetic in `changes.ts`. It takes no "By" or category. On a phone a category's
+  payees are a page of their own (`inside=` in the address, a history entry, ignored on a wide screen). A tile answering
+  for Glen keeps the range compared with (`earlier`) once its preset means other days; an average keeps its name.
   The page asks for `detail`. `ring.ts` is what the ring draws (slices, percentages, the payees around them, months
   counted) as plain functions, and `Ring.tsx` draws it, small beside the bars or large (`view=ring`). What is pointed at
   lives in `InAndOut`, since the chart and the table show it too. Going inside a category and opening the large ring add a

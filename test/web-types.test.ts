@@ -53,6 +53,9 @@ describe("web types match the core's", () => {
     fits<web.IntervalId, core.IntervalId>();
     fits<core.IntervalId, web.IntervalId>();
     fits<web.ReportSettings, core.ReportSettings>();
+    fits<web.WhatChanged, core.WhatChanged>();
+    fits<web.AgainstId, core.AgainstId>();
+    fits<core.AgainstId, web.AgainstId>();
     fits<web.TxQuery, core.TransactionQuery>();
     fits<web.ReviewProposal, core.ProposalView>();
     fits<web.MigrationIssue, core.MigrationIssue>();

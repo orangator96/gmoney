@@ -32,6 +32,7 @@ import { Today } from "./Today.tsx";
 import { BudgetPage } from "./budget/BudgetPage.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
 import { MoneyFlow } from "./reports/MoneyFlow.tsx";
+import { WhatChanged } from "./reports/WhatChanged.tsx";
 import { REPORTS } from "./reports/registry.ts";
 import { Tiles } from "./reports/Tiles.tsx";
 import { useSavedReports } from "./reports/useSavedReports.ts";
@@ -861,7 +862,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           closedAccounts={state.closedAccounts ?? []}
           categories={state.categories}
           navigate={navigate}
-          onPin={reports.tiles && ((settings, visual) => reports.pin("in-and-out", settings, visual))}
+          onPin={reports.tiles && ((settings, visual, report) => reports.pin(report, settings, visual))}
         />
       )}
       <NewRowsContext.Provider value={newRows}>
@@ -973,6 +974,19 @@ export function App({ joined }: { /** The household just joined by invite, said 
             categories={state.categories}
             openList={openReportList}
             onPin={reports.tiles && (() => reports.pin("money-flow", view.settings))}
+          />
+        )}
+        {view.kind === "report" && view.report === "what-changed" && (
+          <WhatChanged
+            settings={view.settings}
+            inside={view.inside}
+            onSettings={(settings) => navigate({ kind: "report", report: "what-changed", settings }, { replace: true })}
+            navigate={navigate}
+            seq={state.seq}
+            accounts={state.accounts}
+            closedAccounts={state.closedAccounts ?? []}
+            openList={openReportList}
+            onPin={reports.tiles && (() => reports.pin("what-changed", view.settings))}
           />
         )}
         {view.kind === "report" && !view.report && (
