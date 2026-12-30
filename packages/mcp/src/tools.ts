@@ -387,8 +387,10 @@ const READ_TOOLS: readonly ToolDef[] = [
       const report = ctx.ledger.whatChanged(settings, { today });
       // As in in_and_out: the report would answer for the accounts on budget instead.
       if (ids && (!Array.isArray(report.accounts) || report.accounts.length !== ids.length)) throw new CommandError("There's no account with that id; use one from list_accounts.", "not_found");
-      const [earlier, ...more] = report.earlier;
-      const tile: ReportTileRef | null = report.now ? { report: "what-changed", settings, days: report.now, asked: today, ...(earlier && !more.length ? { earlier } : {}), visual: "changes" } : null;
+      // An average can't be given as days, not even one of a single period: over hand-picked days it steps differently.
+      const average = typeof settings.against === "string" && settings.against.startsWith("average-");
+      const earlier = average ? undefined : report.earlier[0];
+      const tile: ReportTileRef | null = report.now ? { report: "what-changed", settings, days: report.now, asked: today, ...(earlier ? { earlier } : {}), visual: "changes" } : null;
       return { ...projectChanges(report), ...(tile && ctx.caller?.kind === "feature" ? { forUser: tile } : {}) };
     },
   }),

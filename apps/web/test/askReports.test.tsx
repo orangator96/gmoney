@@ -127,6 +127,8 @@ describe("fixes Glen left", () => {
     const tile = within(await screen.findByRole("group", { name: "What changed, 03/01/2026 – 03/23/2026 against average of 1 · On budget" }));
     await waitFor(() => expect(askedAsOf.at(-1)).toBe("2026-03-23"));
     expect(asked.at(-1)).toEqual({ against: "average-3" });
+    // Also where the browser follows the link itself, as on a cmd-click.
+    expect(tile.getByRole("link", { name: "What changed" }).getAttribute("href")).toBe("/reports/what-changed?against=average-3");
     fireEvent.click(tile.getByRole("link", { name: "What changed" }));
     expect(p.navigate).toHaveBeenCalledWith({ kind: "report", report: "what-changed", settings: { against: "average-3" } });
   });

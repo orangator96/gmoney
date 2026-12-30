@@ -227,16 +227,16 @@ function PinnedTile({ tile, onChange, onRemove, ...p }: Shared & { tile: ReportT
 }
 
 /**
- * `asOf` draws the figures as of that day, and `named` is then what the tile calls them and opens: an answer of Glen's
- * from an earlier day.
+ * `asOf` draws the figures as of that day, `named` is what the tile calls them, and `opens` where it goes: an answer
+ * of Glen's from an earlier day.
  */
-function ChangesTile({ tile, asOf, named = tile.settings, onOpen, children, ...p }: Look & { tile: ReportTile; asOf?: string; named?: ReportSettings; onOpen: (route: Route) => void; children?: ReactNode }) {
+function ChangesTile({ tile, asOf, named = tile.settings, opens, onOpen, children, ...p }: Look & { tile: ReportTile; asOf?: string; named?: ReportSettings; opens?: Route; onOpen: (route: Route) => void; children?: ReactNode }) {
   const full = tile.width === "full";
   const { body, difference, result, words } = useChangeTile(tile.settings, p.seq, full, asOf);
   const accounts = tile.settings.accounts ?? "on-budget";
   const against = named === tile.settings ? words : againstWords(named, result);
   const about = `${datesText(named.dates === "all-time" ? "year-to-date" : named.dates)} against ${against} · ${accountsText(accounts, p.accounts, p.closedAccounts)}`;
-  const route = REPORTS["what-changed"].route(named);
+  const route = opens ?? REPORTS["what-changed"].route(named);
   return (
     <Card role="group" aria-label={`What changed, ${about}`} className={cn("tw:@container tw:relative tw:gap-3 tw:p-4 tw:has-[[aria-expanded=true]]:z-20", SPANS[full ? "full" : "half"])}>
       <div className="tw:flex tw:items-start tw:gap-2">
@@ -295,9 +295,10 @@ function ChangesAnswer({ answer, onPin, onOpen, ...p }: Parameters<typeof Answer
       tile={{ id: "answer", report: "what-changed", settings: answer.settings, visual: "changes", width: "half" }}
       asOf={moved ? answer.asked : undefined}
       named={named}
+      opens={REPORTS["what-changed"].route(average ? answer.settings : named)}
       {...p}
-      onOpen={() => {
-        p.navigate(REPORTS["what-changed"].route(average ? answer.settings : named));
+      onOpen={(route) => {
+        p.navigate(route);
         onOpen();
       }}
     >
