@@ -62,9 +62,10 @@ export function levelItems(report: MoneyReport, side: Side): Item[] {
   const below = lines.filter((c) => c.parentId === chosen);
   if (!below.length) return (report[side].payees ?? []).map((p) => payee(p, chosen));
   const own = self?.own;
+  // Netting to nothing over the range, they may still have moved within it.
   return [
     ...below.map(category),
-    ...(own && own.total !== 0
+    ...(own && (own.total !== 0 || own.periods?.some(Boolean))
       ? [item(`${chosen}:own`, `${self.name}, other`, own, { list: { categoryIds: [chosen], exactCategory: true, counted: side }, payeesOf: { categoryId: chosen, own: true } })]
       : []),
   ];
@@ -143,7 +144,7 @@ export function payeePieces(report: MoneyReport, side: Side, slice: Slice, playi
     for (const p of c.payees ?? []) {
       const sum = byPayee.get(p.id) ?? { name: p.name, cents: 0, periods: [] as number[] };
       sum.cents += p.total;
-      sum.periods = addUp([p.periods ?? [], sum.periods]);
+      sum.periods = addUp([sum.periods, p.periods ?? []]);
       byPayee.set(p.id, sum);
     }
   }

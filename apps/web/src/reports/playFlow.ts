@@ -25,10 +25,11 @@ function signed(s: Stream, p: number, mode: PlayMode): number {
 
 /** Every position at which amounts are at their ends: whole intervals. */
 const stops = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
-const ever = (n: number, mode: PlayMode, test: (p: number) => boolean) => stops(n).some(test);
+/** At any whole position of either way of playing. */
+const ever = (n: number, test: (p: number, mode: PlayMode) => boolean) => stops(n).some((p) => test(p, "add") || test(p, "one"));
 
 /** The whole report's streams: those of the range in their order, with what only some intervals need. */
-function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: Stream[]; right: Stream[] } {
+function wholeStreams(report: MoneyReport, n: number): { left: Stream[]; right: Stream[] } {
   const top = topFlow(report);
   // A line below zero over the whole range crossed to the other side, maybe into "Other". While playing it has no
   // stream there: what is below zero at a position is worked out then.
@@ -45,7 +46,7 @@ function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: S
   // A payer whose money came and went back within the range has no stream over the whole of it.
   const listed = new Set(incoming.flatMap((s) => s.members ?? [s]).map((s) => s.key));
   const passed = incomingItems(report)
-    .filter((i) => i.cents >= 0 && !listed.has(i.key) && i.periods.some(Boolean))
+    .filter((i) => !listed.has(i.key) && i.periods.some(Boolean))
     .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "in", list: i.list, periods: i.periods }));
   const payers = [...incoming.flatMap((s) => s.members ?? [s]), ...passed];
   // Something below zero over the whole range stood on the left; it has its own line with the categories.
@@ -54,22 +55,17 @@ function wholeStreams(report: MoneyReport, n: number, mode: PlayMode): { left: S
     .filter((i) => !known.has(i.key))
     .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "out", categoryId: i.categoryId, list: i.list, payeesOf: i.payeesOf, periods: i.periods }));
   const categories = [...flow.right.filter((s) => s.kind === "out"), ...rest];
-  // Money that only ever went back to who paid has no stream on the left.
-  const gave = new Set(payers.map((s) => s.key));
-  const back = incomingItems(report)
-    .filter((i) => i.cents < 0 && !gave.has(i.key))
-    .map((i): Stream => ({ key: i.key, label: i.label, cents: 0, kind: "in", list: i.list, periods: i.periods }));
-  const returned = [...payers, ...back]
-    .filter((s) => ever(n, mode, (p) => signed(s, p, mode) < 0))
+  const returned = payers
+    .filter((s) => ever(n, (p, mode) => signed(s, p, mode) < 0))
     .map((s): Stream => ({ ...s, key: `${s.key}:returned`, label: `${s.label.replace(/, returned$/, "")}, returned`, kind: "out", categoryId: undefined, payeesOf: undefined }));
   const everyOut = categories.flatMap((s) => s.members ?? [s]);
   const left = [...incoming, ...passed];
   const right = [...categories, ...returned];
-  if (ever(n, mode, (p) => everyOut.some((s) => signed(s, p, mode) < 0))) left.push({ key: "refunded", label: "Refunded", cents: 0, kind: "in" });
-  const came = (p: number) => sum(payers, p, mode) + everyOut.reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
-  const went = (p: number) => everyOut.reduce((a, s) => a + Math.max(0, signed(s, p, mode)), 0) + returned.reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
-  if (ever(n, mode, (p) => went(p) > came(p))) left.push({ key: "gap", label: "More out than in", cents: 0, kind: "gap" });
-  if (ever(n, mode, (p) => came(p) > went(p))) right.unshift({ key: "spare", label: "Not spent", cents: 0, kind: "spare" });
+  if (ever(n, (p, mode) => everyOut.some((s) => signed(s, p, mode) < 0))) left.push({ key: "refunded", label: "Refunded", cents: 0, kind: "in" });
+  const came = (p: number, mode: PlayMode) => sum(payers, p, mode) + everyOut.reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
+  const went = (p: number, mode: PlayMode) => everyOut.reduce((a, s) => a + Math.max(0, signed(s, p, mode)), 0) + returned.reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
+  if (ever(n, (p, mode) => went(p, mode) > came(p, mode))) left.push({ key: "gap", label: "More out than in", cents: 0, kind: "gap" });
+  if (ever(n, (p, mode) => came(p, mode) > went(p, mode))) right.unshift({ key: "spare", label: "Not spent", cents: 0, kind: "spare" });
   return { left, right };
 }
 
@@ -78,10 +74,9 @@ const sum = (streams: Stream[], p: number, mode: PlayMode) => streams.reduce((a,
 /** Every stream there can be while this report plays. Null where Money flow draws a list instead. */
 export function playStreams(report: MoneyReport, o: { side: Side; chosen: boolean; levels: boolean; payees: boolean; room: number }): PlayFlow | null {
   const n = report.periods.length;
-  const mode: PlayMode = "add";
   // Where Money flow draws a list in place of streams, there is nothing to play.
   if (o.chosen && !insideFlow(report, o.side).flow) return null;
-  const top = o.chosen ? insideFlow(report, o.side, undefined, true).flow! : wholeStreams(report, n, mode);
+  const top = o.chosen ? insideFlow(report, o.side, undefined, true).flow! : wholeStreams(report, n);
   let right = top.right;
   let tree: Branch[] | undefined;
   if (o.levels) {

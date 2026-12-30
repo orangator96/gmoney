@@ -186,6 +186,58 @@ describe("Money flow while it plays", () => {
     expect(total(f.left)).toBe(total(f.right));
   });
 
+  /** Lines of every awkward kind: ones that net to nothing, that are below zero over the range, and plain ones. */
+  function awkward(seed: number): MoneyReport {
+    const next = (most: number) => (seed = (seed * 48271) % 2147483647) % most;
+    const months = 4;
+    const amounts = () => {
+      const by = Array.from({ length: months }, () => (next(3) ? next(90_000) - 30_000 : 0));
+      if (!next(3)) by[months - 1] = -by.slice(0, -1).reduce((a, b) => a + b, 0);
+      return by;
+    };
+    const line = (id: string, by: number[], more: Partial<ReportLine> = {}): ReportLine => ({ id, name: id, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by, ...more });
+    const base = generated();
+    const payees = (id: string) => [line(`${id}-a`, amounts()), line(`${id}-b`, amounts())];
+    const add = (lists: ReportLine[]) => lists[0]!.periods!.map((_, i) => lists.reduce((a, l) => a + l.periods![i]!, 0));
+    const categories = ["a", "b", "c"].map((id) => {
+      const own = payees(id);
+      return line(id, add(own), { payees: own });
+    });
+    const payers = ["p", "q", "r"].map((id) => line(id, amounts()));
+    return { ...base, periods: base.periods.slice(0, months), in: { ...base.in, categories: [], payees: payers }, out: { ...base.out, categories } };
+  }
+
+  it.each(Array.from({ length: 200 }, (_, i) => i + 1))("says the report's own amounts at every whole interval, both ways (%i)", (seed) => {
+    const report = awkward(seed);
+    const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: true, room: 1000 })!;
+    for (const mode of ["add", "one"] as const)
+      for (let p = mode === "add" ? 1 : 0; p <= (mode === "add" ? 4 : 3); p++) {
+        const f = frameAt(flow, p, mode);
+        expect(total(f.left), `${mode} ${p}`).toBe(total(f.right));
+        const of = (line: ReportLine) => amountAt(line.periods!, p, mode);
+        const spent = report.out.categories.reduce((a, c) => a + Math.max(0, of(c)), 0);
+        const back = report.out.categories.reduce((a, c) => a + Math.max(0, -of(c)), 0);
+        const gave = report.in.payees!.reduce((a, x) => a + Math.max(0, of(x)), 0);
+        const returned = report.in.payees!.reduce((a, x) => a + Math.max(0, -of(x)), 0);
+        expect(total(f.left.filter((s) => s.key !== "gap")), `in ${mode} ${p}`).toBe(gave + back);
+        expect(total(f.right.filter((s) => s.key !== "spare")), `out ${mode} ${p}`).toBe(spent + returned);
+        for (const c of report.out.categories) {
+          const pieces = f.payees.filter((x) => x.parent === c.id);
+          const whole = of(c) > 0 && c.payees!.every((x) => of(x) >= 0);
+          if (pieces.length && whole) expect(total(pieces), `payees of ${c.id} ${mode} ${p}`).toBe(of(c));
+        }
+      }
+  });
+
+  it("keeps a category's own rows that net to nothing over the range", () => {
+    const report = generated();
+    const none = report.periods.map(() => 0);
+    const food = report.out.categories.find((c) => c.id === "food")!;
+    food.own = { amounts: [], total: 0, periods: none.map((_, i) => (i === 0 ? 900 : i === 1 ? -900 : 0)) };
+    const flow = playStreams({ ...report, categoryId: "food" }, { side: "out", chosen: true, levels: false, payees: false, room: 1000 })!;
+    expect(flow.right.map((s) => s.key)).toContain("food:own");
+  });
+
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {
     const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
     expect(Number.isInteger(largest(flow, n, "add"))).toBe(true);
