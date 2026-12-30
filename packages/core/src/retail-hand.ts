@@ -3,7 +3,7 @@ import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { proposeFromOrder } from "./proposals.ts";
 import { decided, suggest } from "./retail-match.ts";
-import { acceptDecided, cardPartOf, chargesOfOrder, paidByGiftCard, releaseCharge, canSayGiftCard } from "./retail-settle.ts";
+import { acceptDecided, cardPartOf, chargesOfOrder, paidByGiftCard, releaseCharge, canSayGiftCard, ordersOfCharge } from "./retail-settle.ts";
 import { itemAnswers } from "./item-answers.ts";
 import type { Retailer } from "./retail-stores.ts";
 import { isWaiting } from "./transfer-wait.ts";
@@ -133,8 +133,16 @@ const CHARGED = "This order has a card charge. Press Not this order on it first.
  * An undo or redo changes the order row alone, which attaching a charge doesn't touch, so nothing else would refuse
  * putting a gift card figure back under a charge. Throws, so the undo writes nothing.
  */
-export function checkGiftCardUndo(db: Db, orderIds: string[]) {
+export function checkGiftCardUndo(db: Db, orderIds: string[], chargeIds: string[]) {
   if (orderIds.some((id) => hasCharge(db, id))) throw new CommandError(CHARGED);
+  // And the other way round: a charge put back under a figure that says a gift card paid it all.
+  for (const id of chargeIds) {
+    const c = q.get(db, "SELECT * FROM retail_charges WHERE id = ? AND amount < 0 AND (state = 'accepted' OR (kind = 'hand' AND state = 'suggested'))", id);
+    for (const orderId of c ? ordersOfCharge(db, c) : []) {
+      const order = q.get(db, "SELECT * FROM retail_orders WHERE id = ?", orderId)!;
+      if (order.gift_card_user != null && paidByGiftCard(db, order)) throw new CommandError("A gift card paid all of this order. Change the gift card amount on it first.");
+    }
+  }
 }
 
 /**

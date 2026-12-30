@@ -132,6 +132,38 @@ describe("what a gift card paid, as the user says it", () => {
     expect(s.listed()).toMatchObject({ giftCardByUser: null, paidByGiftCard: false });
   });
 
+  it("keeps a listed payment that is only part of the card's part, with a new figure or the same one", () => {
+    for (const said of [800, 0]) {
+      const s = setup();
+      s.load({ giftCard: 0 });
+      importRetailOrders(s.l, { retailer: "amazon", orders: [], refunds: [], entries: [{ orderRef: "112-1", date: "2026-03-03", amount: -1400, paidWith: "card" }] });
+      const row = s.bank(-1400);
+      s.gift(said);
+      expect(charges(s.l)).toEqual([{ state: "suggested", amount: -1400, transaction_id: row }]);
+    }
+  });
+
+  it("isn't left over a charge an undo or redo brings back", () => {
+    const s = setup();
+    s.load();
+    const row = s.bank(-3000, "CORNER SHOP");
+    const hand = s.l.execute({ type: "matchOrder", orderId: s.listed().id, transactionId: row, version: s.l.getTransaction(row)!.version });
+    const off = s.l.execute({ type: "undoAction", actionId: hand.actionId });
+    s.gift(3000);
+    expect(() => s.l.execute({ type: "undoAction", actionId: off.actionId })).toThrow("gift card paid all");
+    expect(charges(s.l)).toEqual([]);
+  });
+
+  it("doesn't count an order as paid once a later copy shows the card paid some of it", () => {
+    const s = setup();
+    s.load({ total: null, cardTotal: 0 });
+    s.gift(3000);
+    s.load({ total: null, cardTotal: 2500, raw: [{ "order id": "112-1", again: "1" }] });
+    expect(s.listed()).toMatchObject({ paidByGiftCard: false, canSayGiftCard: true });
+    s.gift(null);
+    expect(s.listed().giftCardByUser).toBeNull();
+  });
+
   it("is added by a migration to a database that already has orders", () => {
     const path = join(mkdtempSync(join(tmpdir(), "gmoney-gift-")), "ledger.db");
     const db = openDbRaw(path);

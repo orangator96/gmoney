@@ -57,6 +57,9 @@ function sourceGiftCard(db: Db, order: Row): number | null {
   return paid.length ? paid.reduce((s, e) => s - (e.amount as number), 0) : null;
 }
 
+/** Whether the user has said something about the gift card that the sources don't. */
+export const giftCardOverruled = (db: Db, order: Row) => order.gift_card_user != null && order.gift_card_user !== sourceGiftCard(db, order);
+
 /** What a gift card paid: what the user said, over what the sources say; null when nothing does. */
 export const giftCardOf = (db: Db, order: Row): number | null => (order.gift_card_user as number | null) ?? sourceGiftCard(db, order);
 
@@ -83,7 +86,8 @@ export function cardPartOf(db: Db, order: Row): number | null {
 
 /** Whether a gift card paid all of an order, so no card charge is to be looked for. */
 export function paidByGiftCard(db: Db, order: Row): boolean {
-  if (order.cancelled) return false;
+  // With no total, a card figure above nothing means the card paid some of it, whatever was said before.
+  if (order.cancelled || (order.total == null && ((order.card_total as number | null) ?? 0) > 0)) return false;
   const gift = giftCardOf(db, order) ?? 0;
   const total = wholeTotal(db, order);
   // A pasted order that the card paid nothing of has no total to compare with: the user's word is enough.

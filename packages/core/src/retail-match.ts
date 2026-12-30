@@ -5,7 +5,7 @@ import { dayDiff } from "./match.ts";
 import { descriptionKey } from "./payee.ts";
 import { RETAILERS, type Retailer } from "./retail-stores.ts";
 import { proposeFromOrder, staleReason, type OrderPart } from "./proposals.ts";
-import { acceptDecided, cardPartOf, chargeItemIds, chargesOfOrder, daysAfter, entriesOfOrder, explained, giftCardOf, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
+import { acceptDecided, cardPartOf, chargeItemIds, chargesOfOrder, daysAfter, entriesOfOrder, explained, giftCardOf, giftCardOverruled, learnedCategory, orderMatched, ordersOfCharge, productKey, releaseCharge, restoreGuess } from "./retail-settle.ts";
 import { PROPOSAL_LIMITS } from "./types.ts";
 import { isTracking } from "./txquery.ts";
 import { isWaiting } from "./transfer-wait.ts";
@@ -349,12 +349,14 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
   const byHand = new Set(q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'hand' AND state = 'suggested'", retailer).flatMap((c) => ordersOfCharge(db, c)));
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
-  // The user's gift card figure stands over listed card charges that don't add up to what it leaves for the card.
+  // A gift card figure of the user's own stands over listed card charges that add up to more than it leaves for the
+  // card. Less than that is a list that doesn't have every charge yet.
   const entries = new Map(
     listed.map((o) => {
       const card = entriesOfOrder(db, o).filter((e) => e.paid_with === "card");
       const charged = card.reduce((s, e) => s + Math.max(0, -e.amount), 0);
-      const overruled = o.gift_card_user != null && charged !== cardPartOf(db, o);
+      const part = cardPartOf(db, o);
+      const overruled = giftCardOverruled(db, o) && part != null && charged > part;
       return [o.id as string, overruled ? card.filter((e) => e.amount > 0) : card] as const;
     }),
   );

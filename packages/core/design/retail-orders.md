@@ -105,10 +105,11 @@ Spec: `docs/specs/2026-12-16-retail-orders/`. A retailer-neutral orders module (
   writes. Null means they said nothing and the sources' figure applies; 0 means no gift card was used. Read the gift card
   part through `giftCardOf` and the card's part through `cardPartOf`, never the columns: the card's part is the total less
   the user's figure, never under zero, and all of an order's charges together add up to it. A figure equal to the
-  sources' changes nothing, so a part paid in cash stays. Listed card payments that don't add up to what the figure
-  leaves are set aside (refunds are not). An order pasted with no total keeps the store's card figure, which already
+  sources' changes nothing, so a part paid in cash stays. Listed card payments that add up to more than a figure of
+  the user's own leaves are set aside (refunds are not); fewer is a list still missing a charge. An order pasted with no total keeps the store's card figure, which already
   leaves the gift card out; the user can say an amount only when that figure is 0. An undo or redo that changes the
-  figure runs the matcher, and is refused while a charge is accepted or attached by hand. An order paid in full
+  figure runs the matcher, and is refused while a charge is accepted or attached by hand; one that would put such a
+  charge back under a figure that pays the whole order is refused too. An order paid in full
   (`paidByGiftCard`) reads as matched with no charge, and no charge is looked for. The command takes 0 to the total, lets
   go of guesses at the charge for the matcher to make again, and is refused while a charge is accepted or attached by
   hand. It creates no transaction, so gift card purchases are in no spending report (backlog).

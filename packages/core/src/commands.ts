@@ -728,7 +728,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
         `SELECT DISTINCT entity_id AS id FROM events WHERE action_id = ? AND entity = 'retail_orders' AND json_type(data, '$.undo.before.gift_card_user') IS NOT NULL`,
         ledger.actionId,
       ).map((e) => e.id as string);
-      checkGiftCardUndo(db, gifted);
+      checkGiftCardUndo(db, gifted, restored);
       if (gifted.length || crowded(db, restored) || q.get(db, "SELECT 1 FROM events WHERE action_id = ? AND entity = 'categories' LIMIT 1", cmd.actionId)) matchRetail(ledger);
       return r;
     }

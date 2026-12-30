@@ -229,7 +229,8 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
         giftCardByUser: (o.gift_card_user as number | null) ?? null,
         cardPart: cardPartOf(db, o),
         paidByGiftCard: paidByGiftCard(db, o),
-        canSayGiftCard: canSayGiftCard(o),
+        // Also wherever a figure is saved, so it can always be removed.
+        canSayGiftCard: canSayGiftCard(o) || o.gift_card_user != null,
         hasEntries: entriesOfOrder(db, o).length > 0,
         items: q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id).map(itemView),
         charges: chargesOfOrder(db, o.id)
