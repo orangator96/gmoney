@@ -87,3 +87,32 @@
     animation: none;
   }
 }
+
+/* While a report plays (docs/specs/2026-12-23-reports/play.md): bars fill from pale to solid, and dots run along
+   Money flow's streams. */
+[data-playing] .play-fill {
+  mask-image: linear-gradient(to top, #000 var(--fill, 100%), rgb(0 0 0 / 0.25) var(--fill, 100%));
+}
+@keyframes play-run {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+.play-dot {
+  fill: none;
+  stroke: var(--panel);
+  stroke-linecap: round;
+  stroke-dasharray: 1 47;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-running] .play-dot {
+  opacity: 0.75;
+  animation: play-run 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-running] .play-dot {
+    opacity: 0;
+    animation: none;
+  }
+}

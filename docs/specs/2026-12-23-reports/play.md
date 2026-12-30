@@ -46,6 +46,15 @@ On In and out (inside a category and on the large ring too) and Money flow (insi
 - **Reduced motion:** Play shows one interval a second, without gliding.
 - It must stay smooth on a phone: 60 frames a second is the aim, at 62 intervals. React doesn't render on each frame; the shapes are changed directly.
 
+How the player is built, and why:
+
+- The position lives outside React, so that nothing renders on each frame: each page paints it onto what React drew, by
+  the glide's keys, and puts it all back at the end.
+- While it plays, Money flow holds every stream there can be at any moment ("Refunded", "More out than in", "Not spent",
+  a returned payment), sized for the moment with the most; the others take no room to speak of and are hidden.
+- Money flow with **All levels** plays the same way: an inner category below zero takes its parent's streams to that column.
+- The figures beside a chosen category ("A month", its share) stay the whole range's, as does the table.
+
 ## Tests
 
 1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.

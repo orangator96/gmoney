@@ -284,6 +284,9 @@ payees around it.
 transactions. **All levels** shows every level of categories at once, on a phone too; where the chart is wider than the
 screen, swipe it sideways. On a wide screen, **Payees** adds each category's payees as a last column. A phone leaves out who paid.
 
+**Play**, on In and out and Money flow, runs through the report's own dates, adding up or one interval at a time. Drag the
+bar to look at a moment; the **1×** button changes the speed.
+
 **What changed** compares money out in the dates with an earlier stretch of time: the period before, the same dates last
 year, an average of the 3 or 12 before, or dates of your own. A month in progress is compared with the same days. A chart
 steps from the one total to the other by category, and the table says why each changed: a new payee, more or less often,

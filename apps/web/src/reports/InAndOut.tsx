@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { dollars, money, type Account, type Category, type ClosedAccount, type IntervalId, type MoneyReport, type ReportSettings } from "../api.ts";
 import { localToday } from "../dates.ts";
 import { PHONE, useMedia } from "../layout.ts";
@@ -8,14 +8,17 @@ import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
 import { Card } from "../ui/card.tsx";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
-import { useGlide } from "./glide.ts";
+import { figure, glide, useGlide } from "./glide.ts";
+import { paintBars, paintFigures, paintRing } from "./paint.ts";
+import { begun, playBy, type PlayMode } from "./play.ts";
+import { PlayerBar, usePlayer } from "./Player.tsx";
 import { InOutChart } from "./InOutChart.tsx";
 import { AccountsPicker, ByMenu, DatesPicker } from "./Pickers.tsx";
 import { ReportTable, type ReportList } from "./ReportTable.tsx";
 import { PRESET_LABELS, accountsText, periodName, rangeText } from "./labels.ts";
 import { RingView, sliceColor, pointing } from "./Ring.tsx";
 import { StackedChart } from "./StackedChart.tsx";
-import { levelItems, monthsCounted, slices, stackPieces, type Filter, type Side, type Slice } from "./ring.ts";
+import { levelItems, monthsCounted, payeePieces, slices, stackPieces, type Piece, type Filter, type Side, type Slice } from "./ring.ts";
 import { useFittingReport, useReport, useRoom } from "./useReport.ts";
 
 export type { ReportList };
@@ -64,6 +67,30 @@ export function InAndOut(p: {
   const gliding = useGlide();
   const [chartBox, room] = useRoom(phone ? 0 : AXIS);
   const { report, failed, current } = useFittingReport(p.settings, p.seq, room, false, true);
+  // A range with few intervals plays by day, from a report of its own, asked for before it's needed.
+  const playedBy = report && current ? playBy(report, localToday()) : null;
+  const finer = useReport(report && playedBy && playedBy !== report.interval ? { ...p.settings, by: playedBy } : null, p.seq, false, true);
+  const playable = playedBy && report ? (playedBy === report.interval ? report : finer.current ? finer.report : undefined) : undefined;
+  const root = useRef<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLElement | null) => {
+    root.current = el;
+    return gliding(el);
+  }, [gliding]);
+  const paint = useRef<(at: number, mode: PlayMode) => void>(() => {});
+  const player = usePlayer({
+    root,
+    periods: playable ? begun(playable.periods, localToday()) : [],
+    interval: playable?.interval ?? "month",
+    what: JSON.stringify([p.settings.dates, p.settings.accounts, p.settings.categoryId]),
+    paint: (at, mode) => paint.current(at, mode),
+  });
+  // A tapped bar ends the playing and shows its interval; playing by day, the one that holds the day.
+  const pick = (from: string | null) => {
+    player.stop();
+    setPicked(from && (report?.periods.find((x) => x.from <= from && from <= x.to)?.from ?? from));
+  };
+  // What is drawn: the report asked for, or the one being played.
+  const drawnFrom = player.active && playable ? playable : report;
   // On a phone, one interval tapped in the chart: its figures and categories show in place of the range's.
   const [picked, setPicked] = useState<string | null>(null);
   // Only from a report of the category now chosen: what shows under a category's name has to be its own.
@@ -72,7 +99,7 @@ export function InAndOut(p: {
   const one = useReport(period ? { accounts: p.settings.accounts, categoryId: p.settings.categoryId, dates: { from: period.from, to: period.to } } : null, p.seq, false, true);
   // What the lists and the table are about: nothing until a tapped interval's own report is in, or until the report is
   // of the category now chosen.
-  const shown = period ? (one.current ? ofChosen(one.report) : undefined) : ofChosen(report);
+  const shown = period ? (one.current ? ofChosen(one.report) : undefined) : ofChosen(drawnFrom);
   // What is pointed at in the ring or its list; the chart and the table show it too.
   const [over, setOver] = useState<string | null>(null);
   const change = (patch: Partial<ReportSettings>) => {
@@ -101,7 +128,7 @@ export function InAndOut(p: {
 
   // The stacked bars' pieces come from the whole range, so a tapped interval doesn't move or recolor them.
   const spending = p.settings.chart === "spending";
-  const range = ofChosen(report);
+  const range = ofChosen(drawnFrom);
   const rangeItems = range ? levelItems(range, side) : [];
   const stack = spending ? stackPieces(rangeItems, slices(rangeItems)) : [];
   let level = shown ? slices(levelItems(shown, side)) : [];
@@ -174,13 +201,13 @@ export function InAndOut(p: {
         axis={!phone}
         height={phone ? 200 : 232}
         selected={period?.from}
-        onSelect={phone ? setPicked : undefined}
+        onSelect={phone ? pick : undefined}
         over={over}
         onOver={setOver}
         onChoose={phone ? undefined : choose}
       />
     ) : (
-      <InOutChart periods={range.periods} interval={range.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? setPicked : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
+      <InOutChart periods={range.periods} interval={range.interval} axis={!phone} height={phone ? 96 : 212} selected={period?.from} onSelect={phone ? pick : undefined} outOnly={!!category && side === "out"} share={period ? undefined : lit?.periods} />
     ));
   const chartSwitch = <ChartSwitch spending={spending} onChange={(on) => change({ chart: on ? "spending" : undefined })} />;
   // On a phone the stacked pieces are too small to aim at, so their names go inside, listed under the bars.
@@ -191,7 +218,7 @@ export function InAndOut(p: {
           <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground" onClick={() => choose(s)} {...pointing(s.key, setOver)}>
             <span aria-hidden="true" className="tw:size-2.5 tw:flex-none tw:rounded-[3px]" style={{ background: sliceColor(s.color) }} />
             <span className="tw:min-w-0 tw:flex-1 tw:truncate">{s.label}</span>
-            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)}>
+            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)} {...glide(`listed:${s.key}`, { text: figure(s.cents) })}>
               {dollars(s.cents)}
             </span>
           </button>
@@ -201,7 +228,9 @@ export function InAndOut(p: {
                 <li key={m.key}>
                   <button type="button" className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:justify-between tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground" onClick={() => choose(m)}>
                     <span className="tw:truncate">{m.label}</span>
-                    <span className="tw:tabular-nums">{dollars(m.cents)}</span>
+                    <span className="tw:tabular-nums" {...glide(`listed:${m.key}`, { text: figure(m.cents) })}>
+                      {dollars(m.cents)}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -212,6 +241,22 @@ export function InAndOut(p: {
     </ul>
   );
   const empty = shown && shown.counted === 0;
+  paint.current = (position, mode) => {
+    const el = root.current;
+    if (!el || !range) return;
+    const n = begun(range.periods, localToday()).length;
+    const cut = (list: number[]) => list.slice(0, n);
+    const periods = range.periods.slice(0, n);
+    const ins = periods.map((x) => x.in);
+    const outs = periods.map((x) => x.out);
+    paintBars(el, n, position, mode);
+    paintFigures(el, categoryName ? { [categoryName]: side === "out" ? outs : ins } : { In: ins, Out: outs, Difference: periods.map((x) => x.in - x.out) }, position, mode);
+    const whole = level.map((s) => ({ ...s, periods: cut(s.periods), members: s.members?.map((m) => ({ ...m, periods: cut(m.periods) })) }));
+    const around = new Map<string, Piece[]>();
+    const shorten = (x: Piece): Piece => ({ ...x, periods: cut(x.periods), members: x.members?.map(shorten) });
+    if (large && p.settings.payees && shown) for (const s of level) around.set(s.key, (payeePieces(shown, side, s) ?? []).map(shorten));
+    paintRing(el, whole, around, side === "out" ? outs : ins, position, mode);
+  };
   const ringCard = shown && (
     <Card className="tw:relative tw:justify-center tw:gap-0 tw:px-6 tw:pt-10 tw:pb-4 tw:max-lg:px-3 tw:@min-[900px]:w-96 tw:@min-[900px]:flex-none">
       <a {...linkProps(to(category, "ring"), () => p.navigate(to(category, "ring")))} aria-label="Open large" title="Open large" className="tw:absolute tw:top-2 tw:right-2 tw:flex tw:size-8 tw:items-center tw:justify-center tw:rounded-lg tw:text-muted-foreground tw:hover:bg-accent tw:pointer-coarse:size-11">
@@ -235,7 +280,7 @@ export function InAndOut(p: {
   const payeesSwitch = large && !deepest && <Switch label="Payees" on={!!p.settings.payees} onChange={(on) => change({ payees: on || undefined })} />;
 
   return (
-    <section ref={gliding} className="tw:flex tw:flex-col tw:gap-4">
+    <section ref={attach} className="tw:flex tw:flex-col tw:gap-4">
       <ReportHeader report="in-and-out" settings={p.settings} phone={phone} onPin={p.onPin} navigate={p.navigate} />
       {backLink}
       {large && phone && wayBack}
@@ -256,6 +301,7 @@ export function InAndOut(p: {
         {!phone && <div className="tw:ml-auto">{notes}</div>}
       </div>
       {!(large && phone) && wayBack}
+      {playable && !period && <PlayerBar player={player} periods={begun(playable.periods, localToday())} />}
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
       {!report && !failed && <p className="tw:m-0 tw:text-center tw:text-muted-foreground">Loading…</p>}
       {report && large && (
@@ -312,7 +358,7 @@ export function InAndOut(p: {
           ) : (
             <Card className={cn("tw:gap-0 tw:overflow-x-auto tw:px-0 tw:py-1", phone && "tw:-mx-4 tw:rounded-none tw:border-x-0 tw:py-0")}>
               {/* Another category starts with nothing opened. */}
-              <ReportTable key={category ?? ""} report={shown} totals={phone} openList={p.openList} inside={category ? { name: categoryName!, side } : undefined} marked={marked} />
+              <ReportTable key={category ?? ""} report={(period ? shown : ofChosen(report)) ?? shown} totals={phone} openList={p.openList} inside={category ? { name: categoryName!, side } : undefined} marked={marked} />
             </Card>
           )}
         </div>

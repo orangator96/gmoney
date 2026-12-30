@@ -62,9 +62,10 @@ export function levelItems(report: MoneyReport, side: Side): Item[] {
   const below = lines.filter((c) => c.parentId === chosen);
   if (!below.length) return (report[side].payees ?? []).map((p) => payee(p, chosen));
   const own = self?.own;
+  // Netting to nothing over the range, they may still have moved within it.
   return [
     ...below.map(category),
-    ...(own && own.total !== 0
+    ...(own && (own.total !== 0 || own.periods?.some(Boolean))
       ? [item(`${chosen}:own`, `${self.name}, other`, own, { list: { categoryIds: [chosen], exactCategory: true, counted: side }, payeesOf: { categoryId: chosen, own: true } })]
       : []),
   ];
@@ -116,6 +117,8 @@ export interface Piece {
   key: string;
   label: string;
   cents: number;
+  /** Its amount in each interval the report draws. */
+  periods: number[];
   list?: Filter;
   /** What "2 more" holds. */
   members?: Piece[];
@@ -128,33 +131,36 @@ const PIECES = 3;
  * other"): all of them up to three, or the two largest and the rest together. Null where there are none to draw: not a
  * category, or a payee is below zero.
  */
-export function payeePieces(report: MoneyReport, side: Side, slice: Slice): Piece[] | null {
+export function payeePieces(report: MoneyReport, side: Side, slice: Slice, playing = false): Piece[] | null {
   const of = slice.payeesOf;
-  if (!of || slice.cents <= 0) return null;
+  if (!of || (slice.cents <= 0 && !playing)) return null;
   const lines = report[side].categories;
   const under = new Set([of.categoryId]);
   // The lines come parents first.
   if (!of.own) for (const c of lines) if (c.parentId && under.has(c.parentId)) under.add(c.id!);
-  const byPayee = new Map<string | null, { name: string; cents: number }>();
+  const byPayee = new Map<string | null, { name: string; cents: number; periods: number[] }>();
   for (const c of lines) {
     if (!under.has(c.id!)) continue;
     for (const p of c.payees ?? []) {
-      const sum = byPayee.get(p.id) ?? { name: p.name, cents: 0 };
+      const sum = byPayee.get(p.id) ?? { name: p.name, cents: 0, periods: [] as number[] };
       sum.cents += p.total;
+      sum.periods = addUp([sum.periods, p.periods ?? []]);
       byPayee.set(p.id, sum);
     }
   }
-  const all = [...byPayee].filter(([, p]) => p.cents !== 0).sort((a, b) => b[1].cents - a[1].cents || a[1].name.localeCompare(b[1].name));
-  if (!all.length || all.some(([, p]) => p.cents < 0)) return null;
+  const all = [...byPayee].filter(([, p]) => p.cents !== 0 || (playing && p.periods.some(Boolean))).sort((a, b) => b[1].cents - a[1].cents || a[1].name.localeCompare(b[1].name));
+  // While playing, a payee below zero is dealt with at each position.
+  if (!all.length || (!playing && all.some(([, p]) => p.cents < 0))) return null;
   const pieces = all.map<Piece>(([id, p]) => ({
     key: `${slice.key}:payee:${id ?? "none"}`,
     label: p.name,
     cents: p.cents,
+    periods: p.periods,
     list: { categoryIds: [of.categoryId], ...(of.own ? { exactCategory: true } : {}), payees: [{ id: id ?? "none", name: p.name }], counted: side },
   }));
   if (pieces.length <= PIECES) return pieces;
   const more = pieces.slice(PIECES - 1);
-  return [...pieces.slice(0, PIECES - 1), { key: `${slice.key}:more`, label: `${more.length} more`, cents: more.reduce((a, b) => a + b.cents, 0), members: more }];
+  return [...pieces.slice(0, PIECES - 1), { key: `${slice.key}:more`, label: `${more.length} more`, cents: more.reduce((a, b) => a + b.cents, 0), periods: addUp(more.map((m) => m.periods)), members: more }];
 }
 
 const DAY = 86_400_000;

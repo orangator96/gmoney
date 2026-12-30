@@ -17,7 +17,15 @@ const NARROW_COLUMN = 165;
 
 const COLOR = { in: "var(--pos)", spare: "var(--pos)", out: "var(--spend)", gap: "var(--neg)" };
 
-const ribbon = (x0: number, y0: number, x1: number, y1: number, h: number) => {
+type Ends = [number, number, number, number, number];
+
+/** Along the middle of a ribbon, for the dots that run while it plays. */
+export const middleLine = ([x0, y0, x1, y1, h]: Ends) => {
+  const c = (x0 + x1) / 2;
+  return `M${x0} ${y0 + h / 2}C${c} ${y0 + h / 2} ${c} ${y1 + h / 2} ${x1} ${y1 + h / 2}`;
+};
+
+export const ribbon = (x0: number, y0: number, x1: number, y1: number, h: number) => {
   const c = (x0 + x1) / 2;
   return `M${x0} ${y0}C${c} ${y0} ${c} ${y1} ${x1} ${y1}V${y1 + h}C${c} ${y1 + h} ${c} ${y0 + h} ${x0} ${y0 + h}Z`;
 };
@@ -31,15 +39,16 @@ function fitted(label: string, amount: string, room: number) {
 /** A stream as drawn: its ribbon, its bar and where its name goes. */
 interface Drawn {
   stream: Stream;
-  path: string;
-  /** The same ribbon with nothing in it, which it grows from. */
-  flat: string;
+  /** Its ribbon's ends and thickness: x0, y0, x1, y1, h. */
+  ends: Ends;
   bar: { x: number; y: number; h: number };
   label: { x: number; room: number; anchor: "start" | "end" };
   strength: number;
 }
 
-interface Picture {
+export interface Picture {
+  /** Px a cent takes. */
+  k: number;
   width: number;
   height: number;
   middle: { x: number; y: number; h: number };
@@ -47,10 +56,10 @@ interface Picture {
 }
 
 /** Today's picture: who paid, everything together, the categories and the payees, in the width there is. */
-function flowPicture(flow: Flow, payees: Stream[], width: number, wanted: number, hasLeft: boolean, still: boolean): Picture {
+export function flowPicture(flow: Flow, payees: Stream[], width: number, wanted: number, hasLeft: boolean, still: boolean, k?: number): Picture {
   const left = hasLeft ? flow.left : [];
   // A tile is small, so its bars sit closer.
-  const at = layout({ left, right: flow.right, payees }, wanted, still ? 4 : undefined);
+  const at = layout({ left, right: flow.right, payees }, wanted, still ? 4 : undefined, k);
   const narrow = width < 640;
   const leftRoom = left.length ? Math.min(LEFT, width * 0.22) : 0;
   const rightRoom = narrow ? Math.min(RIGHT, width * 0.55) : RIGHT;
@@ -58,28 +67,29 @@ function flowPicture(flow: Flow, payees: Stream[], width: number, wanted: number
   const middleX = left.length ? leftRoom + (last - leftRoom) * (payees.length ? 0.16 : 0.2) : 0;
   const rightX = payees.length ? middleX + (last - middleX) * 0.45 : last;
   return {
+    k: at.k,
     width,
     height: at.height,
     middle: { x: middleX, ...at.middle },
     drawn: [
       ...left.map((s, i): Drawn => {
         const b = at.left[i]!;
-        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), flat: ribbon(leftRoom + BAR, b.y, middleX, b.at, 0), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
+        return { stream: s, ends: [leftRoom + BAR, b.y, middleX, b.at, b.h], bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
       }),
       ...flow.right.map((s, i): Drawn => {
         const b = at.right[i]!;
-        return { stream: s, path: ribbon(middleX + BAR, b.from, rightX, b.y, b.h), flat: ribbon(middleX + BAR, b.from, rightX, b.y, 0), bar: { x: rightX, ...b }, label: { x: rightX + BAR + 8, room: payees.length ? last - rightX - BAR - 8 : rightRoom - BAR - 8, anchor: "start" }, strength: 0.4 };
+        return { stream: s, ends: [middleX + BAR, b.from, rightX, b.y, b.h], bar: { x: rightX, ...b }, label: { x: rightX + BAR + 8, room: payees.length ? last - rightX - BAR - 8 : rightRoom - BAR - 8, anchor: "start" }, strength: 0.4 };
       }),
       ...payees.map((s, i): Drawn => {
         const b = at.payees[i]!;
-        return { stream: s, path: ribbon(rightX + BAR, b.from, last, b.y, b.h), flat: ribbon(rightX + BAR, b.from, last, b.y, 0), bar: { x: last, ...b }, label: { x: last + BAR + 8, room: rightRoom - BAR - 8, anchor: "start" }, strength: 0.22 };
+        return { stream: s, ends: [rightX + BAR, b.from, last, b.y, b.h], bar: { x: last, ...b }, label: { x: last + BAR + 8, room: rightRoom - BAR - 8, anchor: "start" }, strength: 0.22 };
       }),
     ],
   };
 }
 
 /** Every level: columns of one width, as wide as the room allows and never narrower than a name needs. */
-function treePicture(flow: Flow, tree: Branch[], payees: Stream[], width: number, tall: number, hasLeft: boolean): Picture {
+export function treePicture(flow: Flow, tree: Branch[], payees: Stream[], width: number, tall: number, hasLeft: boolean): Picture {
   const left = hasLeft ? flow.left : [];
   const at = layoutTree({ left, tree, payees }, tall);
   const narrow = width < 640;
@@ -93,19 +103,20 @@ function treePicture(flow: Flow, tree: Branch[], payees: Stream[], width: number
   const x = (i: number) => middleX + column * (i + 1);
   const xs = new Map(at.placed.map((n) => [n.stream.key, x(n.column)]));
   return {
+    k: tall / (tree.reduce((a, b) => a + b.stream.cents, 0) || 1),
     width: Math.max(width, leftRoom + gaps * column + lastRoom),
     height: at.height,
     middle: { x: middleX, ...at.middle },
     drawn: [
       ...left.map((s, i): Drawn => {
         const b = at.left[i]!;
-        return { stream: s, path: ribbon(leftRoom + BAR, b.y, middleX, b.at, b.h), flat: ribbon(leftRoom + BAR, b.y, middleX, b.at, 0), bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
+        return { stream: s, ends: [leftRoom + BAR, b.y, middleX, b.at, b.h], bar: { x: leftRoom, ...b }, label: { x: leftRoom - 8, room: leftRoom - 8, anchor: "end" }, strength: 0.4 };
       }),
       ...at.placed.map((n): Drawn => {
         const from = (n.stream.parent ? xs.get(n.stream.parent)! : middleX) + BAR;
         const to = x(n.column);
         const room = (n.column === at.columns - 1 ? lastRoom : column) - BAR - 8;
-        return { stream: n.stream, path: ribbon(from, n.from, to, n.bar.y, n.bar.h), flat: ribbon(from, n.from, to, n.bar.y, 0), bar: { x: to, ...n.bar }, label: { x: to + BAR + 8, room, anchor: "start" }, strength: payees.includes(n.stream) ? 0.22 : 0.4 };
+        return { stream: n.stream, ends: [from, n.from, to, n.bar.y, n.bar.h], bar: { x: to, ...n.bar }, label: { x: to + BAR + 8, room, anchor: "start" }, strength: payees.includes(n.stream) ? 0.22 : 0.4 };
       }),
     ],
   };
@@ -131,6 +142,8 @@ export function FlowChart(p: {
   onChoose?: (stream: Stream) => void;
   /** Which "Other" and "2 more" are open. */
   opened?: ReadonlySet<string>;
+  /** Playing: small light dots run along the streams. */
+  dots?: boolean;
 }) {
   const [over, setOver] = useState<string | null>(null);
   const picture = p.tree ? treePicture(p.flow, p.tree, p.payees ?? [], p.width, p.height, !!p.left) : flowPicture(p.flow, p.payees ?? [], p.width, p.height, !!p.left, !!p.still);
@@ -151,7 +164,12 @@ export function FlowChart(p: {
     </text>
   );
 
-  const ribbonOf = (d: Drawn) => <path d={d.path} {...moving(`ribbon:${d.stream.key}`, { d: d.path }, { d: d.flat })} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />;
+  const ribbonOf = (d: Drawn) => (
+    <>
+      <path d={ribbon(...d.ends)} {...moving(`ribbon:${d.stream.key}`, { d: ribbon(...d.ends) }, { d: ribbon(d.ends[0], d.ends[1], d.ends[2], d.ends[3], 0) })} fill={color(d.stream)} opacity={dim(d.stream) ? d.strength * 0.3 : d.strength} />
+      {p.dots && <path data-dot={d.stream.key} d={middleLine(d.ends)} strokeWidth={Math.min(7, d.ends[4] / 2)} className="play-dot" />}
+    </>
+  );
 
   const stream = (d: Drawn, withRibbon: boolean) => {
     const s = d.stream;
@@ -160,9 +178,11 @@ export function FlowChart(p: {
       <g
         key={s.key}
         data-stream={s.key}
+        data-title={`${s.label}, ${money(s.cents)}`}
         role={button ? "button" : undefined}
         tabIndex={button ? 0 : undefined}
         aria-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
+        data-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
         aria-expanded={button && s.members ? !!p.opened?.has(s.key) : undefined}
         className={cn(button && "tw:cursor-pointer tw:outline-none tw:focus-visible:[&>rect]:stroke-ring tw:focus-visible:[&>rect]:stroke-2")}
         onClick={button ? () => (setOver(null), p.onChoose!(s)) : undefined}

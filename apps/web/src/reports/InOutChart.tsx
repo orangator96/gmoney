@@ -54,7 +54,7 @@ export function InOutChart(p: {
   const labels = axisLabels(p.periods, p.interval, width);
   const bar = (cents: number, color: string, key: string, part?: number) =>
     cents > 0 && (
-      <span className="tw:relative tw:block tw:min-w-0 tw:flex-1" style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} {...(p.still ? {} : glide(key, { height: `${(cents / top) * 100}%` }, { from: { height: "0%" } }))}>
+      <span className="play-fill tw:relative tw:block tw:min-w-0 tw:flex-1" style={{ height: `${(cents / top) * 100}%`, maxWidth: 24 }} {...(p.still ? {} : glide(key, { height: `${(cents / top) * 100}%` }, { from: { height: "0%" } }))}>
         <span className={cn("tw:absolute tw:inset-0 tw:rounded-t-[4px]", color, p.share && "tw:opacity-30")} />
         {/* A share below zero has nothing to draw. */}
         {part !== undefined && part > 0 && <span data-share className={cn("tw:absolute tw:inset-x-0 tw:bottom-0", color)} style={{ height: `${Math.min(1, part / cents) * 100}%` }} />}
@@ -106,6 +106,7 @@ export function InOutChart(p: {
               return (
                 <button
                   key={x.from}
+                  data-col={i}
                   type="button"
                   aria-label={text}
                   onPointerEnter={() => setOver(x.from)}

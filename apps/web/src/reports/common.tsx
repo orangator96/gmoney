@@ -77,7 +77,7 @@ export function WayBack({ to, name, onUp }: { to: string; name: string; onUp: ()
 
 export function Figure(p: { label: string; cents: number; dot?: string; signed?: boolean; open: () => void }) {
   return (
-    <button type="button" className="tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-foreground" aria-label={`${p.label}: ${money(p.cents)}`} onClick={p.open}>
+    <button type="button" className="tw:m-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-foreground" aria-label={`${p.label}: ${money(p.cents)}`} data-label={`${p.label}: ${money(p.cents)}`} onClick={p.open}>
       <div className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">
         {p.dot && <span className={cn("tw:size-3 tw:rounded-[4px]", p.dot)} />}
         {p.label}
