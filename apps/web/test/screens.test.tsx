@@ -2143,6 +2143,18 @@ describe("the list of imported orders", () => {
     });
   }
 
+  it("lays the details over the list where a wide window leaves the screen little room", async () => {
+    windowWidth(1280);
+    // What the sidebar leaves of it.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(960);
+    listed = [listing("o1", "112-1", "Dish soap", 4512, [])];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    fireEvent.click(await screen.findByText("$45.12"));
+    expect(screen.getByRole("dialog", { name: "Order" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Order" })).toBeNull();
+  });
+
   it("takes a charge off from the order, and offers no second one while it has its own", async () => {
     windowWidth(1440);
     listed = [listing("o1", "112-1", "Dish soap", 4512, [{ ...charge("t1", "2026-03-08", -3336), chargeId: "c1", version: 2, state: "accepted" }])];

@@ -2,7 +2,7 @@
 // and filters like the Transactions register, from the same parts in ../table and ../Filters.tsx. The server sends
 // every order at once, so searching, filtering and counting happen here.
 // A row opens the order (OrderDetails.tsx). Its one change is answering a closest match (ClosestMatch.tsx).
-import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useCanEdit } from "../access.ts";
 import { api, money, num, type OrderListing } from "../api.ts";
@@ -98,7 +98,21 @@ export function OrdersView(p: {
 }) {
   const canEdit = useCanEdit();
   const phone = useMedia(PHONE);
-  const docked = useMedia(PINNABLE);
+  const section = useRef<HTMLElement>(null);
+  /** The screen's own width, which the sidebar takes from the window's; 0 until it has been laid out. */
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    const measure = () => setRoom(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  // The details dock only where the list keeps room for its columns beside them; else they lie over it.
+  const docked = useMedia(PINNABLE) && (!room || room >= DOCK_FROM);
   /** The order whose details are open */
   const [selected, setSelected] = useState<string | null>(null);
   // Beside the list, the details take room the list's columns had.
@@ -227,7 +241,7 @@ export function OrdersView(p: {
   );
 
   return (
-    <section className="orders tw:flex tw:items-start tw:gap-4">
+    <section ref={section} className="orders tw:flex tw:items-start tw:gap-4">
       <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-4">
       {phone && bar.title && createPortal(<PhoneSearch into="title" {...phoneSearch} />, bar.title)}
       {phone &&
@@ -365,7 +379,7 @@ export function OrdersView(p: {
                       <OrderLink url={o.url} orderRef={orderLabel(o)} className={tight ? undefined : "tw:text-sm"} />
                     </td>
                   )}
-                  <td className={td}>
+                  <td className={cn(td, "tw:overflow-hidden")}>
                     {/* With no Order column, a store with no order page has nowhere else to say the number. */}
                     <div className="tw:flex tw:gap-2 tw:overflow-hidden" title={[...(compact && !orderColumn && !o.receipt && !o.url ? [`Order ${o.orderRef}`] : []), ...itemNames(o)].join("\n")}>
                       <button type="button" className={cn(NAME, "tw:truncate")} onClick={() => setSelected(o.id)}>
@@ -427,8 +441,11 @@ const NAME = "tw:m-0 tw:min-w-0 tw:cursor-pointer tw:border-0 tw:bg-transparent 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 const WIDTHS: Record<Column, number | undefined> = { date: 128, store: 92, order: 224, items: undefined, total: 110, charge: 400 };
-/** Under 1280px wide. */
-const NARROW: typeof WIDTHS = { date: 100, store: 80, order: 184, items: undefined, total: 80, charge: 240 };
+/** The screen's width from which the details' 360px leave the list its narrow columns and some 200px of items. */
+const DOCK_FROM = 1100;
+
+/** Under 1280px wide, or with the details beside the list. */
+const NARROW: typeof WIDTHS = { date: 100, store: 96, order: 184, items: undefined, total: 80, charge: 240 };
 
 function chipText(f: OrderFilters, c: Column): string {
   if (c === "store" || c === "order" || c === "items") return f[c].length > 3 ? `${f[c].slice(0, 3).join(", ")} +${f[c].length - 3} more` : f[c].join(", ");
