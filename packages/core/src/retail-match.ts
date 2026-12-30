@@ -349,7 +349,15 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
   const byHand = new Set(q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'hand' AND state = 'suggested'", retailer).flatMap((c) => ordersOfCharge(db, c)));
   // Orders accepted charges cover are done with, unless money came back.
   const listed = q.all(db, "SELECT * FROM retail_orders WHERE retailer = ? AND cancelled = 0 AND status != 'ignored' ORDER BY date, order_ref", retailer);
-  const entries = new Map(listed.map((o) => [o.id as string, entriesOfOrder(db, o).filter((e) => e.paid_with === "card")]));
+  // The user's gift card figure stands over listed card charges that don't add up to what it leaves for the card.
+  const entries = new Map(
+    listed.map((o) => {
+      const card = entriesOfOrder(db, o).filter((e) => e.paid_with === "card");
+      const charged = card.reduce((s, e) => s + Math.max(0, -e.amount), 0);
+      const overruled = o.gift_card_user != null && charged !== cardPartOf(db, o);
+      return [o.id as string, overruled ? card.filter((e) => e.amount > 0) : card] as const;
+    }),
+  );
   const anyRefundEntry = new Set(listed.filter((o) => entriesOfOrder(db, o).some((e) => e.amount > 0)).map((o) => o.id as string));
   const orders = listed.filter((o) => o.refunded > 0 || anyRefundEntry.has(o.id) || !orderMatched(db, o.id));
   const reported = q.all(db, "SELECT * FROM retail_charges WHERE retailer = ? AND kind = 'reported' AND state != 'accepted' AND amount > 0", retailer);
@@ -471,8 +479,6 @@ function matchRetailer(ledger: Ledger, retailer: Retailer, answers: Answers): Am
   // Orders whose card payments and refunds the store listed: each one not yet explained looks for its own bank row.
   {
     for (const o of listed) {
-      // The user's word that a gift card paid it all stands over the card payments a store listed.
-      if (o.gift_card_user != null && cardPart(o) === 0 && !entriesOfOrder(db, o).some((e) => e.amount > 0)) continue;
       const card = entries.get(o.id)!;
       const all = entriesOfOrder(db, o);
       // The amounts the list speaks for: card charges, and any refund, also one that went to a gift card.

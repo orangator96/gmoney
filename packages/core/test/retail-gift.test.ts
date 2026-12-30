@@ -80,6 +80,58 @@ describe("what a gift card paid, as the user says it", () => {
     expect(() => s.gift(100)).toThrow("Not this order");
   });
 
+  it("on a pasted order with no total, leaves the store's card figure alone, and takes any amount when that is nothing", () => {
+    const s = setup();
+    s.load({ total: null, cardTotal: 2500 });
+    const row = s.bank(-2500);
+    expect(() => s.gift(500)).toThrow("total isn't known");
+    expect(s.listed()).toMatchObject({ canSayGiftCard: false, cardPart: 2500 });
+    expect(charges(s.l)).toEqual([{ state: "suggested", amount: -2500, transaction_id: row }]);
+    const none = setup();
+    none.load({ total: null, cardTotal: 0 });
+    none.gift(3000);
+    expect(none.listed()).toMatchObject({ canSayGiftCard: true, paidByGiftCard: true, status: "matched" });
+  });
+
+  it("stands over the store's listed card payments, keeping its refunds", () => {
+    const s = setup();
+    const entry = (amount: number, paidWith: "card" | "gift_card") => ({ orderRef: "112-1", date: "2026-03-03", amount, paidWith });
+    s.load({ giftCard: 0 });
+    importRetailOrders(s.l, { retailer: "amazon", orders: [], refunds: [], entries: [entry(-3000, "card"), entry(1000, "gift_card")] });
+    s.bank(-3000);
+    const small = s.bank(-2200);
+    s.gift(3000);
+    expect(charges(s.l)).toEqual([]);
+    s.gift(800);
+    expect(charges(s.l)).toEqual([{ state: "suggested", amount: -2200, transaction_id: small }]);
+  });
+
+  it("undone after a sync, leaves the guesses as the order then stands", () => {
+    const s = setup();
+    s.load({ giftCard: 0 });
+    const full = s.gift(3000);
+    const row = s.bank(-3000);
+    expect(charges(s.l)).toEqual([]);
+    s.l.execute({ type: "undoAction", actionId: full.actionId });
+    expect(charges(s.l)).toEqual([{ state: "suggested", amount: -3000, transaction_id: row }]);
+    const part = s.gift(800);
+    const small = s.bank(-2200);
+    expect(charges(s.l)).toEqual([{ state: "suggested", amount: -2200, transaction_id: small }]);
+    s.l.execute({ type: "undoAction", actionId: part.actionId });
+    expect(charges(s.l)).toEqual([{ state: "suggested", amount: -3000, transaction_id: row }]);
+  });
+
+  it("isn't put back by an undo or redo under a charge attached since", () => {
+    const s = setup();
+    s.load();
+    const row = s.bank(-3000, "CORNER SHOP");
+    const set = s.gift(3000);
+    const undone = s.l.execute({ type: "undoAction", actionId: set.actionId });
+    s.l.execute({ type: "matchOrder", orderId: s.listed().id, transactionId: row, version: s.l.getTransaction(row)!.version });
+    expect(() => s.l.execute({ type: "undoAction", actionId: undone.actionId })).toThrow("Not this order");
+    expect(s.listed()).toMatchObject({ giftCardByUser: null, paidByGiftCard: false });
+  });
+
   it("is added by a migration to a database that already has orders", () => {
     const path = join(mkdtempSync(join(tmpdir(), "gmoney-gift-")), "ledger.db");
     const db = openDbRaw(path);

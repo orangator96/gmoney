@@ -69,21 +69,30 @@ export function wholeTotal(db: Db, order: Row): number | null {
 
 /** What the card paid in all; null when nothing says. */
 export function cardPartOf(db: Db, order: Row): number | null {
-  if (order.gift_card_user != null) {
-    const total = wholeTotal(db, order);
+  const said = order.gift_card_user as number | null;
+  const gift = sourceGiftCard(db, order);
+  // With no total, the card figure is all a store gave, and it already leaves any gift card out. A figure that only
+  // repeats the sources' says nothing new, so their card part stands, a part paid in cash included.
+  if (said != null && order.total != null && said !== gift) {
     // A later import may have lowered the total below what was said.
-    return total == null ? null : Math.max(0, total - (order.gift_card_user as number));
+    return Math.max(0, (order.total as number) - said);
   }
   if (order.card_total != null) return order.card_total as number;
-  const gift = sourceGiftCard(db, order);
   return order.total == null || gift == null ? null : (order.total as number) - gift;
 }
 
 /** Whether a gift card paid all of an order, so no card charge is to be looked for. */
 export function paidByGiftCard(db: Db, order: Row): boolean {
+  if (order.cancelled) return false;
+  const gift = giftCardOf(db, order) ?? 0;
   const total = wholeTotal(db, order);
-  return !order.cancelled && !!total && total > 0 && (giftCardOf(db, order) ?? 0) >= total;
+  // A pasted order that the card paid nothing of has no total to compare with: the user's word is enough.
+  if (total === null) return order.card_total === 0 && gift > 0;
+  return total > 0 && gift >= total;
 }
+
+/** Whether the user can say what a gift card paid: there is a total, or the store's card figure is nothing. */
+export const canSayGiftCard = (order: Row): boolean => !order.cancelled && order.status !== "ignored" && (order.total != null || order.card_total === 0);
 
 /**
  * How many charges to the card of this amount the store's list of payments explains. For money coming back, the

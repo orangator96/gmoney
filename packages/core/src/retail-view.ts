@@ -2,7 +2,7 @@ import { q, type Db, type Row } from "./db.ts";
 import { itemAmounts, itemCategory, itemRows, priced, suggestParts, totalled } from "./retail-match.ts";
 import { itemAnswers } from "./item-answers.ts";
 import { isRetailer, RETAILERS } from "./retail-stores.ts";
-import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge, paidByGiftCard, wholeTotal } from "./retail-settle.ts";
+import { cardPartOf, chargeItemIds, chargesOfOrder, entriesOfOrder, giftCardOf, orderMatched, ordersOfCharge, paidByGiftCard, wholeTotal, canSayGiftCard } from "./retail-settle.ts";
 import { isTracking } from "./txquery.ts";
 
 /** Store orders as screens read them (docs/specs/2026-12-16-retail-orders). Read only; money is cents, as the store writes it. */
@@ -106,6 +106,8 @@ export interface RetailOrderListing extends RetailOrderSummary {
   cardPart: number | null;
   /** A gift card paid it all: no card charge is looked for */
   paidByGiftCard: boolean;
+  /** Whether `setOrderGiftCard` takes an amount for it */
+  canSayGiftCard: boolean;
   /** The store's list of payments names this order */
   hasEntries: boolean;
 }
@@ -227,6 +229,7 @@ export function listRetailOrders(db: Db, opts: { status?: RetailOrderStatus } = 
         giftCardByUser: (o.gift_card_user as number | null) ?? null,
         cardPart: cardPartOf(db, o),
         paidByGiftCard: paidByGiftCard(db, o),
+        canSayGiftCard: canSayGiftCard(o),
         hasEntries: entriesOfOrder(db, o).length > 0,
         items: q.all(db, "SELECT * FROM retail_items WHERE order_id = ? ORDER BY rowid", o.id).map(itemView),
         charges: chargesOfOrder(db, o.id)

@@ -2149,7 +2149,7 @@ describe("the list of imported orders", () => {
 
   it("says what a gift card paid, offering the whole total", async () => {
     windowWidth(1440);
-    listed = [{ ...listing("o1", "112-1", "Dish soap", 4512, []), version: 3, giftCard: null, giftCardByUser: null, cardPart: null, paidByGiftCard: false } as never];
+    listed = [{ ...listing("o1", "112-1", "Dish soap", 4512, []), version: 3, giftCard: null, giftCardByUser: null, cardPart: null, paidByGiftCard: false, canSayGiftCard: true } as never];
     history.replaceState(null, "", "/orders");
     render(<App />);
     fireEvent.click(await screen.findByText("$45.12"));

@@ -652,6 +652,7 @@ export interface OrderListing {
   /** What the card paid in all; null when nothing says */
   cardPart: number | null;
   paidByGiftCard: boolean;
+  canSayGiftCard: boolean;
   /** The store's list of payments names this order */
   hasEntries: boolean;
 }

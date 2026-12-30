@@ -89,7 +89,7 @@ export function OrderDetails({ order: o, seq, open, run, onFailed, canEdit, onCl
             Find transaction
           </Button>
         )}
-        {canEdit && o.status !== "cancelled" && o.total !== null && <GiftCard order={o} run={run} onFailed={onFailed} />}
+        {canEdit && o.canSayGiftCard && <GiftCard order={o} run={run} onFailed={onFailed} />}
       </div>
         </>
       )}

@@ -3,7 +3,7 @@ import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
 import { proposeFromOrder } from "./proposals.ts";
 import { decided, suggest } from "./retail-match.ts";
-import { acceptDecided, cardPartOf, chargesOfOrder, paidByGiftCard, releaseCharge, wholeTotal } from "./retail-settle.ts";
+import { acceptDecided, cardPartOf, chargesOfOrder, paidByGiftCard, releaseCharge, canSayGiftCard } from "./retail-settle.ts";
 import { itemAnswers } from "./item-answers.ts";
 import type { Retailer } from "./retail-stores.ts";
 import { isWaiting } from "./transfer-wait.ts";
@@ -126,6 +126,17 @@ export function matchOrderByHand(ledger: Ledger, orderId: string, txId: string, 
   return { transactionId: t.id as string };
 }
 
+const hasCharge = (db: Db, orderId: string) => chargesOfOrder(db, orderId).some((c) => c.amount < 0 && (c.state === "accepted" || c.kind === "hand"));
+const CHARGED = "This order has a card charge. Press Not this order on it first.";
+
+/**
+ * An undo or redo changes the order row alone, which attaching a charge doesn't touch, so nothing else would refuse
+ * putting a gift card figure back under a charge. Throws, so the undo writes nothing.
+ */
+export function checkGiftCardUndo(db: Db, orderIds: string[]) {
+  if (orderIds.some((id) => hasCharge(db, id))) throw new CommandError(CHARGED);
+}
+
 /**
  * Says what a gift card paid of an order (the `setOrderGiftCard` command): null takes the saying back, 0 says none was
  * used. Guesses at its charge are let go, for the matcher to make again against what's left for the card.
@@ -136,13 +147,12 @@ export function setOrderGiftCard(ledger: Ledger, orderId: string, amount: number
   if (!order) throw new CommandError("Order not found", "not_found");
   if (order.version !== version) throw new ConflictError(order);
   if (order.cancelled) throw new CommandError("This order was cancelled.");
-  if (chargesOfOrder(db, order.id).some((c) => c.amount < 0 && (c.state === "accepted" || c.kind === "hand"))) {
-    throw new CommandError("This order has a card charge. Press Not this order on it first.");
-  }
+  if (order.status === "ignored") throw new CommandError("This order is ignored.");
+  if (hasCharge(db, order.id)) throw new CommandError(CHARGED);
   if (amount !== null) {
-    const total = wholeTotal(db, order);
-    if (total === null) throw new CommandError("This order's total isn't known.");
-    if (!Number.isInteger(amount) || amount < 0 || amount > total) throw new CommandError("Enter an amount from zero to the order's total.");
+    if (!canSayGiftCard(order)) throw new CommandError("This order's total isn't known, and the store's card amount already leaves out any gift card.");
+    const total = (order.total as number | null) ?? Number.MAX_SAFE_INTEGER;
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > total) throw new CommandError("Enter an amount from zero to the order's total.");
   }
   if (((order.gift_card_user as number | null) ?? null) === amount) return { orderId };
   for (const c of chargesOfOrder(db, order.id, { candidates: true })) if (c.amount < 0) releaseCharge(ledger, c);
