@@ -106,6 +106,8 @@ function ringArc(root: Element, key: string, from: number, to: number) {
 
 function writeRow(root: Element, key: string, cents: number, percent?: string) {
   writeAll(root, `row:${key}`, { text: figure(cents) });
+  // A phone's names under the Spending bars.
+  writeAll(root, `listed:${key}`, { text: figure(cents) });
   for (const el of at(root, `row:${key}`)) {
     const button = el.closest("button[data-label]");
     if (button) relabel(button, [button.getAttribute("data-name"), dollars(cents), percent].filter(Boolean).join(" "));

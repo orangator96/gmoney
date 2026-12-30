@@ -2,10 +2,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, money, type MoneyReport, type ReportSettings } from "../src/api.ts";
+import { InAndOut } from "../src/reports/InAndOut.tsx";
 import { MoneyFlow } from "../src/reports/MoneyFlow.tsx";
 
 let frames: FrameRequestCallback[] = [];
 let now = 0;
+let phone = false;
 
 /** Runs frames for this long, 100ms at a time. */
 const run = async (ms: number) => {
@@ -22,11 +24,12 @@ const run = async (ms: number) => {
 beforeEach(() => {
   frames = [];
   now = 0;
+  phone = false;
   localStorage.clear();
   vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
   vi.stubGlobal("cancelAnimationFrame", () => (frames = []));
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal("matchMedia", () => ({ matches: phone, addEventListener: () => {}, removeEventListener: () => {} }));
 });
 afterEach(() => {
   cleanup();
@@ -132,5 +135,60 @@ describe("playing a report", () => {
     expect(container.querySelector("[data-playing]")).toBeTruthy();
     await act(async () => change({ dates: "last-month" }));
     expect(container.querySelector("[data-playing]")).toBeNull();
+  });
+});
+
+// Nine categories, so two of them make "Other".
+const many = [...Array(9).keys()].map((i) => line(`c${i}`, `Cat${i}`, [(20 - i) * 1000, (20 - i) * 1000, 500, 500]));
+const manyOut = [0, 1, 2, 3].map((p) => many.reduce((a, c) => a + c.periods[p]!, 0));
+const wide: MoneyReport = {
+  ...report,
+  periods: periods.map((x, i) => ({ ...x, out: manyOut[i]! })),
+  out: { ...report.out, total: manyOut.reduce((a, b) => a + b, 0), categories: many },
+};
+
+async function inAndOut(settings: ReportSettings) {
+  vi.spyOn(api, "inAndOut").mockResolvedValue(wide);
+  render(<InAndOut settings={settings} navigate={() => {}} onSettings={() => {}} seq={1} accounts={[]} closedAccounts={[]} categories={[]} openList={() => {}} />);
+  await act(async () => {});
+}
+
+const pausedAtFirst = async () => {
+  fireEvent.keyDown(slider(), { key: "Home" });
+  await run(500);
+};
+
+describe("playing In and out", () => {
+  it("names the position's amount in the ring's middle when a member of Other is pointed at", async () => {
+    await inAndOut({});
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /^Other \(3\)/ }).at(-1)!);
+    });
+    await pausedAtFirst();
+    const member = screen.getByRole("button", { name: /^Cat8 / });
+    await act(async () => {
+      fireEvent.pointerEnter(member);
+    });
+    expect(document.querySelector('[data-glide="ring:c8"]')?.textContent).toBe("$120");
+  });
+
+  it("moves a phone's names under the Spending bars, each thing that glides under its own key", async () => {
+    phone = true;
+    await inAndOut({ chart: "spending" });
+    await pausedAtFirst();
+    expect(document.querySelector('[data-glide="listed:c0"]')?.textContent).toBe("$200");
+    const keys = [...document.querySelectorAll("[data-glide]")].map((e) => e.getAttribute("data-glide"));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("stops playing when a phone's bar is tapped, and shows that interval's own figures", async () => {
+    phone = true;
+    await inAndOut({});
+    await pausedAtFirst();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Feb 2025/ }));
+    });
+    expect(document.querySelector("[data-playing]")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Out: / }).getAttribute("aria-label")).toBe(`Out: ${money(manyOut[1]!)}`);
   });
 });

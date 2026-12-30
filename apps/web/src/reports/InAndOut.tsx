@@ -218,7 +218,7 @@ export function InAndOut(p: {
           <button type="button" aria-expanded={s.members ? opened.has(s.key) : undefined} className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground" onClick={() => choose(s)} {...pointing(s.key, setOver)}>
             <span aria-hidden="true" className="tw:size-2.5 tw:flex-none tw:rounded-[3px]" style={{ background: sliceColor(s.color) }} />
             <span className="tw:min-w-0 tw:flex-1 tw:truncate">{s.label}</span>
-            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)} {...glide(`row:${s.key}`, { text: figure(s.cents) })}>
+            <span className="tw:font-semibold tw:tabular-nums" title={money(s.cents)} {...glide(`listed:${s.key}`, { text: figure(s.cents) })}>
               {dollars(s.cents)}
             </span>
           </button>
@@ -228,7 +228,7 @@ export function InAndOut(p: {
                 <li key={m.key}>
                   <button type="button" className="tw:m-0 tw:flex tw:min-h-11 tw:w-full tw:cursor-pointer tw:justify-between tw:gap-2 tw:border-0 tw:bg-transparent tw:p-0 tw:text-sm tw:text-foreground" onClick={() => choose(m)}>
                     <span className="tw:truncate">{m.label}</span>
-                    <span className="tw:tabular-nums" {...glide(`row:${m.key}`, { text: figure(m.cents) })}>
+                    <span className="tw:tabular-nums" {...glide(`listed:${m.key}`, { text: figure(m.cents) })}>
                       {dollars(m.cents)}
                     </span>
                   </button>

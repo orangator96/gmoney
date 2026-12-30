@@ -122,7 +122,8 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
     const spare = right.findIndex((s) => s.key === "spare");
     if (spare >= 0) right[spare] = set(right[spare]!, Math.max(0, came - went));
   }
-  const members = (s: Stream) => s.members?.map((m) => ({ ...m, cents: Math.max(0, signed(m, p, mode)) }));
+  // What "Other" and "2 more" list says its own amount too, signed like any label.
+  const members = (s: Stream): Stream[] | undefined => s.members?.map((m) => ({ ...set(m, signed(m, p, mode)), members: members(m) }));
   const framed = new Map<string, Stream>(right.map((s) => [s.key, { ...s, members: members(s) }]));
   const branch = (b: Branch, stream: Stream): Branch => {
     const amounts = under(b.children.map((c) => c.stream), p, mode);
@@ -144,7 +145,8 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
     under(group, p, mode).forEach((v, i) => amounts.set(group[i]!.key, has ? v : 0));
   }
   const payees = flow.payees.map((s) => set(s, amounts.get(s.key)!, signed(s, p, mode)));
-  return { left, right: right.map((s) => ({ ...s, members: members(s) })), payees, tree, says };
+  const listed = (s: Stream) => ({ ...s, members: members(s) });
+  return { left: left.map(listed), right: right.map(listed), payees: payees.map(listed), tree, says };
 }
 
 /** The position with the most to draw: its scale is the one every position uses. */

@@ -143,6 +143,25 @@ describe("Money flow while it plays", () => {
       }
   });
 
+  it("says each member of Other at the position, a minus included", () => {
+    const many = generated();
+    const none = Array.from({ length: n }, () => 0);
+    for (let i = 0; i < 14; i++) {
+      const by = none.map((_, p) => (p === 1 && i === 13 ? -5000 : 100 + i));
+      many.out.categories.push({ id: `s${i}`, name: `S${i}`, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by });
+      many.in.payees!.push({ id: `p${i}`, name: `P${i}`, parentId: null, amounts: [], total: by.reduce((a, b) => a + b, 0), periods: by });
+    }
+    const flow = playStreams(many, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
+    const f = frameAt(flow, 1, "one");
+    const members = [...f.left, ...f.right].flatMap((s) => s.members ?? []);
+    expect(members.length).toBeGreaterThan(2);
+    for (const m of members) {
+      const source = [...many.out.categories, ...many.in.payees!].find((x) => m.key === x.id || m.key === `payer:${x.id}`);
+      if (source) expect(f.says.get(m.key), m.key).toBe(source.periods![1]);
+    }
+    expect(members.some((m) => f.says.get(m.key)! < 0)).toBe(true);
+  });
+
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {
     const flow = playStreams(report, { side: "out", chosen: false, levels: false, payees: false, room: 1000 })!;
     expect(Number.isInteger(largest(flow, n, "add"))).toBe(true);
