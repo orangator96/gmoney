@@ -2137,11 +2137,27 @@ describe("the list of imported orders", () => {
       fireEvent.click(panel.getByRole("button", { name: "Find transaction" }));
       // The difference is said before anything is attached.
       expect(await panel.findByText("$1.49 more than the order")).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Back to order" }));
+      expect(panel.getByText("Total")).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Find transaction" }));
+      await panel.findByText("$1.49 more than the order");
       fireEvent.click(panel.getByRole("button", { name: "Attach" }));
       await vi.waitFor(() => expect(commands).toEqual([{ type: "matchOrder", orderId: "o2", transactionId: "t5", version: 4 }]));
       expect(await screen.findByText("Order attached")).toBeTruthy();
     });
   }
+
+  it("lays the details over the list where a wide window leaves the screen little room", async () => {
+    windowWidth(1280);
+    // What the sidebar leaves of it.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(960);
+    listed = [listing("o1", "112-1", "Dish soap", 4512, [])];
+    history.replaceState(null, "", "/orders");
+    render(<App />);
+    fireEvent.click(await screen.findByText("$45.12"));
+    expect(screen.getByRole("dialog", { name: "Order" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Order" })).toBeNull();
+  });
 
   it("takes a charge off from the order, and offers no second one while it has its own", async () => {
     windowWidth(1440);

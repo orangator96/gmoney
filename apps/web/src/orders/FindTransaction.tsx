@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, money, type OrderListing, type OrderTransaction } from "../api.ts";
 import { showDate } from "../dates.ts";
+import { Icon } from "../Icons.tsx";
 import type { Run } from "../transactions/index.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -42,7 +43,13 @@ export function FindTransaction({ order, seq, run, onDone }: { order: OrderListi
 
   return (
     <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:pt-3">
-      <div className="tw:font-semibold">Find transaction</div>
+      {/* At the top: under a long list of rows, a way back is out of sight. */}
+      <div className="tw:flex tw:items-center tw:gap-1">
+        <Button variant="icon" size="icon" className="tw:-ml-2" aria-label="Back to order" title="Back to order" onClick={onDone}>
+          <Icon name="back" size={20} />
+        </Button>
+        <div className="tw:font-semibold">Find transaction</div>
+      </div>
       <input type="search" className="tw:w-full tw:min-w-0" aria-label="Search payee or amount" placeholder="Search payee or amount" value={text} onChange={(e) => setText(e.target.value)} />
       {failed && <p role="alert" className="tw:m-0 tw:text-destructive">{failed}</p>}
       {!rows && !failed && <div className="tw:text-muted-foreground">Loading…</div>}
@@ -72,9 +79,6 @@ export function FindTransaction({ order, seq, run, onDone }: { order: OrderListi
           })}
         </ul>
       )}
-      <Button variant="outline" size="control" className="tw:self-start" onClick={onDone}>
-        Cancel
-      </Button>
     </div>
   );
 }
