@@ -339,18 +339,22 @@ export function App({ joined }: { /** The household just joined by invite, said 
         } else notify(failed && !(e instanceof ApiError && e.status === 403) ? `${failed}: ${(e as Error).message}` : (e as Error).message, "error");
         return;
       }
-      // The change is saved from here on: a screen that can't be refreshed must not say otherwise.
-      let stale = "";
+      // The change is saved from here on: nothing that fails now may say otherwise, or leave the caller waiting.
       try {
-        await reload();
+        let stale = "";
+        try {
+          await reload();
+        } catch (e) {
+          stale = (e as Error).message;
+        }
+        const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
+        // A rename's toast says what followed, which reads wrong after "Undid:".
+        if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)), ...(cmd.type === "moveTransactions" && { noRedo: true }) });
+        if (stale) notify(stale, "error");
+        else if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
       } catch (e) {
-        stale = (e as Error).message;
+        notify((e as Error).message, "error");
       }
-      const text = done ? (typeof done === "function" ? done(r.result) : done) : undefined;
-      // A rename's toast says what followed, which reads wrong after "Undid:".
-      if (r.undoable) recordAction({ actionId: r.actionId, label: cmd.type === "setPayee" ? labelFor(cmd) : (text ?? labelFor(cmd)), ...(cmd.type === "moveTransactions" && { noRedo: true }) });
-      if (stale) notify(stale, "error");
-      else if (text) notify(text, "info", r.undoable ? r.actionId : undefined);
       return r.result;
     },
     [reload, notify],
