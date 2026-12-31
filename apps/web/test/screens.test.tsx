@@ -1019,6 +1019,16 @@ describe("main screens", () => {
     expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*show=review/));
   });
 
+  it("says ≠ bank only when the totals differ, not for rows that aren't marked cleared", async () => {
+    const off = (id: string, name: string, difference: number) => account(id, name, { bank_balance: 1, bank_check: { agrees: false, through: null, difference } });
+    state = { ...full, accounts: [off("chk", "Everyday Checking", 1), off("sav", "Rainy Day", 0)] };
+    await open();
+    const row = (name: string) => sidebar().getByText(name).closest("a, button")!.textContent;
+    expect(row("Everyday Checking")).toContain("≠ bank");
+    expect(row("Rainy Day")).not.toContain("≠ bank");
+    expect(screen.getByText(/^One account doesn't agree with the bank/)).toBeTruthy();
+  });
+
   it("offers no Reconcile to someone who can only view", async () => {
     role = "view-only";
     state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: false, through: null, difference: 1 } })] };
