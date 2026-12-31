@@ -6,7 +6,7 @@ event, or a change to `reconcile` or `bankCheck`.
 ## Before the screen
 
 - [x] List the board in `docs/mockups/README.md` (after `ReconcileFixes`) and in `docs/mockups/canvas.json` (`ReconcileStatement.dc.html`: w 2052, h 1584,
-      x 111298, y 0, and after `ReconcileFixes.dc.html` in `order`).
+      x 113338, y 0, and after `ReconcileFixes.dc.html` in `order`).
 - [x] The owner has approved the board. The core work can start before that.
 
 ## Pull request 1: accounts with no bank balance
