@@ -14,8 +14,9 @@ const UNCATEGORIZED: Picked = { id: null };
 
 /**
  * Whether an account's transactions add up to a paper or PDF statement: its ending date and balance are typed in. The
- * server answers. On an account with no bank balance the person can then lock what adds up, ticking the uncleared rows
- * that are on the statement, or first add an adjustment for the difference. A card or loan is typed and shown as what is
+ * server answers. The person can then lock what adds up, ticking the uncleared rows that are on the statement, or first
+ * add an adjustment for the difference; with a bank balance, the server allows either only while the account still agrees
+ * with the bank. A card or loan is typed and shown as what is
  * owed, without a minus; its adjustment is shown as its row will read.
  */
 export function StatementCheck(p: {
@@ -30,8 +31,8 @@ export function StatementCheck(p: {
   heading: boolean;
 }) {
   const owed = OWED.has(p.account.type);
-  // An account with a bank balance is reconciled against that, so here it is only checked.
-  const locks = !p.account.bank_check;
+  // With a bank balance the panel already has that side's title and Glen above this.
+  const bank = !!p.account.bank_check;
   const [day, setDay] = useState("");
   const [balance, setBalance] = useState("");
   const [asked, setAsked] = useState<{ date: string; balance: number } | null>(null);
@@ -159,17 +160,23 @@ export function StatementCheck(p: {
         <div role="status" className="tw:min-w-0 tw:flex-1">
           {answer && (
             <>
-              <p className={`tw:m-0 tw:font-bold ${locks ? "tw:text-xl" : "tw:text-sm"}`}>
+              <p className={`tw:m-0 tw:font-bold ${bank ? "tw:text-sm" : "tw:text-xl"}`}>
                 {reconciled && `Reconciled through ${showDate(answer.date)}.`}
                 {!reconciled && answer.status === "adds_up" && `Adds up through ${showDate(answer.date)}.`}
-                {answer.status === "off" && `Off by ${money(Math.abs(answer.difference))}.${locks ? "" : ` gmoney adds up to ${shown(answer.total)}.`}`}
+                {answer.status === "off" && `Off by ${money(Math.abs(answer.difference))}.`}
                 {answer.status === "too_early" && (answer.startsOn ? `This account's history starts ${showDate(answer.startsOn)}.` : "No transactions yet.")}
               </p>
-              {locks && answer.status === "off" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">gmoney adds up to {shown(answer.total)}.</p>}
+              {answer.status === "off" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">gmoney adds up to {shown(answer.total)}.</p>}
+              {p.canEdit && answer.status === "adds_up" && !answer.canReconcile && (
+                <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Locking this would leave the account off from the bank.</p>
+              )}
+              {p.canEdit && answer.status === "off" && !answer.adjustment && p.account.bank_check?.agrees && (
+                <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">The bank's balance agrees now, so an adjustment would put it off.</p>
+              )}
             </>
           )}
         </div>
-        {reconciled && locks && <img src="/glen-wave.svg" alt="" className="tw:w-14 tw:flex-none" />}
+        {reconciled && !bank && <img src="/glen-wave.svg" alt="" className="tw:w-14 tw:flex-none" />}
       </div>
       {p.canEdit && answer?.status === "adds_up" && answer.canReconcile && answer.toLock > 0 && (
         <Button variant="primary" size="control" className="tw:self-start" disabled={off} onClick={reconcile}>
@@ -227,7 +234,7 @@ export function StatementCheck(p: {
           </div>
         </div>
       )}
-      {locks && uncleared.length > 0 && (
+      {uncleared.length > 0 && (
         <>
           <Heading>On the statement?</Heading>
           <div className="tw:flex tw:flex-col tw:divide-y tw:divide-border tw:rounded-xl tw:border tw:border-border tw:bg-card">
@@ -235,14 +242,6 @@ export function StatementCheck(p: {
               <Uncleared key={t.id} t={t} on={!unticked.includes(t.id)} canEdit={p.canEdit} disabled={p.busy} tick={tick} open={p.open} />
             ))}
           </div>
-        </>
-      )}
-      {!locks && answer && answer.notCounted.length > 0 && (
-        <>
-          <Heading>Not counted, still uncleared</Heading>
-          {answer.notCounted.map((t) => (
-            <Line key={t.id} t={t} open={p.open} />
-          ))}
         </>
       )}
     </section>

@@ -339,7 +339,10 @@ first), and links nothing until you press **Link**. One Undo takes them all back
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
 what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to
-that date add up to it, and changes nothing.
+that date add up to it, and changes nothing by itself.
+
+You can then lock an older statement: untick any uncleared row that isn't on it and press **Reconcile**. This, and an
+adjustment, are offered only while the account would still agree with the bank afterwards.
 
 When the bank gives no balance, **Reconcile** works from the statement instead. Press **Check**, untick any uncleared row
 that isn't on the statement, then **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for
