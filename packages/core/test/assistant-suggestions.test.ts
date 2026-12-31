@@ -542,7 +542,8 @@ describe("starting balances, worked out once", () => {
     const b = balances();
     const { L, cat, run } = b;
     // The budget began on the real day, so the clock goes back to it.
-    L.now = () => new Date().toISOString();
+    let at = Date.now();
+    L.now = () => new Date(at++).toISOString();
     const envelope = L.listCategories().find((c) => c.id === cat("Groceries"))!.parent_id!;
     run({ type: "distribute", amounts: [{ to: { categoryId: envelope }, amount: 1000 }], date: new Date(L.now()).toISOString().slice(0, 10), lastMoveId: null });
     b.suggest(...b.fixes, { kind: "categories", changes: [{ action: "hide", category: envelope }] });
@@ -613,9 +614,13 @@ describe("a suggestion over gmoney's own guess", () => {
 describe("figures that match what Apply does", () => {
   const totals = (L: Ledger, outcome: ReturnType<Ledger["suggestionsOutcome"]>) => outcome.accounts.map((a) => [a.accountId, L.listAccounts().find((x) => x.id === a.accountId)!.posted_balance]);
   const promised = (outcome: ReturnType<Ledger["suggestionsOutcome"]>) => outcome.accounts.map((a) => [a.accountId, a.after.total]);
-  /** The budget began on the real day, so the clock goes back to it; rows dated today count. */
+  /**
+   * The budget begins on the real day, so the clock goes back to it. Each call is a millisecond later than the last: what
+   * counts as spending depends on whether a row was entered before or after the budget began, and equal times vary by run.
+   */
   const budgeting = (s: S) => {
-    s.L.now = () => new Date().toISOString();
+    let at = Date.now();
+    s.L.now = () => new Date(at++).toISOString();
     const day = s.L.now().slice(0, 10);
     return {
       day,
@@ -640,8 +645,8 @@ describe("figures that match what Apply does", () => {
   it("counts a refiled approved row in To distribute, beside a category set", () => {
     const s = setup();
     const b = budgeting(s);
-    const id = s.typed(s.checking, b.day, -700, "Market");
     s.run({ type: "distribute", amounts: [{ to: { categoryId: b.envelope("Groceries") }, amount: 1000 }], date: b.day, lastMoveId: null });
+    const id = s.typed(s.checking, b.day, -700, "Market");
     s.suggest({ kind: "change", transactionId: id, categoryId: s.cat("Groceries"), ...why }, { kind: "categories", changes: [{ action: "hide", category: b.envelope("Entertainment") }] });
     const before = b.toDistribute();
     const outcome = s.L.suggestionsOutcome({});
