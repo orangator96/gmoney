@@ -1,4 +1,5 @@
 import { useCanEdit } from "./access.ts";
+import { CategoryChanges } from "./CategoryChanges.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, categoryLabel, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
 import { isUntouchedSeed } from "./categoryPaths.ts";
@@ -396,6 +397,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
         }
       >
         <div className="cat-card">
+          <CategoryChanges seq={seq} notify={notify} reload={async () => (await refresh(), await reload())} />
           {canEdit && nudge && (
             <p className="hint cat-nudge">
               These are the starting categories. Want a different shape?{" "}

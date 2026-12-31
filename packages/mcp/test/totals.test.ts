@@ -188,7 +188,7 @@ describe("caller checks", () => {
     const seen: ToolLogEntry[] = [];
     ok("list_categories", {}, { caller: { kind: "mcp", client: "claude" }, log: (e: ToolLogEntry) => seen.push(e) });
     ok("list_categories", {}, { caller: { kind: "feature", feature: "ask" }, log: (e: ToolLogEntry) => seen.push(e) });
-    expect(seen).toMatchObject([{ client: "claude", tool: "list_categories", dataClasses: ["categories"], ok: true }]);
+    expect(seen).toMatchObject([{ client: "claude", tool: "list_categories", dataClasses: ["categories", "dates"], ok: true }]);
   });
 
   it("every tool declares known data classes", () => {

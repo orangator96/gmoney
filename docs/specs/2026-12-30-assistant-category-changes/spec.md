@@ -1,6 +1,6 @@
 # Category changes an assistant suggests
 
-Status: **designed; step 1 (core and server) is being built.** The screen needs an approved mockup; the core, server and MCP steps don't wait for it.
+Status: **built.** The mockup (`docs/mockups/CategoryChanges.dc.html`) was approved as drawn.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Follows the pattern of [suggested fixes](../2026-12-29-assistant-fixes/spec.md).
@@ -207,7 +207,7 @@ list first, then the `FEATURE_SUGGESTS` entry, a prompt line, a **Review** butto
 **The review**, a `Modal` titled "Category changes":
 - **Desktop (1440):** 720px wide, at most 85% of the height; the list scrolls and the bottom bar stays. **390px:** fills the screen.
 - The summary, if any, is one 14px line under the title.
-- Groups in this order, only those that have lines: **New**, **Rename**, **Move**, **Merge**, **Delete**, **Hide**, **Show**. A 12px semibold heading with
+- Groups in this order, only those that have lines: **New**, **Move**, **Rename**, **Merge**, **Delete**, **Hide**, **Show**. A 12px semibold heading with
   its count over one bordered box of rows, as `FixList` has. Within a group, the order the assistant gave.
 - A row is a checkbox (all ticked at first), the change, and "42 transactions" at the right in tabular figures, or nothing at 0:
   - New: "Bills", or "Home › Bills"
