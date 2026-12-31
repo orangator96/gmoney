@@ -26,7 +26,7 @@ canvas without changing the files here.
 | `MoveTransactions.dc.html` | **Approved, not built** (`docs/specs/2026-12-23-move-transactions/`). Moving rows to another account: the bar for selected rows, the dialog, what follows, a phone, and Account in the details panel |
 | `Reconcile.dc.html` | Reconciling, and finding out why an account doesn't match the bank |
 | `ReconcileFixes.dc.html` | Built (`docs/specs/2026-12-29-assistant-fixes/`). Fixes an assistant suggests, in the Reconcile panel: what each account comes to after them, one unticked or out of date, after Apply, a phone, and the ways in from the account and Today |
-| `ReconcileStatement.dc.html` | Approved; built for accounts with no bank balance (`docs/specs/2026-12-30-reconcile-statement/`). Reconciling against a typed statement: adding up, off with an adjustment, about to add it, reconciled, a past statement on an account with a bank balance, and a phone |
+| `ReconcileStatement.dc.html` | **Built** (`docs/specs/2026-12-30-reconcile-statement/`). Reconciling against a typed statement: adding up, off with an adjustment, about to add it, reconciled, a past statement on an account with a bank balance, and a phone |
 | `CategoryChanges.dc.html` | **Built** (`docs/specs/2026-12-30-assistant-category-changes/`). Category changes an assistant suggests: the lines in Settings → Categories and Today, the list with one unticked, and a phone |
 | `YnabImport.dc.html` | Importing history from YNAB: pairing accounts, what is added and matched, leftovers, categories, on a phone (`docs/specs/2026-12-22-ynab-import/`) |
 | `AmazonImport.dc.html` | **Built**, but for the gift card account offer (`docs/specs/2026-12-16-retail-orders/`). The preview of an Amazon order import and the message afterwards |
