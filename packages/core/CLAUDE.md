@@ -71,7 +71,8 @@ interface change.
 - `Ledger.attempt(fn)` is a savepoint inside the open transaction; use it, not a bare `SAVEPOINT`, around writes that may be
   taken back while the transaction goes on, since the ledger remembers some of what it wrote.
 - **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and
-  `ledger.categoryUses()` change nothing; the command `applyCategoryChanges` is the only way a suggested set is applied. A
+  `ledger.categoryUses()` change nothing; the command `applyCategoryChanges` is the only way a suggested set is applied, and
+  answers with the id each `create` made (a suggestion for a row can ask for one by its `ref` before it exists). A
   change that calls `keepingEnvelopes` many times over goes inside `envelopesOnce`.
 - **Income categories:** `listCategories` marks each with `income`, and `incomeIds(db)` gives their ids.
 - **Read helpers** (`txquery`, `summary`, `report`, `report-changes` (`whatChanged`), `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or

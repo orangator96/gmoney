@@ -8,7 +8,7 @@ const splitPart = z.object({ categoryId: z.string(), amount: z.number().int().de
 
 export const changeItem = z.object({
   transactionId: z.string().optional().describe("The transaction to change; left out only with add"),
-  categoryId: z.string().min(1).optional().describe("A category id from list_categories"),
+  categoryId: z.string().min(1).optional().describe("A category id from list_categories, or the ref (starting new:) of a create in your open suggest_category_changes set"),
   split: z.array(splitPart).min(PROPOSAL_LIMITS.partsMin).max(PROPOSAL_LIMITS.partsMax).optional().describe("Parts that add up to the transaction's amount exactly; not with categoryId"),
   payee: z.string().min(1).optional().describe("Another payee name"),
   memo: z.string().optional().describe(`Another memo, at most ${PROPOSAL_LIMITS.memoMax} characters; empty clears it`),
@@ -83,9 +83,11 @@ function plan(r: ChangeRequest, row: Row | undefined): Planned[] {
   // A waiting row holds its category or split as Glen's guess; on an approved one they wait as a change. A row that
   // isn't there is sent on for core to say so.
   const waiting = !!row && !row.approved;
-  if (waiting && categoryId !== undefined) out.push({ what: "category", item: { kind: "category", transactionId, categoryId, reason } });
+  // A category that is only suggested isn't there to put on the row, so it waits as a change whatever the row is.
+  const asGuess = waiting && categoryId !== undefined && !categoryId.startsWith("new:");
+  if (asGuess) out.push({ what: "category", item: { kind: "category", transactionId, categoryId, reason } });
   if (waiting && split) out.push({ what: "split", item: { kind: "split", transactionId, parts: split, reason }, ...splitNote });
-  const change = { ...(payee !== undefined ? { payee } : {}), ...(memo !== undefined ? { memo } : {}), ...(!waiting && categoryId !== undefined ? { categoryId } : {}), ...(!waiting && split ? { split } : {}) };
+  const change = { ...(payee !== undefined ? { payee } : {}), ...(memo !== undefined ? { memo } : {}), ...(!asGuess && categoryId !== undefined ? { categoryId } : {}), ...(!waiting && split ? { split } : {}) };
   if (Object.keys(change).length) out.push({ what: "change", item: { kind: "change", transactionId, ...change, reason }, ...cutNote(memo, ...(waiting ? [] : (split ?? []).map((p) => p.memo))) });
   if (r.cleared) out.push({ what: "cleared", item: { kind: "cleared", transactionId, to: r.cleared, reason } });
   if (r.transferWith !== undefined) out.push({ what: "link", item: { kind: "link", transactionId, otherId: r.transferWith, reason } });

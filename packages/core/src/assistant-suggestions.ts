@@ -2,8 +2,8 @@
 // applies them through the commands they'd use by hand, so those commands' refusals, events and undo hold. Applying
 // never approves a row. Commands are run through `run`, since this file can't import commands.ts.
 import { categoryPaths } from "./categories.ts";
-import { basisOf, budgeted, openCategorySet, parseSetParts, type CategorySetView } from "./category-changes.ts";
-import { applyChange, parseChangeParts, type SplitPart } from "./changes.ts";
+import { basisOf, budgeted, madeCategory, madeNames, openCategorySet, parseSetParts, type CategorySetView } from "./category-changes.ts";
+import { applyChange, changeLive, madeStale, parseChangeParts, type SplitPart } from "./changes.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { accountState, fixAccounts, NOT_FIX_SQL, parseFixParts, runFix, type AccountOutcome } from "./fixes.ts";
 import type { Ledger } from "./ledger.ts";
@@ -73,6 +73,8 @@ export interface AssistantSuggestion {
   add: { accountId: string; account: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
   from: SuggestionValues;
   to: SuggestionValues;
+  /** The new category waits on this step of the set, numbered from 1; null once it exists. */
+  made: { setId: string; step: number; name: string } | null;
 }
 
 export interface AssistantSuggestions {
@@ -194,6 +196,7 @@ export function assistantSuggestions(ledger: Ledger, accountId?: string | null):
     const fix = isFixKind(p.kind) ? parseFixParts(p.parts) : null;
     let from: SuggestionValues = {};
     let to: SuggestionValues = {};
+    let made: AssistantSuggestion["made"] = null;
     if (p.kind === "category") {
       from = category(before(p));
       to = category(p.category_id as string);
@@ -209,6 +212,13 @@ export function assistantSuggestions(ledger: Ledger, accountId?: string | null):
       if (p.category_id) {
         Object.assign(from, category(parts.category_id));
         Object.assign(to, category(p.category_id as string));
+      }
+      if (parts.made) {
+        const found = madeCategory(db, parts.made);
+        const names = madeNames(db, parts.made);
+        Object.assign(from, category(parts.category_id));
+        Object.assign(to, found && "id" in found ? category(found.id) : { categoryId: null, categoryPath: names.path });
+        if (!found || "waiting" in found) made = { setId: parts.made.set, step: parts.made.step, name: names.name };
       }
       if (parts.memo) {
         from.memo = parts.memo.from;
@@ -239,6 +249,7 @@ export function assistantSuggestions(ledger: Ledger, accountId?: string | null):
       add: add ? { ...add, account: accounts.get(add.accountId) ?? "", payee: p.name as string, ...category((p.category_id as string | null) ?? null) } : null,
       from,
       to,
+      made,
     };
   });
   return { suggestions, categories: accountId ? null : ledger.categoryChanges() };
@@ -262,7 +273,7 @@ function runSuggestion(ledger: Ledger, p: Row, run: Run): string[] {
     run({ type: "split", id, version: version(), splits: jsonParts(p.parts).map((x) => ({ categoryId: x.category_id, amount: x.amount, ...(x.memo ? { memo: x.memo } : {}) })) });
   } else if (p.kind === "change") {
     applyChange(ledger, p, run);
-    if (p.category_id) filed = payee(id);
+    if (p.category_id || parseChangeParts(p.parts).made) filed = payee(id);
   } else {
     runFix(db, p, run, { waiting: true });
     if (p.kind === "add" && p.category_id) filed = payee(q.get(db, "SELECT id FROM transactions ORDER BY rowid DESC LIMIT 1")!.id);
@@ -277,7 +288,7 @@ function runSuggestion(ledger: Ledger, p: Row, run: Run): string[] {
  * Each suggestion in turn, each on what the ones before it left and kept or taken back on its own. What no longer fits
  * is reported; any other error goes up and stops everything.
  */
-function runEach(ledger: Ledger, chosen: Row[], run: Run) {
+function runEach(ledger: Ledger, chosen: Row[], run: Run, stale = (p: Row) => staleReason(ledger, p)) {
   let applied = 0;
   const leftOut: ApplySuggestionsResult["leftOut"] = [];
   const payees = new Set<string>();
@@ -285,7 +296,7 @@ function runEach(ledger: Ledger, chosen: Row[], run: Run) {
   startingBalancesOnce(ledger, (mark) => {
     for (const { id } of inOrder(chosen)) {
       const p = q.get(ledger.db, "SELECT * FROM proposals WHERE id = ?", id);
-      const why = !p || p.status !== "open" ? "another change here settled it" : staleReason(ledger, p);
+      const why = !p || p.status !== "open" ? "another change here settled it" : stale(p);
       if (why) {
         leftOut.push({ id: id as string, reason: why });
         continue;
@@ -303,6 +314,32 @@ function runEach(ledger: Ledger, chosen: Row[], run: Run) {
   });
   return { applied, leftOut, payees };
 }
+
+/** Waits for a category that a set creates, so it is applied after the set. */
+const needsSet = (p: Row) => p.kind === "change" && !!parseChangeParts(p.parts).made;
+
+/**
+ * Those rows are checked against their own row before the set runs, which may move the category they are filed under
+ * now, and against the set after it. Returns what runs them, to call once the set has run.
+ */
+function rowsAfterSet(ledger: Ledger, chosen: Row[], run: Run) {
+  const held: Row[] = [];
+  const changed: ApplySuggestionsResult["leftOut"] = [];
+  for (const p of chosen.filter(needsSet)) {
+    if (changeLive(ledger.db, p.id as string)) held.push(p);
+    else changed.push({ id: p.id as string, reason: "the transaction changed" });
+  }
+  return () => {
+    const done = runEach(ledger, held, run, (p) => madeStale(ledger.db, p) ?? (madeWaits(ledger.db, p) ? `Needs ${madeNames(ledger.db, parseChangeParts(p.parts).made!).name}` : null));
+    return { ...done, leftOut: [...changed, ...done.leftOut] };
+  };
+}
+
+/** The set it waits on wasn't applied. */
+const madeWaits = (db: Db, p: Row) => {
+  const found = madeCategory(db, parseChangeParts(p.parts).made!);
+  return !!found && "waiting" in found;
+};
 
 /** The category set, whole or not at all. The basis is the caller's to check, before anything is written. */
 function runSet(ledger: Ledger, id: string, leaveOut: number[], run: Run): { applied: number } | { reason: string } {
@@ -323,7 +360,7 @@ function rowsOf(p: Row): string[] {
 }
 
 /** Whether it can move To distribute: it changes what an approved row is filed under. */
-const refiles = (p: Row) => p.kind === "link" || p.kind === "unlink" || (p.kind === "change" && (!!p.category_id || !!parseChangeParts(p.parts).split));
+const refiles = (p: Row) => p.kind === "link" || p.kind === "unlink" || (p.kind === "change" && (!!p.category_id || !!parseChangeParts(p.parts).split || needsSet(p)));
 
 /**
  * The suggestions that move money (with `budget`, To distribute too) and every other one tied to them by a shared row,
@@ -332,7 +369,8 @@ const refiles = (p: Row) => p.kind === "link" || p.kind === "unlink" || (p.kind 
 function tiedToMoney(ticked: Row[], budget: boolean): Row[] {
   const named = new Map<string, Row[]>();
   for (const p of ticked) for (const id of rowsOf(p)) named.set(id, [...(named.get(id) ?? []), p]);
-  const tied = new Set(ticked.filter((p) => MONEY.has(p.kind as string) || (budget && refiles(p))));
+  // With a row that waits for a new category goes whatever Apply runs on that row before it.
+  const tied = new Set(ticked.filter((p) => MONEY.has(p.kind as string) || needsSet(p) || (budget && refiles(p))));
   // A set is walked as it grows, so what is added is followed too.
   for (const p of tied) for (const id of rowsOf(p)) for (const other of named.get(id)!) tied.add(other);
   return ticked.filter((p) => tied.has(p));
@@ -361,14 +399,18 @@ export function suggestionsOutcome(ledger: Ledger, opts: SuggestionsChoice, run:
       // Before anything is applied.
       const before = set ? budgeted(db, today) : null;
       // To distribute is only said with a set, and only when something is budgeted.
-      refused = runEach(ledger, tiedToMoney(ticked, before !== null), run).leftOut;
+      const tied = tiedToMoney(ticked, before !== null);
+      refused = runEach(ledger, tied.filter((p) => !needsSet(p)), run).leftOut;
+      // Rows that wait for a new category all run, moving money or not, so that each one refused is said.
+      const later = rowsAfterSet(ledger, ticked, run);
       if (set) {
         if (new Set(leaveOutSteps.filter((n) => Number.isInteger(n) && n >= 1 && n <= steps)).size < steps) {
           const done = runSet(ledger, set.id as string, leaveOutSteps, run);
           if ("reason" in done) refused.push({ id: set.id as string, reason: done.reason });
         }
-        if (before !== null) toDistribute = { now: before, after: budgeted(db, today) ?? before };
       }
+      refused = [...refused, ...later().leftOut];
+      if (set && before !== null) toDistribute = { now: before, after: budgeted(db, today) ?? before };
       after = state();
     },
     { dryRun: true },
@@ -419,14 +461,18 @@ export function applySuggestions(ledger: Ledger, cmd: Extract<Command, { type: "
     if (!setFits) leftOut.push({ id: set.id, reason: "the categories changed since they were listed" });
   }
 
-  const done = runEach(ledger, chosen, run);
+  const done = runEach(ledger, chosen.filter((p) => !needsSet(p)), run);
   leftOut.push(...done.leftOut);
   let applied = done.applied;
+  const later = rowsAfterSet(ledger, chosen, run);
   if (setFits) {
     const went = runSet(ledger, set!.id, set!.leaveOut, run);
     if ("reason" in went) leftOut.push({ id: set!.id, reason: went.reason });
     else applied += went.applied;
   }
+  const last = later();
+  leftOut.push(...last.leftOut);
+  applied += last.applied;
   if (!applied) throw new ConflictError({ leftOut });
-  return { applied, leftOut, categorizedPayees: [...done.payees] };
+  return { applied, leftOut, categorizedPayees: [...new Set([...done.payees, ...last.payees])] };
 }

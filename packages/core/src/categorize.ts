@@ -4,7 +4,7 @@ import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
 import { payeeChosenByUser, payeeWasLearned } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
-import { keepsSuggestion, supersedeGuess } from "./guess-rank.ts";
+import { hasAssistantSuggestion, keepsSuggestion, supersedeGuess } from "./guess-rank.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, plainPayeeName } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
@@ -426,7 +426,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
 
     // A guess from the past that wouldn't be made now is taken back, and so is a model's own guess (never an outside
     // assistant's) for a store charge that could be anything, which it could only guess from the past.
-    if (guessOnly && !category) {
+    if (guessOnly && !category && !hasAssistantSuggestion(db, t)) {
       const mixed = mixedRow(db, { description: t.bank_description, key, payeeId: payee });
       // A rule that only names the payee ends the search without looking at the past, so the row keeps what it has.
       let stale = (t.category_source === "history" || t.category_source === "similar") && (!guess.ruleId || mixed);

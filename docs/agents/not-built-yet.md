@@ -5,7 +5,8 @@ Things already discussed that wait until the user asks. An item in `BACKLOG.md` 
 the budget engine, investments, long-term planning. Design detail that exists is in [DESIGN.md](../DESIGN.md) ("Later ideas",
 "Open questions") and [the sign-in design](../../apps/server/design/sign-in.md).
 
-- **MCP write tools** that categorize and approve without the user reviewing. Suggest tools exist.
+- **MCP write tools** that categorize and approve without the user reviewing were turned down: an assistant suggests and the
+  person applies (`docs/specs/2026-12-31-assistant-suggestions/`, "Decided against").
 - **The rest of sign-in:** pairing codes, a devices list, asking again before
   sensitive actions, idle lock, PIN quick unlock, a second step, OpenID Connect (`openid-client` with our own tables), login
   notices.

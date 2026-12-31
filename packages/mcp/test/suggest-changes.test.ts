@@ -157,3 +157,18 @@ describe("suggest_changes stores each item by what the row is", () => {
     expect(callTool("suggest_changes", { items: [...items, items[0]] }, ctx)).toMatchObject({ ok: false });
   });
 });
+
+describe("suggest_changes takes a category that is only suggested", () => {
+  it("by its ref, as one change on a waiting row and on an approved one", () => {
+    const { L, acct, add, one, open, ctx } = setup();
+    const waiting = add(acct, "2026-03-01", -1000, "Pet Shop", false);
+    const approved = add(acct, "2026-03-02", -2000, "Vet");
+    expect(one({ transactionId: approved, categoryId: "new:pets" })[0]).toMatchObject({ what: "change", status: "skipped", code: "bad_category" });
+    expect((callTool("suggest_category_changes", { changes: [{ action: "create", ref: "new:pets", name: "Pets", parent: null }] }, ctx) as any).ok).toBe(true);
+    for (const id of [waiting, approved]) expect(one({ transactionId: id, categoryId: "new:pets" })).toEqual([{ what: "change", status: "created", id: expect.any(String) }]);
+    expect(open().map((p) => p.kind)).toEqual(["categories", "change", "change"]);
+    expect(L.getTransaction(waiting)).toMatchObject({ category_id: null, approved: false });
+    const listed = callTool("list_suggestions", {}, ctx) as any;
+    expect(JSON.stringify(listed.value)).toContain('"category":"Pets"');
+  });
+});

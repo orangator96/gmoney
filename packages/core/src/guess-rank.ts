@@ -10,10 +10,29 @@ import type { Ledger } from "./ledger.ts";
  */
 export const REPLACEABLE_GUESSES: ReadonlySet<string> = new Set(["history", "inflow", "imported", "similar"]);
 
-/** Whether the row's category is an outside assistant's open suggestion. */
+/**
+ * An outside assistant's open change asking for a category that doesn't exist yet, for the row as it is filed now. Its
+ * set still waits, or has made the category.
+ */
+export const madeSuggestion = (db: Db, t: Row): Row | undefined =>
+  q.get(
+    db,
+    `SELECT p.* FROM proposals p JOIN proposals s ON s.id = json_extract(p.parts, '$.made.set')
+      WHERE p.transaction_id = ? AND p.kind = 'change' AND p.status = 'open' AND p.origin_kind = 'mcp' AND json_extract(p.parts, '$.category_id') IS ?
+        AND (s.status = 'open' OR (s.status = 'accepted' AND json_extract(s.parts, '$.made."' || json_extract(p.parts, '$.made.step') || '"') IS NOT NULL))
+      LIMIT 1`,
+    t.id,
+    t.category_id ?? null,
+  );
+
+/**
+ * Whether an outside assistant's open suggestion is about the row's category: it is on the row as the guess, or it waits
+ * for a new category while the row holds what it held then.
+ */
 export const hasAssistantSuggestion = (db: Db, t: Row): boolean =>
-  t.category_source === "model" &&
-  !!q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND kind = 'category' AND status = 'open' AND origin_kind = 'mcp' AND category_id = ? LIMIT 1", t.id, t.category_id);
+  (t.category_source === "model" &&
+    !!q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND kind = 'category' AND status = 'open' AND origin_kind = 'mcp' AND category_id = ? LIMIT 1", t.id, t.category_id)) ||
+  !!madeSuggestion(db, t);
 
 /** Whether a new guess of this source leaves the row's suggestion where it is: only one of the person's rules replaces it. */
 export const keepsSuggestion = (db: Db, t: Row, source: string | null): boolean => source !== "rule" && hasAssistantSuggestion(db, t);
