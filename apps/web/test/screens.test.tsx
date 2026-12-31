@@ -199,6 +199,7 @@ beforeEach(() => {
       budgetSettings = { ...budgetSettings, settings: sent };
     }
     if ((settingsFail && path === "/budget/settings") || (budgetFails && path === "/budget")) return new Response(JSON.stringify({ error: "the server is busy" }), { status: 500 });
+    if (path === "/categories/changes") return new Response("null");
     if (path === "/commands") {
       commands.push(JSON.parse(String(init!.body)));
       actions.push((init!.headers as Record<string, string>)["x-gmoney-action"]);
@@ -253,6 +254,18 @@ const open = async () => {
   render(<App />);
   await screen.findByRole("heading", { name: "Keeping an eye on your money" });
 };
+
+describe("suggested category changes", () => {
+  it("says so on Today only while some wait, and leads to Settings, Categories", async () => {
+    await open();
+    expect(screen.queryByRole("button", { name: /category changes? suggested/ })).toBeNull();
+    cleanup();
+    state = { ...state, reviewCounts: { ...state.reviewCounts, categoryChanges: 3 } };
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /3 category changes suggested/ }));
+    await screen.findByRole("tree", { name: "Categories" });
+  });
+});
 
 describe("view only", () => {
   const look = async () => {

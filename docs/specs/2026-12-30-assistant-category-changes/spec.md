@@ -1,6 +1,6 @@
 # Category changes an assistant suggests
 
-Status: **designed; step 1 (core and server) is being built.** The screen needs an approved mockup; the core, server and MCP steps don't wait for it.
+Status: **built.** The mockup (`docs/mockups/CategoryChanges.dc.html`) was approved as drawn.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Follows the pattern of [suggested fixes](../2026-12-29-assistant-fixes/spec.md).
