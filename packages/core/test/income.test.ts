@@ -105,7 +105,7 @@ describe("income categories", () => {
     const at = () => [td(), line(food)!.available, line(other)!.available];
     const before = at();
     moveTo("Part", rta().id);
-    // What the part spent is now money in, taken back: the envelope keeps it, and To distribute has less.
+    // What the part spent now counts as money in taken back, and neither envelopes nor To distribute change.
     expect(at()).toEqual([before[0], before[1], before[2]]);
     moveTo("Salary", null);
     expect(at()).toEqual([before[0], before[1], before[2]]);

@@ -1,6 +1,6 @@
 # Tasks
 
-Three pull requests, in order. Sonnet builds. The first two need an Opus review (money, budget, guesses, assistants' tools).
+Two pull requests, in order (the last two groups go together). Sonnet builds. Both need an Opus review (money, budget, guesses, assistants' tools).
 
 ## 1. Core: what counts as income
 
@@ -20,7 +20,7 @@ Three pull requests, in order. Sonnet builds. The first two need an Opus review 
 - [ ] `training.ts` and `categorize.ts`: the income history query, `incomeHistory`, the three steps, the memo's prefix
 - [ ] `compare-guesses.ts`: the same functions
 - [ ] `import-categories.ts`: `reguessImported` takes `inflow` rows
-- [ ] `ynab-service.ts`: matching by name alone skips income
+- [ ] `ynab-service.ts`: matching by name alone skips income, and creating a YNAB group never uses an income category as the parent (Ready to Assign renamed to a group's name)
 - [ ] `packages/mcp`: `isIncome`, the no-tile test, the two descriptions
 - [ ] Docs: `design/categories.md` (guess order), `packages/mcp/CLAUDE.md` (the no-tile note), `packages/fileimport/DESIGN.md` if it describes YNAB name matching
 - [ ] Checks as in 1, and `gmoney ai eval --feature categorize`

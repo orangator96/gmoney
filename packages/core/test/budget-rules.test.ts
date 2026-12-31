@@ -501,7 +501,29 @@ it("counts the person's last evening of a month after a merge the server dated i
 
 describe("random days with categories becoming income and back", () => {
   const random = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  const shown = () => ({ td: td(), lines: view().lines.map((l) => [l.name, l.available]), cards: view().cards.map((c) => [c.available, c.setAside]) });
+  const shown = () => ({
+    td: td(),
+    lines: view().lines.filter((l) => l.kind === "envelope").map((l) => ({ id: l.categoryId, available: l.available ?? 0, inUse: l.inUse })),
+    cards: view().cards.map((c) => [c.available, c.setAside]),
+  });
+  /** Cards and the envelopes that stay don't change; what is left in one that becomes income goes back. */
+  const expectOnlyTheMoveChanged = (before: ReturnType<typeof shown>, after: ReturnType<typeof shown>, wasIncome: boolean) => {
+    expect(after.cards).toEqual(before.cards);
+    const kept = new Map(after.lines.map((l) => [l.id, l]));
+    const were = new Set(before.lines.map((l) => l.id));
+    let released = 0;
+    for (const l of before.lines) {
+      // One not in use only shows what was spent in it, which a part that moved takes along.
+      if (!l.inUse) continue;
+      if (kept.has(l.id)) expect(kept.get(l.id)!.available).toBe(l.available);
+      else released += Math.max(l.available, 0);
+    }
+    if (!wasIncome) expect(after.td).toBe(before.td + released);
+    else {
+      expect(after.td).toBe(before.td);
+      for (const l of after.lines) if (!were.has(l.id)) expect(l.inUse).toBe(false);
+    }
+  };
 
   it.each([3, 11, 57, 123, 2024, 9001])("keeps To distribute adding up, and undo puts a move back (seed %i)", (seed) => {
     const r = random(seed);
@@ -534,6 +556,7 @@ describe("random days with categories becoming income and back", () => {
           const before = shown();
           const { actionId } = run({ type: "moveCategory", id: c, version: node.version, parentId: to, index: 0 });
           const after = shown();
+          expectOnlyTheMoveChanged(before, after, node.income);
           const undone = undo(actionId);
           expect(shown(), log.join("\n")).toEqual(before);
           undo(undone);
