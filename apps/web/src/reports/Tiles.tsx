@@ -183,9 +183,10 @@ function Spending({ report, side }: { report: MoneyReport; side: Side }) {
   );
 }
 
+/** The running total is of money out, so an income category's tile draws it by interval instead. */
 function Drawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; side: Side }) {
-  // One category's tile is about its spending: money out alone, its total in the corner.
-  const outOnly = !!tile.settings.categoryId;
+  // A spending category's tile is about money out alone, its total in the corner. An income one draws in and out.
+  const outOnly = !!tile.settings.categoryId && side === "out";
   if (tile.visual === "bars") return <Bars totals={report.totals} outOnly={outOnly} />;
   if (tile.visual === "flow") return <FlowDrawn tile={tile} report={report} side={side} />;
   if (tile.visual === "stacked") return <Spending report={report} side={side} />;
@@ -194,7 +195,7 @@ function Drawn({ tile, report, side }: { tile: ReportTile; report: MoneyReport; 
       {!outOnly && <Legend totals={report.totals} />}
       {!report.counted ? (
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Nothing in these dates</p>
-      ) : tile.visual === "over-time" ? (
+      ) : tile.visual === "over-time" || (!!tile.settings.categoryId && side === "in") ? (
         <InOutChart periods={report.periods} interval={report.interval} height={CHART_HEIGHT} still outOnly={outOnly} />
       ) : (
         <RunningChart periods={report.periods} interval={report.interval} before={report.before?.periods ?? null} range={report} today={localToday()} height={CHART_HEIGHT} />
@@ -352,9 +353,9 @@ function Tile({ tile, onOpen, children, ...p }: Look & { tile: ReportTile; onOpe
   const route = kind.route(spending ? { ...tile.settings, chart: "spending" } : tile.settings);
   // In the corner: the difference, or what one category came to.
   const out = !!category || spending;
-  // Ready to Assign holds money in, so a Spending tile of it shows that, as the report does.
-  const side: Side = p.categories.find((c) => c.id === category)?.role === "ready_to_assign" ? "in" : "out";
-  const net = out ? report?.totals[spending ? side : "out"] : report?.totals.net;
+  // An income category holds money in, so its tile shows that, as the report does.
+  const side: Side = p.categories.find((c) => c.id === category)?.income ? "in" : "out";
+  const net = out ? report?.totals[side] : report?.totals.net;
   const difference = (className: string) =>
     net !== undefined && (
       <span className={cn("tw:text-base tw:font-bold tw:tabular-nums", !out && (net > 0 ? "tw:text-success" : net < 0 && "tw:text-destructive"), className)} title={money(net)}>

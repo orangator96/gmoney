@@ -96,7 +96,7 @@ function CategoryDetails(p: DetailsProps) {
   if (!line) return <Head title="" big="Gone" onClose={p.onClose} />;
 
   const title = category ? category.path.join(" › ") + (line.other ? ", other" : "") : lineName(line);
-  const hasKids = p.categories.some((c) => c.parent_id === id && c.visible && c.role !== "ready_to_assign");
+  const hasKids = p.categories.some((c) => c.parent_id === id && c.visible && !c.income);
   const split = !!group || line.other;
   const level = view.lines.find((l) => l.categoryId === id && l.kind !== "part" && !l.other) ?? line;
   const available = line.available ?? 0;

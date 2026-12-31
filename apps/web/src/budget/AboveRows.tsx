@@ -34,7 +34,7 @@ export function AboveRows(p: {
   const amount = typed ?? (total / 100).toFixed(2);
   const cents = amount.trim() === "" ? 0 : parseMoney(amount);
   const short = Math.max(-(p.line.available ?? 0), 0);
-  const categories = p.categories.filter((c) => c.visible && c.role !== "ready_to_assign");
+  const categories = p.categories.filter((c) => c.visible && !c.income);
   // A new category is an envelope of its own only at the top or under a group.
   const groups = new Set(p.view.lines.filter((l) => l.kind === "group").map((l) => l.categoryId));
 

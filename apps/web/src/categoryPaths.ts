@@ -61,13 +61,13 @@ export const splitPath = (text: string): string[] =>
 const lower = (parts: string[]) => parts.map((p) => p.toLowerCase());
 const sameParts = (a: string[], b: string[]) => a.length === b.length && lower(a).every((x, i) => x === lower(b)[i]);
 
-/** Categories a new one can go under: visible, and not Ready to Assign (it holds nothing). */
-export const parentChoices = (categories: Category[]) => categories.filter((c) => c.visible && c.role !== READY);
+/** Categories a new one can go under: the visible ones. Under Ready to Assign, the new one is an income category. */
+export const parentChoices = (categories: Category[]) => categories.filter((c) => c.visible);
 
 /** The row's current category as the default parent, when it can hold one; else the top level. */
 export function defaultParent(categories: Category[], currentId: string | null | undefined): string | null {
   const c = currentId ? categories.find((x) => x.id === currentId) : undefined;
-  return c && c.visible && c.role !== READY ? c.id : null;
+  return c && c.visible ? c.id : null;
 }
 
 export interface ParsedNew {
@@ -110,7 +110,6 @@ export function checkNewCategory(categories: Category[], parentId: string | null
   if (name.length > MAX_CATEGORY_NAME) return `Keep category names to ${MAX_CATEGORY_NAME} characters`;
   const parent = parentId ? categories.find((c) => c.id === parentId) : null;
   if (parentId && !parent) return "Parent category not found";
-  if (parent?.role === READY) return "Ready to Assign can't have categories inside it";
   const clash = categories.find((c) => c.parent_id === parentId && c.name.trim().toLowerCase() === name.toLowerCase());
   if (clash) return parent ? `There's already a ${clash.name} under ${parent.name}` : `There's already a ${clash.name} at the top level`;
   return null;

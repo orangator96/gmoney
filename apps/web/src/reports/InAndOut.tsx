@@ -123,8 +123,8 @@ export function InAndOut(p: {
   const notes = shown && <Notes report={shown} open={list} />;
   const to = (categoryId: string | undefined, view = p.view): Route => ({ kind: "report", settings: { ...p.settings, categoryId }, view });
   const { category, chosen, name: categoryName, inside, up, upLabel, leave } = useCategory({ ...p, to, moving: () => setOver(null) });
-  // Ready to Assign holds money in, so a report about it looks at that side.
-  const side: Side = chosen?.role === "ready_to_assign" ? "in" : "out";
+  // An income category holds money in, so a report about it looks at that side.
+  const side: Side = chosen?.income ? "in" : "out";
 
   // The stacked bars' pieces come from the whole range, so a tapped interval doesn't move or recolor them.
   const spending = p.settings.chart === "spending";

@@ -86,6 +86,8 @@ export const HELP_TOPICS = {
     text: [
       "Set a row's category by clicking it, or press C, then type to filter. A new name can be created right there. For a subcategory, press Tab on its parent (on a phone, the + beside it), then type the name.",
       "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
+      "For income categories such as Salary or Interest, use **New inside** on Ready to Assign, which you can rename (to \"Money in\", say). What is filed there counts as money in and still goes to **To distribute**; it takes no budget. Money typed in by hand starts as Ready to Assign, so pick the category. After two paychecks from a payee are filed in one, the next is guessed there (after one, for a new payee).",
+      "Moving a category that has transactions into or out of Ready to Assign changes past reports, so gmoney asks first.",
     ],
   },
   payees: {
@@ -118,7 +120,7 @@ export const HELP_TOPICS = {
   "reports": {
     title: "See what came in and went out (reports)",
     text: [
-      "**Reports** in the sidebar holds three reports, chosen by the tabs under its title: **In and out**, **Money flow** and **What changed**, and **Year in review** beside them once a year has six months of transactions. **In and out** is a chart of money in and out, and a table by category. Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
+      "**Reports** in the sidebar holds three reports, chosen by the tabs under its title: **In and out**, **Money flow** and **What changed**, and **Year in review** beside them once a year has six months of transactions. **In and out** is a chart of money in and out, and a table by category (with income categories, money in is listed by category too). Pick the dates, the accounts and the interval (the **By** menu: day, week, month and so on) above the chart; the chart and the table's columns both follow it. Uncategorized is violet. The address holds those choices, so it can be bookmarked.",
       "Above the bars, **Spending** draws money out alone, one bar for each interval split by category; click a piece to go inside that category. **Pin to Today** then pins that drawing.",
       "The ring shows money out by category. Press a slice, or its name, to go inside that category, down to its payees; **All categories** at the top comes back out. The arrow in the ring's corner opens it large, where the **Payees** switch adds each category's payees around it.",
       "**Money flow** draws who paid on the left and the top-level categories on the right, with **Not spent** or **More out than in** so both sides add up. Click a category to go inside it, and anything else to open its transactions. **All levels** shows every level of categories at once, with none grouped into Other; the chart gets as tall as it needs, and on a narrow screen you swipe it sideways. On a wide screen the **Payees** switch adds each category's payees as a last column; a phone leaves out who paid. A refunded category shows as \"refunded\" on the left.",

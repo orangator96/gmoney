@@ -27,14 +27,14 @@ Two pull requests, in order (the last two groups go together). Sonnet builds. Bo
 
 ## 3. Web
 
-- [ ] `api.ts`: `Category.income`; add it to the tests' made-up categories
-- [ ] `categoryPaths.ts`: Ready to Assign as a parent, with tests
-- [ ] `Categories.tsx`: New inside, Indent, drop, Shift+N and the tag; hide and delete stay locked
-- [ ] `Categories.tsx`: the question before a move across the line, for every way of moving (menu, keys, drag)
-- [ ] `budget/AboveRows.tsx`, `Details.tsx`, `dialogs.tsx`: leave out income
-- [ ] `InAndOut.tsx`, `MoneyFlow.tsx`, `Tiles.tsx`: `side` from `income`; a pinned income tile draws money in
-- [ ] `ReportTable.tsx`: the lines under Money in, on a phone too; `common.tsx`: the way back from Ready to Assign
-- [ ] Tests for criterion 11
-- [ ] Docs: `packages/mcp/src/help.ts` (categories and reports topics, in this pull request since they name buttons), `README.md` (categories, reports, guesses), `apps/web/CLAUDE.md` if a trap turned up
-- [ ] Manual check with sample data at desktop and phone width, with screenshots (criterion 12)
-- [ ] Checks: `pnpm typecheck`, `pnpm test:affected`; before the merge the full suite
+- [x] `api.ts`: `Category.income`; add it to the tests' made-up categories
+- [x] `categoryPaths.ts`: Ready to Assign as a parent, with tests
+- [x] `Categories.tsx`: New inside, Indent, drop, Shift+N and the tag; hide and delete stay locked
+- [x] `Categories.tsx`: the question before a move across the line, for every way of moving (menu, keys, drag)
+- [x] `budget/AboveRows.tsx`, `Details.tsx`, `dialogs.tsx`: leave out income
+- [x] `InAndOut.tsx`, `MoneyFlow.tsx`, `Tiles.tsx`: `side` from `income`; a pinned income tile draws money in
+- [x] `ReportTable.tsx`: the lines under Money in, on a phone too; `common.tsx`: the way back from Ready to Assign
+- [x] Tests for criterion 11
+- [x] Docs: `packages/mcp/src/help.ts` (categories and reports topics, in this pull request since they name buttons), `README.md` (categories, reports, guesses), `apps/web/CLAUDE.md` if a trap turned up
+- [x] Manual check with sample data at desktop and phone width, with screenshots (criterion 12)
+- [x] Checks: `pnpm typecheck`, `pnpm test:affected`; before the merge the full suite

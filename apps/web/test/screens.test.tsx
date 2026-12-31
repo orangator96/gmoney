@@ -16,7 +16,7 @@ const account = (id: string, name: string, extra: Partial<Account> = {}): Accoun
   id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
   bank_balance: null, bank_balance_date: null, bank_check: null, unapproved: 1, synced: 0, has_files: 0, ...extra,
 });
-const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null });
+const category = (id: string, name: string): Category => ({ id, parent_id: null, name, path: [name], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null, income: false });
 const tx = (id: string, payee: string, amount: number): Tx => ({
   id, account_id: "chk", account: "Everyday Checking", date: "2026-03-09", amount, version: 1, payee, category_id: "food",
   category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: payee.toUpperCase(),
@@ -3057,7 +3057,7 @@ describe("report tiles on Today", () => {
   });
 
   it("shows money in on a Spending tile of Ready to Assign", async () => {
-    state = { ...full, categories: [{ ...category("rta", "Ready to Assign"), role: "ready_to_assign" }] };
+    state = { ...full, categories: [{ ...category("rta", "Ready to Assign"), role: "ready_to_assign", income: true }] };
     const paid = { ...line("rta", "Ready to Assign", 250000), periods: [250000] };
     report = { ...REPORT, categoryId: "rta", totals: { in: 250000, out: 0, net: 250000 }, in: side(250000, [paid]), out: side(0, []), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 250000, out: 0, running: 0 }] };
     savedReports = pinned("stacked", "half", { categoryId: "rta" });

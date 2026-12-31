@@ -14,10 +14,11 @@ const cat = (path: string[], extra: Partial<Category> = {}): Category => ({
   path,
   leaf: true,
   role: null,
+  income: false,
   version: 1,
   ...extra,
 });
-const rta = cat(["Income", "Ready to Assign"], { role: "ready_to_assign" });
+const rta = cat(["Income", "Ready to Assign"], { role: "ready_to_assign", income: true });
 const food = cat(["Food"]);
 const dining = cat(["Food", "Dining out"], { parent_id: food.id });
 const travelDining = cat(["Travel", "Dining out"]);
@@ -33,11 +34,11 @@ describe("splitPath", () => {
 });
 
 describe("defaultParent", () => {
-  it("is the row's current category, or the top level when there is none, it is hidden or it is Ready to Assign", () => {
+  it("is the row's current category, or the top level when there is none, it is hidden", () => {
     expect(defaultParent(all, dining.id)).toBe(dining.id);
     expect(defaultParent(all, null)).toBeNull();
     expect(defaultParent(all, hidden.id)).toBeNull();
-    expect(defaultParent(all, rta.id)).toBeNull();
+    expect(defaultParent(all, rta.id)).toBe(rta.id);
   });
 });
 
@@ -60,7 +61,7 @@ describe("parseNewCategory", () => {
   it("finds an exact existing path (any case) and ignores hidden ones as parents", () => {
     expect(parseNewCategory("food › dining out", all)!.exact).toBe(dining);
     expect(parseNewCategory("Old › Thing", all)).toMatchObject({ resolved: false });
-    expect(parseNewCategory("Ready to Assign › Thing", all)).toMatchObject({ resolved: false });
+    expect(parseNewCategory("Ready to Assign › Salary", all)).toMatchObject({ resolved: true, parentId: rta.id });
     expect(parseNewCategory("  ", all)).toBeNull();
   });
 });
@@ -71,7 +72,7 @@ describe("checkNewCategory", () => {
     expect(checkNewCategory(all, null, "x".repeat(61))).toMatch(/60 characters/);
     expect(checkNewCategory(all, food.id, "dining OUT")).toBe("There's already a Dining out under Food");
     expect(checkNewCategory(all, null, "food")).toBe("There's already a Food at the top level");
-    expect(checkNewCategory(all, rta.id, "Sub")).toMatch(/Ready to Assign/);
+    expect(checkNewCategory(all, rta.id, "Salary")).toBeNull();
     expect(checkNewCategory(all, food.id, "Lunch")).toBeNull();
   });
 });
@@ -91,7 +92,7 @@ describe("isUntouchedSeed", () => {
 
 describe("underOptions", () => {
   it("lists Top level and every possible parent when nothing is typed", () => {
-    expect(underOptions(all, "").map((o) => o.label)).toEqual(["Top level", "Food", "Food › Dining out"]);
+    expect(underOptions(all, "").map((o) => o.label)).toEqual(["Top level", "Income › Ready to Assign", "Food", "Food › Dining out"]);
   });
   it("offers a new top-level parent for a name no category has, and keeps Top level on the list", () => {
     const o = underOptions(all, "Reimbursement");
