@@ -39,6 +39,7 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
   let syncs = 0;
   const orderFiles = [...(scenario.orderFiles ?? [])];
   const known = [] as Parameters<typeof asPasted>[0];
+  const bankFiles = [...(scenario.files ?? [])];
   for (let day = scenario.startDate, i = 0; day <= last; day = addDays(day, 1), i++) {
     const fileDue = !!opts.files && ((i > 0 && i % 14 === 0) || day === last);
     if (i % every !== 0 && day !== last) {
@@ -58,6 +59,7 @@ export async function replay(scenario: Scenario, opts: ReplayOptions = {}): Prom
     // The list of payments is copied again each day, so it overlaps what was already pasted.
     if (opts.paste === "listed") importRetailOrders(ledger, { retailer: "amazon", orders: [], refunds: [], entries: listedEntries(scenario, known, day) });
     if (fileDue) importFiles(ledger, scenario, day);
+    while (bankFiles.length && bankFiles[0].availableFrom <= day) importBankFile(ledger, scenario, bankFiles.shift()!);
     if (opts.oracleUser) actLikeUser(ledger, scenario);
   }
   return { scenario: scenario.name, ledger, score: score(ledger, scenario, last, { pasted: !!opts.paste }), syncs };
@@ -72,6 +74,17 @@ function importFiles(ledger: Ledger, scenario: Scenario, day: string) {
       .map((r) => ({ externalId: null, date: bought.get(r.truthId)!, amount: r.amount, description: r.description, pending: false, raw: { truth: r.truthId } }));
     if (transactions.length) ledger.importBatch({ source: `file:csv:${a.account_id}`, accounts: [{ accountId: a.account_id, transactions }] });
   }
+}
+
+/** A scenario's own bank file: the named rows, dated the day they posted. */
+function importBankFile(ledger: Ledger, scenario: Scenario, file: NonNullable<Scenario["files"]>[number]) {
+  const truth = new Map(scenario.truth.map((t) => [t.id, t]));
+  const account = sourceAccounts(ledger).find((a) => a.external_account_id === file.accountId)!;
+  const transactions = file.rows.map((r) => {
+    const t = truth.get(r.truthId)!;
+    return { externalId: file.ids ? `${file.format}-${file.layout ?? ""}-${t.id}` : null, date: t.postDate!, amount: t.amount, description: r.description, pending: false, raw: { truth: t.id, ...(file.layout ? { layout: file.layout } : {}) } };
+  });
+  ledger.importBatch({ source: `file:${file.format}:${account.account_id}`, accounts: [{ accountId: account.account_id, transactions }] });
 }
 
 /** Accept suggestions that are right according to the truth, reject the rest. */
