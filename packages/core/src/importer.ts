@@ -44,6 +44,8 @@ interface Ctx {
   export: string;
   /** New rows that may be another source's transaction, asked about once the whole account is read. */
   unclear: Pair[];
+  /** rows and transactions this batch has asked about */
+  asked: Set<string>;
   batchId: string;
   summary: ImportSummary;
   seenRecords: Set<string>;
@@ -108,7 +110,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     () => {
       q.run(ledger.db, "INSERT INTO import_batches (id, source, started_at) VALUES (?, ?, ?)", batchId, opts.source, ledger.now());
       ledger.appendEvent("batch.started", "import_batches", batchId, { source: opts.source, ...(opts.label ? { file_name: opts.label } : {}), ...(opts.startedBy ? { started_by: opts.startedBy } : {}) });
-      const ctx: Ctx = { ledger, source: opts.source, layout: null, export: opts.source, unclear: [], batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
+      const ctx: Ctx = { ledger, source: opts.source, layout: null, export: opts.source, unclear: [], asked: new Set(), batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
 
       for (const acct of opts.accounts) {
         if (!ledger.getAccount(acct.accountId)) throw new Error(`unknown account ${acct.accountId}`);
@@ -195,7 +197,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, layout: null, export: source, unclear: [], batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db), reread: true };
+      const ctx: Ctx = { ledger, source, layout: null, export: source, unclear: [], asked: new Set(), batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db), reread: true };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
@@ -422,6 +424,7 @@ function joinByPurchase(ctx: Ctx, accountId: string, row: ImportTx, fingerprint:
 }
 
 function suggestDuplicate(ctx: Ctx, txId: string, otherId: string, score: number, reasons: string[]) {
+  ctx.asked.add(txId).add(otherId);
   ctx.ledger.insertRow(
     "match_suggestions",
     {
@@ -449,9 +452,11 @@ interface Pair {
 }
 
 function suggestPairs(ctx: Ctx, pairs: Pair[]) {
-  // One open question at most for each row and transaction: accepting two about one of them would lose a purchase.
+  // One question per import for each row and transaction: accepting two about one of them would lose a purchase. One a
+  // merge has answered since is free again, and an earlier import's question doesn't count: this row is asked about only now.
+  const busy = (id: string) => ctx.asked.has(id) && hasOpenDuplicate(ctx, id);
   for (const p of pairs) {
-    if (hasOpenDuplicate(ctx, p.txId) || hasOpenDuplicate(ctx, p.otherId)) continue;
+    if (busy(p.txId) || busy(p.otherId)) continue;
     suggestDuplicate(ctx, p.txId, p.otherId, p.score, p.reasons);
   }
 }

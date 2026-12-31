@@ -107,4 +107,23 @@ describe("files of one account in different layouts", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(questions()).toHaveLength(1);
   });
+
+  it("still asks about a new copy while an earlier import's question is unanswered", () => {
+    imp(OFX, BANK);
+    imp(B, NAME);
+    imp({ source: "file:csv:x", layout: "c" }, "Dining purchase");
+    expect(live()).toHaveLength(3);
+    expect(questions()).toHaveLength(2);
+  });
+
+  it("asks again about a row one file has restated twice", () => {
+    // Each file spans the same days, so a row it no longer has is looked for.
+    const row = (date: string, amount: number, description: string): ImportTx => ({ externalId: null, date, amount, description, pending: false, raw: { layout: "b" } });
+    const on = (date: string, amount: number) =>
+      L.importBatch({ source: B.source, accounts: [{ accountId: acct, transactions: [row("2026-03-01", -100, "FIRST STOP"), row(date, amount, NAME), row("2026-03-09", -200, "LAST STOP")] }] });
+    on("2026-03-05", -1000);
+    on("2026-03-05", -1200);
+    on("2026-03-06", -1200);
+    expect(questions()).toHaveLength(2);
+  });
 });

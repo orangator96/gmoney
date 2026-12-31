@@ -55,7 +55,7 @@ export, so two layouts of one card match each other as two sources do; finding a
 the source. A match with another export's bank row is made without asking only when the wording is alike (similarity 0.5
 or more; hand-typed, pending and history-only rows keep their rules). Otherwise the new row is asked about once the whole
 account has been read, so a row a later line matches is never asked about, and each row and transaction is in one
-question at most.
+question at most per import.
 
 ## Merging by hand
 
