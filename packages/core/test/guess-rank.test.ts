@@ -184,5 +184,37 @@ describe("replacing gmoney's own guess", () => {
     run({ type: "dismissProposals", ids: [r.id] }, "user");
     expect(get(id).category_id).toBeNull();
   });
-});
 
+  it("doesn't reopen a suggestion when the person chose a category before the import is undone", () => {
+    const id = guessed();
+    suggest(id, "Groceries");
+    run({ type: "createRule", pattern: "PLAZA", categoryId: cat("Coffee") });
+    const { batchId } = load(tx("new", "2026-11-05", "CORNER CAFE PLAZA"));
+    run({ type: "categorize", id, version: get(id).version, categoryId: cat("Shopping") });
+    run({ type: "undoBatch", batchId }, "user");
+    expect(get(id)).toMatchObject({ category_id: cat("Shopping"), category_source: "user" });
+    expect(open()).toHaveLength(0);
+  });
+
+  it("doesn't reopen it for a brought-back row the person then categorized", () => {
+    load(tx("old", "2026-11-01", "BOOK SHOP"));
+    const { batchId } = load(tx("new", "2026-11-05", "CORNER CAFE"));
+    suggest(byDate("2026-11-05").id, "Groceries");
+    run({ type: "undoBatch", batchId }, "user");
+    const again = load(tx("new", "2026-11-05", "CORNER CAFE"));
+    const id = byDate("2026-11-05").id;
+    run({ type: "categorize", id, version: get(id).version, categoryId: cat("Coffee") });
+    run({ type: "undoBatch", batchId: again.batchId }, "user");
+    expect(open()).toHaveLength(0);
+  });
+
+  it("makes a suggestion again when an open one no longer sits on the row", () => {
+    const id = guessed();
+    suggest(id, "Groceries");
+    q.run(L.db, "UPDATE transactions SET category_id = ?, category_source = 'history' WHERE id = ?", cat("Dining Out"), id);
+    expect(code(suggest(id, "Groceries"))).toBe("created");
+    expect(get(id)).toMatchObject({ category_id: cat("Groceries"), category_source: "model" });
+    expect(open()).toHaveLength(1);
+    expect(code(suggest(id, "Groceries"))).toBe("already_suggested");
+  });
+});
