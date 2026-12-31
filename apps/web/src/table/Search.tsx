@@ -3,7 +3,7 @@ import { Icon } from "../Icons.tsx";
 import { Button } from "../ui/button.tsx";
 import { Kbd } from "../ui/kbd.tsx";
 
-/** The search box in a table's header: `/` reaches it, Escape clears it at once. */
+/** The search box in a table's header: `/` reaches it; its × or Escape clears it at once. */
 export function SearchBox(p: { label: string; searchBox: RefObject<HTMLInputElement | null>; text: string; setText: (text: string) => void; onSearch: (text: string) => void }) {
   return (
     <label className="tw:flex tw:h-8 tw:w-72 tw:min-w-0 tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-border tw:bg-card tw:px-3 tw:text-muted-foreground tw:focus-within:border-primary tw:pointer-coarse:h-11">
@@ -27,7 +27,23 @@ export function SearchBox(p: { label: string; searchBox: RefObject<HTMLInputElem
           }
         }}
       />
-      <Kbd aria-hidden="true">/</Kbd>
+      {p.text ? (
+        <Button
+          variant="icon"
+          size="icon"
+          className="tw:-mr-2 tw:size-6 tw:flex-none tw:pointer-coarse:size-10"
+          aria-label="Clear search"
+          onClick={() => {
+            p.setText("");
+            p.onSearch("");
+            p.searchBox.current?.focus();
+          }}
+        >
+          <Icon name="close" size={16} />
+        </Button>
+      ) : (
+        <Kbd aria-hidden="true">/</Kbd>
+      )}
     </label>
   );
 }

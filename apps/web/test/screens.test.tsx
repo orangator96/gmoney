@@ -1104,7 +1104,7 @@ describe("main screens", () => {
     await open();
     fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
     await screen.findByText("Corner Grocer");
-    // A search carries over to the next account, with its "matching" and chip counts.
+    // A search stays behind: the next account starts with an empty box.
     fireEvent.change(screen.getByRole("textbox", { name: "Search transactions" }), { target: { value: "Corner" } });
     await waitFor(() => expect(screen.getByText(/matching/)).toBeTruthy());
     fails = true;
@@ -1113,6 +1113,7 @@ describe("main screens", () => {
     expect(screen.queryByText("Corner Grocer")).toBeNull();
     expect(screen.getByText("Loading…")).toBeTruthy();
     expect(screen.queryByText(/matching/)).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Search transactions" }).value).toBe("");
     answer();
     await screen.findByText(/Couldn’t load these transactions/);
     fails = false;

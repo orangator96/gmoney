@@ -91,6 +91,8 @@ The category picker and the column filters keep their own code and get this page
   A screen doesn't draw its own "Back to" for that; a report's way up a level (`WayBack`) is a different thing.
 - **Page header:** title and count at the left; search at the right. Tabs go below, with the list's own tools at the right end and, last,
   the list's main button (Add), so it sits next to what it adds to. A page with no list keeps its main button in the header.
+- **A search box with text in it has a × that clears it** (`table/Search.tsx`), and a search never follows from one account's list
+  to another's.
 - **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (the register's
   headings and chip are in `apps/web/src/transactions/sorting.tsx`), row height and shortcuts controls, in the same places. Comfortable and compact rows are switched by one component,
   the pair of icon buttons at the right above the table. Reuse the register's parts; don't copy them or draw another.
