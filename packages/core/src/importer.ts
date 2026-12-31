@@ -2,6 +2,7 @@ import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
+import { exportOf, takesText } from "./bank-text.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity, withoutAplPay } from "./payee.ts";
 import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
@@ -300,7 +301,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     const changed = own!.date !== row.date || own!.amount !== row.amount || own!.description !== row.description || !!own!.pending !== row.pending;
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
     ctx.matchedTx.add(ownRow.id);
-    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row);
+    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row, false, { earlier: own!.description });
     ctx.summary.autoMatched++;
     return;
   }
@@ -1004,7 +1005,7 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
     ctx.memo.history.clear();
   }
-  applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row);
+  applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row, false, { earlier: rec.description });
   // After the bank's facts: they can rename the row, which decides whether its payee question still stands.
   if (back) reopenDropped(ctx.ledger, rec.transaction_id);
   if (categoryChanged) reguessIfWaiting(ctx, rec.transaction_id);
@@ -1021,12 +1022,16 @@ function reguessIfWaiting(ctx: Ctx, txId: string) {
 }
 
 /** The bank owns date, amount, description and pending. The user owns everything else. */
-function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false) {
+function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false, text: { earlier?: string; from?: string } = {}) {
   const patch: Row = {};
   const extra: Row = {};
   if (tx.date !== row.date) patch.date = row.date;
   if (tx.amount !== row.amount) patch.amount = row.amount;
-  if (tx.bank_description !== row.description) patch.bank_description = row.description;
+  const takes =
+    tx.bank_description !== row.description &&
+    (ctx.reread ||
+      takesText(ctx.ledger.db, { transactionId: tx.id, held: tx.bank_description, said: row.description, from: text.from ?? exportOf(ctx.source, row.raw), earlier: text.earlier, amount: row.amount, accountType: accountType(ctx, tx.account_id) }));
+  if (takes) patch.bank_description = row.description;
   if (!!tx.pending !== row.pending) patch.pending = row.pending ? 1 : 0;
   // A posted bank row that matches a hand-entered one clears it, even when nothing else changes.
   const clearOnMatch = matchedManual && !row.pending && tx.cleared === "uncleared";
@@ -1046,7 +1051,8 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   if ("bank_description" in patch) {
     patch.transfer_like = readsLikeTransfer(row.description, row.amount, accountType(ctx, tx.account_id)) ? 1 : 0;
     // Rows with history from another app keep the payee and category the user had there.
-    if (!tx.user_touched && !hasHistoryRecord(ctx.ledger.db, tx.id)) {
+    // An approval covers the payee, as a merge holds too.
+    if (!tx.user_touched && !tx.approved && !hasHistoryRecord(ctx.ledger.db, tx.id)) {
       // The pending description was often truncated; re-derive payee and category from the full one.
       const key = descriptionKey(row.description);
       const lookup = { id: tx.id, accountId: tx.account_id, description: row.description, date: row.date, amount: row.amount };
@@ -1055,7 +1061,8 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       const stated = alias || tx.manual ? null : bankPayeeName(row);
       const bank = stated ? bankPayee(ctx.ledger.db, stated) : null;
       const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
-      const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain);
+      // A name gmoney read from the replaced text mustn't win again for being the longer one.
+      const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain, tx.bank_description != null && ctx.memo.names.id(payeeNameFromDescription(tx.bank_description)) === tx.payee_id ? (tx.payee_id as string) : undefined);
       patch.payee_id = alias?.id ?? resolved!.id;
       extra.payee_by = alias ? alias.by : guess.payee ? "rule" : bank ? "bank" : "name";
       if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(resolved.id, tx.id);
@@ -1186,12 +1193,13 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
  * ("LANTERN NOODLE HO" -> Lantern Noodle House) or extends ("FUEL STOP PORTLA" -> Fuel Stop),
  * else a new payee named from the cleaned description.
  */
-function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: string | null): { id: string; created: boolean } {
+function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: string | null, replaced?: string): { id: string; created: boolean } {
   if (givenPayee) return ensured(ctx, givenPayee);
   // Names are looked for without "AplPay", as they are made; `key` keeps it.
   const wanted = withoutAplPay(description) === description ? key : descriptionKey(withoutAplPay(description));
   if (wanted.split(" ").filter(Boolean).length >= 2) {
-    const best = ctx.memo.names.alike(wanted);
+    let best = ctx.memo.names.alike(wanted);
+    if (best && best.id === replaced && best.upper.length > wanted.length && best.upper.startsWith(wanted)) best = undefined;
     // A payee named the older way, straight from this cleaned description, gives way to one already carrying
     // today's readable name ("Luna Taqueria 88" -> "Luna Taqueria"); a longer name found by prefix still wins.
     if (best && best.upper === wanted) {
@@ -1291,7 +1299,9 @@ function mergeInto(ctx: Ctx, keep: Row, dropId: string, suggestionId: string): s
   ctx.matchedTx.add(keep.id);
   ctx.summary.created--;
   ctx.summary.autoMatched++;
-  applyBankUpdate(ctx, keep, { externalId: null, date: drop.date, amount: drop.amount, description: drop.bank_description, pending: !!drop.pending });
+  // The records moved above, so the dropped row's text is from the export of the one that says it.
+  const said = q.get(db, "SELECT source, raw FROM imported_records WHERE transaction_id = ? AND description = ? ORDER BY first_seen_at DESC, rowid DESC", keep.id, drop.bank_description);
+  applyBankUpdate(ctx, keep, { externalId: null, date: drop.date, amount: drop.amount, description: drop.bank_description, pending: !!drop.pending }, false, { from: said ? exportOf(said.source, said.raw) : ctx.source });
   // The dropped row may have been taken out of the starting balance too.
   recomputeStartingBalance(ctx.ledger, keep.account_id as string);
   return freed;
