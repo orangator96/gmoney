@@ -15,7 +15,7 @@ const plural = (n: number) => `${num(n)} ${n === 1 ? "transaction" : "transactio
 /**
  * Reconcile one account (docs/mockups/Reconcile.dc.html): one click when gmoney agrees with the bank, and when it
  * doesn't, when it went off and the most likely causes. The server says which; this only shows it and acts on it.
- * A statement can be checked here too, and an account with no bank balance is reconciled that way.
+ * A statement can be checked here too, and reconciled that way too.
  */
 export function ReconcilePanel(p: { account: Account; categories: Category[]; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void }) {
   const [report, setReport] = useState<ReconcileReport | null>(null);
