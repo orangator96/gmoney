@@ -389,6 +389,10 @@ you and the bank said about each row stays with it, and Undo puts the rows back.
 A new transaction takes the bank's own payee when it says more than the description does. Cash taken from an ATM is
 named **ATM Withdrawal**, so one category covers every machine.
 
+A paper check that the bank describes only by its number stays **Check**: naming or categorizing one leaves the others
+alone. Once two reviewed checks of the same amount in an account agree, the next one of that amount gets their payee and
+category.
+
 Renaming a payee teaches gmoney that the bank's description means that name, and renames the other rows waiting for review
 with it. When one description covers two payees (wages and repaid expenses from one employer, say), change one of the
 renamed rows back. The others go back too, and from then on gmoney picks between the two names for each new row from its

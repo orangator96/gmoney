@@ -1103,7 +1103,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
       const stated = alias || tx.manual ? null : bankPayeeName(row);
       const bank = stated ? bankPayee(ctx.ledger.db, stated) : null;
-      const guess = categorize(ctx.ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
+      const guess = categorize(ctx.ledger, { id: tx.id, description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId: tx.account_id, imported: row.category ?? importedHint(ctx.ledger.db, tx.id), onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx));
       // A name gmoney read from the replaced text mustn't win again for being the longer one.
       const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain, tx.bank_description != null && ctx.memo.names.id(payeeNameFromDescription(tx.bank_description)) === tx.payee_id ? (tx.payee_id as string) : undefined);
       patch.payee_id = alias?.id ?? resolved!.id;

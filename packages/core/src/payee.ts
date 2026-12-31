@@ -133,8 +133,18 @@ export function plainPayeeName(full: string): string {
 }
 
 export const ATM_PAYEE = "ATM Withdrawal";
-/** How banks word cash taken from an ATM, at the start of whichever field says it. */
+/** The usual wordings, at the start of whichever field says it: taken whatever follows. */
 const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL ((AT|FROM) )?(AN )?ATM)\b/i;
+/**
+ * Other wordings: an ATM and a withdrawal side by side, in either order, with only numbers and a few small words
+ * between them. Some banks call every debit a withdrawal, so anything else between them is someone's name.
+ */
+const TAKEN = "(?:WITHDRAW(?:N|AL)?|WITHDRWL|WITHDRAWL|WDRWL|WDRL|WDL|WD(?!-?\\d)|W\\/D)(?![A-Z])";
+const BETWEEN = "(?:[\\s#*:.-]|\\d[A-Z0-9]*(?![A-Z0-9])|(?:CASH|DEBIT|AT|FROM|AN)(?![A-Z]))*";
+const ATM_SIDE_BY_SIDE = new RegExp(`\\bATM(?![A-Z])${BETWEEN}${TAKEN}|\\b${TAKEN}${BETWEEN}ATM(?![A-Z])`, "i");
+/** A company that deals in ATMs, or a payment that isn't cash. */
+const NOT_A_MACHINE = /\b(ACH|LLC|INC|CORP|SERVICES?|LEASING|INVOICE|DEPOSIT|DEP|TRANSFER|XFER)\b/i;
+const saysAtmCash = (v: string) => ATM_WITHDRAWAL.test(v) || (ATM_SIDE_BY_SIDE.test(v) && !NOT_A_MACHINE.test(v));
 /** Words that make a row about an ATM something else than cash taken out. */
 export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
 
@@ -146,6 +156,21 @@ const GENERIC_PAYEE = new Set(
 export function namesNobody(description: string): boolean {
   if (/\b(CHECK|CHK)\s*#?\s*\d/i.test(description) || isTransferLike(description)) return false;
   return plainWords(description).every((w) => GENERIC_PAYEE.has(w));
+}
+
+const CHECK_WORDS = new Set(["CHECK", "CHECKS", "CHK", "CK", "CHEQUE", "DRAFT"]);
+/** What a bank adds around them without saying who a check was for. No card, fee or transfer words. */
+const AROUND_A_CHECK = new Set("SHARE PAPER PAID NO NUM NUMBER NBR SERIAL INCLEARING CLEARING CLEARED DDA REGULAR POSTED IMAGE CASHED PROCESSED SUBSTITUTE PAYMENT DEBIT CREDIT WITHDRAWAL DEPOSIT MOBILE REMOTE ONLINE ELECTRONIC".split(" "));
+
+/** A paper check the bank says nothing about: "Check #1042", "CHK PAID", "Check # XXXXXX1234". */
+export function isBlankCheck(description: string): boolean {
+  const s = (description || "")
+    .toUpperCase()
+    .replace(/\b(CHECK|CHK|CK|CHEQUE)(?=\d)/g, "$1 ")
+    .replace(/\b(REF(ERENCE)?|TRACE)\b[\s#:.]*((NO|NUM|NUMBER)\b[\s#:.]*)?([A-Z]*\d[A-Z0-9]*)?/g, " ") // the bank's own code, or what is left of it in a payee's name
+    .replace(/(^|[\s#])[X*]{2,}\d*(?=\s|$)/g, "$1");
+  const words = plainWords(s);
+  return !isTransferLike(s) && words.some((w) => CHECK_WORDS.has(w)) && words.every((w) => CHECK_WORDS.has(w) || AROUND_A_CHECK.has(w));
 }
 
 /** Payment processors and wallets: not who was paid when the description names someone else. */
@@ -162,7 +187,7 @@ function usablePayee(payee: string, full: string): string | null {
   if (!stated || stated.toUpperCase() === description.replace(/\s+/g, " ").trim().toUpperCase()) return null;
   if (/\d{5,}|X{3,}\d|\*{2,}/i.test(stated)) return null; // a code, not a name
   const words = plainWords(stated);
-  if (words.every((w) => GENERIC_PAYEE.has(w))) return null;
+  if (words.every((w) => GENERIC_PAYEE.has(w)) || isBlankCheck(stated)) return null;
   const described = plainWords(description);
   // Cut off in the middle of a word ("Lantern Noodle Ho"); a missing plural "s" isn't that.
   const last = words[words.length - 1];
@@ -183,7 +208,7 @@ function usablePayee(payee: string, full: string): string | null {
 export function bankPayeeName(row: { description: string; amount: number; raw?: unknown }): string | null {
   const r = (row.raw && typeof row.raw === "object" ? row.raw : {}) as Record<string, unknown>;
   const fields = [row.description, r.payee, r.name, r.memo].filter((v): v is string => typeof v === "string");
-  const atm = row.amount < 0 && !fields.some((v) => ATM_NOT_CASH.test(v)) && (String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => ATM_WITHDRAWAL.test(v)));
+  const atm = row.amount < 0 && !fields.some((v) => ATM_NOT_CASH.test(v)) && (String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => saysAtmCash(v)));
   if (atm) return ATM_PAYEE;
   return typeof r.payee === "string" ? usablePayee(r.payee, row.description) : null;
 }

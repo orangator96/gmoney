@@ -1,7 +1,7 @@
 // Which payee a bank description means, when it covers more than one (docs/specs/2026-12-22-payee-learning, design/payees.md).
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { descriptionKey } from "./payee.ts";
+import { descriptionKey, isBlankCheck } from "./payee.ts";
 import { logAmount, amountSpread, bell, mean, scheduleFit, score, type Evidence } from "./score.ts";
 import { payeeChosenByUser } from "./undo.ts";
 
@@ -147,6 +147,36 @@ export function renamedSince(db: Db, name: string): string {
   return name;
 }
 
+/** How many reviewed checks of one amount have to agree before the amount says anything about the next. */
+const CHECKS_NEEDED = 2;
+
+/**
+ * What the amount says about a check the bank says nothing else about (`isBlankCheck`): the latest reviewed checks of
+ * this account with exactly this amount, when at least two are there and they all agree. `column` is what they have to
+ * agree on. A row counts for its payee once a person named or approved it, for its category once they approved or
+ * filed it.
+ */
+export function sameCheck(ledger: Ledger, column: "payee_id" | "category_id", row: { id?: string; accountId?: string | null; amount: number }): string | null {
+  if (!row.accountId) return null;
+  const rows = q.all(
+    ledger.db,
+    `SELECT id, bank_description, payee_id, category_id, category_source, approved FROM transactions
+     WHERE account_id = ? AND amount = ? AND id != ? AND deleted = 0 AND bank_description IS NOT NULL AND transfer_peer_id IS NULL
+     ORDER BY date DESC, created_at DESC, rowid DESC`,
+    row.accountId,
+    row.amount,
+    row.id ?? "",
+  );
+  const said: (string | null)[] = [];
+  for (const t of rows) {
+    if (said.length === 3) break;
+    if (!isBlankCheck(t.bank_description)) continue;
+    const reviewed = t.approved || (column === "payee_id" ? payeeChosenByUser(ledger, t.id) : t.category_source === "user");
+    if (reviewed) said.push(t[column] as string | null);
+  }
+  return said.length >= CHECKS_NEEDED && said.every((v) => v === said[0]) ? said[0] : null;
+}
+
 /** What `find` needs to know about a row. */
 export interface LookupRow {
   id?: string;
@@ -176,6 +206,13 @@ export class PayeeLookup {
   find(row: LookupRow): (PayeeChoice & { split: boolean }) | undefined {
     const db = this.ledger.db;
     const key = descriptionKey(row.description);
+    // "Check" and its number say nothing about who it was for, so nothing is learned for it: only the amount may tell.
+    // Read as split, so each row's history is its own payee's.
+    if (isBlankCheck(row.description)) {
+      const id = sameCheck(this.ledger, "payee_id", row);
+      const name = id ? this.payeeName(id) : null;
+      return id && !isBlankCheck(name!) ? { id, name: name!, by: "learned", split: true } : undefined;
+    }
     const alias = this.alias(key);
     if (!alias) return undefined;
     const usual = alias.payee_id as string;
@@ -203,6 +240,7 @@ export class PayeeLookup {
 
   /** Whether something was learned for the description, but not for a row like this one: it keeps the plain bank name. */
   heldBack(row: LookupRow): boolean {
+    if (isBlankCheck(row.description)) return !this.find(row);
     const key = descriptionKey(row.description);
     return !!this.alias(key) && this.namesBank(key) && !this.bankNamed(key, row);
   }

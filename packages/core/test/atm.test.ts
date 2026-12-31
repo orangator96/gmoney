@@ -1,3 +1,4 @@
+import { ATM_PAYEE } from "../src/payee.ts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
 import { bankPayeeName } from "../src/payee.ts";
@@ -140,4 +141,46 @@ describe("rows imported before", () => {
     expect(name(TOWN)).toBe("Springfield");
     expect(name(OTHER)).toBe("Pocket Money");
   });
+});
+
+const word = (description: string) => bankPayeeName({ description, amount: -4000 });
+
+describe("other ways a bank words it", () => {
+  it.each([
+    "ATM WITHDRAWAL 000412 MAIN ST SPRINGFIELD IL",
+    "WITHDRAWAL ATM 0042 RIVERTON WY",
+    "WITHDRAWAL AT ATM #0042",
+    "NON-NETWORK ATM WITHDRAW 0042 MAIN ST",
+    "HARBOR ATM 1105 #000001234 WITHDRWL MAIN ST",
+    "ATM 0042 CASH WDL",
+    "ATM DEBIT WITHDRAWAL 0042",
+    "POS ATM WD LAKEWOOD OH",
+    "ATM WITHDRAWAL 12 FIRST DEPOSIT BANK",
+    "ATM WITHDRAWAL 0042 TRANSFER STATION RD",
+  ])("%s", (d) => expect(word(d)).toBe(ATM_PAYEE));
+
+  it.each(["ACH WITHDRAWAL ACME ATM LEASING", "WITHDRAWAL ATM SERVICES LLC INVOICE 12", "CORNER HARDWARE WD-40 ATM", "POS WITHDRAWAL CORNER MARKET ATM", "ATM WITHDRAWAL FEE", "ATM FEE REBATE", "ATM DEPOSIT 0042", "ATM TRANSFER WITHDRAWAL TO SAVINGS", "ATMOSPHERE CAFE", "WITHDRAWAL MAIN ST"])("not %s", (d) => expect(word(d)).toBeNull());
+
+  it("is filed alike once one is categorized", () => {
+    const L = new Ledger(openDb(":memory:"));
+    const run = (cmd: Command) => L.execute(cmd, "user");
+    const acct = (run({ type: "createAccount", name: "Checking" }).result as { id: string }).id;
+    let n = 0;
+    const tx = (description: string, amount: number): ImportTx => ({ externalId: `a${++n}`, date: `2026-03-0${n}`, amount, description, pending: false });
+    const sync = (...rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: rows }] });
+    const rows = () => L.listTransactions({ accountId: acct });
+    sync(tx("WITHDRAWAL ATM 0042 RIVERTON WY", -4000), tx("HARBOR ATM 1105 #000001234 WITHDRWL MAIN ST", -10000));
+    const cash = (run({ type: "createCategory", parentId: null, name: "Cash spending" }).result as { id: string }).id;
+    const first = rows().find((t) => t.amount === -4000)!;
+    run({ type: "categorize", id: first.id, version: first.version, categoryId: cash });
+    L.reguessPayees([first.payee_id!]);
+    sync(tx("ATM 0099 CASH WDL LAKEWOOD OH", -6000));
+    expect(rows().map((t) => [t.payee, t.category_id])).toEqual([1, 2, 3].map(() => [ATM_PAYEE, cash]));
+  });
+});
+
+it("reads a long reference number beside a withdrawal quickly", () => {
+  const started = Date.now();
+  expect(word(`POS WITHDRAWAL ${"1234567890".repeat(4)} CORNER MARKET ATM`)).toBeNull();
+  expect(Date.now() - started).toBeLessThan(200);
 });
