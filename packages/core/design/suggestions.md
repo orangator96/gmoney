@@ -40,8 +40,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - `A`, Approve and bulk Approve take it by sending its id as `approve`'s `changeId`. Every other approval (Ask Glen's
   preview, keeping a dropped pending charge, a bank change) leaves it waiting: a person takes only what they were shown.
   The Change button applies it and approves nothing.
-- One is open on a row at a time. A person's own edit of a payee or category it would replace, or their own split, closes
-  it (`settleProposals`); an edit of another field leaves it. A memo edited by hand doesn't close it: it stays open and is out
+- One is open on a row at a time. A person's own edit of a payee or category it would replace closes it, and so does their own split when the
+  change carries a category or a split (`settleProposals`); an edit of another field leaves it. A memo edited by hand doesn't close it: it stays open and is out
   of date, so it asks nothing.
 - Accepting marks it accepted first, then runs `applyChanges` with `learn: false` for the payee and category, `setMemo` and
   `split` for the others: only the rows listed are renamed, and no
