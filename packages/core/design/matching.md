@@ -38,6 +38,16 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    suggested as a duplicate of it, never merged. A row missing from a newer file stays as it was: file rows are never
    marked gone, because an aggregator can drop rows for its own reasons. Flagging them is left for later.
 
+## Which text a row keeps
+
+Several exports can report one row (an export is a source plus, for a CSV, its column layout). The first good text stands
+(`takesText` in `bank-text.ts`). Another export's text replaces it only when no bank record says the held one, the held
+one names nobody (generic words or a bank's name) or is cut off mid-word, or it is the new one with more than three extra
+words. A text that names nobody, or loses transfer wording, never replaces a better one. An export restating its own row
+(pending to posted, a corrected column) always wins. Merging follows the same rule. The payee and category are derived
+again only when the text was taken, and never on a touched, approved or history row
+(`docs/specs/2026-12-31-matched-row-text/`).
+
 ## Merging by hand
 
 `mergeTransactions` (`merge.ts`) folds one row into another of the same account and amount when the person says they are
@@ -140,10 +150,12 @@ deleted row and importing the file again brings it back.
 
 | Choice | Why |
 |---|---|
+| The first good text stands | The newest file isn't the best one: an export may say only the bank's name, or pad the text with ids. |
 | Matching is measured by a scorecard over made-up banks | Matching bugs lose or duplicate money and are hard to spot by eye; the scorecard shows them before a merge. |
 
 ## Decided against
 
 | Idea | Why not |
 |---|---|
+| The newest text wins, or the longest | Both let a padded or bare export overwrite a good text. A list of banks can't keep up either. |
 | A wider date window between sources | It would merge two real purchases of one amount. The day of purchase says which it is, and without it the person is asked. |
