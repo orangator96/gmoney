@@ -203,6 +203,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
       }
     }
   }
+  keepOneCategorySet(ledger, events);
   for (const id of strandedRows(db, events)) changed.add(id);
   if (changed.size) throw new UndoConflictError([...changed]);
   if (reversible === 0) throw new CommandError("Nothing to undo");
@@ -230,6 +231,22 @@ function releaseFixes(ledger: Ledger, events: { data: any }[]) {
     if (u?.table !== "transactions" || u.op !== "insert") continue;
     const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared', 'change') AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
     for (const p of fixes) ledger.deleteRow("proposals", p.id as string, "proposal.released");
+  }
+}
+
+/**
+ * Only one set of category changes is open per household (category-changes.ts). One an undo reopens takes the place of
+ * any suggested since, which was made against what the undo takes back; a redo brings that one back.
+ */
+function keepOneCategorySet(ledger: Ledger, events: { data: any }[]) {
+  const reopened = events
+    .map((e) => e.data?.undo)
+    .filter((u) => u?.table === "proposals" && u.op === "update" && u.before?.status === "open")
+    .map((u) => u.id as string);
+  const back = reopened.find((id) => q.get(ledger.db, "SELECT 1 FROM proposals WHERE id = ? AND kind = 'categories' AND status = 'open'", id));
+  if (!back) return;
+  for (const p of q.all(ledger.db, "SELECT id FROM proposals WHERE kind = 'categories' AND status = 'open' AND id != ?", back)) {
+    ledger.updateRow("proposals", p.id as string, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "newer" } });
   }
 }
 

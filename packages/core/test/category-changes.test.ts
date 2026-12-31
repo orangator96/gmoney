@@ -165,4 +165,95 @@ describe("category changes", () => {
     s.spend(s.water);
     expect(s.L.categoryUses().find((c) => c.id === s.water)).toMatchObject({ transactions: 1, rules: 0, lastUsed: "2026-12-01", goal: false });
   });
+
+  const versionOf = (L: Ledger, id: string) => L.listCategories().find((c) => c.id === id)!.version;
+  const open = (L: Ledger) => q.all(L.db, "SELECT id FROM proposals WHERE kind = 'categories' AND status = 'open'").length;
+
+  it.each(["apply", "dismissal"])("keeps one set open when an %s is undone after another was suggested", (how) => {
+    const s = setup();
+    const { L } = s;
+    const a: CategoryChange[] = [{ action: "rename", category: s.water, name: "Aqua" }];
+    suggest(L, a);
+    const first = L.categoryChanges()!;
+    const done = how === "apply" ? apply(L) : L.execute({ type: "dismissProposals", ids: [first.id] } as Command);
+    suggest(L, [{ action: "hide", category: s.coffee }]);
+    const undo = L.execute({ type: "undoAction", actionId: done.actionId } as Command);
+    expect(open(L)).toBe(1);
+    expect(L.categoryChanges()!.id).toBe(first.id);
+    expect(suggest(L, a)).toMatchObject({ status: "already_suggested" });
+    L.execute({ type: "undoAction", actionId: undo.actionId } as Command);
+    expect(L.categoryChanges()!.steps[0]!.action).toBe("hide");
+    expect(open(L)).toBe(1);
+  });
+
+  it("does not call a move of Ready to Assign money out", () => {
+    const s = setup();
+    const income = s.L.listCategories().find((c) => c.role === "ready_to_assign")!.id;
+    s.spend(income, 5000);
+    suggest(s.L, [{ action: "move", category: income, parent: s.home }]);
+    expect(s.L.categoryChanges()!.steps[0]!.income).toBeNull();
+  });
+
+  it("needs the group a category was moved into before it can move it out", () => {
+    const s = setup();
+    for (const category of [s.coffee, s.water]) {
+      suggest(s.L, [
+        { action: "create", ref: "new:x", name: `Group ${category.slice(0, 4)}`, parent: null },
+        { action: "move", category, parent: "new:x" },
+        { action: "move", category, parent: s.dining },
+      ]);
+      expect(s.L.categoryChanges([1, 2])!.steps[2]!.problem).toMatch(/^Needs Group/);
+    }
+  });
+
+  it("says a category is gone, or was moved", () => {
+    const s = setup();
+    const { L } = s;
+    suggest(L, [{ action: "hide", category: s.coffee }, { action: "move", category: s.water, parent: null }]);
+    L.execute({ type: "deleteCategory", id: s.coffee, version: versionOf(L, s.coffee) } as Command);
+    L.execute({ type: "moveCategory", id: s.water, version: versionOf(L, s.water), parentId: s.dining, index: 0 } as Command);
+    expect(L.categoryChanges()!.steps.map((x) => x.problem)).toEqual(["Coffee shops is gone", "It was moved"]);
+  });
+
+  it("writes nothing when a later change fails, or the set has a newer version", () => {
+    const s = setup();
+    const { L } = s;
+    suggest(L, [{ action: "rename", category: s.water, name: "Aqua" }, { action: "delete", category: s.coffee }]);
+    const v = L.categoryChanges()!;
+    const run = (version: number) => () => L.execute({ type: "applyCategoryChanges", id: v.id, version, basis: v.basis, leaveOut: [] });
+    expect(run(v.version + 1)).toThrow(/changed since/);
+    // A new transaction leaves the basis alone, but the delete after the rename can't be made any more.
+    s.spend(s.coffee);
+    const before = JSON.stringify([q.all(L.db, "SELECT * FROM categories"), q.all(L.db, "SELECT * FROM proposals"), L.latestSeq()]);
+    expect(run(v.version)).toThrow(/changed since/);
+    expect(JSON.stringify([q.all(L.db, "SELECT * FROM categories"), q.all(L.db, "SELECT * FROM proposals"), L.latestSeq()])).toBe(before);
+  });
+
+  it("merges splits, rules, store products and file matches along", () => {
+    const s = setup();
+    const { L } = s;
+    const tx = s.spend(s.water, -3000);
+    L.execute({ type: "split", id: tx, version: L.getTransaction(tx)!.version, splits: [{ categoryId: s.coffee, amount: -1000 }, { categoryId: s.water, amount: -2000 }] } as Command);
+    L.execute({ type: "createRule", pattern: "BEANS", matchType: "contains", categoryId: s.coffee } as Command);
+    const now = L.now();
+    q.run(L.db, "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, charge_id, taught_at) VALUES ('p1', 'amazon', 'beans', ?, 'c1', ?)", s.coffee, now);
+    q.run(L.db, "INSERT INTO import_category_settings (key, label, mode, created_at, updated_at, version) VALUES ('app', 'App', 'map', ?, ?, 1)", now, now);
+    q.run(L.db, "INSERT INTO import_category_maps (id, key, source_category, category_id, created_at, updated_at, version) VALUES ('m1', 'app', 'Cafes', ?, ?, ?, 1)", s.coffee, now, now);
+    const uses = () => ["SELECT category_id AS c FROM splits", "SELECT set_category_id AS c FROM rules", "SELECT category_id AS c FROM retail_product_categories", "SELECT category_id AS c FROM import_category_maps"].map((sql) => q.all(L.db, sql).filter((r) => r.c === s.coffee).length);
+    expect(uses()).toEqual([1, 1, 1, 1]);
+    suggest(L, [{ action: "merge", category: s.coffee, into: s.dining }]);
+    apply(L);
+    expect(uses()).toEqual([0, 0, 0, 0]);
+  });
+
+  it.each([
+    ["Store products", "INSERT INTO retail_product_categories (id, retailer, product_key, category_id, charge_id, taught_at) VALUES ('p1', 'amazon', 'beans', ?, 'c1', '2026-12-01')"],
+    ["imported file", "INSERT INTO import_category_maps (id, key, source_category, category_id, created_at, updated_at, version) VALUES ('m1', 'app', 'Cafes', ?, '2026-12-01', '2026-12-01', 1)"],
+    ["waiting suggestion", `INSERT INTO proposals (id, kind, status, parts, origin_kind, origin_name, dedupe_key, created_at, updated_at) VALUES ('w1', 'split', 'open', json_array(json_object('category_id', ?)), 'mcp', 'A', 'k', '2026-12-01', '2026-12-01')`],
+  ])("refuses a delete that would forget: %s", (words, sql) => {
+    const s = setup();
+    q.run(s.L.db, "INSERT INTO import_category_settings (key, label, mode, created_at, updated_at, version) VALUES ('app', 'App', 'map', '2026-12-01', '2026-12-01', 1)");
+    q.run(s.L.db, sql, s.coffee);
+    expect(suggest(s.L, [{ action: "delete", category: s.coffee }])).toMatchObject({ status: "skipped", problems: [{ message: expect.stringContaining(words) }] });
+  });
 });

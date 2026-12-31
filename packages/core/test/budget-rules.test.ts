@@ -660,10 +660,13 @@ describe("category changes an assistant suggested", () => {
     const done = run({ type: "applyCategoryChanges", id: v.id, version: v.version, basis: v.basis, leaveOut });
     expect(money()).toEqual(hand);
     expect(v.toDistribute!.after).toBe(hand.td);
+    // Undo puts every envelope and card back, and redo takes them there again.
+    const undone = undo(done.actionId);
+    expect(money()).toEqual(before);
+    undo(undone);
+    expect(money()).toEqual(hand);
     later_(b, b.ids.food!);
     expect(money()).toEqual(handLater);
-    undo(done.actionId);
-    expect(money().settings).toEqual(before.settings);
   };
 
   const cases: [string, (ids: Built["ids"]) => CategoryChange[]][] = [
@@ -678,6 +681,14 @@ describe("category changes an assistant suggested", () => {
   it.each(cases)("the same when every move is written in one moment: %s", (_, changes) => compare(changes, [], false));
   it("the same with a change left out", () => compare((i) => [{ action: "merge", category: i.food!, into: i.fun! }, { action: "move", category: i.water!, parent: i.home! }, { action: "hide", category: i.power! }], [2]));
 
+  it("the same for money moved into income and out again", () => compare((i) => [{ action: "move", category: i.food!, parent: rta() }, { action: "move", category: i.food!, parent: null }]));
+  it("the same when a split group's last category leaves and another enters", () => compare((i) => [{ action: "move", category: i.garden!, parent: null }, { action: "move", category: i.fun!, parent: i.home! }]));
+  it("refuses a merge into a category hidden earlier in the set", () => {
+    const b = build();
+    const changes: CategoryChange[] = [{ action: "hide", category: b.ids.fun! }, { action: "merge", category: b.ids.food!, into: b.ids.fun! }];
+    expect(L.categorySetRefusal({ changes })).toMatchObject({ problems: [{ change: 2, message: "Test Fun is hidden" }] });
+  });
+
   it("the same for random sets", () => {
     for (let seed = 1; seed <= 25; seed++) {
       let n = seed * 7919;
@@ -686,7 +697,7 @@ describe("category changes an assistant suggested", () => {
       // Keep only the changes that still work after the ones before them.
       const chosen: [string, string, string | null][] = [];
       const b = build();
-      for (let tries = 0; chosen.length < 4 && tries < 40; tries++) {
+      for (let tries = 0; chosen.length < 5 + (seed % 4) && tries < 80; tries++) {
         const [action, x, y] = [pick(["move", "move", "merge", "hide", "show"]), pick(names), pick([...names, null])];
         const trial = [...chosen, [action, x, y] as [string, string, string | null]];
         if (!L.categorySetRefusal({ changes: trial.map((t) => toChange(b.ids, t)) })) chosen.push([action, x, y]);

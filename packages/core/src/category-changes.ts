@@ -212,7 +212,9 @@ function runStep(ledger: Ledger, steps: CategoryStep[], n: number, made: Map<num
     }
     if (step.type === "move") {
       const was = step.was!.parent;
-      if ((c.parent_id ?? null) !== (was === null ? null : resolve(was))) return (was && !resolve(was) && needs(was)) || "It was moved";
+      const before = was === null ? null : resolve(was);
+      if (was !== null && before === null) return needs(was) ?? "It was moved";
+      if ((c.parent_id ?? null) !== before) return "It was moved";
       let parentId: string | null = null;
       if (step.parent) {
         const parent = need(step.parent, "Its new parent");
@@ -352,7 +354,8 @@ function walkEach(ledger: Ledger, steps: CategoryStep[], leaveOut: ReadonlySet<n
       if (destination !== undefined && ids.length && transactions) {
         const dest = destination === null ? null : "id" in destination ? destination.id : made.get(destination.made)!;
         const was = incomeBefore.has(id!);
-        const is = dest !== null && incomeIds(db).has(dest);
+        // Ready to Assign stays income wherever it is moved, so a move is read from the category itself.
+        const is = step.type === "move" ? incomeIds(db).has(id!) : dest !== null && incomeIds(db).has(dest);
         if (was !== is) income = is ? "in" : "out";
       }
     }

@@ -172,11 +172,12 @@ export type Command =
   /** "These two look alike but aren't the same": they aren't asked about again. */
   | { type: "keepPayeesApart"; id: string; otherId: string }
   | { type: "dismissProposals"; ids: string[] }
+  /** The person applies a suggested set of category changes (category-changes.ts), but for those left out: all or nothing. */
+  | { type: "applyCategoryChanges"; id: string; version: number; leaveOut: number[]; basis: string }
   /**
    * The person applies fixes (fixes.ts): all or nothing, one action. `expected` is each touched account's posted total
    * as the panel showed it; anything out of date, refused or different writes nothing and throws ConflictError.
    */
-  | { type: "applyCategoryChanges"; id: string; version: number; leaveOut: number[]; basis: string }
   | { type: "applyFixes"; fixes: { id: string; version: number }[]; expected: { accountId: string; total: number }[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }
