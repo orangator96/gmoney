@@ -658,7 +658,7 @@ describe("a past statement on an account with a bank balance", () => {
   });
 
   it("offers none on an agreeing account whose later row happens to equal the difference", () => {
-    // Pay on 11-30 and again on 12-05, after the date of the bank's balance.
+    // Pay on 12-01 and again on 12-05, after the date of the bank's balance.
     type("2026-12-01", 900, "Pay", { cleared: "cleared" });
     sync([], 50900, "2026-12-02");
     type("2026-12-05", 900, "Pay", { cleared: "cleared" });
