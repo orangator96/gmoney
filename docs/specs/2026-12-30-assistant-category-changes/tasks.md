@@ -26,27 +26,27 @@ Sonnet builds; Opus reviews each pull request. Steps 1 and 2 need no mockup. Ste
 
 Until step 4 is in, a suggested set has no screen. Don't release this step without step 4: merge it behind step 4, or right before it.
 
-- [ ] `list_categories { usage }` and its projection; the answer without `usage` is unchanged.
-- [ ] `suggest_category_changes`, its projection, and sets in `list_suggestions`.
-- [ ] `ReadLedger`, `readonly.test.ts`, and tests for a read token and gmoney's own features.
-- [ ] `packages/mcp/CLAUDE.md` (a third kind that doesn't wait in To review) and `DESIGN.md`.
+- [x] `list_categories { usage }` and its projection; the answer without `usage` is unchanged.
+- [x] `suggest_category_changes`, its projection, and sets in `list_suggestions`.
+- [x] `ReadLedger`, `readonly.test.ts`, and tests for a read token and gmoney's own features.
+- [x] `packages/mcp/CLAUDE.md` (a third kind that doesn't wait in To review) and `DESIGN.md`.
 
 ## 3. Mockup
 
-- [ ] `docs/mockups/CategoryChanges.dc.html` with the states listed under Screen, at desktop and 390px; its row in the README there and `canvas.json`.
-- [ ] The person approves it. Put what they change in the spec.
+- [x] `docs/mockups/CategoryChanges.dc.html` with the states listed under Screen, at desktop and 390px; its row in the README there and `canvas.json`.
+- [x] The person approves it. Put what they change in the spec.
 
 ## 4. The screen (web)
 
-- [ ] `api.ts` types and calls, with a line in `test/web-types.test.ts`; the label in `undo.ts`.
-- [ ] `categoryChanges.ts`: grouping and words, with tests.
-- [ ] `CategoryChanges.tsx`: the review, unticking, Apply, Dismiss, a 409, view only.
-- [ ] The line above the tree in `Categories.tsx`, and the one on Today.
-- [ ] `screens.test.tsx`; screenshots with sample data at 1440, 1280, 1024 and 390px, light and dark, and by keyboard.
-- [ ] Docs: `packages/mcp/src/help.ts` (the categories topic), `README.md`, `apps/web/CLAUDE.md`, the board marked built.
+- [x] `api.ts` types and calls, with a line in `test/web-types.test.ts`; the label in `undo.ts`.
+- [x] `categoryChanges.ts`: grouping and words, with tests.
+- [x] `CategoryChanges.tsx`: the review, unticking, Apply, Dismiss, a 409, view only.
+- [x] The line above the tree in `Categories.tsx`, and the one on Today.
+- [x] `screens.test.tsx`; screenshots with sample data at 1440, 1280, 1024 and 390px, light and dark, and by keyboard.
+- [x] Docs: `packages/mcp/src/help.ts` (the categories topic), `README.md`, `apps/web/CLAUDE.md`, the board marked built.
 
 ## 5. Finish
 
-- [ ] `BACKLOG.md`: this feature, and Ask Glen suggesting category changes as a later item (needs a compact category list).
+- [x] `BACKLOG.md`: this feature, and Ask Glen suggesting category changes as a later item (needs a compact category list).
 - [ ] Each pull request: `pnpm typecheck` and `pnpm test:affected` while coding; before the merge the full suite and `pnpm eval --every 1`, `2`, `3` and `5`.
 - [ ] Try it through a real MCP client on sample data: list, suggest, revise, apply, undo.

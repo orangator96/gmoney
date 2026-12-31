@@ -35,7 +35,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - `events.action_id` groups what one user action wrote. `undoAction` reverses it as a new action (redo is undoing the undo);
   a conflict on any field refuses the whole thing. So does one that would leave a transfer link between unequal amounts
   or on a row with a category or split, a split that doesn't add up and has neither the flag nor an open bank change, or another date or amount on a row
-  reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it).
+  reconciled since (`undo.ts`; only rows whose such columns it wrote are checked, so an older fault doesn't block it),
+  or lock again, by undoing an unlock, a date, amount or account changed since.
   The command then closes transfer questions whose amounts stopped being opposite and questions about rows that are
   hidden (it looks at both rows of each question and at the rows of the order charges it wrote), and
   recomputes the starting balance wherever a row came, went or changed its amount.

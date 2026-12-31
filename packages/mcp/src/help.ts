@@ -56,6 +56,7 @@ export const HELP_TOPICS = {
       "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the totals differ. When they match and only some transactions aren't marked cleared, just the Reconcile panel says so.",
       "An assistant you connected, or Glen, can suggest fixes for an account: remove a duplicate, mark a row cleared, add a missing one. A ✦ with a count beside the account's **Reconcile** link, and on **Today**, says they wait. In the panel, untick any you don't want, check what each account would come to under **After these fixes**, then press **Apply** (or **Dismiss** the ticked ones). Undo takes it back. Nothing changes until you apply.",
       "An assistant you connected can also suggest another payee or category for a transaction you already approved. It waits under that row, which joins To review, as a ✦ question: **Change** takes it (so does **A**) and **Keep** turns it down. Only that row is renamed.",
+      "To change a locked transaction, open its details and press **Unlock** next to **Reconciled**. It goes back to cleared, so no total moves, and **Reconcile** locks it again. One at a time; a starting balance stays locked.",
       "To check a paper or PDF statement, press **Check a statement** (at the bottom of the Reconcile panel, or on the account's page when there is no bank balance), type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
       "An account kept by hand has no bank balance, so it can be checked against a statement but not reconciled (locked) yet.",
     ],
@@ -75,6 +76,7 @@ export const HELP_TOPICS = {
     title: "Transfers between your accounts",
     text: [
       "gmoney suggests matching pairs: press **Confirm** on the row. To mark one yourself, open the category box on the row and choose \"Transfer to …\" or \"Transfer from …\" with the other account.",
+      "For many rows at once, check them, press **Set category…** and pick **Transfer** (not on a phone). The bar says how many would link and how many are left (no match, several, or something to look at); nothing is written until you press **Link**. Up to 500 rows at a time.",
       "A transfer takes no category and isn't counted as income or spending. To undo a wrong pair, press **Unlink** in its details.",
       "A Venmo or Zelle payment, like a cash withdrawal, starts as ordinary spending: give it a category, or choose \"Transfer to …\" if the money moved to another of your accounts (add one by hand for a wallet or app balance gmoney doesn't import).",
       "A row marked **Transfer? waiting** has a **Find it** button: it lists likely other sides to link (only an equal amount can be linked), and lets you say the other account isn't in gmoney yet, the other side is older than its history, or it isn't a transfer.",
@@ -88,6 +90,7 @@ export const HELP_TOPICS = {
       "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
       "For income categories such as Salary or Interest, use **New inside** on Ready to Assign, which you can rename (to \"Money in\", say). What is filed there counts as money in and still goes to **To distribute**; it takes no budget. Money typed in by hand starts as Ready to Assign, so pick the category. After two paychecks from a payee are filed in one, the next is guessed there (after one, for a new payee).",
       "Moving a category that has transactions into or out of Ready to Assign changes past reports, so gmoney asks first.",
+      "An assistant you connected can suggest changes to the tree: new categories, renames, moves, merges, deletes, hiding and showing. Nothing changes until you press **Review** above the tree, untick what you don't want and apply the rest. **Undo** takes them all back, and **Dismiss** drops the whole list.",
     ],
   },
   payees: {

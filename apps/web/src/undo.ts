@@ -148,6 +148,7 @@ const LABELS: Record<string, string> = {
   rejectSuggestion: "Dismissed a suggestion",
   linkTransfer: "Linked a transfer",
   markTransfer: "Marked as a transfer",
+  linkTransfers: "Linked transfers",
   unlinkTransfer: "Unlinked a transfer",
   setTransferWait: "Kept a transfer waiting",
   notTransfer: "Marked as not a transfer",
@@ -161,6 +162,7 @@ const LABELS: Record<string, string> = {
   addTransaction: "Added a transaction",
   createAccount: "Added an account",
   setCleared: "Changed cleared",
+  unlockTransaction: "Unlocked a transaction",
   editManualTransaction: "Edited a transaction",
   deleteManualTransaction: "Deleted a transaction",
   deleteTransactions: "Deleted transactions",
@@ -183,6 +185,7 @@ const LABELS: Record<string, string> = {
   mergePayees: "Merged payees",
   setPayeesHidden: "Changed payees' visibility",
   keepPayeesApart: "Kept payees separate",
+  applyCategoryChanges: "Changed categories",
 };
 export const labelFor = (cmd: Record<string, unknown>) => LABELS[String(cmd.type)] ?? "Changed";
 

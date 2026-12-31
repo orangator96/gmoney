@@ -485,3 +485,25 @@ describe("an OFX balance written with a decimal comma", () => {
     expect(balance(text)).toBe(cents);
   });
 });
+
+describe("a file with a description and a longer one beside it", () => {
+  it("reads the description, not the extended details", () => {
+    const text = [
+      "Date,Description,Amount,Extended Details",
+      "03/02/2026,CORNER MARKET RIVERTON WY,12.50,\"48213 store@example.com CORNER MARKET RIVERTON WY Description : GROCERY STORES Price : 1.35\"",
+      "03/03/2026,LANTERN NOODLE HOUSE,31.00,\"99120 555-010-0000 LANTERN NOODLE HOUSE RIVERTON WY Description : FAST FOOD Price : 0.00\"",
+      "03/04/2026,FUEL STOP,40.00,\"77310 FUEL STOP RIVERTON WY Description : SERVICE STATIONS Price : 3.10\"",
+    ].join("\n");
+    const d = detectCsv(text, "card.csv");
+    expect(d.mapping.description).toEqual([1]);
+  });
+
+  it("does so when the descriptions are short and repeat", () => {
+    const rows = Array.from({ length: 24 }, (_, i) => {
+      const shop = ["DELI", "GAS CO", "CAFE", "BOOKS"][i % 4];
+      return `03/${String(i + 1).padStart(2, "0")}/2026,${shop},${10 + i}.00,"${70000 + i} 555-010-0000 ${shop} RIVERTON WY Description : STORES Price : ${i}.25"`;
+    });
+    const d = detectCsv(["Date,Description,Amount,Extended Details", ...rows].join("\n"), "card.csv");
+    expect(d.mapping.description).toEqual([1]);
+  });
+});

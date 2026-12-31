@@ -437,7 +437,7 @@ export function TransactionsView(p: {
 
   // ---- bulk actions: approve or categorize hand-picked rows, a whole search, or everything waiting
   const query: TxQuery = buildQuery(p.tab, p.account?.id, p.search, p.filters, p.sort);
-  const { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates } = useBulkActions({
+  const { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates, plan, planTransfers, linkPlanned, cancelPlan } = useBulkActions({
     rows,
     sel,
     setSel,
@@ -895,6 +895,10 @@ export function TransactionsView(p: {
           setPicking={setBulkPicking}
           onCategory={(categoryId, create) => bulk(sel, { categoryId, create })}
           onMove={moveChecked}
+          onTransfer={planTransfers}
+          plan={plan}
+          onLink={linkPlanned}
+          onCancelLink={cancelPlan}
           onMergePair={mergePair ? () => setMerging(mergePair) : undefined}
           onDelete={deleteChecked}
           onClear={() => setSel(NO_SELECTION)}

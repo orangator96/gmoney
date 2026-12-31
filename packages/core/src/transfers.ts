@@ -222,10 +222,10 @@ export function pairTransfers(ledger: Ledger, batchId: string | null, touched: I
 }
 
 /** The user picked this row's category or split, or approved it with one. Linking it would take that away. */
-const userCategorized = (t: Row) => t.category_source === "user" || (!!t.approved && !!t.category_id);
+export const userCategorized = (t: Row) => t.category_source === "user" || (!!t.approved && !!t.category_id);
 
 /** The user unlinked these two, or undid linking them, and that still stands. */
-function tookApart(db: Db, a: Row, b: Row): boolean {
+export function tookApart(db: Db, a: Row, b: Row): boolean {
   return standingEvents(db, a.id, ["transfer.unlinked", "undo.applied"]).some((e) => {
     const data = JSON.parse(String(e.data));
     const theirs = e.type === "transfer.unlinked" ? !!data.by_user : data.of === "transaction.transfer_set" && !data.redo;

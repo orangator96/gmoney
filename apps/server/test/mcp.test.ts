@@ -78,7 +78,7 @@ describe("/mcp", () => {
     expect(r.status).toBe(200);
     const opened = households.open(households.defaultId());
     if ("issues" in opened) throw new Error("blocked");
-    expect(listAiCalls(opened.ledger)[0]).toMatchObject({ feature: "mcp", model: "list_categories", status: "ok", data_classes: ["categories"], provider_id: null });
+    expect(listAiCalls(opened.ledger)[0]).toMatchObject({ feature: "mcp", model: "list_categories", status: "ok", data_classes: ["categories", "dates"], provider_id: null });
   });
 
   it("initializes and lists exactly the sixteen read-only tools", async () => {

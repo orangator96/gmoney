@@ -233,8 +233,14 @@ export function TransactionDetail(p: {
               <MemoField t={t} run={run} />
             </fieldset>
             <Field label="Bank">
-              <span className="tw:px-2">
+              <span className="tw:inline-flex tw:items-center tw:gap-3 tw:px-2">
                 <ClearedMark t={t} run={run} labeled />
+                {/* The starting balance is gmoney's own figure, and a waiting bank change is about the locked row. */}
+                {canEdit && t.cleared === "reconciled" && !starting && t.needs_review !== "reconciled_changed" && (
+                  <Button variant="link" onClick={() => run({ type: "unlockTransaction", id: t.id, version: t.version }, "Unlocked", "Couldn't unlock")}>
+                    Unlock
+                  </Button>
+                )}
               </span>
             </Field>
           </section>
@@ -634,6 +640,8 @@ function phrase(b: HistoryBody): string {
       return "said it isn't a transfer";
     case "reconciled":
       return "reconciled";
+    case "unlocked":
+      return "unlocked it";
     case "cleared_set":
       return b.cleared ? "marked it cleared" : "marked it uncleared";
     case "conflict_resolved":
@@ -818,6 +826,8 @@ export function sentence(e: HistoryEntry): ReactNode {
       return e.by === "you" ? `${you} said this isn't a transfer` : "Not treated as a transfer: you said an earlier one from this payee wasn't";
     case "reconciled":
       return "Reconciled";
+    case "unlocked":
+      return `${you} unlocked it`;
     case "split_off":
       return "Split off from another transaction";
     case "moved":

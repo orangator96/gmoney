@@ -72,7 +72,7 @@ ledger core touches the database.
   The one exception to "the bank owns date and amount" is a row the user typed in by hand that no bank row has matched:
   the user owns its date and amount and can edit or delete it, until a bank row matches it (then the bank owns them
   again and the row is locked). `cleared` is set by the bank when a row posts or matches; the user can change it
-  until the row is reconciled.
+  until the row is reconciled, or once they unlock it.
 - **The bank's original is kept.** `imported_records` stores every row a source ever reported, exactly as received, and
   is never edited.
 - **Modules** extend the shared core with labels, per-module JSON metadata and typed links. They may add tables with

@@ -274,6 +274,12 @@ function play(seed: number, counting: boolean, byHand = false) {
       () => one(rows.filter((r) => r.id !== t.id && r.account_id === t.account_id && (r.amount === t.amount || chance(0.05))), (o) => ({ type: "mergeTransactions", keepId: t.id, keepVersion: t.version, dropId: o.id, dropVersion: o.version })),
       () => one(questions, (s) => ({ type: "rejectSuggestion", suggestionId: s.id })),
       () => one(rows.filter((r) => r.amount === -t.amount && r.account_id !== t.account_id), (o) => ({ type: "linkTransfer", id: t.id, otherId: o.id })),
+      () => {
+        const ids = rows.filter(() => chance(0.2)).map((r) => r.id);
+        const pairs = ids.length ? L.planTransfers(ids.slice(0, 500)).pairs : [];
+        return pairs.length ? { type: "linkTransfers", pairs } : null;
+      },
+      () => one(rows.filter((r) => r.cleared === "reconciled" && !r.is_starting_balance), (r) => ({ type: "unlockTransaction", id: r.id, version: r.version })),
       () => one(rows.filter((r) => r.transfer_state === "awaiting"), (r) => ({ type: "setTransferWait", id: r.id, version: r.version, until: pick(["account", "history"]) })),
       () => ({ type: "markTransfer", ...base, accountId: elsewhere() }),
       () => one(rows.filter((r) => r.transfer_peer_id), (r) => ({ type: "unlinkTransfer", id: r.id })),

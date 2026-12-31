@@ -79,6 +79,8 @@ export type Command =
    * opposite, within a week), or gmoney adds that side by hand when there's none yet. See markTransfer in commands.ts.
    */
   | { type: "markTransfer"; id: string; version: number; accountId: string }
+  /** Link the pairs `planTransfers` showed, all or none (transfer-plan.ts). */
+  | { type: "linkTransfers"; pairs: TransferPair[] }
   | { type: "unlinkTransfer"; id: string }
   | { type: "notTransfer"; id: string; version: number }
   | { type: "unmatch"; recordId: string }
@@ -97,6 +99,8 @@ export type Command =
   | { type: "addTransaction"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string; cleared?: "cleared" | "uncleared" }
   | { type: "createAccount"; name: string; accountType?: string; last4?: string | null; onBudget?: boolean; startingBalance?: number; startingDate?: string }
   | { type: "setCleared"; id: string; version: number; cleared: "cleared" | "uncleared" }
+  /** Take the lock off one reconciled row: it goes back to cleared. */
+  | { type: "unlockTransaction"; id: string; version: number }
   /** Only for a row typed in by hand with no bank record: the user owns its date and amount. */
   | { type: "editManualTransaction"; id: string; version: number; date?: string; amount?: number }
   | { type: "deleteManualTransaction"; id: string; version: number }
@@ -510,6 +514,7 @@ export type HistoryBody =
   | { kind: "transfer_expected" }
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
+  | { kind: "unlocked" }
   | { kind: "split_off" }
   | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
@@ -622,4 +627,22 @@ export interface HistoryResult extends HistoryPlan {
   /** transfer sides written without their other side; they count as uncategorized until linked */
   unpairedTransfers: number;
   summary: ImportSummary;
+}
+
+/** Two rows `planTransfers` would link. `id` is a selected row; `bothPicked` when `otherId` was selected too. */
+export interface TransferPair {
+  id: string;
+  version: number;
+  otherId: string;
+  otherVersion: number;
+  bothPicked?: boolean;
+}
+
+/** What making a selection transfers would do (transfer-plan.ts). */
+export interface TransferPlan {
+  pairs: TransferPair[];
+  /** Selected rows that are transfers already. */
+  linked: number;
+  /** Selected rows that wouldn't be linked: no match, several, or something on the row to see to first. */
+  left: { id: string; reason: "none" | "several" | "look" }[];
 }
