@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
+import { reguessWaiting } from "../src/categorize.ts";
 import { bankPayeeName } from "../src/payee.ts";
 
 // Made-up banks: one states a good payee, one a useless one, one none.
@@ -238,5 +239,28 @@ describe("a bank's spelled-out ACH entry", () => {
   it("keeps the service's name when a source states it too", () => {
     sync(tx(payment("VENMO"), "Venmo"), tx(payment("PAYPAL"), "PayPal Inc"));
     expect([name(payment("VENMO")), name(payment("PAYPAL"))]).toEqual(["Venmo", "PayPal Inc"]);
+  });
+});
+
+describe('names that leave out "AplPay"', () => {
+  it.each([
+    ["AplPay LANTERN NOODLE HOUSE", "AplPay LANTERN NOODLE HO", "Lantern Noodle House"],
+    ["AplPay FUEL STOP", "AplPay FUEL STOP PORTLA", "Fuel Stop"],
+    ["LANTERN NOODLE HOUSE", "AplPay LANTERN NOODLE HO", "Lantern Noodle House"],
+  ])("finds the payee of %s for %s", (first, second, expected) => {
+    sync(tx(first));
+    sync(tx(second, undefined, -2200));
+    expect(name(first)).toBe(expected);
+    expect(name(second)).toBe(expected);
+  });
+
+  it("renames no row already stored, and keeps the key of the bank's own payee", () => {
+    sync(tx("AplPay CORNER MARKET"), tx(A, "APPLE.COM/BILL"));
+    const t = row("AplPay CORNER MARKET");
+    L.updateRow("transactions", t.id, { payee_id: L.ensurePayee("Aplpay Corner Market") }, "transaction.updated");
+    reguessWaiting(L);
+    expect(name("AplPay CORNER MARKET")).toBe("Aplpay Corner Market");
+    expect(name(A)).toBe(bankPayeeName({ description: A, amount: -1500, raw: { payee: "APPLE.COM/BILL" } }));
+    expect(name(A)).not.toBe("Apple");
   });
 });

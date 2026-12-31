@@ -20,6 +20,11 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   `Alerts.tsx` the banner and over-on-a-card notes (`notices.ts` says which are unanswered), shared with Today, whose card is `TodayCard.tsx` (`today.ts` fetches for it), `Details.tsx` the docked panel (a full-screen dialog below 1200px), `MoveForm.tsx` every move of money, Cover included, `GoalForm.tsx` a goal in the details (`goals.ts` words it), `useDistribute.ts` the suggested amounts being changed before they are saved, `plan.ts` their lines and what each takes from To distribute (a sum the screen works out itself, as Today does for its card's total; `test/budget-plan.test.ts` checks this one against the core), `AboveRows.tsx` the rows filed above the envelopes,
   and `windows.ts` the Show by periods. Every number is the server's. What a person opened, answered or chose to show by
   is kept by `/budget/settings` (`useBudgetSettings.ts`).
+- `CategoryChanges.tsx` is the category changes an assistant suggested (`GET /categories/changes?leaveOut=`), above the
+  tree in Settings, Categories (words in `categoryChanges.ts`). The server says what each touches and which can't be used
+  with the others unticked; a step with a `problem` is sent in `leaveOut` too. Today's line reads
+  `reviewCounts.categoryChanges`. The list itself is `ReviewList.tsx` (sections of rows with ticks, Apply, Dismiss),
+  which knows nothing about categories: another kind of suggested change feeds it rows.
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. The sidebar and Today warn only when its
   `difference` isn't zero (`offFromBank`): rows not yet marked cleared matter only to reconciling, which the panel says. `StatementCheck.tsx` in it checks a

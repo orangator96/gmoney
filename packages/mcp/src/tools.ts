@@ -1,6 +1,6 @@
-import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CHANGES_MAX, type CategoryChange, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
-import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
+import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectCategorySet, projectCategoryUse, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
 import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
@@ -250,11 +250,16 @@ const READ_TOOLS: readonly ToolDef[] = [
   tool({
     name: "list_categories",
     title: "List categories",
-    description: "The category tree, depth first, with each category's full path.",
-    shares: "category names and how they nest",
-    dataClasses: ["categories"],
-    inputSchema: {},
-    handler: ({ ledger }) => ledger.listCategories().map((c) => projectCategory(c)),
+    description:
+      "The category tree, depth first, with each category's full path. With usage: true each also says how many transactions and rules use it, when it was last used, whether it is in the budget or has a goal, and whether it is hidden itself; ask for that before suggesting category changes.",
+    shares: "category names and how they nest; with usage, how many transactions and rules use each, the day it was last used, and whether it is budgeted or has a goal",
+    dataClasses: ["categories", "dates"],
+    inputSchema: { usage: z.boolean().optional().describe("Add what uses each category. Makes the answer much longer") },
+    handler: ({ ledger, caller }, { usage }) => {
+      // gmoney's own features don't suggest category changes, so their models aren't sent what uses each category.
+      const uses = usage && caller?.kind !== "feature" ? new Map(ledger.categoryUses().map((u) => [u.id, u])) : null;
+      return ledger.listCategories().map((c) => ({ ...projectCategory(c), ...(uses ? projectCategoryUse(c, uses.get(c.id)) : {}) }));
+    },
   }),
   tool({
     name: "find_payees",
@@ -478,7 +483,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "list_suggestions",
     title: "List suggestions",
     description: "Suggestions waiting for the user (or settled), with what was suggested, for which transaction, by whom, and whether they are out of date. Read only.",
-    shares: "each suggestion's kind, the transaction id, the suggested category names and amounts, the reason given, who suggested it, and its status",
+    shares: "each suggestion's kind, the transaction id, the suggested category names, category changes and amounts, the reason given, who suggested it, and its status",
     dataClasses: ["categories", "amounts"],
     inputSchema: { status: z.enum(["open", "accepted", "dismissed", "superseded", "all"]).optional().describe("Default open"), limit: z.number().int().optional().describe("Default 50, at most 200") },
     handler: ({ ledger }, { status, limit }) => ledger.listProposals({ status: status ?? "open", limit: clamp(limit, 50, 200) }).map(projectProposal),
@@ -613,6 +618,47 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     },
     handler: (ctx, { items, model }) =>
       suggest(ctx, model as string | undefined, (items as { transactionId: string; payee?: string; categoryId?: string; reason: string }[]).map((i) => ({ kind: "change" as const, ...i }))),
+  }),
+  tool({
+    name: "suggest_category_changes",
+    title: "Suggest category changes",
+    needs: "suggest",
+    description:
+      SUGGEST_NOTE +
+      `Tidy up the category tree: create, rename, move, merge, delete, hide or show categories, ${CHANGES_MAX} changes at most, run in the order given. The person sees them together in Settings, Categories, unticks what they don't want and applies the rest with one undo. ` +
+      "Call list_categories with usage first. Send the whole set at once: it replaces your last one. A category is named by its id, or by the ref (starting new:) of an earlier create in the same set; a parent of null is the top level. " +
+      "Merging moves a category's transactions, splits and rules into another, and takes the categories inside it along, so move out first any that should stay. Delete only works on an unused one. A group is just a category with others under it. " +
+      "Categories the set creates can't be used by other tools until the person applies it, so suggest transaction categories after that. If any change can't be made, nothing is suggested and every problem is listed.",
+    shares: "each change with the category paths, how many transactions and rules it touches, its warnings, and what is left to distribute now and after",
+    dataClasses: ["categories", "amounts"],
+    inputSchema: {
+      changes: z
+        .array(
+          z.object({
+            action: z.enum(["create", "rename", "move", "merge", "delete", "hide", "show"]),
+            ref: z.string().optional().describe("create: your own name for the new category, starting new:"),
+            category: z.string().optional().describe("All but create: the category's id, or the ref of an earlier create"),
+            name: z.string().optional().describe("create and rename: the new name"),
+            parent: z.string().nullable().optional().describe("create and move: the id or ref of the category it goes under; null for the top level"),
+            into: z.string().optional().describe("merge: the id or ref of the category that takes it in"),
+            reason: reasonField,
+          }),
+        )
+        .min(1)
+        .max(CHANGES_MAX),
+      summary: z.string().optional().describe("One short sentence on what the whole set does, at most 280 characters"),
+      model: modelField,
+    },
+    handler: (ctx, { changes, summary, model }) => {
+      if (!ctx.propose) throw new CommandError("Suggestions aren't turned on here.");
+      const items: ProposalItem[] = [{ kind: "categories", changes: changes as CategoryChange[], summary: summary as string | undefined }];
+      const [result] = ctx.propose(originOf(ctx, model as string | undefined), items, ctx.actor);
+      if (result!.status === "skipped") {
+        return { note: "Nothing was suggested.", status: result!.status, code: result!.code, message: result!.message, ...(result!.problems ? { problems: result!.problems.map((p) => ({ change: p.change, message: maskNumbers(p.message) })) } : {}) };
+      }
+      const set = ctx.ledger.categoryChanges();
+      return { note: "Nothing changed for the user yet: the set waits for their review in Settings, Categories.", status: result!.status, ...(set ? projectCategorySet(set) : {}) };
+    },
   }),
   tool({
     name: "suggest_rule",

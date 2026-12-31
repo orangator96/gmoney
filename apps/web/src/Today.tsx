@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { UserContext } from "./auth.ts";
-import { api, money, type Account, type InvestmentNews, type State } from "./api.ts";
+import { api, money, num, type Account, type InvestmentNews, type State } from "./api.ts";
 import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
 import { useCanEdit } from "./access.ts";
 import { fixWord } from "./fixWords.ts";
@@ -53,6 +53,13 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
       </header>
 
       <BackupFailed open={p.openBackups} />
+
+      {!!state.reviewCounts.categoryChanges && (
+        <Button variant="outline" size="control" className="tw:justify-start tw:gap-2" onClick={() => p.navigate({ kind: "settings", section: "categories" })}>
+          <SourceMark source="model" />
+          {num(state.reviewCounts.categoryChanges)} category {state.reviewCounts.categoryChanges === 1 ? "change" : "changes"} suggested
+        </Button>
+      )}
 
       <section className="tw:flex tw:flex-wrap tw:gap-4">
         <ReviewCard counts={state.reviewCounts} onReview={p.review} />

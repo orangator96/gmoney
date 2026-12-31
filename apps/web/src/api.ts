@@ -1105,6 +1105,32 @@ export interface AiSpeed {
   verdict: { level: "fast" | "slow" | "too_slow"; message: string } | null;
 }
 
+export interface CategoryStepView {
+  /** Counted from 1, as `leaveOut` takes it. */
+  n: number;
+  action: "create" | "rename" | "move" | "merge" | "delete" | "hide" | "show";
+  reason: string | null;
+  /** Names from the top; null for the side that isn't there. */
+  from: string[] | null;
+  to: string[] | null;
+  transactions: number;
+  inside: number;
+  goals: string[];
+  income: "in" | "out" | null;
+  /** Why it can't be applied with the others as they are, or null. */
+  problem: string | null;
+}
+
+export interface CategorySetView {
+  id: string;
+  version: number;
+  summary: string | null;
+  origin: { name: string; model: string | null };
+  basis: string;
+  steps: CategoryStepView[];
+  toDistribute: { now: number; after: number } | null;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: any) {
     super(message);
@@ -1440,6 +1466,8 @@ export interface BudgetSettings {
 }
 
 export const api = {
+  /** The category changes an assistant suggested, as they would go with some left out; null when none wait. */
+  categoryChanges: (leaveOut: number[]) => call<CategorySetView | null>(`/categories/changes${leaveOut.length ? `?leaveOut=${leaveOut.join(",")}` : ""}`),
   /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
   fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),

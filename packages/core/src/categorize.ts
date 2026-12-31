@@ -5,7 +5,7 @@ import type { Ledger } from "./ledger.ts";
 import { payeeChosenByUser, payeeWasLearned } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
-import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription } from "./payee.ts";
+import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, plainPayeeName } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
 import { namesBank, nearAmount, PayeeLookup, renamedSince } from "./payee-split.ts";
@@ -278,7 +278,7 @@ export function defaultOf(cats: string[]): { categoryId: string; confidence: num
 function cleanerName(ledger: Ledger, t: Row, key: string): string | null {
   const current = t.payee_id ? q.get(ledger.db, "SELECT name FROM payees WHERE id = ?", t.payee_id) : null;
   if (current && String(current.name).toUpperCase() !== key) return null;
-  const name = payeeNameFromDescription(t.bank_description);
+  const name = plainPayeeName(t.bank_description);
   if (current && current.name === name) return null;
   return ledger.ensurePayee(name);
 }

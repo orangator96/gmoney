@@ -37,7 +37,7 @@ describe("read-only", () => {
       list_households: {},
       app_help: { topic: "split" },
       list_accounts: {},
-      list_categories: {},
+      list_categories: { usage: true },
       list_suggestions: { status: "all" },
       find_payees: { search: "corner" },
       list_transactions: { accountId: acct, limit: 10 },
