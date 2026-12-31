@@ -314,10 +314,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
     if (state && view.kind === "suggestions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "suggestions" }, { replace: true });
   }, [state, view, navigate]);
 
-  // Once the list is left, so is the way back from it.
-  useEffect(() => {
-  }, [view.kind]);
-
   // The Account column goes away on an account's page, so its filter does too, however the page was reached.
   const accountPage = view.kind === "transactions" ? view.accountId : undefined;
   useEffect(() => {
