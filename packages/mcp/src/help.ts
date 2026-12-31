@@ -51,13 +51,13 @@ export const HELP_TOPICS = {
   reconcile: {
     title: "Reconcile an account with the bank",
     text: [
-      "Open the account in the sidebar and press **Reconcile**. It shows for an account whose bank or file reports a balance, except investments.",
+      "Open the account in the sidebar and press **Reconcile**. It shows for every account except investments. These steps are for one whose bank or file reports a balance.",
       "When gmoney agrees with the bank, press **Reconcile** to lock the cleared transactions: their amount and date can't change and they can't be deleted. Undo takes it back.",
       "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the totals differ. When they match and only some transactions aren't marked cleared, just the Reconcile panel says so.",
       "An assistant you connected, or Glen, can suggest fixes for an account: remove a duplicate, mark a row cleared, add a missing one. A ✦ with a count beside the account's **Reconcile** link, and on **Today**, says they wait. In the panel, untick any you don't want, check what each account would come to under **After these fixes**, then press **Apply** (or **Dismiss** the ticked ones). Undo takes it back. Nothing changes until you apply.",
       "An assistant you connected can also suggest another payee or category for a transaction you already approved. It waits under that row, which joins To review, as a ✦ question: **Change** takes it (so does **A**) and **Keep** turns it down. Only that row is renamed.",
-      "To check a paper or PDF statement, press **Check a statement** (at the bottom of the Reconcile panel, or on the account's page when there is no bank balance), type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
-      "An account kept by hand has no bank balance, so it can be checked against a statement but not reconciled (locked) yet.",
+      "To check a paper or PDF statement, press **Check a statement** at the bottom of the Reconcile panel, type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
+      "An account with no bank balance, such as one kept by hand, is reconciled from a statement: press **Reconcile**, type the statement's date and balance, press **Check**, untick any uncleared transaction that isn't on it, then press **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for the difference before you add it. Undo takes either step back.",
     ],
   },
   "find-transactions": {
@@ -178,7 +178,7 @@ export const HELP_TOPICS = {
       "If a gift card paid all or part of an order, open it and press **Paid with gift card**. Paid in full, it needs no card charge; paid in part, the smaller card charge is what gets matched. **Change gift card amount** has **Remove**.",
       "To get recent orders in without waiting for Amazon, copy a whole page at Amazon and paste it into gmoney on a computer: the Orders page, one order's page, or Transactions (Payments, then Transactions). **Import** on Store orders has links to them. The Orders page gives items and what your card paid, an order's page adds prices, and Transactions adds each charge and refund.",
       "**Needs prices** on Store orders lists the orders a price would help split: open one, copy its page and paste it.",
-      "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. It's imported at once, with **Undo**. A copy that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",
+      "Costco: on a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and paste it into gmoney. A receipt saved as a PDF can be dropped on gmoney instead; it's read in the browser and the file isn't uploaded. Either is imported at once, with **Undo**. One that doesn't add up is left out. Orders paid with a Shop Card or in more than one way aren't read yet.",
       "Sam's Club: on a computer, copy an order's page with its items open, or the text of the receipt shared from the phone app, and paste it into gmoney. It's imported at once, with **Undo**, and the driver tip is an item of its own. Paste it again if the final charge differs from the hold. Fuel and returns aren't read.",
       "While a match is still a suggestion, splitting the transaction lists its items: give each a category, or press **Split by amount**.",
       "An Amazon, Costco or Sam's Club charge isn't guessed from what you filed that store under before, since it could be anything (gas, memberships and Prime still are). Items take the category you gave that product before, or a rule on its name.",

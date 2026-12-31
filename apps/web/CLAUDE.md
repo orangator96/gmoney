@@ -23,7 +23,7 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. The sidebar and Today warn only when its
   `difference` isn't zero (`offFromBank`): rows not yet marked cleared matter only to reconciling, which the panel says. `StatementCheck.tsx` in it checks a
-  typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
+  typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`, where it also reconciles (ticks on uncleared rows, then `reconcileStatement`, or `adjustToStatement` first).
   `ReconcileFixes.tsx` is the fixes assistants suggested (`/accounts/:id/fixes`, asked only when `account.fixes`): the
   server says what "after" is for the ticked ids, and `applyFixes` sends those totals back. A cause or typed pair about a
   row in a fix that can be applied is left out. **Dismiss** takes the ticked ones; an out-of-date fix can't be ticked,
@@ -156,6 +156,8 @@ Transactions add row, add form, filter popovers and picker still take their look
   it doesn't know among the payment, totals or above the items refuses the copy), and `costcoCsv`'s columns match
   `packages/fileimport`. One purchase that passed its checks is committed at once, in an upload of its own, so an open
   Amazon preview is left alone. `test/paste-costco.test.ts` (repo root) holds the made-up copies.
+- A dropped or chosen `.pdf` is only ever a Costco warehouse receipt, read in the browser (`orders/pdfText.ts`); it must
+  never be uploaded.
 - A pasted Sam's Club page or receipt text is read by `orders/samsPage.ts`, asked after Costco's and before Amazon's. It
   takes a copy only when it names the club and adds up to the cent, sends no address, card digits or link, and is
   committed at once like a Costco receipt. Purchase history and an order with its items closed only get a message.

@@ -16,7 +16,8 @@ people's scripts depend on it.
   automatically; keep it that way.
 - A Bearer header means the token alone decides: cookies are never read, CSRF is skipped, and it never reaches `/api/auth/*`. So a new
   `/api/auth` route is session-only automatically. Scopes are `read` < `suggest` < `write`; only hashes are stored.
-- `deleteAccount` and `applyFixes` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`.
+- `GET /api/categories/changes?leaveOut=` reads the suggested category changes and writes nothing.
+- `deleteAccount`, `applyFixes` and `applyCategoryChanges` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`.
 - A new server needs a claim code only if `GMONEY_CLAIM_CODE` is set or the first visit comes from a public address.
 - Passwords (Argon2id through Node's `crypto`) have no strength rule, only advice under the field: it's the user's own data. Plain HTTP at a private or
   Tailscale address is fine for a password. At a public address the app first shows how to secure it.
@@ -31,7 +32,8 @@ people's scripts depend on it.
 - `POST /api/today/visit` is the one write outside the commands: it records the visit in `users.db`, only for a browser
   session (a token gets an empty answer), and every role may make it.
 - `GET /api/accounts/:id/statement-check?date=&balance=` takes the balance as whole cents, digits only, in the ledger's sign:
-  `Number("")` is 0, which would be a wrong answer. It only reads, so every role and a read token may call it.
+  `Number("")` is 0, which would be a wrong answer. `notCounted=id,id` (at most 200) names the uncleared rows left out; missing, the
+  ledger chooses. It only reads, so every role and a read token may call it.
 - API commands record `user:<id>` as the actor, or `user:<id>/token:<tid>` for a token.
 - One request is one undoable action, or several share the `x-gmoney-action` header.
 - Each household has its own ledger API. A signed-in browser picks it with the `gmoney_household` cookie. Its `x-gmoney-household` header never chooses: when

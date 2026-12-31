@@ -1,6 +1,6 @@
 # Reconcile an account against a statement
 
-Status: **designed, not built.** Board: `docs/mockups/ReconcileStatement.dc.html`, to be approved before the screen is built.
+Status: **step 1 built; step 2 not yet.** Board: `docs/mockups/ReconcileStatement.dc.html`, approved.
 Continues [the statement check](../2026-12-24-statement-check/spec.md). Design: `packages/core/design/reconciling.md`.
 
 ## Goal

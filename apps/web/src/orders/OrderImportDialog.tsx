@@ -1,5 +1,5 @@
 // Where the Import button on Store orders leads (board AmazonPaste, 1): the pages and receipts to copy and paste here, or the
-// files of its export. A link opens a new tab; gmoney never fetches it.
+// files to choose: Amazon's export, or a Costco receipt as a PDF. A link opens a new tab; gmoney never fetches it.
 import { Button } from "../ui/button.tsx";
 import { Modal } from "../ui/modal.tsx";
 import { OpenLink } from "../OrderLink.tsx";
@@ -7,7 +7,7 @@ import { OpenLink } from "../OrderLink.tsx";
 const PAGES = [
   { name: "Amazon Orders", open: "Open Orders", note: "", url: "https://www.amazon.com/gp/css/order-history" },
   { name: "Amazon Transactions", open: "Open Transactions", note: "Optional: refunds and orders charged in parts", url: "https://www.amazon.com/cpe/yourpayments/transactions" },
-  { name: "Costco", open: "", note: "A receipt's text, or an order's page", url: "" },
+  { name: "Costco", open: "", note: "A receipt or an order's page", url: "" },
   { name: "Sam's Club", open: "Open Purchases", note: "An order with its items open", url: "https://www.samsclub.com/orders" },
 ];
 
@@ -29,7 +29,7 @@ export function OrderImportDialog(p: { onClose: () => void; pickFile: () => void
           ))}
         </ul>
         <div className="tw:flex tw:items-center tw:gap-3">
-          <div className="tw:flex-1 tw:text-sm tw:font-semibold">Amazon's export</div>
+          <div className="tw:flex-1 tw:text-sm tw:font-semibold">Amazon's export or a Costco PDF</div>
           <Button variant="outline" size="control" onClick={p.pickFile}>
             Choose file
           </Button>

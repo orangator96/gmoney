@@ -6,11 +6,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
+import { pdfText } from "../src/orders/pdfText.ts";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
 import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, BudgetSettings, BudgetSuggestion, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
+
+vi.mock("../src/orders/pdfText.ts", () => ({ pdfText: vi.fn() }));
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
   id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
@@ -1372,22 +1375,22 @@ describe("main screens", () => {
   });
 
   const openStatement = async (type: string, answer: object) => {
-    state = { ...full, accounts: [account("chk", "Everyday Checking", { type })] };
-    statement = { accountId: "chk", date: "2026-11-30", total: 0, difference: 0, notCounted: [], startsOn: "2026-01-01", ...answer };
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { type, on_budget: 1 })] };
+    statement = { accountId: "chk", date: "2026-11-30", balance: 0, total: 0, difference: 0, notCounted: [], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01", ...answer };
     await open();
     fireEvent.click(sidebar().getByText("Everyday Checking"));
-    fireEvent.click(await screen.findByRole("button", { name: "Check a statement" }));
-    return within(await screen.findByRole("dialog", { name: "Check a statement for Everyday Checking" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    return within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
   };
   const fill = (panel: ReturnType<typeof within>, field: string, value: string) => fireEvent.change(panel.getByLabelText(field, { selector: "input" }), { target: { value } });
 
   it("checks a statement on an account with no bank balance, typing a card's debt without a minus", async () => {
     const panel = await openStatement("credit", { status: "off", total: -124100, difference: 900 });
-    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
     fill(panel, "Statement date", "11/30/2026");
     fill(panel, "Amount owed", "1250.00");
     fireEvent.click(panel.getByRole("button", { name: "Check" }));
-    expect(await panel.findByText("Off by $9.00. gmoney adds up to $1,241.00.")).toBeTruthy();
+    expect(await panel.findByText("Off by $9.00.")).toBeTruthy();
+    expect(panel.getByText("gmoney adds up to $1,241.00.")).toBeTruthy();
     expect(asked).toContain("/api/accounts/chk/statement-check?date=2026-11-30&balance=-125000");
     expect(asked.some((a) => a.startsWith("/api/accounts/chk/reconcile"))).toBe(false);
     // An old answer never sits beside new numbers.
@@ -1396,20 +1399,51 @@ describe("main screens", () => {
     expect(commands).toEqual([]);
   });
 
-  it("opens the statement check inside the Reconcile panel, and lists what it didn't count", async () => {
-    const waiting = { ...line("h1", -450, "Kiosk"), cleared: "uncleared" };
-    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [waiting], startsOn: "2026-01-01" };
+  const uncleared = { ...line("h1", -450, "Kiosk"), cleared: "uncleared", version: 3 };
+  const check = (panel: ReturnType<typeof within>, balance = "1.00") => {
+    fill(panel, "Statement date", "11/30/2026");
+    fill(panel, "Ending balance", balance);
+    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+  };
+
+  it("reconciles the ticked rows of an account with no bank balance, asking again when one is unticked", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "adds_up", counted: [uncleared], toLock: 14, canReconcile: true });
+    check(panel);
+    const lock = await panel.findByRole("button", { name: "Reconcile 14 transactions" });
+    await waitFor(() => expect((lock as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(lock);
+    await waitFor(() => expect(commands).toContainEqual({ type: "reconcileStatement", accountId: "chk", date: "2026-11-30", balance: 100, counted: [{ id: "h1", version: 3 }] }));
+    fireEvent.click(panel.getByRole("checkbox", { name: /On the statement: Kiosk/ }));
+    await waitFor(() => expect(asked).toContain("/api/accounts/chk/statement-check?date=2026-11-30&balance=100&notCounted=h1"));
+    expect(asked.some((a) => a.startsWith("/api/accounts/chk/reconcile"))).toBe(false);
+  });
+
+  it("shows an adjustment's date and amount before adding it", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "off", difference: -900, total: -800, adjustment: { date: "2026-11-30", amount: 900 } });
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    expect(panel.getByText("Balance adjustment")).toBeTruthy();
+    expect(panel.getByText("$9.00")).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Category" })).toBeTruthy();
+    expect(commands).toEqual([]);
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(commands).toContainEqual({ type: "adjustToStatement", accountId: "chk", date: "2026-11-30", balance: 100, amount: 900, counted: [], categoryId: null }));
+  });
+
+  it("only checks a statement inside the Reconcile panel of an account with a bank balance, and lists what it didn't count", async () => {
+    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [uncleared], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
     const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
     fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
-    fill(panel, "Statement date", "11/30/2026");
-    fill(panel, "Ending balance", "1");
-    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+    check(panel);
     expect(await panel.findByText("Adds up through 11/30/2026.")).toBeTruthy();
     // Leaving the date box rewrites it, which isn't an edit.
     fireEvent.blur(panel.getByLabelText("Statement date", { selector: "input" }));
     expect(panel.getByText("Adds up through 11/30/2026.")).toBeTruthy();
     expect(panel.getByText("Not counted, still uncleared")).toBeTruthy();
     expect(panel.getByText(/Kiosk/)).toBeTruthy();
+    expect(panel.queryByRole("checkbox")).toBeNull();
   });
 
   it.each([
@@ -2661,6 +2695,39 @@ describe("a pasted Costco receipt", () => {
     paste(receipt("11.00"));
     expect(await screen.findByText("This receipt doesn't add up, so nothing was added")).toBeTruthy();
     expect(asked.filter((u) => u.startsWith("/api/retail/import"))).toEqual([]);
+  });
+});
+
+describe("a Costco receipt PDF", () => {
+  const RECEIPT = "E 1000001 OLIVE OIL 10.00 N\nSUBTOTAL 10.00\nTAX 0.00\n**** TOTAL 10.00\nVISA 10.00\nCHANGE 0\n12/20/202613:05\nWhse: 1 Trm: 2 Trn: 3";
+  const file = (name = "receipt.pdf", type = "application/pdf") => new File(["%PDF-1.4 member 999999999999"], name, { type });
+  const drop = (f: File) => fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [f] } });
+  const choose = (f: File) => fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [f] } });
+  const uploads = () => asked.filter((u) => /\/api\/(retail\/)?import(\?|$)/.test(u));
+
+  beforeEach(() => {
+    upload = { ...UPLOAD, added: 1, updated: 0 };
+    vi.mocked(pdfText).mockReset().mockResolvedValue(RECEIPT);
+  });
+
+  it.each([["dropped", drop, file()], ["chosen", choose, file()], ["without its ending or type", drop, file("receipt", "")]])("is imported when %s, and never uploaded", async (_how, give, f) => {
+    await open();
+    give(f);
+    expect(await screen.findByText(/^Added Costco receipt/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(uploads()).toEqual([expect.stringContaining("/api/retail/import?name=Pasted+from+Costco.csv")]);
+  });
+
+  it.each([
+    ["isn't a receipt", () => vi.mocked(pdfText).mockResolvedValue("A bank statement"), /The only PDF gmoney reads is a Costco warehouse receipt/],
+    ["doesn't add up", () => vi.mocked(pdfText).mockResolvedValue(RECEIPT.replace("TOTAL 10.00", "TOTAL 11.00")), /This receipt doesn't add up/],
+    ["can't be read", () => vi.mocked(pdfText).mockRejectedValue(new Error("Couldn't read this PDF.")), /Couldn't read this PDF/],
+  ])("says why one that %s was left out, and uploads nothing", async (_what, arrange, said) => {
+    arrange();
+    await open();
+    drop(file());
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(uploads()).toEqual([]);
   });
 });
 

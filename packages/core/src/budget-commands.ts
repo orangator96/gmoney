@@ -4,7 +4,7 @@
  * `adjust` move in its own action for whatever the change shouldn't have moved (design/budgeting.md).
  */
 import {
-  atLevel, budgetRow, cardAt, cardAvailable, cardCanUse, endKey, envelopeLeft, envelopeOf, envelopeWindow, inUseSince, lastMoveId, loadBudget, toDistribute, usedEnvelopes, walkBudget,
+  atLevel, budgetRow, cardAt, categoryBudgets, cardAvailable, cardCanUse, endKey, envelopeLeft, envelopeOf, envelopeWindow, inUseSince, lastMoveId, loadBudget, toDistribute, usedEnvelopes, walkBudget,
   type BudgetFacts, type BudgetMove, type MoveEnd, type MoveKind,
 } from "./budget.ts";
 import { paydays, type Goal } from "./budget-goals.ts";
@@ -381,26 +381,12 @@ function settleTo(ledger: Ledger, envelopes: Map<string, { left: number }>, card
   }
 }
 
-/**
- * Make a change to categories or accounts, then put back what it shouldn't have moved. What two envelopes had comes
- * together where they now are one; a deleted or newly hidden envelope's money is in To distribute; every other envelope,
- * and every card, has what it had. Stopping is such a change too: cards keep what they have, and nothing is over.
- */
-export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mergedInto?: string | null; stopping?: boolean } = {}): T {
-  if (!running(ledger)) {
-    const result = change();
-    tidy(ledger);
-    return result;
-  }
-  tidy(ledger);
-  const before = loadBudget(ledger.db, serverDay(ledger));
-  const walked = walkBudget(before);
-  const had = inUse(before, walked);
-  const cards = new Map([...before.accounts.values()].filter((a) => a.card).map((a) => [a.id, cardAt(walked, a.id)]));
-  const result = change();
-  tidy(ledger);
+type Had = Map<string, { left: number }>;
+type Cards = Map<string, { left: number; over: number }>;
+type Tree = Pick<BudgetFacts, "running" | "startDate" | "byId" | "settings">;
 
-  let after = loadBudget(ledger.db, serverDay(ledger));
+/** What each envelope that stays is to have after a change, from what each had, writing from when the joined ones count. */
+function follow(ledger: Ledger, had: Had, before: Tree, after: Tree, opts: { mergedInto?: string | null; stopping?: boolean }): Had {
   /** What each envelope that stays is to have, and the envelopes it came from. */
   const target = new Map<string, { left: number; from: string[] }>();
   for (const [id, e] of had) {
@@ -421,6 +407,89 @@ export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mer
   for (const [id, t] of target) {
     if (t.from.some((x) => x !== id)) setCategory(ledger, id, { used_from: month > after.startDate! ? month : after.startDate!, used_on: addDays(today, -1), level_since: null });
   }
+
+  return target;
+}
+
+/** The changes of one set, which share one reading of the budget (`envelopesOnce`). */
+interface Batch {
+  /** What each envelope is to have, followed change by change; null until a change needs it. */
+  amounts: Had | null;
+  first: Had | null;
+  cards: Cards;
+}
+const batches = new WeakMap<Ledger, Batch>();
+
+const cardsOf = (f: BudgetFacts, w: Walked): Cards => new Map([...f.accounts.values()].filter((a) => a.card).map((a) => [a.id, cardAt(w, a.id)]));
+
+/**
+ * Many category changes with the budget read once: each follows the amounts through the tree as `keepingEnvelopes` would,
+ * and the `adjust` moves that bring the envelopes and cards there are written once, at the end. `mark` is for a change
+ * that is taken back: call what it returns after the rollback.
+ */
+export function envelopesOnce<T>(ledger: Ledger, fn: (mark: () => () => void) => T): T {
+  if (batches.has(ledger)) throw new Error("A set of envelope changes can't be made inside another.");
+  const batch: Batch = { amounts: null, first: null, cards: new Map() };
+  batches.set(ledger, batch);
+  try {
+    const result = fn(() => {
+      const then = batch.amounts;
+      return () => void (batch.amounts = then ?? batch.first);
+    });
+    if (batch.amounts) settleTo(ledger, batch.amounts, batch.cards);
+    return result;
+  } finally {
+    batches.delete(ledger);
+  }
+}
+
+/** `keepingEnvelopes` for one change of a set. */
+function keepingBatched<T>(ledger: Ledger, batch: Batch, change: () => T, opts: { mergedInto?: string | null; stopping?: boolean }): T {
+  if (opts.stopping) throw new Error("Stopping the budget isn't part of a set.");
+  tidy(ledger);
+  if (!batch.amounts) {
+    const f = loadBudget(ledger.db, serverDay(ledger));
+    const w = walkBudget(f);
+    batch.cards = cardsOf(f, w);
+    batch.amounts = batch.first = inUse(f, w);
+  }
+  const amounts = batch.amounts;
+  const tree = (): Tree => ({
+    running: true,
+    startDate: budgetRow(ledger.db)!.start_date as string,
+    byId: new Map(listCategories(ledger.db).map((c) => [c.id, c])),
+    settings: categoryBudgets(ledger.db),
+  });
+  const before = tree();
+  const had: Had = new Map(usedEnvelopes(before).map((id) => [id, { left: amounts.get(id)?.left ?? 0 }]));
+  const result = change();
+  tidy(ledger);
+  batch.amounts = follow(ledger, had, before, tree(), opts);
+  return result;
+}
+
+/**
+ * Make a change to categories or accounts, then put back what it shouldn't have moved. What two envelopes had comes
+ * together where they now are one; a deleted or newly hidden envelope's money is in To distribute; every other envelope,
+ * and every card, has what it had. Stopping is such a change too: cards keep what they have, and nothing is over.
+ */
+export function keepingEnvelopes<T>(ledger: Ledger, change: () => T, opts: { mergedInto?: string | null; stopping?: boolean } = {}): T {
+  if (!running(ledger)) {
+    const result = change();
+    tidy(ledger);
+    return result;
+  }
+  const batch = batches.get(ledger);
+  if (batch) return keepingBatched(ledger, batch, change, opts);
+  tidy(ledger);
+  const before = loadBudget(ledger.db, serverDay(ledger));
+  const walked = walkBudget(before);
+  const had = inUse(before, walked);
+  const cards = new Map([...before.accounts.values()].filter((a) => a.card).map((a) => [a.id, cardAt(walked, a.id)]));
+  const result = change();
+  tidy(ledger);
+
+  const target = follow(ledger, had, before, loadBudget(ledger.db, serverDay(ledger)), opts);
 
   if (opts.stopping) for (const c of cards.values()) c.over = 0;
   settleTo(ledger, target, cards);

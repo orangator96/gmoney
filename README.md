@@ -331,8 +331,12 @@ that's there twice, an amount typed differently from the bank's, pending charges
 sign or a missing transaction. An account whose total differs from the bank's shows ≠ bank in the sidebar.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
-what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
-gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
+what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to
+that date add up to it, and changes nothing.
+
+When the bank gives no balance, **Reconcile** works from the statement instead. Press **Check**, untick any uncleared row
+that isn't on the statement, then **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for
+the difference, dated the statement's day, before you add it. Undo takes either step back.
 
 A connected assistant can suggest fixes for an account that doesn't match: remove a duplicate, mark a row cleared, add a
 missing one. A ✦ with their count shows beside the account's **Reconcile** link and on Today. The panel lists them by
@@ -442,7 +446,8 @@ who you are or your card, and only those go to the server. **Needs prices** on t
 are worth copying. Whole Foods and digital orders aren't read from these pages. gmoney never signs in to Amazon.
 
 **Costco.** On a computer, copy an in-warehouse receipt's text, or a Costco.com order's page with its details open, and
-paste it into gmoney. It is imported at once, with Undo. Anything that doesn't add up is left out. The member number,
+paste it into gmoney. A receipt saved or printed as a PDF can be dropped on gmoney instead (or chosen under **Import
+orders**); it is read in your browser and the file isn't uploaded. Either is imported at once, with Undo. Anything that doesn't add up is left out. The member number,
 barcode, addresses and card digits are never stored. Orders paid with a Shop Card or several ways, returns and gas
 receipts aren't read yet.
 
