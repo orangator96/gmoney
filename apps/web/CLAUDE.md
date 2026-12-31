@@ -28,7 +28,7 @@ Moving, renaming or adding something people use? Update its help topic in `packa
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. The sidebar and Today warn only when its
   `difference` isn't zero (`offFromBank`): rows not yet marked cleared matter only to reconciling, which the panel says. `StatementCheck.tsx` in it checks a
-  typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
+  typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`. It also reconciles (ticks on uncleared rows, then `reconcileStatement`, or `adjustToStatement` first), as far as the server's `canReconcile` and `adjustment` allow.
   `ReconcileFixes.tsx` is the fixes assistants suggested (`/accounts/:id/fixes`, asked only when `account.fixes`): the
   server says what "after" is for the ticked ids, and `applyFixes` sends those totals back. A cause or typed pair about a
   row in a fix that can be applied is left out. **Dismiss** takes the ticked ones; an out-of-date fix can't be ticked,

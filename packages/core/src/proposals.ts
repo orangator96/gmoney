@@ -6,7 +6,7 @@ import type { Ledger } from "./ledger.ts";
 import { dismissOrderSuggestion, settleRetail } from "./retail-settle.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
-import { applyChange, changeKey, changeLive, planChange, staleChange, type ChangeItem } from "./changes.ts";
+import { applyChange, changeKey, changeLive, parseChangeParts, planChange, staleChange, type ChangeItem, type ChangeParts, type SplitPart } from "./changes.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { REPLACEABLE_GUESSES } from "./guess-rank.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
@@ -118,14 +118,9 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
     if (typeof item.confidence === "number" && Number.isFinite(item.confidence)) confidence = Math.round(Math.min(1, Math.max(0, item.confidence)) * 100) / 100;
     payload = categoryId;
   } else {
-    const raw = Array.isArray(item.parts) ? item.parts : [];
-    if (raw.length < PROPOSAL_LIMITS.partsMin || raw.length > PROPOSAL_LIMITS.partsMax) return skip("bad_parts", `A split has ${PROPOSAL_LIMITS.partsMin} to ${PROPOSAL_LIMITS.partsMax} parts.`);
-    parts = [];
-    for (const p of raw) {
-      if (!p || typeof p.categoryId !== "string" || !categoryVisible(db, p.categoryId)) return skip("bad_category", "A part's category doesn't exist or is hidden.");
-      if (!Number.isInteger(p.amount) || p.amount === 0 || Math.abs(p.amount) > MAX_CENTS) return skip("bad_parts", "Each part's amount is a nonzero whole number of cents.");
-      parts.push({ category_id: p.categoryId, amount: p.amount, memo: cleanProposalText(p.memo, PROPOSAL_LIMITS.memoMax) || null });
-    }
+    const read = readSplit(db, item.parts);
+    if (!Array.isArray(read)) return read;
+    parts = read;
     const sum = parts.reduce((s, p) => s + p.amount, 0);
     if (sum !== t.amount) return skip("bad_parts", `The parts add up to ${sum} cents, not ${t.amount}.`);
     payload = JSON.stringify(parts.map((p) => [p.category_id, p.amount]).sort());
@@ -186,6 +181,19 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   return { status: "created", id };
 }
 
+/** A suggested split's parts, checked and cleaned, or why they can't be one. Their sum is the caller's to check. */
+function readSplit(db: Db, raw: unknown): SplitPart[] | ProposalResult {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length < PROPOSAL_LIMITS.partsMin || list.length > PROPOSAL_LIMITS.partsMax) return skip("bad_parts", `A split has ${PROPOSAL_LIMITS.partsMin} to ${PROPOSAL_LIMITS.partsMax} parts.`);
+  const parts: SplitPart[] = [];
+  for (const p of list) {
+    if (!p || typeof p.categoryId !== "string" || !categoryVisible(db, p.categoryId)) return skip("bad_category", "A part's category doesn't exist or is hidden.");
+    if (!Number.isInteger(p.amount) || p.amount === 0 || Math.abs(p.amount) > MAX_CENTS) return skip("bad_parts", "Each part's amount is a nonzero whole number of cents.");
+    parts.push({ category_id: p.categoryId, amount: p.amount, memo: cleanProposalText(p.memo, PROPOSAL_LIMITS.memoMax) || null });
+  }
+  return parts;
+}
+
 /**
  * A set of category changes (category-changes.ts): one row, one open per household, and nothing written on a category.
  * What the commands would refuse was found by `proposer`, in a dry run before this.
@@ -214,10 +222,16 @@ function proposeCategorySet(ledger: Ledger, origin: CleanOrigin, item: Extract<P
   return { status: "created", id };
 }
 
-/** Another payee or category for a row (changes.ts). One is open on a row at a time, and nothing is written on it. */
+/** Another payee, category, memo or split for a row (changes.ts). One is open on a row at a time, and nothing is written on it. */
 function proposeChange(ledger: Ledger, origin: CleanOrigin, item: ChangeItem): ProposalResult {
   const db = ledger.db;
-  const planned = planChange(db, item, cleanProposalText(item.payee, PROPOSAL_LIMITS.payeeMax) || null);
+  const split = item.split ? readSplit(db, item.split) : null;
+  if (split && !Array.isArray(split)) return split;
+  const planned = planChange(db, item, {
+    payee: cleanProposalText(item.payee, PROPOSAL_LIMITS.payeeMax) || null,
+    memo: typeof item.memo === "string" ? cleanProposalText(item.memo, PROPOSAL_LIMITS.memoMax) : undefined,
+    split,
+  });
   if ("code" in planned) return skip(planned.code, planned.message);
   const key = changeKey(planned);
   const open = q.all(db, "SELECT * FROM proposals WHERE kind = 'change' AND transaction_id = ? AND status = 'open'", planned.transactionId);
@@ -241,7 +255,7 @@ function proposeChange(ledger: Ledger, origin: CleanOrigin, item: ChangeItem): P
       transaction_id: planned.transactionId,
       name: planned.name,
       category_id: planned.categoryId,
-      parts: JSON.stringify(planned.was),
+      parts: JSON.stringify({ ...planned.was, ...(planned.memo ? { memo: planned.memo } : {}), ...(planned.split ? { split: planned.split } : {}) }),
       reason: cleanProposalText(item.reason, PROPOSAL_LIMITS.reasonMax) || null,
       dedupe_key: key,
       ...stamp,
@@ -290,18 +304,17 @@ export function featureSuggestionRoom(db: Db, name: string): number {
   return Math.max(0, PROPOSAL_LIMITS.openPerFeature - open);
 }
 
-const LIMIT_MESSAGE = "Too many suggestions are waiting or were made today; the user needs to review some first.";
+const LIMIT_MESSAGE = "Too many suggestions are waiting; the user needs to review some first.";
 
-/** The per-origin, per-household and per-day caps; `mine` is a replacement of this origin's own open proposal, which adds none. */
+/** The per-origin and per-household caps; `mine` is a replacement of this origin's own open proposal, which adds none. */
 function overLimit(ledger: Ledger, origin: CleanOrigin, mine: boolean): boolean {
   const db = ledger.db;
   const count = (sql: string, ...a: unknown[]) => (q.get(db, sql, ...a) as Row).n as number;
   if (origin.kind === "feature") return !mine && featureSuggestionRoom(db, origin.name) === 0;
-  const today = ledger.now().slice(0, 10);
   return (
-    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind = ? AND origin_name = ?", origin.kind, origin.name) >= PROPOSAL_LIMITS.openPerOrigin) ||
-    (!mine && count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind NOT IN ('order', 'feature')") >= PROPOSAL_LIMITS.openPerHousehold) ||
-    count("SELECT COUNT(*) AS n FROM proposals WHERE origin_kind = ? AND origin_name = ? AND created_at >= ?", origin.kind, origin.name, today) >= PROPOSAL_LIMITS.perOriginPerDay
+    !mine &&
+    (count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind = ? AND origin_name = ?", origin.kind, origin.name) >= PROPOSAL_LIMITS.openPerOrigin ||
+      count("SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND origin_kind NOT IN ('order', 'feature')") >= PROPOSAL_LIMITS.openPerHousehold)
   );
 }
 
@@ -530,7 +543,7 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   return ledger.getTransaction(p.transaction_id);
 }
 
-/** The user dismisses proposals (up to 500). A category proposal whose guess still sits on the row gives way to gmoney's own. */
+/** The user dismisses proposals (up to 5,000). A category proposal whose guess still sits on the row gives way to gmoney's own. */
 export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
   const db = ledger.db;
   if (!Array.isArray(cmd.ids) || cmd.ids.length < 1 || cmd.ids.length > PROPOSAL_LIMITS.dismissMax || cmd.ids.some((x) => typeof x !== "string")) {
@@ -641,6 +654,8 @@ export interface ProposalView {
   categoryId: string | null;
   categoryPath: string | null;
   parts: { categoryId: string | null; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  /** change: the memo it would set (`to` null clears it). Its split, if it has one, is in `parts`. */
+  memo: ChangeParts["memo"] | null;
   /** Rule ideas: what to match, how, the payee to set, and how many existing transactions it would match. matchType
    * is also payee_merge's "same", "prefix" or "fuzzy". */
   pattern: string | null;
@@ -664,13 +679,18 @@ export interface ProposalView {
 export const ANSWERABLE = "NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = proposals.transaction_id AND t.deleted = 1)";
 
 /** Proposals newest first, with category paths and the stale flag. Read only. */
-export function listProposals(ledger: Ledger, opts: { status?: string; limit?: number } = {}): ProposalView[] {
+export function listProposals(ledger: Ledger, opts: { status?: string; limit?: number; /** leave out the kinds answered somewhere of their own */ inReview?: boolean } = {}): ProposalView[] {
   const db = ledger.db;
   const status = opts.status ?? "open";
   const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 200), PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature));
   const where = status === "all" ? "1" : status === "open" ? `status = 'open' AND ${ANSWERABLE}` : "status = ?";
-  const rows = q.all(db, `SELECT * FROM proposals WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`, ...(status === "all" || status === "open" ? [limit] : [status, limit]));
+  // In SQL, before any path or stale reason is worked out: there can be thousands of the others.
+  const kinds = opts.inReview ? ` AND ${NOT_FIX_SQL} AND kind != 'categories'` : "";
+  const rows = q.all(db, `SELECT * FROM proposals WHERE ${where}${kinds} ORDER BY created_at DESC, rowid DESC LIMIT ?`, ...(status === "all" || status === "open" ? [limit] : [status, limit]));
   const paths = categoryPaths(db);
+  const views = (list: { category_id: string | null; amount: number; memo: string | null }[]) =>
+    list.map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null }));
+  const own = (p: Row) => (p.kind === "change" ? parseChangeParts(p.parts).split : waitsElsewhere(p.kind) || !p.parts ? undefined : parseParts(p.parts));
   return rows.map((p) => ({
     id: p.id,
     version: p.version,
@@ -681,7 +701,8 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
-    parts: p.parts && !waitsElsewhere(p.kind) && p.kind !== "change" ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
+    parts: own(p) ? views(own(p)!) : null,
+    memo: p.kind === "change" ? (parseChangeParts(p.parts).memo ?? null) : null,
     changes: p.kind === "categories" ? describeSet(db, parseSetParts(p.parts)) : null,
     pattern: p.pattern ?? null,
     matchType: p.match_type ?? null,

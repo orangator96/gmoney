@@ -87,6 +87,11 @@ export type Command =
   | { type: "resolveConflict"; id: string; version: number; acceptBank: boolean }
   // Locks the cleared, posted rows through a date. `balance` is what they added up to when the user was shown them.
   | { type: "reconcile"; accountId: string; throughDate: string; balance: number }
+  // Locks an account against a statement (with a bank balance, only while it still agrees with the bank): the cleared rows through `date`, and the uncleared
+  // ones named in `counted`. They must add up to `balance`.
+  | { type: "reconcileStatement"; accountId: string; date: string; balance: number; counted: { id: string; version: number }[] }
+  // Adds the row for the difference from a statement. `amount` is what the user was shown: `balance` less the total.
+  | { type: "adjustToStatement"; accountId: string; date: string; balance: number; amount: number; counted: { id: string; version: number }[]; categoryId?: string | null }
   // Folds a row typed by hand into the bank's row for the same purchase: the bank's amount and date, the user's notes.
   | { type: "useBankAmount"; handId: string; handVersion: number; bankId: string; bankVersion: number }
   /**
@@ -289,7 +294,7 @@ export type ProposalItem =
   | { kind: "category"; transactionId: string; categoryId: string; confidence?: number | null; reason?: string | null }
   | { kind: "split"; transactionId: string; parts: { categoryId: string; amount: number; memo?: string | null }[]; reason?: string | null }
   | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null }
-  | { kind: "change"; transactionId: string; payee?: string | null; categoryId?: string | null; reason?: string | null }
+  | { kind: "change"; transactionId: string; payee?: string | null; categoryId?: string | null; /** "" clears it */ memo?: string | null; split?: { categoryId: string; amount: number; memo?: string | null }[] | null; reason?: string | null }
   | { kind: "categories"; changes: CategoryChange[]; summary?: string | null }
   | FixItem;
 
@@ -301,13 +306,16 @@ export type CategoryChange =
   | { action: "merge"; category: string; into: string; reason?: string }
   | { action: "delete" | "hide" | "show"; category: string; reason?: string };
 
-/** A fix an assistant suggests for an account that doesn't match its bank (fixes.ts). */
+/** A fix an assistant suggests to rows themselves (fixes.ts): one that is removed, added, cleared or (un)linked. */
 export type FixItem =
   | { kind: "duplicate"; keepId: string; removeId: string; reason: string }
-  | { kind: "cleared"; transactionId: string; reason: string }
+  | { kind: "cleared"; transactionId: string; to?: "cleared" | "uncleared"; reason: string }
+  | { kind: "delete"; transactionId: string; reason: string }
+  | { kind: "link"; transactionId: string; otherId: string; reason: string }
+  | { kind: "unlink"; transactionId: string; reason: string }
   | { kind: "add"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string | null; reason: string };
 
-export const FIX_KINDS = ["duplicate", "cleared", "add"] as const;
+export const FIX_KINDS = ["duplicate", "cleared", "add", "delete", "link", "unlink"] as const;
 export type FixKind = (typeof FIX_KINDS)[number];
 export const isFixKind = (kind: unknown): kind is FixKind => (FIX_KINDS as readonly unknown[]).includes(kind);
 /** Kinds answered somewhere of their own (Reconcile, Settings → Categories), never in To review. */
@@ -489,7 +497,7 @@ export type HistoryBody =
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; /** how: "imported": the source's name and its own category text */ importedFrom?: { label: string; text: string }; /** how: "model": who suggested it */ suggestedBy?: { name: string; model?: string; retailer?: string } }
-  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge" | "duplicate" | "cleared" | "change"; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
+  | { kind: "proposed"; proposal: "category" | "split" | "rule" | "payee_rename" | "payee_merge" | "duplicate" | "cleared" | "delete" | "link" | "unlink" | "change"; /** cleared: it suggested taking the mark off */ uncleared?: true; origin: { name: string; model?: string; /** a store order's: which store */ retailer?: string }; parts?: number; /** payee_merge: the payee it looks like */ otherPayee?: string }
   | { kind: "proposal_accepted"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_dismissed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
@@ -549,18 +557,17 @@ export interface TransactionDetailData<T> {
 }
 
 export const PROPOSAL_LIMITS = {
-  itemsPerCall: 200,
-  openPerOrigin: 2000,
-  openPerHousehold: 2000,
+  itemsPerCall: 500,
+  openPerOrigin: 5000,
+  openPerHousehold: 5000,
   /** gmoney's own AI features: a cap of their own, with no daily one, and not counted toward the household's */
   openPerFeature: 2000,
-  perOriginPerDay: 2000,
   reasonMax: 280,
   nameMax: 80,
   memoMax: 200,
   partsMin: 2,
   partsMax: 20,
-  dismissMax: 500,
+  dismissMax: 5000,
   patternMin: 3,
   patternMax: 100,
   payeeMax: 100,

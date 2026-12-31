@@ -41,7 +41,7 @@ import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, waitsElsewhere, type CategoryChange, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, type CategoryChange, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
 import { APPROVABLE, CHANGE_ID, CHANGE_LIVE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -433,8 +433,8 @@ export class Ledger {
   }
 
   /** Whether an account's transactions add up to a statement's ending balance (see reconcile.ts). Read only. */
-  statementCheck(accountId: string, date: string, balance: number) {
-    return statementCheck(this.db, accountId, date, balance);
+  statementCheck(accountId: string, date: string, balance: number, notCounted?: string[]) {
+    return statementCheck(this.db, accountId, date, balance, notCounted);
   }
 
   /** Pairs in one account that may be one transaction twice (see duplicates.ts). Read only. */
@@ -773,7 +773,7 @@ export class Ledger {
   }
 
   /** Assistant proposals (proposals.ts), newest first; `status` defaults to open. Read only. */
-  listProposals(opts: { status?: string; limit?: number } = {}): ProposalView[] {
+  listProposals(opts: { status?: string; limit?: number; inReview?: boolean } = {}): ProposalView[] {
     return listProposals(this, opts);
   }
 
@@ -826,7 +826,7 @@ export class Ledger {
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
       // Fixes wait in the Reconcile panel, not in To review.
-      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }).filter((p) => !waitsElsewhere(p.kind)),
+      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature, inReview: true }),
     };
   }
 

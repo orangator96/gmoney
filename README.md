@@ -338,8 +338,15 @@ says how many it can link to their other side and how many it leaves (no match, 
 first), and links nothing until you press **Link**. One Undo takes them all back. Up to 500 rows at a time.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
-what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
-gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
+what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to
+that date add up to it, and changes nothing by itself.
+
+You can then lock an older statement: untick any uncleared row that isn't on it and press **Reconcile**. This, and an
+adjustment, are offered only while the account would still agree with the bank afterwards.
+
+When the bank gives no balance, **Reconcile** works from the statement instead. Press **Check**, untick any uncleared row
+that isn't on the statement, then **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for
+the difference, dated the statement's day, before you add it. Undo takes either step back.
 
 A connected assistant can suggest fixes for an account that doesn't match: remove a duplicate, mark a row cleared, add a
 missing one. A ✦ with their count shows beside the account's **Reconcile** link and on Today. The panel lists them by
@@ -989,7 +996,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
 | `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together in Settings → Categories; not offered to Ask Glen |
 | `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
-| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 200 transactions (also in place of a guess gmoney made, never of your choice or a rule), or a split for one; each comes back created, already there or skipped with a reason |
+| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 500 transactions (also in place of a guess gmoney made, never of your choice or a rule), or a split for one; each comes back created, already there or skipped with a reason |
 
 Amounts come as whole cents plus a display text. Never returned: bank access URLs or any stored credential, account
 numbers (`last4`), the bank's own ids, the raw records, or internal ids of records and versions. Any run of six or more

@@ -3,6 +3,11 @@
 Continues [the suggest tools](../2026-12-17-mcp-suggestions/spec.md). No migration, no new command, no new tool, and no new or changed
 screen, so no mockup.
 
+## Changed while building
+
+Suggestions that delete, link, split and change memos (merged meanwhile) raised the caps to 500 a call and 5,000 open and
+removed the daily one. This change uses those; the figures 200 and 2,000 below are the earlier ones.
+
 ## Goal
 
 An assistant connected over MCP can suggest a better category for a row gmoney already guessed and nobody has approved, a few

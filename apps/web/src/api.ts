@@ -222,7 +222,7 @@ export type HistoryBody =
   | { kind: "starting_balance_adjusted"; delta: number; date: string; recomputed?: boolean }
   | { kind: "payee_named"; payee: string; how?: "rule" | "alias" | "name" | "learned" | "bank"; rulePattern?: string }
   | { kind: "category_guessed"; category: string; how: "rule" | "history" | "inflow" | "similar" | "imported" | "model"; rulePattern?: string; similarCount?: number; importedFrom?: { label: string; text: string }; suggestedBy?: { name: string; model?: string; retailer?: string } }
-  | { kind: "proposed"; proposal: string; origin: { name: string; model?: string; retailer?: string }; parts?: number; otherPayee?: string }
+  | { kind: "proposed"; proposal: string; uncleared?: true; origin: { name: string; model?: string; retailer?: string }; parts?: number; otherPayee?: string }
   | { kind: "payee_merged"; from: string; into: string }
   | { kind: "proposal_accepted" | "proposal_dismissed" | "proposal_changed"; proposal: string; origin: { name: string; model?: string; retailer?: string } }
   | { kind: "order_matched" | "order_accepted" | "order_dismissed"; retailer: string; orders: string[]; receipts: string[]; byItem?: number; /** `order_accepted`: attached to a row already decided */ attached?: true }
@@ -697,6 +697,8 @@ export interface ReviewProposal {
   transactionId: string | null;
   categoryPath: string | null;
   parts: { categoryId: string | null; categoryPath: string | null; amount: number; memo: string | null }[] | null;
+  /** change: the memo it would set (`to` null clears it); its split is in `parts`. */
+  memo?: { from: string | null; to: string | null } | null;
   /** Rule ideas (kind "rule"): what to match, how, the payee to set, and how many existing transactions match.
    * matchType is also payee_merge's "same", "prefix" or "fuzzy". */
   pattern?: string | null;
@@ -1275,6 +1277,10 @@ export interface StatementCheck {
   difference: number;
   notCounted: ReconcileRow[];
   startsOn: string | null;
+  counted: ReconcileRow[];
+  toLock: number;
+  canReconcile: boolean;
+  adjustment: { date: string; amount: number } | null;
 }
 
 export interface Brought {
@@ -1475,7 +1481,8 @@ export const api = {
   /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
   fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
-  statementCheck: (accountId: string, date: string, balance: number) => call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}`),
+  statementCheck: (accountId: string, date: string, balance: number, notCounted?: string[]) =>
+    call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}${notCounted ? `&notCounted=${notCounted.join(",")}` : ""}`),
   backups: () => call<Backups>("/backups"),
   backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
   setBackupSettings: (patch: { every?: string; keep?: number }) => call<unknown>("/backups/settings", { method: "PATCH", body: JSON.stringify(patch) }),

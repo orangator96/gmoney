@@ -337,7 +337,8 @@ export function TransactionDetail(p: {
   );
 }
 
-const isFix = (proposal: string) => proposal === "duplicate" || proposal === "cleared";
+const FIX_WORDS: Record<string, string> = { duplicate: "removing a duplicate", cleared: "marking it cleared", delete: "deleting it", link: "linking it as a transfer", unlink: "unlinking the transfer" };
+const isFix = (proposal: string) => proposal in FIX_WORDS;
 
 function Primary({ r }: { r: DetailRecord }) {
   const label = "tw:text-muted-foreground";
@@ -738,7 +739,7 @@ export function sentence(e: HistoryEntry): ReactNode {
       if (e.proposal === "payee_merge") return `Glen asked: same as ${e.otherPayee ?? "another payee"}?`;
       if (fromOrder(e.origin)) return e.proposal === "split" ? `Split from your ${storeName(e.origin.retailer)} order: ${e.parts ?? "several"} categories` : `Category from your ${storeName(e.origin.retailer)} order`;
       if (e.proposal === "change") return <>{glen(e.origin)} suggested a change</>;
-      if (isFix(e.proposal)) return <>{glen(e.origin)} suggested {e.proposal === "duplicate" ? "removing a duplicate" : "marking it cleared"}</>;
+      if (isFix(e.proposal)) return <>{glen(e.origin)} suggested {e.uncleared ? "marking it uncleared" : FIX_WORDS[e.proposal]}</>;
       return e.proposal === "split" ? (
         <>
           Split guessed by {glen(e.origin)}: {e.parts ?? "several"} categories

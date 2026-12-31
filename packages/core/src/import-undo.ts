@@ -4,6 +4,7 @@ import type { Ledger } from "./ledger.ts";
 import { deletedByPerson } from "./delete.ts";
 import { heldByHistory, changeStands } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
+import { payeeNameFromDescription, readsLikeTransfer } from "./payee.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
 import { amountChanged, restorePair, resting, retireLinks, type Left } from "./transfers.ts";
@@ -187,6 +188,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   for (const id of openings) if (!row(id)!.deleted) hidden.push(id);
 
   const going = new Set([...hidden, ...broughtBack]);
+  for (const id of touched) if (!going.has(id)) restoreText(ledger, id);
   for (const { u, after } of ties) {
     let rows: string[];
     if (u.table === "match_suggestions") {
@@ -234,6 +236,30 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     ledger.updateRow("proposals", id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "guess" } });
   }
   return { reverted, kept: kept.size };
+}
+
+/**
+ * A row that stays may show text only an undone import said: it takes a standing record's, a posted one before a
+ * pending one. A payee named from the old text follows it, unless the row is the person's.
+ */
+function restoreText(ledger: Ledger, id: string) {
+  const db = ledger.db;
+  const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", id);
+  if (!t || t.deleted || t.is_starting_balance || !t.bank_description) return;
+  const standing = q.all(
+    db,
+    `SELECT description FROM imported_records WHERE transaction_id = ? AND gone = 0 AND source NOT LIKE 'history:%'
+       ORDER BY pending, first_seen_at DESC, rowid DESC`,
+    id,
+  );
+  const text = standing[0]?.description as string | undefined;
+  if (!text || standing.some((r) => r.description === t.bank_description)) return;
+  const type = q.get(db, "SELECT type FROM accounts WHERE id = ?", t.account_id)?.type as string | undefined;
+  const patch: Row = { bank_description: text, transfer_like: readsLikeTransfer(text, t.amount as number, type) ? 1 : 0 };
+  const payee = t.payee_id ? q.get(db, "SELECT name FROM payees WHERE id = ?", t.payee_id)?.name : null;
+  if (!t.user_touched && !t.approved && !heldByHistory(db, id) && payee?.toUpperCase() === payeeNameFromDescription(t.bank_description).toUpperCase())
+    patch.payee_id = ledger.ensurePayee(payeeNameFromDescription(text));
+  ledger.updateRow("transactions", id, patch, "transaction.import_undone");
 }
 
 /** Another standing bank or file import that has reported a brought-back row since (its event `seq`). */

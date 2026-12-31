@@ -529,7 +529,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     needs: "suggest",
     description:
       SUGGEST_NOTE +
-      "Suggest a category for up to 200 transactions waiting for review that have no category, or one gmoney only guessed (guessedFrom in list_transactions), which yours then replaces. Never one a person or one of their rules set. Each is skipped (with a reason) when the transaction is approved, a transfer, already chosen or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
+      "Suggest a category for up to 500 transactions waiting for review that have no category, or one gmoney only guessed (guessedFrom in list_transactions), which yours then replaces. Never one a person or one of their rules set. Each is skipped (with a reason) when the transaction is approved, a transfer, already chosen or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
     shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
     dataClasses: [],
     inputSchema: {
