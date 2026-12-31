@@ -456,3 +456,17 @@ describe("what kind of account each one in an aggregator export is", () => {
     expect(st.review.reasons.join(" ")).not.toMatch(/credit card/);
   });
 });
+
+describe("one account's history in two CSV layouts", () => {
+  it("counts the copy worded unlike as a possible duplicate, and asks about it", () => {
+    const first = F.preview(F.stage(text("Date,Transaction ID,Description,Amount\n2026-03-05,R1001,LNTRN NDL 0042 RIVERTON WY,-12.00\n"), "card.csv"));
+    const acct = F.commit(first.token, { mapping: first.csv!.mapping, statements: [{ accountId: "new", newName: "Card" }] }).results[0].accountId;
+    const other = F.preview(F.stage(text("Posted Date,Payee,Amount,Note\n2026-03-05,Lantern Noodle House,-12.00,dinner\n"), "export.csv"));
+    const choices = { mapping: other.csv!.mapping, statements: [{ accountId: acct }] };
+    const again = F.preview(other.token, choices);
+    expect(again.statements[0].counts).toMatchObject({ possibleDuplicates: 1 });
+    F.commit(other.token, choices);
+    expect(live(acct)).toHaveLength(2);
+    expect(q.all(L.db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'duplicate'")).toHaveLength(1);
+  });
+});

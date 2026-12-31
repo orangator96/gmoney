@@ -96,6 +96,7 @@ interface change.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
+- In the importer, "this source already has it" means the export (`exportOf`: a CSV's columns are part of it), not `source`.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
 **Dry runs**

@@ -492,7 +492,7 @@ transactions from the bank's website and drop the file anywhere in gmoney, or us
   payees, categories, splits and approvals stay.
 - **Empower and other multi-account exports.** One transactions export from Empower (formerly Personal Capital) can stand in
   for one file per bank: each of its accounts goes to the matching gmoney account, next to rows SimpleFIN or other files
-  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. If Empower changes a row
+  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. When two files word a purchase too differently to be sure, gmoney asks whether they are the same. If Empower changes a row
   between exports (a tip added, a pending charge posting on a new date), the changed row comes in as a possible duplicate of the
   old one for you to confirm, never merged on its own. A row Empower no longer lists stays in gmoney as it was. Rows wait in
   To review like any other. If the file has its own categories, gmoney asks once whether to use them as guesses (matched to

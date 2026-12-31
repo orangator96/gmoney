@@ -42,8 +42,8 @@ export function truthMap(ledger: Ledger, scenario: Scenario) {
   const live = ledger.db.prepare("SELECT id FROM transactions WHERE deleted = 0").all() as { id: string }[];
   for (const { id } of live) {
     const recs = ledger.db.prepare("SELECT external_id, raw FROM imported_records WHERE transaction_id = ?").all(id) as { external_id: string | null; raw: string | null }[];
-    // A record without an id is a file's row, which says its own truth.
-    const truths = new Set(recs.map((r) => (r.external_id ? rowToTruth.get(r.external_id) : r.raw && JSON.parse(r.raw).truth)).filter(Boolean) as string[]);
+    // A file's row isn't among the feed's: it says its own truth.
+    const truths = new Set(recs.map((r) => ((r.external_id ? rowToTruth.get(r.external_id) : undefined) ?? (r.raw && JSON.parse(r.raw).truth))).filter(Boolean) as string[]);
     if (truths.size > 1) merged.add(id);
     // A transaction carrying a posted row belongs to that row's truth.
     const t = [...truths][0];

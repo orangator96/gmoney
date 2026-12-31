@@ -15,6 +15,7 @@ scenario to get a clean run.
 - `pnpm eval --detail` lists the truth ids behind a failure; `--oracle` plays a careful user who answers every suggestion.
 - `replay(..., { files: true })` also imports files dated by the day of purchase; their rows carry their truth id in
   `raw`, which is how `truthMap` reads a record without an id.
+- A scenario's `files` are imported when due, dated the day posted, with their truth id and layout in `raw`.
 - Public entry: `src/index.ts` (scorecard) and `src/ai/index.ts` (AI). It reads core tables directly on purpose, a listed exception.
 - The AI tests use a made-up household, never the user's data, unless the user picks their own history. A test on their own
   rows sends those rows to the model being tested, so a cloud provider needs the feature's permission or a yes for that run.
