@@ -337,7 +337,19 @@ it("opens the details panel with D, names a transfer's payee there and on the ro
 it("describes the account above its own list", async () => {
   history.replaceState(null, "", "/accounts/chk");
   await open();
-  expect(screen.getByText(/^Northwind Bank · ending 1234 · \$1,234\.56 including pending · bank reports no balance$/)).toBeTruthy();
+  expect(screen.getByText(/^Northwind Bank · ending 1234 · \$1,234\.56 posted · bank reports no balance$/)).toBeTruthy();
+});
+
+it("shows pending apart from posted, so posted sits beside what the bank reports", async () => {
+  const chk = state.accounts[0]!;
+  chk.posted_balance = 100000;
+  history.replaceState(null, "", "/accounts/chk");
+  try {
+    await open();
+    expect(screen.getByText(/· \$1,000\.00 posted · \$234\.56 pending · bank reports no balance$/)).toBeTruthy();
+  } finally {
+    chk.posted_balance = 123456;
+  }
 });
 
 it("shows a tracking account's new rows with no category and nothing to approve, and offers to remove a broken split", async () => {

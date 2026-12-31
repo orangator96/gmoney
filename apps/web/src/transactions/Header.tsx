@@ -73,10 +73,12 @@ export function Header(p: {
       {edit}
     </>
   );
+  // Posted is what the bank's figure can be held against, so pending is shown apart.
+  const pending = p.account ? p.account.balance - p.account.posted_balance : 0;
   const balance = p.account && (
     <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">
       {accountIdentity(p.account)}
-      {money(p.account.balance)} including pending · bank reports {p.account.bank_balance == null ? "no balance" : money(p.account.bank_balance)}
+      {money(p.account.posted_balance)} posted{pending !== 0 && ` · ${money(pending)} pending`} · bank reports {p.account.bank_balance == null ? "no balance" : money(p.account.bank_balance)}
       {p.account.bank_balance_date ? ` as of ${showDate(p.account.bank_balance_date)}` : ""}
     </p>
   );
