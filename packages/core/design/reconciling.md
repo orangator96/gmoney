@@ -29,7 +29,11 @@ starting balance included. If all of them don't match, it tries without the uncl
 removed rows never count. A date before the starting balance (or before the first row, with none) is `too_early`, not
 off. Investments are refused. The balance is in the ledger's sign, so money owed is below zero.
 
-An account with no `bank_balance` is locked from it (`docs/specs/2026-12-30-reconcile-statement`). Each uncleared row
+A statement also locks (`docs/specs/2026-12-30-reconcile-statement`). With a `bank_balance`, locking and adjusting are allowed
+only if `bankCheck` would agree afterwards (`agreesAfter`), so an older month locks without touching what the bank says.
+An adjustment is never allowed while the account agrees (it could only "still agree" by switching between the two totals
+`bankCheck` accepts, locking a false row), nor dated after the bank's balance. A lock of ticked rows may switch totals:
+the person says those rows are on the statement. Each uncleared row
 through the date is ticked or not; `reconcileStatement` locks the cleared rows and the ticked ones in one action.
 `adjustToStatement` adds an ordinary cleared row, "Balance adjustment", for the difference and locks nothing. Both take
 the ticked rows with their versions and work the total out again, so a stale screen or a second tab is refused.
@@ -45,17 +49,22 @@ between those two that also listed it aren't known. When that last import was un
 corrected import setting (`reapplyRecords`), only the creating import counts: neither lists anything, and no earlier
 import is used instead.
 
-### Fixes an assistant suggests (`fixes.ts`, `docs/specs/2026-12-29-assistant-fixes`)
+### Fixes an assistant suggests (`fixes.ts`, `docs/specs/2026-12-29-assistant-fixes`, `2026-12-31-assistant-suggestions`)
 
-Three proposal kinds: `duplicate` (transaction_id is the row to remove, other_transaction_id the one that stays), `cleared`
-and `add` (no row; `name` is the payee). `parts` is `{ rows: [{ id, date, amount, peer }], add? }`: what the assistant saw,
-the removed or cleared row first, then the one that stays, then other sides. Suggesting writes nothing on a transaction.
-Applying runs the user's own commands (`mergeTransactions`, `deleteTransactions` for a linked pair, `setCleared`,
-`addTransaction`), so their refusals and undo hold. `applyFixes` is all or nothing and checks each touched account's
-posted total against what the person was shown.
+Six proposal kinds: `duplicate` (transaction_id is the row to remove, other_transaction_id the one that stays), `cleared`
+(`parts.to` of `uncleared` takes the mark off; without it, it marks), `add` (no row; `name` is the payee), `delete`, `link`
+and `unlink` (both rows in transaction_id and other_transaction_id). `parts` is `{ rows: [{ id, date, amount, peer }], add?,
+to? }`: what the assistant saw, the removed or cleared row first, then the one that stays, then other sides. Suggesting
+writes nothing on a transaction. Applying (`runFix`) runs the user's own commands (`mergeTransactions`,
+`deleteTransactions`, `setCleared`, `addTransaction`, `linkTransfer`, `unlinkTransfer`), so their refusals and undo hold.
+`applyFixes` is all or nothing and checks each touched account's posted total against what the person was shown.
 
-- A fix is answered in the Reconcile panel only: it is left out of To review (`NOT_FIX_SQL`), `settleProposals` never
-  closes one and `acceptProposal` refuses it.
+- A row that an open `duplicate` or `delete` would remove takes no other fix, and otherwise a row has at most one open fix
+  of each kind (`inAnotherFix`). Why: removing the row and changing it can't both be meant.
+- `delete` refuses only what deleting by hand refuses (reconciled rows, starting balances), so a pending charge can go.
+- The Reconcile panel has words for `duplicate`, `add` and marking cleared only, so `fixesFor` and `fixCounts` leave the
+  other kinds out until the one screen for suggestions is built.
+- A fix is left out of To review (`NOT_FIX_SQL`), `settleProposals` never closes one and `acceptProposal` refuses it.
 - A command's refusal is found by running it and rolling back. `ledger.transaction(…, { dryRun: true })` throws inside
   another transaction, so suggestions do their dry runs (`fixRefusal`) before the command that writes them.
 - `deleteTransactions` deletes what it can: any `refused` entry refuses the whole fix, or half a pair would be left.

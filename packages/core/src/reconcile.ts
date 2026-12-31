@@ -303,8 +303,9 @@ export function statementCheck(db: Db, accountId: string, date: string, balance:
   const counted = uncleared.filter((t) => !leftOut.includes(t));
   const total = sum(posted) - sum(leftOut);
   const addsUp = total === balance;
-  // An account with a bank balance is reconciled against that, not against a typed one.
-  const mayLock = a.bank_balance == null;
+  // With a bank balance, a typed one may only lock or adjust what leaves the account agreeing with the bank.
+  const agrees = agreesAfter(db, accountId);
+  const adjustment = { date, amount: balance - total };
   return {
     ...answer,
     status: addsUp ? "adds_up" : "off",
@@ -313,10 +314,44 @@ export function statementCheck(db: Db, accountId: string, date: string, balance:
     notCounted: leftOut,
     counted,
     toLock: posted.filter((t) => t.cleared === "cleared").length + counted.length,
-    canReconcile: mayLock && addsUp,
-    adjustment: mayLock && !addsUp ? { date, amount: balance - total } : null,
+    canReconcile: addsUp && agrees(counted),
+    adjustment: !addsUp && agrees(counted, adjustment) ? adjustment : null,
   };
 }
+
+/**
+ * Whether the account would still agree with its bank (`bankCheck`) after these uncleared rows were cleared and, for an
+ * adjustment, a cleared row added. Without a bank balance there is nothing to disagree with.
+ *
+ * An adjustment is held to more: never while the account agrees, since the row could then only agree by switching
+ * between the two totals `bankCheck` accepts, and never dated after the bank's balance, which can't vouch for it.
+ */
+function agreesAfter(db: Db, accountId: string) {
+  const a = q.get(
+    db,
+    `SELECT a.*, ${BANK_CHECK_COLUMNS},
+       COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.account_id = a.id AND t.deleted = 0 AND t.pending = 0), 0) AS posted_balance
+     FROM accounts a WHERE a.id = ?`,
+    accountId,
+  )!;
+  const through = a.bank_balance_date as string | null;
+  const after = (rows: { date: string; amount: number }[]) => {
+    const sum = (list: { amount: number }[]) => list.reduce((n, t) => n + t.amount, 0);
+    return bankCheck({
+      ...a,
+      matched_total: (a.matched_total as number) + sum(rows),
+      matched_to_date: (a.matched_to_date as number) + sum(rows.filter((t) => through !== null && t.date <= through)),
+    })!.agrees;
+  };
+  return (cleared: ReconcileRow[], added?: { date: string; amount: number }): boolean => {
+    if (a.bank_balance == null) return true;
+    if (!added) return after(cleared);
+    if (through !== null && added.date > through) return false;
+    return !after([]) && after([...cleared, added]);
+  };
+}
+
+const WOULD_PUT_OFF = "This would put the account off from the bank's balance.";
 
 /** The words for a figure that moved between being shown and being acted on. */
 export const RECONCILE_CHANGED = "The transactions or the bank's balance changed since you looked. Check again.";
@@ -324,7 +359,7 @@ export const RECONCILE_CHANGED = "The transactions or the bank's balance changed
 type StatementCommand = Extract<Command, { type: "reconcileStatement" | "adjustToStatement" }>;
 
 /** What both statement commands make sure of before writing: the total as the person was shown it, row by row. */
-function checkStatement(ledger: Ledger, { accountId, date, balance, counted }: StatementCommand): number {
+function checkStatement(ledger: Ledger, { accountId, date, balance, counted }: StatementCommand): StatementCheck {
   const db = ledger.db;
   // Refuses an unknown or investment account, a date that isn't real and a balance that isn't cents.
   const now = statementCheck(db, accountId, date, balance);
@@ -333,14 +368,15 @@ function checkStatement(ledger: Ledger, { accountId, date, balance, counted }: S
     throw new CommandError("counted must list each uncleared transaction once, with its version");
   const uncleared = [...now.counted, ...now.notCounted];
   for (const c of counted) if (!uncleared.some((t) => t.id === c.id && t.version === c.version)) throw new ConflictError(q.get(db, "SELECT * FROM transactions WHERE id = ?", c.id));
-  if (q.get(db, "SELECT bank_balance FROM accounts WHERE id = ?", accountId)!.bank_balance != null) throw new CommandError("This account has a bank balance. Reconcile it with that.");
   const ids = new Set(counted.map((c) => c.id));
-  return statementCheck(db, accountId, date, balance, uncleared.filter((t) => !ids.has(t.id)).map((t) => t.id)).total;
+  return statementCheck(db, accountId, date, balance, uncleared.filter((t) => !ids.has(t.id)).map((t) => t.id));
 }
 
 /** Locks the cleared rows through a statement's date, and the uncleared ones the person says are on it. */
 export function reconcileStatement(ledger: Ledger, cmd: Extract<Command, { type: "reconcileStatement" }>): { reconciled: number } {
-  if (checkStatement(ledger, cmd) !== cmd.balance) throw new CommandError(RECONCILE_CHANGED, "changed");
+  const now = checkStatement(ledger, cmd);
+  if (now.total !== cmd.balance) throw new CommandError(RECONCILE_CHANGED, "changed");
+  if (!now.canReconcile) throw new CommandError(WOULD_PUT_OFF);
   const cleared = q.all(ledger.db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.date);
   for (const r of cleared) ledger.updateRow("transactions", r.id as string, { cleared: "reconciled" }, "transaction.reconciled");
   for (const c of cmd.counted) ledger.updateRow("transactions", c.id, { cleared: "reconciled" }, "transaction.reconciled", { expectedVersion: c.version });
@@ -349,9 +385,10 @@ export function reconcileStatement(ledger: Ledger, cmd: Extract<Command, { type:
 
 /** Adds the row that makes the account add up to the statement: an ordinary typed row, not locked. */
 export function adjustToStatement(ledger: Ledger, cmd: Extract<Command, { type: "adjustToStatement" }>, run: (c: Command) => unknown): unknown {
-  const total = checkStatement(ledger, cmd);
+  const now = checkStatement(ledger, cmd);
   // Asked again, so a stale screen can't add the same adjustment twice.
-  if (!cmd.amount || cmd.amount !== cmd.balance - total) throw new CommandError(RECONCILE_CHANGED, "changed");
+  if (!cmd.amount || cmd.amount !== cmd.balance - now.total) throw new CommandError(RECONCILE_CHANGED, "changed");
+  if (!now.adjustment) throw new CommandError(WOULD_PUT_OFF);
   return run({ type: "addTransaction", accountId: cmd.accountId, date: cmd.date, amount: cmd.amount, payee: "Balance adjustment", cleared: "cleared", categoryId: cmd.categoryId ?? null });
 }
 

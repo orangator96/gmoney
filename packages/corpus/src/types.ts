@@ -96,6 +96,17 @@ export interface Scenario {
   truth: TruthTx[];
   /** store order files the user imports, each on its day */
   orderFiles?: { availableFrom: string; /** Amazon when left out */ retailer?: "costco" | "sams_club"; orders: ScenarioOrder[]; refunds: { orderRef: string; date: string; amount: number }[] }[];
+  /** bank files the user imports, each on its day, holding rows the source reports too */
+  files?: {
+    availableFrom: string;
+    accountId: string;
+    format: "ofx" | "csv";
+    /** a CSV's columns: files of different layouts are different exports */
+    layout?: string;
+    /** whether the rows carry ids */
+    ids: boolean;
+    rows: { truthId: string; description: string }[];
+  }[];
   /** the edge cases this scenario exercises, for reporting */
   tags: string[];
 }

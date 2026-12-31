@@ -339,7 +339,10 @@ first), and links nothing until you press **Link**. One Undo takes them all back
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
 what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to
-that date add up to it, and changes nothing.
+that date add up to it, and changes nothing by itself.
+
+You can then lock an older statement: untick any uncleared row that isn't on it and press **Reconcile**. This, and an
+adjustment, are offered only while the account would still agree with the bank afterwards.
 
 When the bank gives no balance, **Reconcile** works from the statement instead. Press **Check**, untick any uncleared row
 that isn't on the statement, then **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for
@@ -489,7 +492,7 @@ transactions from the bank's website and drop the file anywhere in gmoney, or us
   payees, categories, splits and approvals stay.
 - **Empower and other multi-account exports.** One transactions export from Empower (formerly Personal Capital) can stand in
   for one file per bank: each of its accounts goes to the matching gmoney account, next to rows SimpleFIN or other files
-  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. If Empower changes a row
+  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. When two files word a purchase too differently to be sure, gmoney asks whether they are the same. If Empower changes a row
   between exports (a tip added, a pending charge posting on a new date), the changed row comes in as a possible duplicate of the
   old one for you to confirm, never merged on its own. A row Empower no longer lists stays in gmoney as it was. Rows wait in
   To review like any other. If the file has its own categories, gmoney asks once whether to use them as guesses (matched to

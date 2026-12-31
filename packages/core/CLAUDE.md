@@ -13,7 +13,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 | `payee*.ts`, `score.ts`, `set-payee.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
 | `categories.ts`, `categorize.ts`, `similar.ts`, `training.ts`, `category-schemes.ts`, `import-categories.ts`, `import-hints.ts`, `compare-guesses.ts`, `rows-for-model.ts` | [design/categories.md](design/categories.md) |
 | `categorize.ts` naming a payee (`bankPayee`) | [design/payees.md](design/payees.md) |
-| `proposals.ts`, `bulk-edit.ts`, assistants' writes | [design/suggestions.md](design/suggestions.md) |
+| `proposals.ts`, `changes.ts`, `bulk-edit.ts`, assistants' writes | [design/suggestions.md](design/suggestions.md) |
 | `undo.ts` | [design/history-and-undo.md](design/history-and-undo.md), [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/retail-orders.md](design/retail-orders.md) |
 | `history.ts`, events | [design/history-and-undo.md](design/history-and-undo.md) |
 | `import-undo.ts`, `row-holds.ts` | [design/import-undo.md](design/import-undo.md) |
@@ -63,7 +63,7 @@ interface change.
 - **Transfers for a selection** (`transfer-plan.ts`): `ledger.planTransfers(ids)` changes nothing; the command
   `linkTransfers` takes its pairs and plans them again first.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
-  dry run); the command `applyFixes` is the only way they are applied.
+  dry run); the command `applyFixes` is the only way they are applied. `fixesFor` lists only the kinds Reconcile shows.
 - **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and
   `ledger.categoryUses()` change nothing; the command `applyCategoryChanges` is the only way a suggested set is applied. A
   change that calls `keepingEnvelopes` many times over goes inside `envelopesOnce`.
@@ -94,6 +94,7 @@ interface change.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
+- In the importer, "this source already has it" means the export (`exportOf`: a CSV's columns are part of it), not `source`.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
 **Dry runs**
