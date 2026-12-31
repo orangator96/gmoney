@@ -39,6 +39,11 @@ interface Ctx {
   reread?: boolean;
   ledger: Ledger;
   source: string;
+  /** The column layout of the account being read, and the export that makes it (`exportOf`): what "this source already has it" means. */
+  layout: string | null;
+  export: string;
+  /** New rows that may be another source's transaction, asked about once the whole account is read. */
+  unclear: Pair[];
   batchId: string;
   summary: ImportSummary;
   seenRecords: Set<string>;
@@ -103,7 +108,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
     () => {
       q.run(ledger.db, "INSERT INTO import_batches (id, source, started_at) VALUES (?, ?, ?)", batchId, opts.source, ledger.now());
       ledger.appendEvent("batch.started", "import_batches", batchId, { source: opts.source, ...(opts.label ? { file_name: opts.label } : {}), ...(opts.startedBy ? { started_by: opts.startedBy } : {}) });
-      const ctx: Ctx = { ledger, source: opts.source, batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
+      const ctx: Ctx = { ledger, source: opts.source, layout: null, export: opts.source, unclear: [], batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db) };
 
       for (const acct of opts.accounts) {
         if (!ledger.getAccount(acct.accountId)) throw new Error(`unknown account ${acct.accountId}`);
@@ -120,6 +125,8 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           occurrences.set(occKey, occ);
           return { row, key, fingerprint: fingerprintFor(acct.accountId, row, occ), done: false };
         });
+        setExport(ctx, rows[0]?.raw);
+        ctx.unclear = [];
         ctx.feed = !!acct.window;
         ctx.unlisted = undefined;
         ctx.claimants = new Map();
@@ -134,6 +141,7 @@ export function runImport(ledger: Ledger, opts: ImportOptions): ImportSummary {
           item.done = true;
           importRow(ctx, acct.accountId, item.row, item.key, item.fingerprint);
         }
+        askUnclear(ctx);
         restatedRows(ctx, acct.accountId, rows, ctx.newTx.slice(newBefore));
         if (acct.window) reissuedRows(ctx, acct.accountId, acct.window, ctx.newTx.slice(newBefore));
         // After the cleanup, so a row is asked about as what it ends up: folded into, or freed of a question.
@@ -187,7 +195,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
   const summary = runImport(ledger, { source, accounts: [], startedBy: actor });
   ledger.transaction(
     () => {
-      const ctx: Ctx = { ledger, source, batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db), reread: true };
+      const ctx: Ctx = { ledger, source, layout: null, export: source, unclear: [], batchId: summary.batchId, summary, seenRecords: new Set(), matchedTx: new Set(), newTx: [], newPayees: new Map(), incoming: new Set(), changed: new Set(), posted: new Set(), behavior: new Map(), staleBalance: new Set(), claimants: new Map(), noStart: new Set(), memo: categorizeMemo(ledger.db), reread: true };
       const occurrences = new Map<string, number>();
       for (const { recordId, row } of items) {
         const rec = q.get(ledger.db, "SELECT * FROM imported_records WHERE id = ? AND source = ?", recordId, source);
@@ -199,6 +207,7 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
         occurrences.set(occKey, occ);
         const fingerprint = fingerprintFor(rec.account_id, row, occ);
         if (fingerprint !== rec.fingerprint) ledger.updateRow("imported_records", rec.id, { fingerprint }, "record.refingerprinted");
+        setExport(ctx, row.raw);
         refreshRecord(ctx, { ...rec, fingerprint }, row);
       }
       for (const id of ctx.staleBalance) recomputeStartingBalance(ledger, id);
@@ -210,6 +219,22 @@ export function reapplyRecords(ledger: Ledger, source: string, items: { recordId
     { actor, batchId: summary.batchId },
   );
   return summary;
+}
+
+function setExport(ctx: Ctx, raw: unknown) {
+  ctx.layout = ((raw as { layout?: unknown } | null | undefined)?.layout as string | undefined) || null;
+  ctx.export = exportOf(ctx.source, raw);
+}
+
+/** Whether a record is from the export being read. Another layout of a CSV counts as another source for matching. */
+function sameExport(ctx: Ctx, record: Row): boolean {
+  return exportOf(record.source, record.raw) === ctx.export;
+}
+
+/** One question at most for each new row and each transaction, the best fits first, and none once a later row matched it. */
+function askUnclear(ctx: Ctx) {
+  const open = ctx.unclear.filter((p) => !ctx.matchedTx.has(p.otherId) && !hasOpenDuplicate(ctx, p.txId));
+  suggestPairs(ctx, open.sort((a, b) => b.score - a.score));
 }
 
 function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fingerprint: string) {
@@ -277,7 +302,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   const interchangeable = !!second && equivalent(best.tx, second.tx);
   // Another row of this batch is dated like it, so this one doesn't take it. It stays a candidate, as a rival.
   const claimed = best?.kind === "cross-source" && !!bought?.claimed.has(best.tx.id);
-  const sure = !!best && !claimed && best.score >= MATCH.autoScore && (!second || interchangeable || best.score - second.score >= MATCH.uniqueMargin);
+  const sure = !!best && !claimed && !best.unlike && best.score >= MATCH.autoScore && (!second || interchangeable || best.score - second.score >= MATCH.uniqueMargin);
   // A row of its own from an undone import comes back (D) before any purchase day is looked at.
   const own = ownUndone(ctx, accountId, row.externalId, fingerprint);
   if (fit && !own && !(sure && (best.kind !== "cross-source" || best.tx.date === row.date))) return joinByPurchase(ctx, accountId, row, fingerprint, fit);
@@ -327,7 +352,12 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   ctx.seenRecords.add(recId);
   ctx.matchedTx.add(txId);
   if (ask) suggestDuplicate(ctx, txId, ask.tx.id, ask.score, ask.reasons);
-  else if (best && best.score >= MATCH.suggestScore) suggestDuplicate(ctx, txId, best.tx.id, best.score, best.reasons);
+  else if (best?.kind === "cross-source") {
+    for (const c of candidates) {
+      if (c.kind !== "cross-source" || c.score < MATCH.suggestScore || c.tx.amount !== row.amount) continue;
+      ctx.unclear.push({ txId, otherId: c.tx.id, score: c.score, reasons: c.reasons });
+    }
+  } else if (best && best.score >= MATCH.suggestScore) suggestDuplicate(ctx, txId, best.tx.id, best.score, best.reasons);
 }
 
 /**
@@ -453,8 +483,8 @@ function otherSourceRows(ctx: Ctx, accountId: string, amount: number, date: stri
     const standing = records.filter((r) => !r.gone);
     const historyOnly = history && standing.length > 0 && standing.every((r) => isHistorySource(r.source)) && Math.abs(dayDiff(tx.date, date)) <= MATCH.windowCrossSource;
     // Another app's names are the person's own words, so a row only it knows needn't sound like the bank's.
-    if (!historyOnly && (sim < 0.5 || !standing.some((r) => r.source !== ctx.source && !isHistorySource(r.source)))) continue;
-    if (standing.some((r) => r.source === ctx.source) !== taken) continue;
+    if (!historyOnly && (sim < 0.5 || !standing.some((r) => !sameExport(ctx, r) && !isHistorySource(r.source)))) continue;
+    if (standing.some((r) => sameExport(ctx, r)) !== taken) continue;
     out.push({ tx, sim, records });
   }
   return out;
@@ -568,8 +598,8 @@ function takenFit(ctx: Ctx, accountId: string, row: ImportTx, key: string): Purc
   const found: { tx: Row; sim: number; gap: number }[] = [];
   for (const c of otherSourceRows(ctx, accountId, row.amount, row.date, key, MATCH.windowPending, { taken: true })) {
     const posted = postedDay(c.tx, c.records);
-    const mine = c.records.filter((r) => r.source === ctx.source);
-    const theirs = c.records.filter((r) => r.source !== ctx.source);
+    const mine = c.records.filter((r) => sameExport(ctx, r));
+    const theirs = c.records.filter((r) => !sameExport(ctx, r));
     const theirDates = postedDates(theirs);
     const theirDays = purchaseDays(db, theirs, posted);
     const gap = purchaseGap(row, theirDates, theirDays);
@@ -628,6 +658,8 @@ interface Candidate {
   score: number;
   kind: "manual" | "pending" | "cross-source";
   reasons: string[];
+  /** another source's row worded unlike this one: asked about, never matched alone */
+  unlike?: boolean;
 }
 
 function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string): Candidate[] {
@@ -648,7 +680,7 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
   for (const tx of rows) {
     if (ctx.matchedTx.has(tx.id)) continue;
     const records = q.all(db, "SELECT * FROM imported_records WHERE transaction_id = ? AND gone = 0", tx.id);
-    const fromThisSource = records.filter((r) => r.source === ctx.source);
+    const fromThisSource = records.filter((r) => sameExport(ctx, r));
     // A row typed by hand stays one until a bank's record arrives: history only says what it was.
     const fromBanks = records.filter((r) => !isHistorySource(r.source));
     let kind: Candidate["kind"];
@@ -656,7 +688,7 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
     if (fromBanks.length === 0 && tx.manual) {
       kind = "manual";
       window = MATCH.windowManual;
-    } else if (!row.pending && (tx.pending || (tx.amount === row.amount && fromBanks.some((r) => r.source !== ctx.source && !r.pending))) && fromThisSource.length > 0 && fromThisSource.every((r) => r.pending && !ctx.seenRecords.has(r.id) && !ctx.incoming.has(r.external_id))) {
+    } else if (!row.pending && (tx.pending || (tx.amount === row.amount && fromBanks.some((r) => !sameExport(ctx, r) && !r.pending))) && fromThisSource.length > 0 && fromThisSource.every((r) => r.pending && !ctx.seenRecords.has(r.id) && !ctx.incoming.has(r.external_id))) {
       // A pending row from this source that was not returned again: the new posted row may be it. So too when another
       // source posted it first, then only for the same amount.
       kind = "pending";
@@ -705,7 +737,9 @@ function findCandidates(ctx: Ctx, accountId: string, row: ImportTx, key: string)
     if (kind === "pending") score += 0.05;
     if (sim >= 0.5) reasons.push("similar description");
     if (days > 0) reasons.push(`${days} day${days > 1 ? "s" : ""} apart`);
-    out.push({ tx, score: Math.min(1, score), kind, reasons });
+    // Another export's posted row worded unlike this one is asked about, not merged: a shared town says little.
+    const unlike = kind === "cross-source" && sim < 0.5 && !tx.pending && !row.pending && fromBanks.length > 0;
+    out.push({ tx, score: Math.min(1, score), kind, reasons, unlike });
   }
   return out.sort((a, b) => b.score - a.score);
 }
@@ -735,8 +769,9 @@ function restatedRows(ctx: Ctx, accountId: string, rows: ImportTx[], created: st
   const missing = q
     .all(
       db,
-      "SELECT * FROM imported_records WHERE source = ? AND account_id = ? AND external_id IS NULL AND gone = 0 AND transaction_id IS NOT NULL AND date BETWEEN ? AND ?",
+      "SELECT * FROM imported_records WHERE source = ? AND json_extract(raw, '$.layout') IS ? AND account_id = ? AND external_id IS NULL AND gone = 0 AND transaction_id IS NOT NULL AND date BETWEEN ? AND ?",
       ctx.source,
+      ctx.layout,
       accountId,
       dates[0],
       dates[dates.length - 1],
@@ -887,12 +922,13 @@ function deletedRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): st
     ctx.ledger.db,
     `SELECT * FROM transactions t WHERE account_id = ? AND deleted = 1 AND is_starting_balance = 0 AND amount = ? AND date BETWEEN ? AND ?
        AND EXISTS (SELECT 1 FROM events e WHERE e.entity_id = t.id AND e.type = 'transaction.deleted')
-       AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source = ? AND r.gone = 0)`,
+       AND NOT EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.source = ? AND json_extract(r.raw, '$.layout') IS ? AND r.gone = 0)`,
     accountId,
     row.amount,
     shift(row.date, -MATCH.windowCrossSource),
     shift(row.date, MATCH.windowCrossSource),
     ctx.source,
+    ctx.layout,
   );
   return bestHidden(ctx, rows.filter((t) => deletedByPerson(ctx.ledger.db, t.id)), row, key);
 }

@@ -48,6 +48,15 @@ words. A text that names nobody, or loses transfer wording, never replaces a bet
 again only when the text was taken, and never on a touched, approved or history row
 (`docs/specs/2026-12-31-matched-row-text/`).
 
+## Exports, and what is asked
+
+An **export** is a source plus, for a CSV, its column layout (`exportOf`). "Has this source already got the row" means the
+export, so two layouts of one card match each other as two sources do; finding a row again by id or fingerprint stays on
+the source. A match with another export's bank row is made without asking only when the wording is alike (similarity 0.5
+or more; hand-typed, pending and history-only rows keep their rules). Otherwise the new row is asked about once the whole
+account has been read, so a row a later line matches is never asked about, and each row and transaction is in one
+question at most.
+
 ## Merging by hand
 
 `mergeTransactions` (`merge.ts`) folds one row into another of the same account and amount when the person says they are
@@ -158,4 +167,6 @@ deleted row and importing the file again brings it back.
 | Idea | Why not |
 |---|---|
 | The newest text wins, or the longest | Both let a padded or bare export overwrite a good text. A list of banks can't keep up either. |
+| Merging unlike wording on one shared word | A town is in common between two shops; a silent merge is worse than a flagged duplicate. |
+| A stored source for each CSV layout | It would change how rows are found again, and profiles and undo keep the source. |
 | A wider date window between sources | It would merge two real purchases of one amount. The day of purchase says which it is, and without it the person is asked. |

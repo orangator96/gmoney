@@ -128,5 +128,27 @@ export function edgeCases(): Scenario[] {
     out.push(s.build(["description-change", "pending-to-posted"]));
   }
 
+  {
+    const s = b("one-card-three-files", "A card's history also comes from an OFX file, then a CSV with long descriptions and a CSV with short names.");
+    s.account(CARD, SUMMIT_CARD);
+    const buy = (purchaseDate: string, amount: number, payee: string, note?: string) =>
+      s.add({ accountId: CARD.id, kind: "purchase", purchaseDate, postDelay: 1, amount, payee, category: "Dining Out", descriptor: `${payee.toUpperCase()} PORTLAND OR`, note });
+    const bought = [
+      buy("2026-10-06", -12_00, "Lantern Noodle House"),
+      buy("2026-10-07", -31_40, "Corner Market Deli"),
+      buy("2026-10-08", -5_25, "Bean There Coffee", "first of two"),
+      buy("2026-10-08", -5_25, "Bean There Coffee", "second of two"),
+    ];
+    const rows = (description: (payee: string, i: number) => string) => bought.map((t, i) => ({ truthId: t.id, description: description(t.payee.toUpperCase(), i) }));
+    const file = { availableFrom: "2026-10-14", accountId: CARD.id };
+    const built = s.build(["files", "identical-same-day"]);
+    built.files = [
+      { ...file, format: "ofx", ids: true, rows: rows((p) => `${p} PORTLAND OR`) },
+      { ...file, format: "csv", layout: "long", ids: true, rows: rows((p, i) => `${p} PORTLAND OR REF 8812${i} DINE IN`) },
+      { ...file, format: "csv", layout: "short", ids: false, rows: rows((p) => p) },
+    ];
+    out.push(built);
+  }
+
   return out;
 }
