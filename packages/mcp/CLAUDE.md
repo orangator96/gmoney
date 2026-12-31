@@ -30,6 +30,8 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   `duplicates.ts`). Change the answer there, not in the tool.
 - `suggest_category_changes` answers with core's `categoryChanges`, projected. What may be suggested is core's
   `category-changes.ts`. `list_categories` gives what uses each category only with `usage`, which makes it much longer.
+- `suggest_categories` may replace a guess gmoney made itself (`guessedFrom` on a row, and as a `list_transactions` filter):
+  core decides which (`design/suggestions.md` there).
 - `suggest_fixes` goes through `ctx.propose` like the other suggest tools; what may be suggested is core's `fixes.ts`.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
