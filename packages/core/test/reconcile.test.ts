@@ -411,3 +411,78 @@ describe("checking against a statement", () => {
     expect({ seq: L.latestSeq(), rows: rows().map((t) => [t.id, t.version]) }).toEqual(before);
   });
 });
+
+describe("unlocking", () => {
+  const unlock = (txId: string) => run({ type: "unlockTransaction", id: txId, version: L.getTransaction(txId)!.version });
+  const locked = () => {
+    reconcile();
+    return find(-3000).id;
+  };
+
+  it("puts the row back to cleared, changes no figure, and Reconcile locks it again", () => {
+    const t = locked();
+    const before = check();
+    unlock(t);
+    expect(L.getTransaction(t)!.cleared).toBe("cleared");
+    expect(check()).toEqual(before);
+    expect(L.transactionDetail(t)!.history.at(-1)).toMatchObject({ kind: "unlocked" });
+    reconcile();
+    expect(L.getTransaction(t)!.cleared).toBe("reconciled");
+  });
+
+  it("lets the row be changed again, and undo locks it", () => {
+    const t = locked();
+    const { actionId } = unlock(t);
+    run({ type: "undoAction", actionId: actionId! });
+    expect(L.getTransaction(t)!.cleared).toBe("reconciled");
+    unlock(t);
+    run({ type: "setCleared", id: t, version: L.getTransaction(t)!.version, cleared: "uncleared" });
+    expect(L.getTransaction(t)!.cleared).toBe("uncleared");
+  });
+
+  it("won't lock an amount changed since", () => {
+    reconcile();
+    const hand = type("2026-12-02", -100, "Kiosk", { cleared: "cleared" });
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(hand);
+    const { actionId } = unlock(hand);
+    run({ type: "editManualTransaction", id: hand, version: L.getTransaction(hand)!.version, amount: -900 });
+    expect(() => run({ type: "undoAction", actionId: actionId! })).toThrow(/Reconcile again/);
+  });
+
+  it("refuses a row with a bank change waiting", () => {
+    const t = locked();
+    L.db.prepare("UPDATE transactions SET needs_review = 'reconciled_changed' WHERE id = ?").run(t);
+    expect(() => unlock(t)).toThrow(/Resolve the bank change/);
+    expect(L.getTransaction(t)!.cleared).toBe("reconciled");
+  });
+
+  it("still holds a row that only the lock kept when its import was undone", () => {
+    const { batchId } = L.importBatch({ source: "file:ofx:x", accounts: [{ accountId: id, transactions: [row("2026-12-03", -900, "BAKERY")] }] });
+    const t = find(-900).id;
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(t);
+    run({ type: "undoBatch", batchId });
+    expect(L.getTransaction(t)).toMatchObject({ deleted: false, cleared: "reconciled" });
+    const { actionId } = unlock(t);
+    expect(L.getTransaction(t)).toMatchObject({ cleared: "cleared", user_touched: true });
+    const undone = run({ type: "undoAction", actionId: actionId! });
+    run({ type: "undoAction", actionId: undone.actionId! });
+    expect(L.getTransaction(t)).toMatchObject({ deleted: false, cleared: "cleared" });
+  });
+
+  it("won't lock a row again in an account it was moved to", () => {
+    L.importBatch({ source: "file:ofx:x", accounts: [{ accountId: id, transactions: [row("2026-12-03", -900, "BAKERY")] }] });
+    const t = find(-900).id;
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(t);
+    const other = (run({ type: "createAccount", name: "Cash Box" }).result as { id: string }).id;
+    const { actionId } = unlock(t);
+    run({ type: "moveTransactions", rows: [{ id: t, version: L.getTransaction(t)!.version }], accountId: other });
+    expect(() => run({ type: "undoAction", actionId: actionId! })).toThrow(/account changed since/);
+  });
+
+  it("refuses a starting balance and a stale version", () => {
+    reconcile();
+    const start = L.listTransactions({ accountId: id }).find((t) => t.is_starting_balance)!;
+    expect(() => unlock(start.id)).toThrow(/always reconciled/);
+    expect(() => run({ type: "unlockTransaction", id: find(-3000).id, version: 0 })).toThrow(/changed|stale|conflict/i);
+  });
+});

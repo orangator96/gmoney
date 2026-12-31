@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ApiError, api, num, type BatchResult, type Review, type SelectionRow, type Suggestion, type Tx, type TxQuery } from "../api.ts";
+import { ApiError, api, num, type BatchResult, type Review, type SelectionRow, type Suggestion, type TransferPlan, type Tx, type TxQuery } from "../api.ts";
 import { makeNewCategory, type NewCategory } from "../categoryPaths.ts";
 import { newActionId, recordAction } from "../undo.ts";
 import type { OtherSide } from "./otherSides.ts";
@@ -216,5 +216,44 @@ export function useBulkActions(p: {
     }
   };
 
-  return { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates };
+  /** The plan shown, and the selection it was worked out for: any other selection drops it. */
+  const [planned, setPlanned] = useState<{ plan: TransferPlan; for: Selection } | null>(null);
+  const plan = planned?.for === sel ? planned.plan : null;
+  const planTransfers = async () => {
+    if (progress) return;
+    p.onStart();
+    try {
+      const resolved = await resolve(sel);
+      if (resolved?.length) setPlanned({ plan: await api.transferPreview(resolved.map((r) => r.id)), for: sel });
+    } catch (e) {
+      p.notify((e as Error).message, "error");
+    }
+  };
+  const linkPlanned = async () => {
+    if (progress || !plan) return;
+    p.hold(true);
+    const act = { id: newActionId(), undoable: false };
+    const n = plan.pairs.length;
+    const label = `Linked ${num(n)} ${n === 1 ? "transfer" : "transfers"}${plan.left.length ? `; ${num(plan.left.length)} left` : ""}`;
+    setProgress({ verb: "Linking", done: 0, of: n });
+    try {
+      const r = await api.command({ type: "linkTransfers", pairs: plan.pairs }, act.id);
+      act.undoable = r.undoable;
+      keep(plan.pairs.flatMap((x) => [x.id, x.otherId]));
+      // The rows that were left stay checked, so they can be gone through.
+      const left = plan.left.map((l) => l.id).filter((id) => rows.some((t) => t.id === id));
+      setSel(left.length ? { kind: "ids", ids: new Set(left) } : NO_SELECTION);
+      p.notify(label, "done", act.undoable ? act.id : undefined);
+    } catch (e) {
+      p.notify(e instanceof ApiError && e.status === 409 ? "Something changed since. Try again." : (e as Error).message, "error");
+      await p.reload();
+    } finally {
+      if (act.undoable) recordAction({ actionId: act.id, label });
+      setPlanned(null);
+      setProgress(null);
+      p.hold(false);
+    }
+  };
+
+  return { progress, remove, bulk, resolve, mergeChecked, checkedDuplicates, plan, planTransfers, linkPlanned, cancelPlan: () => setPlanned(null) };
 }

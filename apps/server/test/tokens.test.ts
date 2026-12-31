@@ -249,6 +249,27 @@ describe("applying suggested fixes", () => {
   });
 });
 
+describe("unlocking and linking several transfers", () => {
+  it("unlocks for a signed-in person only, and previews the links without writing", async () => {
+    const h = setup();
+    const t = h.mint("write");
+    const made = async (body: object) => ((await (await h.req("/commands", command(body))).json()) as any).result;
+    const cash = await made({ type: "createAccount", name: "Cash" });
+    const jar = await made({ type: "createAccount", name: "Jar" });
+    const add = { type: "addTransaction", date: "2026-03-01", payee: "Cafe" };
+    const out = await made({ ...add, accountId: cash.id, amount: -1000 });
+    await made({ ...add, accountId: jar.id, amount: 1000 });
+    const unlock = { type: "unlockTransaction", id: out.id, version: out.version };
+    expect((await h.as(t.token, "/commands", command(unlock))).status).toBe(403);
+    expect((await h.as(t.token, "/commands/batch", command({ commands: [unlock] }))).status).toBe(403);
+    expect((await h.req("/commands", command(unlock))).status).toBe(200);
+    const plan = (await (await h.req("/transactions/transfer-preview", command({ ids: [out.id] }))).json()) as any;
+    expect(plan.pairs).toHaveLength(1);
+    expect((await h.req("/transactions/transfer-preview", command({}))).status).toBe(400);
+    expect((await h.req("/commands", command({ type: "linkTransfers", pairs: plan.pairs }))).status).toBe(200);
+  });
+});
+
 describe("applying suggested category changes", () => {
   it("is for a signed-in person: listed with what it would do, refused to any token", async () => {
     const h = setup();

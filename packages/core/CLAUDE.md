@@ -60,6 +60,8 @@ interface change.
   `Ledger.wroteSince` answers whether events of given types came after a point. `guessTestRows` picks the rows a model is
   tested on, `modelRows` gives any rows as a model is asked about them, and `similarGuessesWithoutPayee` (`similar.ts`) is the
   comparison, with each row's payee left out of what is learned.
+- **Transfers for a selection** (`transfer-plan.ts`): `ledger.planTransfers(ids)` changes nothing; the command
+  `linkTransfers` takes its pairs and plans them again first.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
   dry run); the command `applyFixes` is the only way they are applied.
 - **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and
@@ -110,7 +112,8 @@ interface change.
 
 **Rows**
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
-  `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`.
+  `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`;
+  `unlockTransaction` is the only way a person takes a lock off, one row at a time.
 - Guessed and imported categories never approve a row and never replace a category the user chose.
 - A learned name doesn't always follow its description: one that is only a bank's name reaches only near amounts
   (design/payees.md), so `PayeeLookup.find` needs the account and amount.

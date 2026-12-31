@@ -40,6 +40,8 @@ let stale: boolean;
 let previewed: string[][];
 let holdMove: Promise<void> | null;
 let role: string;
+/** What the server says linking the checked rows would do. */
+let linkPlan: { pairs: object[]; linked: number; left: object[] };
 /** Ids the list matches but hasn't loaded. */
 let unloaded: string[];
 
@@ -61,6 +63,7 @@ function answer(path: string, body: any): unknown {
   if (path.endsWith("/detail")) return { transaction: elsewhere.find((t) => path === `/transactions/${t.id}/detail`) ?? rows[0], mergedInto: null, records: [], history: detailHistory };
   if (path === "/review") return review;
   if (path === "/transactions/counts") return { review: rows.length, uncategorized: 0 };
+  if (path === "/transactions/transfer-preview") return linkPlan;
   if (path === "/transactions/move-preview") {
     previewed.push(body.ids);
     return { rows: body.ids.map((id: string) => ({ id, version: 1 })), refused: [], possibleDuplicates: 0, accounts: [] };
@@ -948,4 +951,50 @@ it("says the move once however the payee is cased, and says which way the money 
   await open();
   expect(row("Corner Grocer").getByRole("button", { name: "From Rainy Day" })).toBeTruthy();
   expect(row("Transfer To Rainy Day").getByRole("button", { name: "Transfer" })).toBeTruthy();
+});
+
+const pickTransfer = () => {
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set category…" }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Transfer" }));
+};
+
+it("says what linking the checked rows would do before sending anything", async () => {
+  linkPlan = { pairs: [{ id: "t1", version: 1, otherId: "s1", otherVersion: 1 }], linked: 0, left: [{ id: "t2", reason: "several" }] };
+  await open();
+  pickTransfer();
+  await screen.findByText("1 to link · 1 left: 1 several matches");
+  expect(commands).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Link 1" }));
+  await sent({ type: "linkTransfers", pairs: linkPlan.pairs });
+  await screen.findByText("1 selected");
+});
+
+it("sends nothing when the links are cancelled, and offers none without a pair", async () => {
+  linkPlan = { pairs: [], linked: 1, left: [{ id: "t2", reason: "none" }] };
+  await open();
+  pickTransfer();
+  await screen.findByText("Nothing to link · 1 left: 1 no match · 1 already linked");
+  expect(screen.queryByRole("button", { name: /^Link/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await screen.findByText("2 selected");
+  expect(commands).toEqual([]);
+});
+
+it("unlocks a reconciled row from its details", async () => {
+  rows = [tx("t1", "Corner Grocer", -4512, { cleared: "reconciled", approved: true })];
+  await open();
+  press("j");
+  press("d");
+  fireEvent.click(await screen.findByRole("button", { name: "Unlock" }));
+  await sent({ type: "unlockTransaction", id: "t1", version: 1 });
+});
+
+it.each([["a starting balance", { is_starting_balance: 1 }], ["a waiting bank change", { needs_review: "reconciled_changed" }]] as const)("offers no Unlock on %s", async (_, extra) => {
+  rows = [tx("t1", "Corner Grocer", -4512, { cleared: "reconciled", approved: true, ...extra } as Partial<Tx>)];
+  await open();
+  press("j");
+  press("d");
+  await screen.findByRole("complementary", { name: "Transaction details" });
+  expect(screen.queryByRole("button", { name: "Unlock" })).toBeNull();
 });
