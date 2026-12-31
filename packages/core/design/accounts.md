@@ -63,8 +63,10 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   `countedInStartingBalance` all read it; an event without it has no limit.
 - When undoing a history takes its opening balance, one is made from the bank's: `through` then comes from the posted rows
   of the source that last reported that balance (`lastReporterPosted`).
-- Coverage is judged by when a row posted (`POSTED`: the latest posted date a bank or a file gave it, or its own if
-  later), so a file that dates a purchase when it was made doesn't move a bank row inside.
+- Coverage is judged by when a row posted (`POSTED`: the latest posted date a bank gave it, or its own if later), so a
+  file that dates a purchase when it was made doesn't move a bank row inside. A file's later date counts only when the row
+  was moved from it to an earlier one, as rows were before files stopped moving dates: a date the row never took, or one
+  the person declined (`keepDate`), must not change the total at the next recompute.
 - A bank change to a row dated before the coverage, or moved there, works the balance out again (`staleBalance`) rather
   than adjusting it by the difference in amounts.
 - Working it out reads every row of the account, so many removals at once run inside `startingBalancesOnce`, which works

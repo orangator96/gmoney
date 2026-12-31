@@ -22,7 +22,10 @@ export function beforeBankChange(db: Db, t: Row): { date: string | null; amount:
   return { date: date === t.date ? null : date, amount: amount === t.amount ? null : amount };
 }
 
-/** Whether a standing bank or file record gave the row the date it has: then another one's date doesn't move it. */
+/**
+ * Whether a standing bank or file record gave the row the date it has, or the person kept it: then another one's date
+ * doesn't move it.
+ */
 export function datedByRecord(db: Db, txId: string, date: string, notUndone: string): boolean {
-  return !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND date = ? AND source NOT LIKE 'history:%' AND ${notUndone} LIMIT 1`, txId, date);
+  return standingEvents(db, txId, ["transaction.date_kept"]).length > 0 || !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND date = ? AND source NOT LIKE 'history:%' AND ${notUndone} LIMIT 1`, txId, date);
 }

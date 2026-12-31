@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CommandError, Ledger, openDb, type ImportTx } from "../src/index.ts";
+import { recomputeStartingBalance } from "../src/starting-balance.ts";
 
 let L: Ledger;
 let acct: string;
@@ -101,11 +102,70 @@ describe("keeping the old date", () => {
 
 describe("a file whose date was declined", () => {
   it("is recognized when read again, making no second row", () => {
-    file("2026-03-10");
+    run({ type: "addTransaction", accountId: acct, date: "2026-03-10", amount: -20000, payee: "Northwind Bank" });
+    file("2026-03-09");
+    expect(row()).toMatchObject({ date: "2026-03-09", changed_by_bank: true });
+    keep();
+    file("2026-03-09");
+    expect(row()).toMatchObject({ date: "2026-03-10", changed_by_bank: false });
+  });
+});
+
+it("doesn't let a file move a date the person kept", () => {
+  feed("2026-03-15");
+  approve();
+  feed("2026-03-14");
+  keep();
+  file("2026-03-14");
+  expect(row()).toMatchObject({ date: "2026-03-15", changed_by_bank: false });
+});
+
+describe("account totals", () => {
+  const total = () => rows().reduce((n, t) => n + t.amount, 0);
+  const recomputed = () => {
+    L.transaction(() => recomputeStartingBalance(L, acct));
+    return total();
+  };
+  /** A feed whose coverage starts on 03-11, with a bank balance of 1000.00. */
+  const open = (source: string, rowsSent: ImportTx[]) =>
+    L.importBatch({ source, accounts: [{ accountId: acct, transactions: rowsSent, balance: 100_000, balanceDate: "2026-03-11", window: { start: "2026-03-11", end: "2026-03-31" } }] });
+  const all = () => L.listTransactions({ accountId: acct }).filter((t) => !t.is_starting_balance);
+  const only = () => all()[0]!;
+
+  it("aren't changed by a later date a file reports and the row doesn't take", () => {
+    open("test:bank", []);
+    feed("2026-03-10");
+    const before = total();
+    const b = send("file:csv:b", "2026-03-12");
+    expect(only().date).toBe("2026-03-10");
+    expect(recomputed()).toBe(before);
+    const rec = L.transactionDetail(only().id)!.records.find((r) => r.source === "file:csv:b")!;
+    const { actionId } = L.execute({ type: "unmatch", recordId: rec.id }, "user");
+    run({ type: "undoAction", actionId });
+    expect(recomputed()).toBe(before);
+    run({ type: "undoBatch", batchId: b.batchId });
+    expect(recomputed()).toBe(before);
+  });
+
+  it("go back with a kept date, before and after the file says the old one again", () => {
+    open("file:csv:x", [charge("2026-03-10", { externalId: "r1" })]);
+    const before = total();
+    run({ type: "approve", id: only().id, version: only().version });
+    send("file:csv:x", "2026-03-12", { externalId: "r1" });
+    expect(only()).toMatchObject({ date: "2026-03-12", changed_by_bank: true });
+    run({ type: "keepDate", id: only().id, version: only().version });
+    expect(total()).toBe(before);
+    expect(recomputed()).toBe(before);
+    send("file:csv:x", "2026-03-10", { externalId: "r1" });
+    expect(recomputed()).toBe(before);
+  });
+
+  it("stay, with the approval and the kept date, when the import that changed it is undone", () => {
+    feed("2026-03-10");
     approve();
-    file("2026-03-09");
-    const n = rows().length;
-    file("2026-03-09");
-    expect(rows()).toHaveLength(n);
+    const changed = feed("2026-03-09");
+    keep();
+    run({ type: "undoBatch", batchId: changed.batchId });
+    expect(row()).toMatchObject({ date: "2026-03-10", approved: true, changed_by_bank: false });
   });
 });

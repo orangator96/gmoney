@@ -1032,6 +1032,8 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   );
   if (!rec.transaction_id) return;
   ctx.matchedTx.add(rec.transaction_id);
+  // The starting balance reads record dates too (`POSTED`), also when the row doesn't take the new one.
+  if (rec.date !== row.date) ctx.staleBalance.add(rec.account_id as string);
   const tx = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id);
   if (!tx) return;
   if (row.pending) {

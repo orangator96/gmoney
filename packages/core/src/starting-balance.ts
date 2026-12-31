@@ -7,11 +7,15 @@ import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 
 /**
- * The day a row `o` posted: the latest a bank or a file gave it, or its own date when that is later. A file that dates a
- * purchase when it was made can move a row to before the coverage, and it isn't inside the bank's balance for that.
+ * The day a row `o` posted: the latest a bank gave it, or its own date when that is later. A file's later date counts only
+ * when the row was moved from it to an earlier one (a file that dates a purchase when it was made can move a row to before
+ * the coverage, and it isn't inside the bank's balance for that). A file date the row never took, or that the person
+ * declined, says nothing.
  */
 const POSTED = `MAX(o.date, COALESCE((SELECT MAX(r.date) FROM imported_records r
-  WHERE r.transaction_id = o.id AND r.pending = 0 AND r.gone = 0 AND r.source NOT LIKE 'history:%'), o.date))`;
+  WHERE r.transaction_id = o.id AND r.pending = 0 AND r.gone = 0 AND r.source NOT LIKE 'history:%' AND r.date > o.date
+    AND (r.source NOT LIKE 'file:%' OR EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.bank_updated'
+      AND json_extract(e.data, '$.undo.before.date') = r.date AND json_extract(e.data, '$.after.date') < r.date))), o.date))`;
 
 /** `through` of a balance that counted rows of any date: it had no date, or its event was made before `through` was kept. */
 const ANY_DAY = "9999";
