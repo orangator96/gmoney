@@ -34,6 +34,10 @@ again when that import is undone, unless another standing import has reported it
   its own import wrote nothing on the row to keep it by. The change passes to the import that said it
   (`transaction.bank_update_kept`, in that import's batch, naming the event), so undoing that one takes it back, or
   passes it on again. A history undo matches and writes posted rows only.
+  What a record says is read from the last standing import's event on it, not from the record: undo puts records back
+  as it goes, which can hide a later import's word that repeats the undone one's. Putting the records back after the
+  rows instead breaks the other order, where an earlier sync said what the row goes back to. Known leftover: the record
+  itself can stay pending under a posted row, so the same purchase under a new bank id then makes a second row.
   A bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
@@ -49,4 +53,5 @@ again when that import is undone, unless another standing import has reported it
 
 | Idea | Why not |
 |---|---|
+| Rebuilding a record from its events when an import is undone | It mended some records but newly left rows pending that the bank has posted. |
 | Deleting undone rows, then pairing re-imported ones to them by date and amount | The pair breaks as soon as the bank corrects a row; keeping the row's identity needs no pairing. |
