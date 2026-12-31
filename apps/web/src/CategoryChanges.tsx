@@ -31,7 +31,10 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
         setAnswer({ view, unticked });
         setLoadError(null);
         // Gone (dismissed or applied elsewhere): a later set waits for Review to be pressed.
-        if (!view) setOpen(false);
+        if (!view) {
+          setOpen(false);
+          setApplyError(null);
+        }
       },
       (e) => !stale && setLoadError((e as Error).message),
     );

@@ -144,4 +144,17 @@ describe("reviewing suggested category changes", () => {
     await screen.findByRole("button", { name: "Review" });
     expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("drops the 409 message with the set it was about", async () => {
+    const at = (seq: number) => <CategoryChanges seq={seq} notify={() => {}} reload={async () => {}} />;
+    const r = render(at(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    stale = true;
+    waiting = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Apply 2 changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Review" })).toBeNull());
+    waiting = true;
+    r.rerender(at(2));
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
