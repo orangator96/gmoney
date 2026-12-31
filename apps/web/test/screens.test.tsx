@@ -6,11 +6,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
+import { pdfText } from "../src/orders/pdfText.ts";
 import { Crashed } from "../src/Crashed.tsx";
 import { UserContext } from "../src/auth.ts";
 import { Gate } from "../src/Gate.tsx";
 import type { Account, AiHardware, AiState, Category, InvestmentNews, BudgetView, BudgetSettings, BudgetSuggestion, MoneyReport, SavedReports, State, Tx } from "../src/api.ts";
 import type { Methods } from "../src/auth.ts";
+
+vi.mock("../src/orders/pdfText.ts", () => ({ pdfText: vi.fn() }));
 
 const account = (id: string, name: string, extra: Partial<Account> = {}): Account => ({
   id, name, type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 123456, posted_balance: 123456,
@@ -2661,6 +2664,39 @@ describe("a pasted Costco receipt", () => {
     paste(receipt("11.00"));
     expect(await screen.findByText("This receipt doesn't add up, so nothing was added")).toBeTruthy();
     expect(asked.filter((u) => u.startsWith("/api/retail/import"))).toEqual([]);
+  });
+});
+
+describe("a Costco receipt PDF", () => {
+  const RECEIPT = "E 1000001 OLIVE OIL 10.00 N\nSUBTOTAL 10.00\nTAX 0.00\n**** TOTAL 10.00\nVISA 10.00\nCHANGE 0\n12/20/202613:05\nWhse: 1 Trm: 2 Trn: 3";
+  const file = (name = "receipt.pdf", type = "application/pdf") => new File(["%PDF-1.4 member 999999999999"], name, { type });
+  const drop = (f: File) => fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [f] } });
+  const choose = (f: File) => fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [f] } });
+  const uploads = () => asked.filter((u) => /\/api\/(retail\/)?import(\?|$)/.test(u));
+
+  beforeEach(() => {
+    upload = { ...UPLOAD, added: 1, updated: 0 };
+    vi.mocked(pdfText).mockReset().mockResolvedValue(RECEIPT);
+  });
+
+  it.each([["dropped", drop, file()], ["chosen", choose, file()], ["without its ending or type", drop, file("receipt", "")]])("is imported when %s, and never uploaded", async (_how, give, f) => {
+    await open();
+    give(f);
+    expect(await screen.findByText(/^Added Costco receipt/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(uploads()).toEqual([expect.stringContaining("/api/retail/import?name=Pasted+from+Costco.csv")]);
+  });
+
+  it.each([
+    ["isn't a receipt", () => vi.mocked(pdfText).mockResolvedValue("A bank statement"), /The only PDF gmoney reads is a Costco warehouse receipt/],
+    ["doesn't add up", () => vi.mocked(pdfText).mockResolvedValue(RECEIPT.replace("TOTAL 10.00", "TOTAL 11.00")), /This receipt doesn't add up/],
+    ["can't be read", () => vi.mocked(pdfText).mockRejectedValue(new Error("Couldn't read this PDF.")), /Couldn't read this PDF/],
+  ])("says why one that %s was left out, and uploads nothing", async (_what, arrange, said) => {
+    arrange();
+    await open();
+    drop(file());
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(uploads()).toEqual([]);
   });
 });
 

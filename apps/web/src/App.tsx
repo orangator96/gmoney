@@ -56,7 +56,8 @@ type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQue
 /** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
 const isPicture = (file: File) => file.type.startsWith("image/");
 const NO_PICTURES = "gmoney can't read pictures. For a receipt, copy the order's page with its items open.";
-const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+/** By its first bytes too: a PDF under another name must not be uploaded either. */
+const isPdf = async (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name) || (await file.slice(0, 5).text()) === "%PDF-";
 const NOT_A_RECEIPT = "The only PDF gmoney reads is a Costco warehouse receipt.";
 
 /** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
@@ -646,7 +647,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       if (isPicture(file)) throw new Error(NO_PICTURES);
       setWorking({ name: file.name, size: file.size, step: "reading" });
       // Read here, as a pasted receipt is: the PDF itself never goes to the server.
-      if (isPdf(file)) {
+      if (await isPdf(file)) {
         const copy = readCostcoPage("", await pdfText(file));
         if (!copy || ("problem" in copy && copy.problem === COSTCO_PROBLEMS.plain)) throw new Error(NOT_A_RECEIPT);
         if ("problem" in copy) throw new Error(copy.problem);
