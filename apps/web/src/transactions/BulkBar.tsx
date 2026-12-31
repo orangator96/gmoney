@@ -1,7 +1,22 @@
-import { num, type Category } from "../api.ts";
+import { num, type Category, type TransferPlan } from "../api.ts";
 import { CategoryPicker } from "../CategoryPicker.tsx";
 import type { NewCategory } from "../categoryPaths.ts";
 import { Button } from "../ui/button.tsx";
+
+const REASONS = { none: "no match", several: "several matches", look: "to look at" } as const;
+
+/** "8 to link · 3 left: 2 no match, 1 several matches". The first figure counts transfers, so two checked sides are one. */
+function planWords(plan: TransferPlan): string {
+  const why = (Object.keys(REASONS) as (keyof typeof REASONS)[])
+    .map((r) => [plan.left.filter((l) => l.reason === r).length, REASONS[r]] as const)
+    .filter(([n]) => n)
+    .map(([n, words]) => `${num(n)} ${words}`);
+  return [
+    plan.pairs.length ? `${num(plan.pairs.length)} to link` : "Nothing to link",
+    ...(plan.left.length ? [`${num(plan.left.length)} left: ${why.join(", ")}`] : []),
+    ...(plan.linked ? [`${num(plan.linked)} already linked`] : []),
+  ].join(" · ");
+}
 
 /** The bar over the list while rows are checked: what to do with them, or how far it has got. */
 export function BulkBar(p: {
@@ -21,6 +36,11 @@ export function BulkBar(p: {
   picking: boolean;
   setPicking: (open: boolean) => void;
   onCategory: (categoryId: string | null, create?: NewCategory) => void;
+  onTransfer: () => void;
+  /** What linking the checked rows as transfers would do, while the person decides. */
+  plan: TransferPlan | null;
+  onLink: () => void;
+  onCancelLink: () => void;
   onMove: () => void;
   /** Given when the two checked rows could be one transaction. */
   onMergePair?: () => void;
@@ -41,6 +61,18 @@ export function BulkBar(p: {
         <span className="tw:pr-2">
           {p.progress.verb} {num(p.progress.done)} of {num(p.progress.of)}…
         </span>
+      ) : p.plan ? (
+        <>
+          <span className="tw:mr-2 tw:font-semibold">{planWords(p.plan)}</span>
+          {p.plan.pairs.length > 0 && (
+            <Button variant="primary" size="control" className={main} onClick={p.onLink}>
+              Link {num(p.plan.pairs.length)}
+            </Button>
+          )}
+          <Button variant="ghost" size="control" className={bare} onClick={p.onCancelLink}>
+            Cancel
+          </Button>
+        </>
       ) : (
         <>
           <span className="tw:mr-2 tw:font-semibold">{num(p.checkedCount)} selected</span>
@@ -62,7 +94,7 @@ export function BulkBar(p: {
             <Button variant="outline" size="control" className={plain} data-picker-toggle onClick={() => p.setPicking(!p.picking)}>
               Set category…
             </Button>
-            {p.picking && <CategoryPicker categories={p.categories} onPick={(id, _opts, create) => p.onCategory(id, create)} onClose={() => p.setPicking(false)} />}
+            {p.picking && <CategoryPicker categories={p.categories} onTransfer={p.onTransfer} onPick={(id, _opts, create) => p.onCategory(id, create)} onClose={() => p.setPicking(false)} />}
           </span>
           <Button variant="outline" size="control" className={plain} onClick={p.onMove}>
             Move…

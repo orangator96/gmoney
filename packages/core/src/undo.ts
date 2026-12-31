@@ -211,6 +211,7 @@ export function undoAction(ledger: Ledger, actionId: string): { undone: number; 
   checkSplits(db, events);
   checkApproved(db, actionId, ledger.actionId, events);
   checkDeletes(db, events);
+  checkRelocked(db, actionId, ledger.actionId, events);
   checkReconciled(ledger);
   checkRecords(db, events);
   checkStillFunded();
@@ -442,10 +443,10 @@ function checkApproved(db: Db, actionId: string, ownAction: string | null, event
  * Whether a row's payee, category or transfer link differs from what it was at event `seq`, leaving out the actions
  * named in `own`. Values are compared, not event types, so a change taken back again doesn't count.
  */
-function changedSince(db: Db, id: string, seq: number, own: (string | null)[]): boolean {
+function changedSince(db: Db, id: string, seq: number, own: (string | null)[], columns = "category_id, payee_id, transfer_peer_id"): boolean {
   const before = (e: Row): Row => (e.data ? (JSON.parse(e.data as string).undo?.before ?? {}) : {});
   const later = q.all(db, "SELECT action_id, data FROM events WHERE entity_id = ? AND seq > ? ORDER BY seq", id, seq);
-  const row = q.get(db, "SELECT category_id, payee_id, transfer_peer_id FROM transactions WHERE id = ?", id)!;
+  const row = q.get(db, `SELECT ${columns} FROM transactions WHERE id = ?`, id)!;
   return Object.keys(row).some((column) => {
     const first = (events: Row[]) => events.map(before).find((b) => column in b);
     const then = first(later.filter((e) => !own.includes(e.action_id as string | null)));
@@ -470,6 +471,19 @@ function checkDeletes(db: Db, events: { type: string; data: any }[]) {
     const gone = !!q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ?", row.id) && !q.get(db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND gone = 0", row.id);
     const reason = u.before.deleted ? deleteRefusal(row) : row.pending && gone ? "The bank no longer lists this pending charge." : undefined;
     if (reason) throw cantUndo(reason);
+  }
+}
+
+/**
+ * Taking an unlock back locks the row again, so its date and amount must still be what they were when it was locked:
+ * a sync or an edit may have changed them while it was open.
+ */
+function checkRelocked(db: Db, actionId: string, ownAction: string | null, events: { seq: number; type: string; data: any }[]) {
+  for (const e of events) {
+    const of = e.type === "undo.applied" ? e.data.of : e.type;
+    const u = e.data?.undo;
+    if (of !== "transaction.unlocked" || u?.before?.cleared !== "reconciled") continue;
+    if (changedSince(db, u.id, e.seq, [actionId, ownAction], "date, amount")) throw cantUndo("Its date or amount changed since. Reconcile again instead.");
   }
 }
 

@@ -35,7 +35,14 @@ import { applyFixes } from "./fixes.ts";
 import { applyCategoryChanges } from "./category-changes.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { applyChange, waitingChange } from "./changes.ts";
+import { linkTransfers } from "./transfer-plan.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
+
+/** The row has bank records, every one of them from an import since undone, and no history holds it. */
+function stranded(db: Db, id: string): boolean {
+  const records = (where: string) => !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND source NOT LIKE 'history:%' AND ${where}`, id);
+  return records("1") && !records(notUndone("imported_records")) && !hasHistoryRecord(db, id);
+}
 
 /** Apply one command. Runs inside the ledger's transaction; throws to abort. */
 export function applyCommand(ledger: Ledger, cmd: Command): unknown {
@@ -238,6 +245,9 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return { linked: [a.id, b.id] };
     }
 
+    case "linkTransfers":
+      return linkTransfers(ledger, cmd, (c) => applyCommand(ledger, c));
+
     case "setTransferWait": {
       const t = tx(cmd.id);
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
@@ -402,6 +412,19 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
       if (t.cleared === cmd.cleared) return ledger.getTransaction(t.id);
       ledger.updateRow("transactions", t.id, { cleared: cmd.cleared }, "transaction.cleared_set", { expectedVersion: cmd.version });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "unlockTransaction": {
+      const t = tx(cmd.id);
+      if (t.is_starting_balance) throw new CommandError("A starting balance is always reconciled.");
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (t.cleared !== "reconciled") return ledger.getTransaction(t.id);
+      // The question is about a locked row: unlocking would leave it on an open one.
+      if (t.needs_review === "reconciled_changed") throw new CommandError("Resolve the bank change on this reconciled transaction first.");
+      // Where the lock alone held a row whose import was undone, the person's unlock must not leave it with no hold.
+      const onlyLock = !t.manual && !t.user_touched && stranded(db, t.id);
+      ledger.updateRow("transactions", t.id, { cleared: "cleared", ...(onlyLock && { user_touched: 1 }) }, "transaction.unlocked", { expectedVersion: cmd.version });
       return ledger.getTransaction(t.id);
     }
 

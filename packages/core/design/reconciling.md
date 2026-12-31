@@ -13,6 +13,14 @@ One click when gmoney's balance agrees with the bank's. When it doesn't, a helpe
 disappeared, missing days, duplicates. That needs a per-account history of the bank's reported balances (`bank_balances`; what was
 kept starts when it was added, so an older break can't be dated).
 
+### Unlocking
+
+A reconciled row's details have **Unlock** (`unlockTransaction`), one row at a time. The row becomes cleared, never
+uncleared: every total counts cleared and reconciled alike, so no figure moves and Reconcile locks it again. Only that
+side of a transfer is unlocked. A starting balance can't be (gmoney works its amount out), nor a row with a bank change
+waiting. Undoing an unlock is refused once the date or amount has changed, so a figure is never locked unseen. Signed-in
+members only: no API token, MCP tool or fix.
+
 ### Checking against a statement
 
 For a paper or PDF statement: its ending date and balance are typed, and `statementCheck` (`reconcile.ts`) says whether
@@ -59,6 +67,8 @@ posted total against what the person was shown.
 |---|---|
 | Lock an older month from a typed balance | It means loosening `reconcile`, which refuses any total but the bank's. |
 | Allow rows a few days either side of the date | It could call a wrong total right. |
+| Unlock a selection, or a starting balance | The lock is there to make a change deliberate; Undo already takes back a whole Reconcile just after it. |
+| A confirmation before unlocking | It is one row, and Undo locks it again. |
 
 ## Rules and traps
 

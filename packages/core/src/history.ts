@@ -407,6 +407,9 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.unmatched":
         push(e, { kind: "split_off" });
         break;
+      case "transaction.unlocked":
+        push(e, { kind: "unlocked" });
+        break;
       case "transaction.cleared_set":
         push(e, { kind: "cleared_set", cleared: after.cleared === "cleared" });
         break;
