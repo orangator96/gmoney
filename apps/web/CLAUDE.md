@@ -20,20 +20,18 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   `Alerts.tsx` the banner and over-on-a-card notes (`notices.ts` says which are unanswered), shared with Today, whose card is `TodayCard.tsx` (`today.ts` fetches for it), `Details.tsx` the docked panel (a full-screen dialog below 1200px), `MoveForm.tsx` every move of money, Cover included, `GoalForm.tsx` a goal in the details (`goals.ts` words it), `useDistribute.ts` the suggested amounts being changed before they are saved, `plan.ts` their lines and what each takes from To distribute (a sum the screen works out itself, as Today does for its card's total; `test/budget-plan.test.ts` checks this one against the core), `AboveRows.tsx` the rows filed above the envelopes,
   and `windows.ts` the Show by periods. Every number is the server's. What a person opened, answered or chose to show by
   is kept by `/budget/settings` (`useBudgetSettings.ts`).
-- `CategoryChanges.tsx` is the category changes an assistant suggested (`GET /categories/changes?leaveOut=`), above the
-  tree in Settings, Categories (words in `categoryChanges.ts`). The server says what each touches and which can't be used
-  with the others unticked; a step with a `problem` is sent in `leaveOut` too. Today's line reads
-  `reviewCounts.categoryChanges`. The list itself is `ReviewList.tsx` (sections of rows with ticks, Apply, Dismiss),
-  which knows nothing about categories: another kind of suggested change feeds it rows.
+- `SuggestionsPage.tsx` is the one screen for what assistants suggested (`/suggestions[/:accountId]`): the list is
+  `GET /api/suggestions`, the figures `POST /api/suggestions/outcome` (asked a short pause after the last tick, one at a time,
+  answers for other ticks dropped, **Apply** off until they match). Grouping and words are plain functions in
+  `suggestions.ts`. New arrivals come in unticked. `SuggestionsLine.tsx` is the line that leads there from Today,
+  Transactions, Reconcile and Categories. The list itself is `ReviewList.tsx` (groups and rows with ticks), which knows
+  nothing about suggestions: it is given each row's content.
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
   account agrees is the server's `bank_check`; no screen compares balances itself. The sidebar and Today warn only when its
   `difference` isn't zero (`offFromBank`): rows not yet marked cleared matter only to reconciling, which the panel says. `StatementCheck.tsx` in it checks a
   typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`. It also reconciles (ticks on uncleared rows, then `reconcileStatement`, or `adjustToStatement` first), as far as the server's `canReconcile` and `adjustment` allow.
-  `ReconcileFixes.tsx` is the fixes assistants suggested (`/accounts/:id/fixes`, asked only when `account.fixes`): the
-  server says what "after" is for the ticked ids, and `applyFixes` sends those totals back. A cause or typed pair about a
-  row in a fix that can be applied is left out. **Dismiss** takes the ticked ones; an out-of-date fix can't be ticked,
-  so when all that are left are out of date it takes those, or they could never be cleared away. Someone who can only
-  view gets the account's link only while fixes wait, and the panel without ticks or buttons.
+  When `account.suggestions`, it shows their count with **Review** and leaves out its own causes and waiting rows that a
+  current `duplicate`, `cleared` or `delete` suggestion covers.
 - `src/reports/` is the reports: a page each (`InAndOut.tsx`, `MoneyFlow.tsx`, which fetch), what they share (`common.tsx`: the
   header with a tab per report, figures, the ways into a category and out), the chart, the table, the pickers (dates,
   accounts, interval) and `labels.ts`. Every number is the server's (`GET /reports/in-and-out`): no screen adds up rows. A

@@ -18,7 +18,7 @@ import { reportSettingsRoutes, type ReportSettingsStore } from "./report-setting
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
-const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges", "applySuggestions", "unlockTransaction"]);
+const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyCategoryChanges", "applySuggestions", "unlockTransaction"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /**
@@ -185,11 +185,6 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return c.json(ledger.suggestionsOutcome({ leaveOut: leaveOut as string[], leaveOutSteps: leaveOutSteps as number[], accountId: account }));
   });
 
-  // The fixes assistants suggested for an account, and what applying the chosen ones (`ids`; all without it) would do.
-  api.get("/accounts/:id/fixes", (c) => {
-    const ids = c.req.query("ids");
-    return c.json(ledger.fixesFor(c.req.param("id"), ids === undefined ? undefined : ids.split(",").filter(Boolean)));
-  });
   api.get("/accounts/:id/reconcile", (c) => c.json(ledger.reconcileReport(c.req.param("id"))));
   api.get("/accounts/:id/statement-check", (c) => {
     // `Number("")` is 0, which would answer a question nobody asked.

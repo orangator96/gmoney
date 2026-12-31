@@ -22,8 +22,8 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
 import { findDuplicates, type DuplicateQuery } from "./duplicates.ts";
-import { assistantCount, assistantSuggestions, suggestionsOutcome, type SuggestionsChoice } from "./assistant-suggestions.ts";
-import { fixCounts, fixesFor, NOT_FIX_SQL, planFix, planRow, refusalOf } from "./fixes.ts";
+import { assistantCount, assistantCountByAccount, assistantSuggestions, suggestionsOutcome, type SuggestionsChoice } from "./assistant-suggestions.ts";
+import { fixesFor, NOT_FIX_SQL, planFix, planRow, refusalOf } from "./fixes.ts";
 import { categoryChanges, categorySetProblems, categoryUses, openCategorySet, parseSetParts } from "./category-changes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
@@ -444,8 +444,8 @@ export class Ledger {
         ${BANK_CHECK_COLUMNS}
        FROM accounts a ${closed ? "" : "WHERE a.closed = 0"} ORDER BY a.sort_order IS NULL, a.sort_order, a.name COLLATE NOCASE`,
     );
-    const fixes = fixCounts(this.db);
-    return accounts.map(({ matched_to_date, matched_total, matched_last, ...a }): Row => ({ ...a, bank_check: bankCheck({ ...a, matched_to_date, matched_total, matched_last }), fixes: fixes.get(a.id as string) ?? 0 }));
+    const waiting = assistantCountByAccount(this.db);
+    return accounts.map(({ matched_to_date, matched_total, matched_last, ...a }): Row => ({ ...a, bank_check: bankCheck({ ...a, matched_to_date, matched_total, matched_last }), suggestions: waiting.get(a.id as string) ?? 0 }));
   }
 
   /** Whether an account agrees with its bank, and if not, why it may not (see reconcile.ts). Read only. */
@@ -857,7 +857,7 @@ export class Ledger {
       changedByBank: pick("t.changed_by_bank = 1"),
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
-      // Fixes wait in the Reconcile panel, not in To review.
+      // Fixes wait on the Suggestions screen, not in To review.
       proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature, inReview: true }),
     };
   }

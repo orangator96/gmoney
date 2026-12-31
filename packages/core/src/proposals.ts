@@ -509,8 +509,8 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   if (!p) throw new CommandError("Suggestion not found", "not_found");
   if (p.version !== cmd.version) throw new ConflictError(p);
   if (p.status !== "open") throw new CommandError("This suggestion was already handled.");
-  if (isFixKind(p.kind)) throw new CommandError("A fix is applied from the account's Reconcile panel.");
-  if (p.kind === "categories") throw new CommandError("Category changes are applied from Settings, Categories.");
+  if (isFixKind(p.kind)) throw new CommandError("A fix is applied from the suggestions screen.");
+  if (p.kind === "categories") throw new CommandError("Category changes are applied from the Suggestions screen.");
   const stale = staleReason(ledger, p);
   if (stale) throw new CommandError(`This suggestion is out of date (${stale}). Dismiss it.`);
   if (p.kind === "payee_merge") {
@@ -580,7 +580,7 @@ export type Settle = { how: "approve" } | { how: "categorize"; categoryId: strin
 export function settleProposals(ledger: Ledger, txId: string, what: Settle) {
   const db = ledger.db;
   settleRetail(ledger, txId, what);
-  // A fix is answered in the Reconcile panel only: an approval or a change says nothing about it.
+  // A fix is answered on the suggestions screen only: an approval or a change says nothing about it.
   const open = q.all(db, `SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open' AND ${NOT_FIX_SQL}`, txId);
   if (!open.length) return;
   const t = q.get(db, "SELECT category_id, account_id FROM transactions WHERE id = ?", txId);
@@ -647,6 +647,8 @@ export interface ProposalView {
   transactionId: string | null;
   /** duplicate: the row that stays. */
   otherTransactionId: string | null;
+  /** cleared: the mark it would set. */
+  cleared: "cleared" | "uncleared" | null;
   /** categories: each change in words, and whether the person left it out when applying. */
   changes: { change: string; leftOut: boolean }[] | null;
   /** add: what would be added; its payee is `name` and its category `categoryId`. */
@@ -701,6 +703,7 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
+    cleared: p.kind === "cleared" ? (parseFixParts(p.parts).to ?? "cleared") : null,
     parts: own(p) ? views(own(p)!) : null,
     memo: p.kind === "change" ? (parseChangeParts(p.parts).memo ?? null) : null,
     changes: p.kind === "categories" ? describeSet(db, parseSetParts(p.parts)) : null,

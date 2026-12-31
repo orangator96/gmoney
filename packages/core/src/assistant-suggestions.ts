@@ -5,7 +5,7 @@ import { categoryPaths } from "./categories.ts";
 import { basisOf, budgeted, openCategorySet, parseSetParts, type CategorySetView } from "./category-changes.ts";
 import { applyChange, parseChangeParts, type SplitPart } from "./changes.ts";
 import { q, type Db, type Row } from "./db.ts";
-import { accountState, fixAccounts, parseFixParts, runFix, type AccountOutcome } from "./fixes.ts";
+import { accountState, fixAccounts, NOT_FIX_SQL, parseFixParts, runFix, type AccountOutcome } from "./fixes.ts";
 import type { Ledger } from "./ledger.ts";
 import { ANSWERABLE, refuseUnfilled, staleReason } from "./proposals.ts";
 import { startingBalancesOnce } from "./starting-balance.ts";
@@ -65,7 +65,7 @@ export interface AssistantSuggestion {
   accountIds: string[];
   /** The row acted on (for a duplicate, the one removed); null for an add. */
   row: SuggestionRow | null;
-  /** duplicate: the row that stays. link and unlink: the other side. */
+  /** duplicate: the row that stays. link and unlink: the other side. delete: the transfer's other side, which stays. */
   other: SuggestionRow | null;
   /** A duplicate linked pair's other sides, removed with `row` and staying with `other`. */
   rowPeer: SuggestionRow | null;
@@ -110,6 +110,16 @@ const list = (db: Db) => q.all(db, `SELECT * ${LISTED} ORDER BY created_at, rowi
 export const assistantCount = (db: Db): number =>
   (q.get(db, `SELECT COUNT(*) AS n ${LISTED}`)!.n as number) + parseSetParts(openCategorySet(db)?.parts).steps.length;
 
+/** How many listed suggestions touch each account. */
+export function assistantCountByAccount(db: Db): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (id: string, n: number) => counts.set(id, (counts.get(id) ?? 0) + n);
+  // There can be thousands, so those about one row are counted at once; fixes say their accounts themselves.
+  for (const r of q.all(db, `SELECT t.account_id AS id, COUNT(*) AS n FROM transactions t JOIN (SELECT transaction_id AS tx ${LISTED} AND ${NOT_FIX_SQL}) p ON t.id = p.tx GROUP BY t.account_id`)) add(r.id as string, r.n as number);
+  for (const p of q.all(db, `SELECT * ${LISTED} AND NOT (${NOT_FIX_SQL})`)) for (const id of fixAccounts(db, p)) add(id, 1);
+  return counts;
+}
+
 /** The accounts a suggestion touches. */
 function accountsOf(db: Db, p: Row): string[] {
   if (isFixKind(p.kind)) return fixAccounts(db, p);
@@ -143,7 +153,7 @@ export function assistantSuggestions(ledger: Ledger, accountId?: string | null):
   const accounts = new Map(q.all(db, "SELECT id, name FROM accounts").map((a) => [a.id as string, a.name as string]));
 
   // Every row named, read at once: there can be thousands.
-  const ids = found.flatMap(({ p }) => [p.transaction_id, p.other_transaction_id, ...(isFixKind(p.kind) ? parseFixParts(p.parts).rows.map((r) => r.id) : [])]);
+  const ids = found.flatMap(({ p }) => [p.transaction_id, p.other_transaction_id, ...(isFixKind(p.kind) ? parseFixParts(p.parts).rows.flatMap((r) => [r.id, r.peer]) : [])]);
   const rows = new Map(
     q
       .all(
@@ -223,7 +233,7 @@ export function assistantSuggestions(ledger: Ledger, accountId?: string | null):
       stale: staleReason(ledger, p),
       accountIds,
       row: row(p.transaction_id),
-      other: row(p.other_transaction_id),
+      other: row(p.kind === "delete" ? fix!.rows[0]?.peer : p.other_transaction_id),
       rowPeer: paired ? row(fix!.rows[2]!.id) : null,
       otherPeer: paired ? row(fix!.rows[3]!.id) : null,
       add: add ? { ...add, account: accounts.get(add.accountId) ?? "", payee: p.name as string, ...category((p.category_id as string | null) ?? null) } : null,

@@ -680,6 +680,15 @@
       "w": 2052,
       "x": 113338,
       "y": 0
+    },
+    "AssistantSuggestions.dc.html": {
+      "expand": "fill",
+      "h": 2600,
+      "is_interactive": true,
+      "title": "Apply what an assistant suggests",
+      "w": 2040,
+      "x": 115470,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -828,7 +837,8 @@
     "BudgetToday.dc.html",
     "BudgetShowBy.dc.html",
     "BudgetMonth.dc.html",
-    "BudgetDeep.dc.html"
+    "BudgetDeep.dc.html",
+    "AssistantSuggestions.dc.html"
   ],
   "pages": [],
   "title": "gmoney UX mockups"

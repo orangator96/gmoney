@@ -3,8 +3,8 @@ import { UserContext } from "./auth.ts";
 import { api, money, num, type Account, type InvestmentNews, type State } from "./api.ts";
 import { InvestmentNewsCard } from "./InvestmentNewsCard.tsx";
 import { useCanEdit } from "./access.ts";
-import { fixWord } from "./fixWords.ts";
-import { SourceMark } from "./transactions/index.ts";
+import { SuggestionsLine } from "./SuggestionsLine.tsx";
+import { suggestionWord } from "./suggestions.ts";
 import { Alerts } from "./budget/Alerts.tsx";
 import { useTodayBudget, type TodayBudget } from "./budget/today.ts";
 import type { Navigate } from "./route.ts";
@@ -54,12 +54,7 @@ export function Today(p: { state: State; news: InvestmentNews[]; review: () => v
 
       <BackupFailed open={p.openBackups} />
 
-      {!!state.reviewCounts.categoryChanges && (
-        <Button variant="outline" size="control" className="tw:justify-start tw:gap-2" onClick={() => p.navigate({ kind: "settings", section: "categories" })}>
-          <SourceMark source="model" />
-          {num(state.reviewCounts.categoryChanges)} category {state.reviewCounts.categoryChanges === 1 ? "change" : "changes"} suggested
-        </Button>
-      )}
+      {!!state.reviewCounts.assistant && <SuggestionsLine words={suggestionWord(state.reviewCounts.assistant)} to={{ kind: "suggestions" }} onReview={() => p.navigate({ kind: "suggestions" })} />}
 
       <section className="tw:flex tw:flex-wrap tw:gap-4">
         <ReviewCard counts={state.reviewCounts} onReview={p.review} />
@@ -140,30 +135,18 @@ function ReviewCard({ counts, onReview }: { counts: Record<string, number>; onRe
 function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount: (id: string) => void }) {
   const checked = accounts.filter(checkedAgainstBank);
   const off = accounts.filter(offFromBank);
-  // Also the ones an assistant left fixes on, whether or not they agree.
-  const listed = accounts.filter((a) => offFromBank(a) || a.fixes);
-  const list = listed.length > 0 && (
+  const list = off.length > 0 && (
     <ul className={LIST}>
-      {listed.map((a) => (
+      {off.map((a) => (
         <li key={a.id} className={LINE}>
           <span className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-baseline tw:gap-x-2">
             <Button variant="link" className={cn(LINK, "tw:font-normal")} onClick={() => openAccount(a.id)}>
               {a.name}
             </Button>
-            {!!a.fixes && (
-              <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:font-semibold">
-                <SourceMark source="model" label="Suggested fixes wait in Reconcile" />
-                {fixWord(a.fixes)}
-              </span>
-            )}
           </span>
-          {offFromBank(a) ? (
-            <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
-              off by {money(Math.abs(a.bank_check!.difference))}
-            </span>
-          ) : (
-            a.bank_check && <span className="tw:text-muted-foreground">agrees</span>
-          )}
+          <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
+            off by {money(Math.abs(a.bank_check!.difference))}
+          </span>
         </li>
       ))}
     </ul>
@@ -174,13 +157,11 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
       {checked.length === 0 ? (
         <>
           <p className={cn(TEXT, "tw:text-secondary-foreground")}>Once a bank connection reports balances, gmoney checks every account against them here.</p>
-          {list}
         </>
       ) : off.length === 0 ? (
         <>
           <div className={FIGURE}>{checked.length === 1 ? "Yes" : `All ${checked.length} accounts`}</div>
           <p className={cn(TEXT, "tw:text-secondary-foreground")}>Every account's total agrees with the balance its bank last reported.</p>
-          {list}
         </>
       ) : (
         <>

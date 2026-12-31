@@ -25,10 +25,7 @@ const suggest = (L: Ledger, ...items: FixItem[]) => proposer(L)(origin, items);
 const dup = (keepId: string, removeId: string): FixItem => ({ kind: "duplicate", keepId, removeId, reason: "Listed by two imports" });
 const state = (L: Ledger) => JSON.stringify(q.all(L.db, "SELECT * FROM transactions ORDER BY rowid"));
 const open = (L: Ledger) => L.fixesFor(null);
-const apply = (L: Ledger, ids?: string[]) => {
-  const f = L.fixesFor(null, ids);
-  return L.execute({ type: "applyFixes", fixes: f.fixes.filter((x) => !ids || ids.includes(x.id)).map((x) => ({ id: x.id, version: x.version })), expected: f.accounts.map((a) => ({ accountId: a.accountId, total: a.after.total })) });
-};
+const apply = (L: Ledger) => L.execute({ type: "applySuggestions", items: L.assistantSuggestions().suggestions.map((x) => ({ id: x.id, version: x.version })) });
 
 /** Two imports of the same period left every card payment twice, on both sides, differing only in bank text. */
 const doubled = (s: S) => {
@@ -57,7 +54,7 @@ describe("fixes", () => {
     const f = open(L);
     expect(f.fixes[0]).toMatchObject({ kind: "duplicate", stale: null, remove: { id: t.out2 }, keep: { id: t.out1 }, removeOther: { id: t.in2 }, keepOther: { id: t.in1 } });
     expect(f.accounts.map((a) => [a.accountId, a.now.total, a.after.total]).sort()).toEqual([[card, 100000, 50000], [checking, -100000, -50000]].sort());
-    expect(L.listAccounts().map((a) => a.fixes)).toEqual([1, 1]);
+    expect(L.listAccounts().map((a) => a.suggestions)).toEqual([1, 1]);
     const { actionId } = apply(L);
     expect(rows(L, checking).map((x) => x.id)).toEqual([t.out1]);
     expect(rows(L, card).map((x) => x.id)).toEqual([t.in1]);
@@ -186,13 +183,10 @@ describe("fixes", () => {
     const t = doubled(s);
     const [r] = suggest(L, dup(t.out1, t.out2));
     const id = (r as { id: string }).id;
-    const good = open(L);
-    const version = good.fixes[0]!.version;
-    const expected = good.accounts.map((a) => ({ accountId: a.accountId, total: a.after.total }));
-    const run = (exp = expected) => L.execute({ type: "applyFixes", fixes: [{ id, version }], expected: exp } as Command);
+    const version = L.assistantSuggestions().suggestions[0]!.version;
+    const run = (v = version) => L.execute({ type: "applySuggestions", items: [{ id, version: v }] });
     const before = state(L);
-    expect(() => run(expected.map((e) => ({ ...e, total: e.total + 1 })))).toThrow(/changed since/);
-    expect(() => run([expected[0]!])).toThrow(/changed since/);
+    expect(() => run(version + 1)).toThrow(/changed since/);
     expect(state(L)).toBe(before);
     q.run(L.db, "UPDATE transactions SET cleared = 'reconciled' WHERE id = ?", t.in2);
     const locked = state(L);
@@ -211,7 +205,7 @@ describe("fixes", () => {
     const b = type(L, checking, "2026-03-01", -1000, "B");
     const [r] = suggest(L, dup(a, b));
     const id = (r as { id: string }).id;
-    expect(() => L.execute({ type: "acceptProposal", id, version: 1 } as Command)).toThrow(/Reconcile/);
+    expect(() => L.execute({ type: "acceptProposal", id, version: 1 } as Command)).toThrow(/suggestions screen/);
     const t = q.get(L.db, "SELECT version FROM transactions WHERE id = ?", b)!;
     L.execute({ type: "unapprove", id: b, version: t.version } as Command);
     L.execute({ type: "approve", id: b, version: (t.version as number) + 1 } as Command);
@@ -275,8 +269,7 @@ describe("fixes", () => {
     const f = open(L);
     expect(f.fixes.map((x) => !!x.stale)).toEqual([false, true]);
     expect(f.accounts[0]!.after.total).toBe(-2000);
-    const usable = f.fixes.filter((x) => !x.stale).map((x) => ({ id: x.id, version: x.version }));
-    L.execute({ type: "applyFixes", fixes: usable, expected: f.accounts.map((x) => ({ accountId: x.accountId, total: x.after.total })) } as Command);
+    apply(L);
     expect(rows(L, checking).map((t) => t.id)).toEqual([a, c]);
   });
 
@@ -351,7 +344,7 @@ describe("fixes", () => {
     suggest(L, dup(a, byText(L, "B COPY").id as string));
     L.execute({ type: "undoBatch", batchId: batch.batchId } as Command);
     expect(open(L).fixes).toEqual([]);
-    expect(L.listAccounts().find((x) => x.id === checking)!.fixes).toBe(0);
+    expect(L.listAccounts().find((x) => x.id === checking)!.suggestions).toBe(0);
   });
 
   it("refuses a dry run inside another transaction", () => {
@@ -388,7 +381,7 @@ describe("delete, link, unlink and uncleared", () => {
   const code = (r: ReturnType<typeof suggest>[number]) => (r.status === "skipped" ? r.code : r.status);
   const stale = (L: Ledger) => L.listProposals({}).map((p) => p.stale);
   const kinds = (L: Ledger, id: string) => L.transactionDetail(id)!.history.map((h) => h.kind);
-  it("suggests each without writing on a transaction, and Reconcile lists none of them", () => {
+  it("suggests each without writing on a transaction, counted on the accounts it touches", () => {
     const { L, checking, card } = setup();
     const gone = type(L, checking, "2026-03-01", -1000, "A");
     const out = type(L, checking, "2026-03-05", -5000, "Card payment");
@@ -402,8 +395,7 @@ describe("delete, link, unlink and uncleared", () => {
     expect(suggest(L, del(gone), tie(out, into), untie(l1), mark(cleared, "uncleared")).map(code)).toEqual(["created", "created", "created", "created"]);
     expect(state(L)).toBe(before);
     expect(stale(L)).toEqual([null, null, null, null]);
-    expect(L.fixesFor(null)).toEqual({ fixes: [], accounts: [] });
-    expect(L.listAccounts().map((a) => a.fixes)).toEqual([0, 0]);
+    expect(Object.fromEntries(L.listAccounts().map((a) => [a.id, a.suggestions]))).toEqual({ [checking]: 4, [card]: 2 });
     expect(L.reviewQueue().proposals).toEqual([]);
     expect(L.reviewCounts().proposals).toBe(0);
     expect(kinds(L, gone)).toContain("proposed");
@@ -487,10 +479,10 @@ describe("delete, link, unlink and uncleared", () => {
     const posted = (L: Ledger, accountId: string) => q.get(L.db, "SELECT COALESCE(SUM(amount), 0) AS n FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0", accountId)!.n as number;
     const pick = (L: Ledger, ...ids: string[]) => ids.map((id) => q.get(L.db, "SELECT deleted, cleared, approved, transfer_peer_id AS peer FROM transactions WHERE id = ?", id)!);
     /** Applies every open suggestion as the person would, then undoes and redoes it, reading the rows after each. */
-    const roundTrip = (L: Ledger, accounts: string[], totals: number[], read: () => unknown) => {
+    const roundTrip = (L: Ledger, read: () => unknown) => {
       const before = read();
       const fixes = L.listProposals({}).map((p) => ({ id: p.id, version: p.version }));
-      const done = L.execute({ type: "applyFixes", fixes, expected: accounts.map((accountId, i) => ({ accountId, total: totals[i]! })) } as Command);
+      const done = L.execute({ type: "applySuggestions", items: fixes });
       const after = read();
       expect(L.listProposals({})).toEqual([]);
       const undone = L.execute({ type: "undoAction", actionId: done.actionId } as Command);
@@ -507,7 +499,7 @@ describe("delete, link, unlink and uncleared", () => {
       const gone = type(L, checking, "2026-03-01", -1000, "A");
       type(L, checking, "2026-03-02", -500, "B");
       suggest(L, del(gone));
-      expect(roundTrip(L, [checking], [-500], () => pick(L, gone))).toMatchObject([{ deleted: 1 }]);
+      expect(roundTrip(L, () => pick(L, gone))).toMatchObject([{ deleted: 1 }]);
     });
 
     it("links two rows as a transfer, approving neither", () => {
@@ -517,7 +509,7 @@ describe("delete, link, unlink and uncleared", () => {
       const [out, into] = [byText(L, "PAY CARD").id as string, byText(L, "THANK YOU").id as string];
       expect(pick(L, out, into)).toMatchObject([{ peer: null }, { peer: null }]);
       expect(suggest(L, tie(out, into)).map(code)).toEqual(["created"]);
-      expect(roundTrip(L, [checking, card], [-5000, 5000], () => pick(L, out, into))).toMatchObject([
+      expect(roundTrip(L, () => pick(L, out, into))).toMatchObject([
         { peer: into, approved: 0 },
         { peer: out, approved: 0 },
       ]);
@@ -529,7 +521,7 @@ describe("delete, link, unlink and uncleared", () => {
       const into = type(L, card, "2026-03-05", 5000, "In");
       link(L, out, into);
       suggest(L, untie(out));
-      expect(roundTrip(L, [checking, card], [-5000, 5000], () => pick(L, out, into))).toMatchObject([{ peer: null }, { peer: null }]);
+      expect(roundTrip(L, () => pick(L, out, into))).toMatchObject([{ peer: null }, { peer: null }]);
     });
 
     it("takes the cleared mark off", () => {
@@ -537,7 +529,7 @@ describe("delete, link, unlink and uncleared", () => {
       const c = type(L, checking, "2026-05-01", -900, "B");
       L.execute({ type: "setCleared", id: c, version: get(L, c).version as number, cleared: "cleared" } as Command);
       suggest(L, mark(c, "uncleared"));
-      expect(roundTrip(L, [checking], [posted(L, checking)], () => pick(L, c))).toMatchObject([{ cleared: "uncleared" }]);
+      expect(roundTrip(L, () => pick(L, c))).toMatchObject([{ cleared: "uncleared" }]);
     });
   });
 });

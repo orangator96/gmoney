@@ -31,7 +31,6 @@ import { keepPayeesApart } from "./lookalike.ts";
 import { applyChanges } from "./bulk-edit.ts";
 import { keptByUndo } from "./history-import.ts";
 import { moveTransactions } from "./move.ts";
-import { applyFixes } from "./fixes.ts";
 import { adjustToStatement, RECONCILE_CHANGED, reconcileStatement } from "./reconcile.ts";
 import { applyCategoryChanges } from "./category-changes.ts";
 import { applySuggestions } from "./assistant-suggestions.ts";
@@ -700,8 +699,6 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return applyCategoryChanges(ledger, cmd, (c) => applyCommand(ledger, c));
     case "applySuggestions":
       return applySuggestions(ledger, cmd, (c) => applyCommand(ledger, c));
-    case "applyFixes":
-      return applyFixes(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals": {
       const r = dismissProposals(ledger, cmd);
       matchRetail(ledger); // a dismissed order suggestion frees its charge, as below

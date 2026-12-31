@@ -1,7 +1,7 @@
 // Fixes an assistant suggests to rows themselves (docs/specs/2026-12-29-assistant-fixes and
 // 2026-12-31-assistant-suggestions): remove a duplicate or a row, mark it cleared or not, add a missing row, link or
 // unlink a transfer. They are proposals of their own kinds. Suggesting writes
-// nothing on a transaction; the person applies them (`applyFixes`) through the same commands they'd use by hand, so
+// nothing on a transaction; the person applies them (`applySuggestions`, assistant-suggestions.ts) through the same commands they'd use by hand, so
 // those commands' refusals and undo hold. What a command would refuse is found by running it in a dry run, never by
 // copying its rules. Commands are run through `run`, since this file can't import commands.ts.
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { dayDiff } from "./match.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, type BankCheck } from "./reconcile.ts";
 import { reportDay } from "./report.ts";
 import { startingBalancesOnce } from "./starting-balance.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, FIX_KINDS, isFixKind, type Command, type FixItem, type FixKind, type ProposalSkipCode } from "./types.ts";
+import { CommandError, PROPOSAL_LIMITS, FIX_KINDS, isFixKind, type Command, type FixItem, type FixKind, type ProposalSkipCode } from "./types.ts";
 
 type Run = (cmd: Command) => unknown;
 
@@ -384,16 +384,6 @@ const OPEN_FIXES = `FROM proposals WHERE status = 'open' AND kind IN (${FIX_KIND
 /** The open fixes, oldest first. */
 export const openFixes = (db: Db) => q.all(db, `SELECT * ${OPEN_FIXES} ORDER BY created_at, rowid`);
 
-/** Reconcile's list has words for these kinds only; the others wait for the one screen that applies suggestions. */
-const reconcileFixes = (db: Db) => openFixes(db).filter((p) => p.kind === "add" || p.kind === "duplicate" || (p.kind === "cleared" && !parseFixParts(p.parts).to));
-
-/** How many open fixes touch each account. */
-export function fixCounts(db: Db): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const p of reconcileFixes(db)) for (const id of fixAccounts(db, p)) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return counts;
-}
-
 /**
  * The open fixes touching an account from either side (all of them when none is named), and for every account they
  * touch the bank check now and after the chosen ones (`ids`; every applicable one when left out). "After" comes from
@@ -404,7 +394,7 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
   const db = ledger.db;
   if (accountId !== null && !q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accountId)) throw new CommandError("There's no account with that id.", "not_found");
   const paths = categoryPaths(db);
-  const listed = reconcileFixes(db)
+  const listed = openFixes(db)
     .map((p) => ({ p, accountIds: fixAccounts(db, p) }))
     .filter((f) => accountId === null || f.accountIds.includes(accountId));
   const row = (id: unknown) => (typeof id === "string" ? (ledger.getTransaction(id) ?? null) : null);
@@ -439,7 +429,7 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
   if (applicable.length) {
     ledger.transaction(
       () => {
-        // Each on what the ones before it left, as `applyFixes` does. One they got in the way of is taken back whole and
+        // Each on what the ones before it left, as applying does. One they got in the way of is taken back whole and
         // shown as unusable, so "after" holds exactly what can be applied together.
         for (const { p } of applicable) {
           db.exec("SAVEPOINT fix");
@@ -472,34 +462,4 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
       after: { total: after.get(id)!.total, check: after.get(id)!.check },
     })),
   };
-}
-
-/** The person applies fixes: all or nothing, in this one action. */
-export function applyFixes(ledger: Ledger, cmd: Extract<Command, { type: "applyFixes" }>, run: Run) {
-  const db = ledger.db;
-  if (!Array.isArray(cmd.fixes) || !cmd.fixes.length || cmd.fixes.length > PROPOSAL_LIMITS.dismissMax || !Array.isArray(cmd.expected)) {
-    throw new CommandError("Choose the fixes to apply.");
-  }
-  if (cmd.fixes.some((f) => typeof f?.id !== "string") || cmd.expected.some((e) => typeof e?.accountId !== "string")) throw new CommandError("Choose the fixes to apply.");
-  if (new Set(cmd.fixes.map((f) => f.id)).size !== cmd.fixes.length) throw new CommandError("The same fix is listed twice.");
-  const touched = new Set<string>();
-  for (const { id, version } of cmd.fixes) {
-    const p = q.get(db, "SELECT * FROM proposals WHERE id = ?", id);
-    if (!p || !isFixKind(p.kind)) throw new CommandError("Suggestion not found", "not_found");
-    // Out of date is judged after the fixes before it, so two that conflict apply neither.
-    if (p.version !== version || p.status !== "open" || staleFix(db, p)) throw new ConflictError(p);
-    for (const a of fixAccounts(db, p)) touched.add(a);
-    try {
-      runFix(db, p, run);
-    } catch (e) {
-      if (e instanceof CommandError) throw new ConflictError(p);
-      throw e;
-    }
-    ledger.updateRow("proposals", id, { status: "accepted", resolved_at: ledger.now() }, "proposal.accepted");
-  }
-  const expected = new Map(cmd.expected.map((e) => [e.accountId, e.total]));
-  for (const id of touched) {
-    if (expected.get(id) !== accountState(db, id).total) throw new ConflictError({ accountId: id, total: accountState(db, id).total });
-  }
-  return { applied: cmd.fixes.length };
 }

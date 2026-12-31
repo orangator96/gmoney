@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, num, saveDownload, txQueryParams, type Account, type Category, type PayeeInfo, type Review, type ReviewProposal, type Sort, type Suggestion, type Tx, type TxList, type TxQuery, type SelectionRow } from "../api.ts";
 import { Icon } from "../Icons.tsx";
@@ -23,7 +23,7 @@ import { useRowHeight } from "../table/RowHeight.tsx";
 import { PhoneList, PhoneRow } from "./PhoneList.tsx";
 import { Row, type RowHandlers } from "./Row.tsx";
 import type { ShortcutsHandle } from "../table/Shortcuts.tsx";
-import { approval, approveAnswers, blocked, canCategorize, canUnapprove, payeeName, pickable, ruleRow } from "./rowState.ts";
+import { approval, blocked, canCategorize, canUnapprove, needsApprove, payeeName, pickable, ruleRow } from "./rowState.ts";
 import { splitGuess } from "./StoreOrder.tsx";
 import { FindTransfer } from "./FindTransfer.tsx";
 import { RuleIdeas } from "./RuleIdeas.tsx";
@@ -82,6 +82,8 @@ export function TransactionsView(p: {
   /** Open an account's details panel (the Details button on an account's page). */
   onAccountDetails?: (id: string) => void;
   onReconcile?: (id: string) => void;
+  /** The way to what assistants suggested, shown above the list. */
+  suggestions?: ReactNode;
   /** A transaction to show in the details panel (one Ask Glen cited); a new `n` asks again. */
   openTx?: { tx: Tx; n: number } | null;
   onOpened: () => void;
@@ -343,7 +345,7 @@ export function TransactionsView(p: {
     if (inFlight.current.has(t.id)) return Promise.resolve();
     const r = ruleOf(t);
     if (blocked(r)) return p.run({ type: "approve", id: t.id, version: t.version }); // the server says what to fix first
-    if (!approveAnswers(r)) return Promise.resolve();
+    if (!needsApprove(r)) return Promise.resolve();
     // An order's split with a part that has no category yet can't be approved: fill it in first.
     if (splitGuess(t, splitProposals.get(t.id))?.unfilled) {
       if (phone) setDetailOpen(false);
@@ -758,6 +760,8 @@ export function TransactionsView(p: {
         loading={p.loading}
         matching={searching || filtered}
       />
+
+      {p.suggestions}
 
       <TabsRow
         phone={phone}

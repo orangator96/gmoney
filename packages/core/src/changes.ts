@@ -89,14 +89,14 @@ export function planChange(db: Db, item: ChangeItem, { payee, memo: memoText, sp
   let categoryId = wantedCategory && wantedCategory !== t.category_id ? wantedCategory : null;
   if (categoryId) {
     if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
-    if (!t.approved) return skip("use_suggest_categories", "This row is still waiting for review: suggest its category with suggest_categories. A payee can be suggested here.");
+    if (!t.approved) return skip("use_suggest_categories", "This row is still waiting for review: suggest its category as a suggestion for a waiting row. A payee can be suggested here.");
     if (t.transfer_peer_id) return skip("transfer", "A transfer between your accounts takes no category.");
     if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is split.");
     if (!categoryVisible(db, categoryId)) return skip("bad_category", "That category doesn't exist or is hidden.");
   }
   if (wantedSplit) {
     if (isTracking(db, t.account_id)) return skip("tracking_account", TRACKING_NO_CATEGORY);
-    if (!t.approved) return skip("use_suggest_categories", "This row is still waiting for review: suggest its split with suggest_split.");
+    if (!t.approved) return skip("use_suggest_categories", "This row is still waiting for review: suggest its split as a suggestion for a waiting row.");
     if (t.transfer_peer_id) return skip("transfer", "A transfer between your accounts takes no split.");
     if (q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", t.id)) return skip("has_splits", "This transaction is split.");
     const sum = wantedSplit.reduce((s, x) => s + x.amount, 0);

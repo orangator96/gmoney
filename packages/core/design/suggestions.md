@@ -47,8 +47,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   `category_id` hold a new payee and category, `parts` what they would replace, beside the new `memo` (`from`, `to`) and
   `split`. A split excludes a category. On an approved row it isn't kind `split`, which shows in the category cell and is
   taken by approving.
-- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one puts its row in To review and
-  counts as approvable. It is live only while something would still differ and the row holds what it would replace (a split: the same category, no split, no transfer
+- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. It doesn't put an approved row in To review:
+  the Suggestions screen is where it is found, and its row still shows the question. It is live only while something would still differ and the row holds what it would replace (a split: the same category, no split, no transfer
   link, and the parts still add up to the amount), so a deleted or merged category or a renamed payee can end it with no
   write, and undo brings it back.
 - `A`, Approve and bulk Approve take it by sending its id as `approve`'s `changeId`. Every other approval (Ask Glen's

@@ -28,7 +28,7 @@ export interface AskResult {
   changes?: ChangePreview;
   /** The reports Glen looked up, at most the last two, which the app draws as tiles under the answer. */
   reports?: ReportTileRef[];
-  /** Accounts Glen left suggested fixes on, with how many wait there; the app links each to its Reconcile. */
+  /** Accounts Glen left suggested fixes on, with how many wait there; the app links each to its suggestions. */
   fixes?: { accountId: string; count: number }[];
   /** Model round trips and tokens this answer took (for evals and cost). */
   usage: { calls: number; tokensIn: number; tokensOut: number };
@@ -68,7 +68,7 @@ export function systemPrompt(today: string, canSuggest = true): string {
     "Cite a transaction by its id in square brackets, like [tx:ID].",
     "When asked to change transactions (rename payees, recategorize, set memos, approve), find them first, then call propose_changes once with every change. You can't change anything yourself: the user sees a preview and applies all, some or none. Say what you proposed and how many, and never say it's done.",
     ...(canSuggest
-      ? ["For an account that doesn't match its bank, call check_account, then find_duplicates. Call suggest_fixes with only what they back up, and say the fixes wait in **Reconcile** for the user to apply; never say anything is fixed."]
+      ? ["For an account that doesn't match its bank, call check_account, then find_duplicates. Call suggest_fixes with only what they back up, and say the fixes wait in **Suggestions** for the user to apply; never say anything is fixed."]
       : []),
     "Use short paragraphs, lists, **bold** and tables; no headings, links, images or code.",
     "Put each screen or Settings section you name in bold on its own, spelled as app_help spells it, like **Settings** → **Backups and data**.",

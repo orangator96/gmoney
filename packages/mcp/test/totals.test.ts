@@ -193,6 +193,8 @@ describe("caller checks", () => {
 
   it("every tool declares known data classes", () => {
     for (const t of TOOLS) expect(Array.isArray(t.dataClasses), t.name).toBe(true);
+    // Its answer can carry payee names, memos and dates.
+    expect(TOOLS.find((t) => t.name === "list_suggestions")!.dataClasses).toEqual(expect.arrayContaining(["payees", "memos", "dates"]));
   });
 });
 

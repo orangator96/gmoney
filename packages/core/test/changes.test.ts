@@ -31,13 +31,16 @@ beforeEach(() => {
 });
 
 describe("suggested changes", () => {
-  it("writes nothing on the row and puts it in To review until answered", () => {
+  it("writes nothing on the row, and asks under an approved one without putting it in To review", () => {
     const before = rows();
     expect(review()).not.toContain("CITY UTIL 4411");
     expect(code(suggest([change("CITY UTIL 4411", { payee: "City Water", categoryId: cat("Dining Out") })])[0]!)).toBe("created");
     expect(rows()).toBe(before);
-    expect(review()).toContain("CITY UTIL 4411");
-    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: true });
+    expect(review()).not.toContain("CITY UTIL 4411");
+    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: false });
+    expect(L.transactionCounts().review).toBe(2);
+    expect(L.pageTransactions({ show: "review" }).approvable).toBe(2);
+    expect(L.reviewQueue().proposals.map((p) => p.kind)).toEqual(["change"]);
     expect(open()[0]).toMatchObject({ kind: "change", name: "City Water", categoryId: cat("Dining Out"), parts: null, stale: null });
     expect(L.reviewCounts()).toMatchObject({ proposals: 1 });
   });
@@ -54,7 +57,7 @@ describe("suggested changes", () => {
     expect(row("CITY UTIL 4411").payee).not.toBe("City Water");
     expect(JSON.parse(rows())[1].category_id).toBe(JSON.parse(before)[1].category_id);
     expect(open()).toHaveLength(1);
-    expect(review()).toContain("CITY UTIL 4411");
+    expect(row("CITY UTIL 4411").change_id).toBe(open()[0]!.id);
   });
 
   it("Approve with the change takes it, on an approved row and on a waiting one", () => {
@@ -217,9 +220,9 @@ describe("suggested changes", () => {
 
   it("marks the rows a bulk approval over a whole list has to answer", () => {
     suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
-    const picked = L.resolveSelection({ show: "review" });
+    const picked = L.resolveSelection({ show: "all" });
     expect(picked.find((r) => r.id === row("CITY UTIL 4411").id)).toMatchObject({ approved: true, change_id: open()[0]!.id });
-    expect(L.pageTransactions({ show: "review" }).approvable).toBe(3);
+    expect(L.pageTransactions({ show: "review" }).approvable).toBe(2);
   });
 });
 

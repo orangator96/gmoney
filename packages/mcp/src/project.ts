@@ -173,6 +173,9 @@ export function projectProposal(p: ProposalView) {
     status: p.status,
     transactionId: p.transactionId,
     ...(p.kind === "duplicate" ? { keepTransactionId: p.otherTransactionId } : {}),
+    ...(p.kind === "link" || p.kind === "unlink" ? { otherTransactionId: p.otherTransactionId } : {}),
+    ...(p.cleared ? { cleared: p.cleared } : {}),
+    ...(p.memo ? { memo: { from: maskOrNull(p.memo.from), to: maskOrNull(p.memo.to) } } : {}),
     ...(p.add ? { add: { accountId: p.add.accountId, date: p.add.date, amount: p.add.amount, amountText: money(p.add.amount), memo: maskOrNull(p.add.memo) } } : {}),
     category: p.categoryPath ? maskNumbers(p.categoryPath) : null,
     parts: p.parts ? p.parts.map((x) => ({ category: x.categoryPath ? maskNumbers(x.categoryPath) : null, amount: x.amount, memo: maskOrNull(x.memo) })) : null,
@@ -343,3 +346,6 @@ const projectOutcome = (o: { total: number; check: { agrees: boolean; difference
 
 /** Where an account stands now and with every open fix applied; difference and agrees are null with no bank balance. */
 export const projectFixAccount = (a: AccountOutcome) => ({ accountId: a.accountId, name: maskNumbers(a.name), now: projectOutcome(a.now), withOpenFixes: projectOutcome(a.after) });
+
+/** The same for `suggest_changes`, which applies every open suggestion and not only fixes. */
+export const projectSuggestedAccount = (a: AccountOutcome) => ({ accountId: a.accountId, name: maskNumbers(a.name), now: projectOutcome(a.now), withOpenSuggestions: projectOutcome(a.after) });

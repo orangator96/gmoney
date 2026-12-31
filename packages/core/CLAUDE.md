@@ -63,10 +63,11 @@ interface change.
 - **Transfers for a selection** (`transfer-plan.ts`): `ledger.planTransfers(ids)` changes nothing; the command
   `linkTransfers` takes its pairs and plans them again first.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
-  dry run); the command `applyFixes` is the only way they are applied. `fixesFor` lists only the kinds Reconcile shows.
+  dry run); the command `applySuggestions` is the only way they are applied. `fixesFor` is what the MCP tool answers from.
 - **Assistant suggestions** (`assistant-suggestions.ts`): `ledger.assistantSuggestions(accountId?)` and
   `ledger.suggestionsOutcome({ leaveOut, leaveOutSteps, accountId? })` change nothing; the command `applySuggestions` takes each
-  item with its version and, optionally, the category set. It approves no row.
+  item with its version and, optionally, the category set. It approves no row. `listAccounts` gives each account's count of
+  open suggestions as `suggestions`.
 - `Ledger.attempt(fn)` is a savepoint inside the open transaction; use it, not a bare `SAVEPOINT`, around writes that may be
   taken back while the transaction goes on, since the ledger remembers some of what it wrote.
 - **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and

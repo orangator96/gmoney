@@ -17,7 +17,7 @@ people's scripts depend on it.
 - A Bearer header means the token alone decides: cookies are never read, CSRF is skipped, and it never reaches `/api/auth/*`. So a new
   `/api/auth` route is session-only automatically. Scopes are `read` < `suggest` < `write`; only hashes are stored.
 - `GET /api/categories/changes?leaveOut=` reads the suggested category changes and writes nothing.
-- `deleteAccount`, `applyFixes`, `applyCategoryChanges`, `applySuggestions` and `unlockTransaction` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`, and `addTransaction` with `approved`.
+- `deleteAccount`, `applyCategoryChanges`, `applySuggestions` and `unlockTransaction` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`, and `addTransaction` with `approved`.
 - `GET /api/suggestions?account=` lists what assistants suggested (every role, a read token too). What applying would come to is
   only `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`, which writes nothing: it is a dry run, too slow to
   sit in the list's way.

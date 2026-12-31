@@ -57,14 +57,13 @@ and `unlink` (both rows in transaction_id and other_transaction_id). `parts` is 
 to? }`: what the assistant saw, the removed or cleared row first, then the one that stays, then other sides. Suggesting
 writes nothing on a transaction. Applying (`runFix`) runs the user's own commands (`mergeTransactions`,
 `deleteTransactions`, `setCleared`, `addTransaction`, `linkTransfer`, `unlinkTransfer`), so their refusals and undo hold.
-`applyFixes` is all or nothing and checks each touched account's posted total against what the person was shown.
-`applySuggestions` ([suggestions.md](suggestions.md)) runs the same `runFix`, item by item.
+`applySuggestions` ([suggestions.md](suggestions.md)) runs `runFix`, item by item.
 
 - A row that an open `duplicate` or `delete` would remove takes no other fix, and otherwise a row has at most one open fix
   of each kind (`inAnotherFix`). Why: removing the row and changing it can't both be meant.
 - `delete` refuses only what deleting by hand refuses (reconciled rows, starting balances), so a pending charge can go.
-- The Reconcile panel has words for `duplicate`, `add` and marking cleared only, so `fixesFor` and `fixCounts` leave the
-  other kinds out until the one screen for suggestions is built.
+- The Reconcile panel doesn't list fixes: it says how many suggestions touch the account, links to the Suggestions screen,
+  and leaves out of its own causes and waiting rows those an open, current `duplicate`, `cleared` or `delete` covers.
 - A fix is left out of To review (`NOT_FIX_SQL`), `settleProposals` never closes one and `acceptProposal` refuses it.
 - A command's refusal is found by running it and rolling back. `ledger.transaction(…, { dryRun: true })` throws inside
   another transaction, so suggestions do their dry runs (`fixRefusal`) before the command that writes them.
