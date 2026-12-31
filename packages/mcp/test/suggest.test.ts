@@ -128,3 +128,26 @@ describe("suggest tools", () => {
     expect(callTool("suggest_categories", { items: [{ transactionId: tx.id, categoryId: cat }] }, ctxOf(L, "suggest", { propose: undefined }))).toMatchObject({ ok: false });
   });
 });
+
+describe("correcting gmoney's guesses", () => {
+  it("lists guessed rows, takes a better category, and leaves them out afterwards", () => {
+    const L = new Ledger(openDb(":memory:"));
+    const acct = (L.execute({ type: "createAccount", name: "Checking" } as Command).result as any).id;
+    const load = (externalId: string, date: string) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId, date, amount: -2000, description: "CORNER CAFE", pending: false }] }] });
+    const cat = (name: string) => L.listCategories().find((c) => c.name === name)!.id;
+    load("a", "2026-12-01");
+    const first = L.listTransactions({ accountId: acct })[0]!;
+    L.execute({ type: "categorize", id: first.id, version: first.version, categoryId: cat("Dining Out") } as Command);
+    L.execute({ type: "approve", id: first.id, version: L.getTransaction(first.id)!.version } as Command);
+    load("b", "2026-12-02");
+    const ctx: ToolContext = { ledger: L, scope: "suggest", propose: proposer(L), actor: "user:u1/token:t1", caller: { kind: "mcp", client: "Test" }, households: { list: () => [], current: () => "home" } };
+    const call = (name: string, args: object) => (callTool(name, args, ctx) as any).value;
+    const listed = call("list_transactions", { guessedFrom: ["history"] });
+    expect(listed.rows).toHaveLength(1);
+    expect(listed.rows[0]).toMatchObject({ guessedFrom: "history", category: "Dining Out" });
+    expect(call("suggest_categories", { items: [{ transactionId: listed.rows[0].id, categoryId: cat("Coffee") }] }).results[0]).toMatchObject({ status: "created" });
+    expect(call("list_transactions", { guessedFrom: ["history"] }).rows).toEqual([]);
+    expect(call("list_transactions", { guessedFrom: ["model"] }).rows[0]).toMatchObject({ guessedFrom: "model" });
+    expect(call("list_transactions", {}).rows.find((r: any) => r.id === first.id).guessedFrom).toBeNull();
+  });
+});

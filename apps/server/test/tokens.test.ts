@@ -290,3 +290,45 @@ describe("applying suggested category changes", () => {
     expect(await (await h.req("/categories/changes")).json()).toBeNull();
   });
 });
+
+describe("applying what assistants suggested", () => {
+  const made = async (h: ReturnType<typeof setup>, body: object) => ((await (await h.req("/commands", command(body))).json()) as any).result;
+
+  it("is for a signed-in person: listed for any reader, refused to every token, alone and in a batch", async () => {
+    const h = setup();
+    const t = h.mint("write");
+    const read = h.mint("read");
+    const cash = await made(h, { type: "createAccount", name: "Cash" });
+    const L = h.households.ledger("home");
+    proposer(L)({ kind: "mcp", name: "Test" }, [{ kind: "add", accountId: cash.id, date: "2026-03-01", amount: -500, payee: "Cafe", reason: "Missing" }]);
+    const res = await h.as(read.token, "/suggestions");
+    expect(res.status).toBe(200);
+    const listed = (await res.json()) as any;
+    expect(listed.suggestions).toMatchObject([{ kind: "add", stale: null }]);
+    expect(listed).not.toHaveProperty("outcome");
+    const figures = await h.req("/suggestions/outcome", command({}));
+    expect(((await figures.json()) as any).accounts).toMatchObject([{ accountId: cash.id, now: { total: 0 }, after: { total: -500 } }]);
+    expect((await h.as(read.token, "/suggestions/outcome", command({}))).status).toBe(403);
+    expect((await (await h.req(`/suggestions?account=${cash.id}`)).json() as any).suggestions).toHaveLength(1);
+    expect((await h.req("/suggestions?account=nope")).status).toBe(404);
+    const without = await h.req("/suggestions/outcome", command({ leaveOut: [listed.suggestions[0].id] }));
+    expect(((await without.json()) as any).accounts[0].after.total).toBe(0);
+    expect((await h.req("/suggestions/outcome", command({ leaveOut: "all" }))).status).toBe(400);
+    const apply = { type: "applySuggestions", items: listed.suggestions.map((s: any) => ({ id: s.id, version: s.version })) };
+    expect((await h.as(t.token, "/commands", command(apply))).status).toBe(403);
+    expect((await h.as(t.token, "/commands/batch", command({ commands: [apply] }))).status).toBe(403);
+    const done = await h.req("/commands", command(apply));
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as any).result).toMatchObject({ applied: 1, leftOut: [] });
+    expect(L.listTransactions({ accountId: cash.id }).find((x) => x.amount === -500)).toMatchObject({ approved: false });
+  });
+
+  it("can't choose a hand-added row's approval over HTTP", async () => {
+    const h = setup();
+    const cash = await made(h, { type: "createAccount", name: "Cash" });
+    const add = { type: "addTransaction", accountId: cash.id, date: "2026-03-01", amount: -500, payee: "Cafe", approved: false };
+    expect((await h.req("/commands", command(add))).status).toBe(400);
+    expect((await h.req("/commands/batch", command({ commands: [add] }))).status).toBe(400);
+    expect(h.households.ledger("home").listTransactions({ accountId: cash.id }).filter((x) => x.amount === -500)).toEqual([]);
+  });
+});

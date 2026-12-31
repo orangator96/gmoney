@@ -100,6 +100,32 @@ export function adjustStartingBalance(ledger: Ledger, accountId: string, date: s
   ledger.updateRow("transactions", sb.id, patch, "transaction.starting_balance_adjusted", { extra: { date, delta } });
 }
 
+/** The accounts whose starting balances wait to be worked out (`startingBalancesOnce`). */
+const batches = new WeakMap<Ledger, Set<string>>();
+
+/**
+ * Many removals with each account's starting balance worked out once, at the end: working it out reads every row of the
+ * account. Inside `fn` the starting balance rows are stale, so read no totals there. `mark` is for a change that is taken
+ * back: call what it returns after the rollback. `write: false` leaves them as they are, for a dry run that reads none.
+ */
+export function startingBalancesOnce<T>(ledger: Ledger, fn: (mark: () => () => void) => T, { write = true } = {}): T {
+  if (batches.has(ledger)) throw new Error("Starting balances are already being collected.");
+  batches.set(ledger, new Set());
+  let accounts: Set<string>;
+  let result: T;
+  try {
+    result = fn(() => {
+      const then = new Set(batches.get(ledger));
+      return () => void batches.set(ledger, then);
+    });
+    accounts = batches.get(ledger)!;
+  } finally {
+    batches.delete(ledger);
+  }
+  if (write) for (const id of accounts) recomputeStartingBalance(ledger, id);
+  return result;
+}
+
 /**
  * Put an account's starting balance right from scratch, from the amount it was created with and the rows it counted
  * (openingAmount). A row it counted stays counted even if the bank later moves its date earlier. Dated the day before
@@ -114,6 +140,9 @@ export function adjustStartingBalance(ledger: Ledger, accountId: string, date: s
  * since would make the undo of an older action find the balance changed.
  */
 export function recomputeStartingBalance(ledger: Ledger, accountId: string, { amountOnly = false } = {}) {
+  // Undo's `amountOnly` is never put off.
+  const waiting = amountOnly ? undefined : batches.get(ledger);
+  if (waiting) return void waiting.add(accountId);
   const db = ledger.db;
   const sb = q.get(db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId);
   const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)?.f as string | undefined;

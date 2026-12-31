@@ -7,6 +7,8 @@ import { dismissOrderSuggestion, settleRetail } from "./retail-settle.ts";
 import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyChange, changeKey, changeLive, parseChangeParts, planChange, staleChange, type ChangeItem, type ChangeParts, type SplitPart } from "./changes.ts";
+import { reguessWaiting } from "./categorize.ts";
+import { REPLACEABLE_GUESSES } from "./guess-rank.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
 import { describeSet, openCategorySet, parseSetParts, planCategorySet } from "./category-changes.ts";
@@ -126,20 +128,29 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   const key = createHash("sha256").update([item.kind, t.id, payload].join("\n")).digest("hex");
 
   const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
-  if (same) return { status: "already_suggested", id: same.id as string };
+  // A category suggestion the row no longer carries is made again, taking the old one's place.
+  if (same && (item.kind !== "category" || t.category_id === categoryId)) return { status: "already_suggested", id: same.id as string };
 
   if (onPurposeUncategorized(ledger, t.id)) return skip("uncategorized_on_purpose", "The user chose to leave this uncategorized.");
   const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", t.id);
   const sameKind = open.filter((p) => p.kind === item.kind);
   if (item.kind === "category" && open.some((p) => p.kind === "split")) return skip("already_proposed", "A split is already suggested for this transaction.");
   const hasModelGuess = item.kind === "category" && t.category_source === "model" && sameKind.length > 0;
-  if (t.category_id && !hasModelGuess) return skip("has_category", "This transaction already has a category.");
+  if (origin.kind === "mcp" && item.kind === "category" && t.category_id) {
+    // An outside assistant may take the place of a guess gmoney made itself, never of a choice or a rule.
+    if (t.category_source === "rule") return skip("set_by_rule", "One of the user's rules set this category. Tell them if the rule looks wrong.");
+    if (!REPLACEABLE_GUESSES.has(t.category_source) && !hasModelGuess) return skip("has_category", "This transaction already has a category.");
+    if (t.category_id === categoryId) return skip("no_difference", "That is the category on it already.");
+  } else if (t.category_id && !hasModelGuess) return skip("has_category", "This transaction already has a category.");
   if (dismissedBefore(db, t.id, item.kind)) {
     return skip("dismissed_before", "The user dismissed this kind of suggestion for this transaction.");
   }
-  if (sameKind.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested this for the transaction.");
+  const own = sameKind.filter((p) => p.origin_kind === origin.kind && p.origin_name === origin.name);
+  // gmoney's own model gives way to an outside assistant; nothing else gives way to another.
+  const others = sameKind.filter((p) => !own.includes(p) && !(origin.kind === "mcp" && item.kind === "category" && p.origin_kind === "feature"));
+  if (others.length) return skip("already_proposed", "Another assistant already suggested this for the transaction.");
 
-  if (overLimit(ledger, origin, sameKind.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
+  if (overLimit(ledger, origin, own.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
 
   const now = ledger.now();
   for (const old of sameKind) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
@@ -532,13 +543,14 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   return ledger.getTransaction(p.transaction_id);
 }
 
-/** The user dismisses proposals (up to 5,000). A category proposal whose guess still sits on the row takes the guess away. */
+/** The user dismisses proposals (up to 5,000). A category proposal whose guess still sits on the row gives way to gmoney's own. */
 export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
   const db = ledger.db;
   if (!Array.isArray(cmd.ids) || cmd.ids.length < 1 || cmd.ids.length > PROPOSAL_LIMITS.dismissMax || cmd.ids.some((x) => typeof x !== "string")) {
     throw new CommandError(`Dismiss between 1 and ${PROPOSAL_LIMITS.dismissMax} suggestions at a time`);
   }
   let dismissed = 0;
+  const emptied = new Set<string>();
   for (const id of new Set(cmd.ids)) {
     const p = q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open'", id);
     if (!p) continue;
@@ -549,9 +561,12 @@ export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
       const t = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id);
       if (t && !t.deleted && !t.approved && t.category_id === p.category_id && t.category_source === "model") {
         ledger.updateRow("transactions", t.id, { category_id: null, category_source: null, category_confidence: null }, "transaction.guess_cleared", { extra: { proposal_id: p.id } });
+        emptied.add(t.id as string);
       }
     }
   }
+  // A suggestion may have taken the place of a guess: the row gets what gmoney would guess now. Once, for all of them.
+  if (emptied.size) reguessWaiting(ledger, { onlyIds: emptied });
   return { dismissed };
 }
 

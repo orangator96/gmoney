@@ -13,6 +13,7 @@ import { deleteRefusal } from "./row-holds.ts";
 import { dayDiff } from "./match.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, type BankCheck } from "./reconcile.ts";
 import { reportDay } from "./report.ts";
+import { startingBalancesOnce } from "./starting-balance.ts";
 import { CommandError, ConflictError, PROPOSAL_LIMITS, FIX_KINDS, isFixKind, type Command, type FixItem, type FixKind, type ProposalSkipCode } from "./types.ts";
 
 type Run = (cmd: Command) => unknown;
@@ -263,12 +264,12 @@ export function staleFix(db: Db, p: Row): string | null {
 }
 
 /** The commands a fix runs, on the rows as they are now. Throws when a command refuses any of it. */
-export function runFix(db: Db, p: Row, run: Run): void {
+export function runFix(db: Db, p: Row, run: Run, { waiting = false } = {}): void {
   const parts = parseFixParts(p.parts);
   const version = (id: string) => q.get(db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number;
   if (p.kind === "add") {
     const add = parts.add!;
-    run({ type: "addTransaction", accountId: add.accountId, date: add.date, amount: add.amount, payee: p.name, categoryId: p.category_id ?? null, ...(add.memo ? { memo: add.memo } : {}), cleared: "cleared" });
+    run({ type: "addTransaction", accountId: add.accountId, date: add.date, amount: add.amount, payee: p.name, categoryId: p.category_id ?? null, ...(add.memo ? { memo: add.memo } : {}), cleared: "cleared", ...(waiting ? { approved: false } : {}) });
     return;
   }
   if (p.kind === "cleared") {
@@ -311,7 +312,8 @@ export function fixAccounts(db: Db, p: Row): string[] {
 /** What a command would say to this fix, from a dry run. Outside any other transaction only. */
 export function refusalOf(ledger: Ledger, p: Row, run: Run): string | null {
   try {
-    ledger.transaction(() => runFix(ledger.db, p, run), { dryRun: true });
+    // No total is read, and working the starting balance out refuses nothing, so it is skipped.
+    ledger.transaction(() => startingBalancesOnce(ledger, () => runFix(ledger.db, p, run), { write: false }), { dryRun: true });
     return null;
   } catch (e) {
     if (e instanceof CommandError) return e.message;
@@ -364,7 +366,7 @@ export interface Fixes {
   accounts: AccountOutcome[];
 }
 
-function accountState(db: Db, id: string) {
+export function accountState(db: Db, id: string) {
   const a = q.get(
     db,
     `SELECT a.*, ${BANK_CHECK_COLUMNS},

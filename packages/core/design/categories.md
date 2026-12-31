@@ -76,7 +76,7 @@ changes what counts toward a payee's history (approved rows, and rows with a cat
 `memo.history`. `PayeeNames` sees new payees but not a rename or delete, so neither may happen while one is held.
 
 **Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow (money into cash, which has its own
-past, imported and Ready to Assign steps), payee history, imported, similar, and only then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
+past, imported and Ready to Assign steps), payee history, imported, similar, and only then a model's proposal. An outside assistant's suggestion may replace any of these but a rule, and then outranks them: [suggestions.md](suggestions.md). History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category, and rows of a near amount in the same account can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.

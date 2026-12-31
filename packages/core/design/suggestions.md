@@ -14,6 +14,20 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Replacing gmoney's own guess** (`guess-rank.ts`; spec `docs/specs/2026-12-31-assistant-replaces-guesses`)
+- An outside assistant's category suggestion may take the place of a guess by payee history, money in, the file's category,
+  similar rows or gmoney's own model, on a row nobody has approved. Never a choice, a rule, a split, a store order's or
+  another assistant's. gmoney's own features still only fill empty rows. The list of replaceable sources is an allow-list.
+- While it's open, only the person, a rule, a store order, a bank description that now reads like a transfer, or the same
+  assistant again replaces it, closing it in the same action. History and money in never take it back: they did once, which
+  would have undone a whole pass of corrections at the next rename or restart.
+- Dismissing it gives the row the guess gmoney would make now, worked out again, since payees and history may have moved.
+- An assistant finds such rows with `guessedFrom` on `list_transactions`, and may send a whole call of
+  `PROPOSAL_LIMITS.itemsPerCall` (500). On 20,000 rows a call of 200 takes about 0.1 s.
+- Decided against: replacing a rule's category (the next re-guess would put it back; fixing the rule fixes every row); a
+  question under the row instead (two categories to weigh on hundreds of rows that only hold a guess); suggesting by payee
+  (it would write on rows the assistant never read); storing the replaced guess (it goes stale, and history keeps it).
+
 **Taking an approval back** (`unapprove`)
 - It only sets `approved` to 0. Category, payee, splits, links and order stay, and whatever reads `approved` (To review,
   learning, reports' possible transfers) follows by itself. Refused for starting balances and tracking accounts.
@@ -49,6 +63,28 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   respells a payee everywhere. Why: a name learned for a whole description is how a wrong one spreads.
 - Kept (dismissed) values are not suggested again for that row, field by field. Ask Glen doesn't get the tool, because
   `propose_changes` has its own preview.
+
+**Applying what assistants suggested** (`assistant-suggestions.ts`, `docs/specs/2026-12-31-assistant-suggestions/`)
+- `assistantSuggestions` lists the open ones from MCP clients and Ask Glen (not rule ideas, not gmoney's own guesses);
+  `applySuggestions` applies them in one undoable action.
+- `suggestionsOutcome` says what applying comes to, from a dry run of the kinds that change figures (`cleared`, `add`,
+  `duplicate`, `delete`, the category set, and beside a set what refiles an approved row) plus every ticked suggestion that
+  shares a row with one of them, directly or through others, in Apply's order. Running the money kinds alone promised figures
+  Apply didn't give: a `link` on the copy being kept runs first and puts the removal out of date. A new kind that changes
+  figures or refiles approved rows goes into `MONEY` or `refiles`.
+- **Applying never approves.** Agreeing with a suggestion doesn't say the person is done with the row, so a waiting row gets
+  its category by `categorize`, never `acceptProposal` or `approve`, and an added row waits (`addTransaction`'s
+  `approved: false`, refused over HTTP). The one exception is a merge whose removed copy was approved: that approval was
+  already the person's.
+- Every version is compared before anything is written, since applying one raises the versions of others. Then each item, and
+  the category set as a whole, runs in `Ledger.attempt` (a savepoint) after a fresh stale check; what doesn't fit is left out
+  and named, so one changed row doesn't block hundreds. Nothing applied at all is a `ConflictError`.
+- Order: `cleared`, `unlink`, `link`, then `change`, `category`, `split`, then `add`, `duplicate`, `delete`. `cleared` is
+  first because its stale check compares a row's transfer side, which `link` and `unlink` change.
+- The category set runs last: rows suggested for a category that the set merges away are filed first and then move with
+  the merge, and a set that deletes a category no longer finds those suggestions waiting on it.
+- Each account's starting balance is worked out once, after the last item (`startingBalancesOnce`; see
+  [accounts.md](accounts.md)). `add` stays before the removals, since its stale check reads dates, the starting balance's among them.
 
 **Sets of category changes** (`category-changes.ts`, kind `categories`, `docs/specs/2026-12-30-assistant-category-changes/`)
 - A whole set is one `proposals` row, its steps in order in `parts`, because later steps depend on earlier ones. One is open

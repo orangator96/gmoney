@@ -1,6 +1,6 @@
 # One place to apply what an assistant suggests
 
-Status: **step 1a built (the new kinds); the rest designed, not built.** The screen's drawing is approved.
+Status: **steps 1a and 1b built (the new kinds; reading and applying, core and server); the rest designed, not built.** The screen's drawing is approved.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Builds on [suggested fixes](../2026-12-29-assistant-fixes/spec.md) and
@@ -75,8 +75,8 @@ Reports count the row as uncategorized. Applying means the person agrees with th
 
 - **Undo** gives back the guess and reopens the suggestion.
 - **Approving the row in To review first** accepts the suggestion, as now, and it leaves this screen.
-- **A row that already has gmoney's own guess:** suggesting over it is a separate job (see "Alongside other work"). Whatever it settles, applying relies only on
-  the three steps above.
+- **A row that had gmoney's own guess** may have been suggested over (see "Alongside other work"). The list shows that guess as the old category, and applying is the
+  three steps above.
 - **A split** is the same with `split`: the parts are saved, `category_source` is `user`, `approved` stays 0.
 - **A payee or memo** on a waiting row changes that field only.
 
@@ -96,8 +96,11 @@ Reports count the row as uncategorized. Applying means the person agrees with th
 - `reviewCounts` gains `assistant`: the category set's steps plus the others.
 
 **What it comes to.** `ledger.suggestionsOutcome({ leaveOut, leaveOutSteps, accountId? })`: for each account touched, its difference from the bank now and after, and To distribute
-when the category set changes it. In a dry run, and only for kinds that can change these (`duplicate`, `delete`, `add`, `cleared`, `categories`), so unticking stays quick. It
-also gives the refusals met on the way.
+when a category set is listed. In a dry run that starts from the kinds that can change these (`duplicate`, `delete`, `add`, `cleared`, `categories`, and beside a
+set whatever refiles an approved row: `link`, `unlink`, a `change` with a category or split), then takes every other ticked suggestion that shares a row with one of them,
+directly or through others, whatever its kind, and runs them all in Apply's order. So the figures are what Apply gives: a `link` that puts a removal out of date
+does it here too. The rest isn't run, so unticking stays quick. What is out of date isn't ticked and isn't run. `toDistribute.now` is read before anything is
+applied. It also gives the refusals met on the way.
 
 **Applying.**
 
@@ -111,7 +114,7 @@ also gives the refusals met on the way.
 One action, in this order:
 
 1. Read every item and compare versions **before writing anything**. Later steps raise the versions of other suggestions, and that isn't someone else's change.
-2. `unlink`, `link`, `cleared`.
+2. `cleared`, `unlink`, `link`. `cleared` is first: its stale check compares a row's transfer side, which the other two change.
 3. `change`, `category`, `split`.
 4. `add`, `duplicate`, `delete`.
 5. The category set, last. If "Coffee shops" merges into "Coffee", rows suggested for either are filed first and then move with the merge.
@@ -121,6 +124,11 @@ Rules:
   other error stops everything.
 - **What the ledger remembers in memory has to go back with a savepoint.** `checkedShown` (`ledger.ts`) is one: after a rollback a hidden payee could stay hidden. Add
   one helper on `Ledger` that does the savepoint and restores it, and use it for every item. `envelopesOnce` cleans up after itself.
+- **Each account's starting balance is worked out once**, after the last item and before the category set or any total reads it, not after every removed
+  row (`startingBalancesOnce`, on the pattern of `envelopesOnce`). The amount comes from the rows and events as they stand, not from the amount before, so
+  once at the end gives the same cents. Its date may be later than one by one: deleting a typed row that was the oldest doesn't move it today, and here a
+  bank row removed in the same Apply does. An item rolled back leaves no account behind to work out. The check for refusals before a suggestion is stored
+  skips it: it can't refuse anything, and that check reads no totals.
 - A suggestion left out stays open, except steps unticked in the set, which are dropped with it, as now.
 - Nothing applied at all: `ConflictError`, nothing written.
 - `applyChange` stays one row at a time with `learn: false`. `applyChanges` reads every transaction to decide what a rename may teach; skip that when `learn` is false,
@@ -138,8 +146,10 @@ it works out paths and stale reasons.
 
 ## Server
 
-- `GET /api/suggestions?account=`: the list, with the outcome of everything that can be applied. Every role.
-- `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`: the outcome alone. Writes nothing. A POST because the list of ids can be long, so it needs member.
+- `GET /api/suggestions?account=`: the list alone. Every role.
+- `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`: the figures, which come from here only. Writes nothing. A POST because the list of ids can be
+  long, so it needs member. The screen asks as soon as it has the list, naming in `leaveOutSteps` the steps the list says have a problem, and again after ticks. Kept
+  apart so that the list shows without waiting for the dry run (both together took about 3 s for 5,000).
 - `applySuggestions` joins `SESSION_ONLY_COMMANDS`: no token can apply, a write token included. `reguessLater` treats its `categorizedPayees` like `applyChanges`'.
 
 ## MCP
@@ -194,7 +204,7 @@ Read the merged code when each step starts; nothing here depends on how these en
 | Reconcile against a statement (PR 163) | Touches `ReconcilePanel` and the core's reconcile files. Start step 1 after it merges. Its adjustment is the person's own, not a suggestion |
 | Bulk transfers and unlocking rows | Touches the same commands. `link` and `unlink` go on calling the one-row commands. Unlocking can't be suggested: a reconciled row stays locked until the person unlocks it |
 | The category review screen and its shared list (`ReviewList.tsx`) | It ships as planned. Step 3 reuses the list, extending it instead of copying it, and then moves the category review here |
-| Suggestions that replace gmoney's own guesses in bulk | Settles what a suggestion on such a row does and what undo restores. Step 2 calls it for waiting rows. If it isn't merged, those rows come back `has_category`, as now |
+| [Suggestions that replace gmoney's own guesses](../2026-12-31-assistant-replaces-guesses/spec.md) (merged) | Such a suggestion's old value is the guess it replaced. Applying files the row as the person's choice, unapproved; undo gives back the suggestion; dismissing guesses the row again |
 
 ## Later step: a category that is only suggested
 
@@ -233,7 +243,9 @@ same assistant's open set:
 10. `applySuggestions` is refused to every token, alone and in a batch. View only can read the list. (`server/test/tokens.test.ts`)
 11. A read token doesn't see `suggest_changes`; Ask Glen's tools are the same as before. (mcp tests)
 12. The screen matches its board at 1440 and 390px, light and dark, and by keyboard. (`screens.test.tsx`, by hand)
-13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, unticking one row takes under 1, a call of 500 takes under 5 and Apply under 10.
+13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, a call of 500 takes under 5, Apply under 10, and the figures after
+    unticking one row under 5; with 500 open, under 2. The tick itself shows at once and only the figures wait: they come from really applying everything
+    left ticked in a dry run, and a quicker sum of amounts would be wrong for rows inside the starting balance.
     Measured by hand, in the pull request. Over that: stop and ask Opus, with a profile.
 14. `pnpm eval --every 1`, `2`, `3` and `5` have zero errors.
 

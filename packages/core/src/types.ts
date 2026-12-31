@@ -101,7 +101,7 @@ export type Command =
    */
   | { type: "setImportCategories"; key: string; version?: number; label?: string; mode?: "map" | "ignore"; map?: { sourceCategory: string; categoryId: string | null }[] }
   | { type: "createRule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null }
-  | { type: "addTransaction"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string; cleared?: "cleared" | "uncleared" }
+  | { type: "addTransaction"; accountId: string; date: string; amount: number; payee: string; categoryId?: string | null; memo?: string; cleared?: "cleared" | "uncleared"; /** false leaves the row waiting in To review; only `applySuggestions` sends it, and the HTTP routes refuse it */ approved?: boolean }
   | { type: "createAccount"; name: string; accountType?: string; last4?: string | null; onBudget?: boolean; startingBalance?: number; startingDate?: string }
   | { type: "setCleared"; id: string; version: number; cleared: "cleared" | "uncleared" }
   /** Take the lock off one reconciled row: it goes back to cleared. */
@@ -183,6 +183,11 @@ export type Command =
   | { type: "dismissProposals"; ids: string[] }
   /** The person applies a suggested set of category changes (category-changes.ts), but for those left out: all or nothing. */
   | { type: "applyCategoryChanges"; id: string; version: number; leaveOut: number[]; basis: string }
+  /**
+   * The person applies what assistants suggested (assistant-suggestions.ts): one action. Each item and the category set
+   * are taken or left out on their own, and applying approves nothing.
+   */
+  | { type: "applySuggestions"; items: { id: string; version: number }[]; categories?: { id: string; version: number; basis: string; leaveOut: number[] } }
   /**
    * The person applies fixes (fixes.ts): all or nothing, one action. `expected` is each touched account's posted total
    * as the panel showed it; anything out of date, refused or different writes nothing and throws ConflictError.
@@ -330,6 +335,7 @@ export type ProposalSkipCode =
   | "transfer"
   | "has_splits"
   | "has_category"
+  | "set_by_rule"
   | "no_difference"
   | "use_suggest_categories"
   | "uncategorized_on_purpose"
@@ -398,6 +404,10 @@ export type CountedPart = "all" | "in" | "out" | "leftOut" | "unapproved";
 /** What a list of transactions is filtered by. The one place filters grow: `transactionWhere` reads it. */
 export type SortColumn = "date" | "payee" | "category" | "account" | "amount";
 
+/** How gmoney or an assistant guessed a category nobody has approved. */
+export const GUESS_SOURCES = ["rule", "inflow", "history", "imported", "similar", "model"] as const;
+export type GuessSource = (typeof GUESS_SOURCES)[number];
+
 export interface TransactionQuery {
   show?: TransactionList;
   accountId?: string;
@@ -420,6 +430,8 @@ export interface TransactionQuery {
   /** The list's order (`transactionOrder`); newest first without it. It changes no row's membership. */
   sort?: SortColumn;
   sortDir?: "asc" | "desc";
+  /** Only unapproved rows whose category was guessed one of these ways. */
+  guessedFrom?: GuessSource[];
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
   /**
