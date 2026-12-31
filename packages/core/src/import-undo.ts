@@ -280,17 +280,26 @@ function restoredAgain(db: Db, id: string, batchId: string, seq: number): string
  * record is posted, with the row's date and amount. A copy that says what a row already says changes nothing on it, so
  * its own import has no event to keep the row by, and putting back what was there before would leave a row no later sync
  * posts. A person's event on the record doesn't count. An import with its own record of it goes first: one that only
- * touched another import's record loses it when that import is undone.
+ * touched another import's record loses it when that import is undone. What a record says is read from the last
+ * standing import's event on it, not from the record: putting this import's record back may have hidden a later
+ * import's word that repeats it. An event without those facts (a new record, a claim) leaves the record's own.
  */
 function saidAgain(db: Db, t: Row, batchId: string, seq: number): string | undefined {
   return q.get(
     db,
-    `SELECT b.id FROM imported_records r
-       JOIN events e ON e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ?
-       JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
-      WHERE r.transaction_id = ? AND r.pending = 0 AND r.gone = 0 AND r.date = ? AND r.amount = ?
-        AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")}
-      ORDER BY (r.batch_id = b.id) DESC, e.seq DESC LIMIT 1`,
-    seq, batchId, t.id, t.date, t.amount, batchId,
+    `WITH said AS (
+       SELECT r.id AS record, b.id AS batch, r.batch_id = b.id AS own, e.seq,
+              COALESCE(json_extract(e.data, '$.after.date'), r.date) AS date,
+              COALESCE(json_extract(e.data, '$.after.amount'), r.amount) AS amount,
+              COALESCE(json_extract(e.data, '$.after.pending'), r.pending) AS pending,
+              ROW_NUMBER() OVER (PARTITION BY r.id ORDER BY e.seq DESC) AS nth
+         FROM imported_records r
+         JOIN events e ON e.entity = 'imported_records' AND e.entity_id = r.id AND e.seq > ?
+         JOIN import_batches b ON b.id = e.batch_id AND b.id != ? AND b.undone = 0 AND b.source NOT LIKE 'history:%'
+        WHERE r.transaction_id = ? AND r.gone = 0 AND r.batch_id != ? AND r.source NOT LIKE 'history:%' AND ${notUndone("r")})
+     SELECT s.batch AS id FROM said s JOIN said last ON last.record = s.record AND last.nth = 1
+      WHERE last.pending = 0 AND last.date = ? AND last.amount = ?
+      ORDER BY s.own DESC, s.seq DESC LIMIT 1`,
+    seq, batchId, t.id, batchId, t.date, t.amount,
   )?.id as string | undefined;
 }
