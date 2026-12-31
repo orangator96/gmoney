@@ -148,6 +148,20 @@ export function namesNobody(description: string): boolean {
   return plainWords(description).every((w) => GENERIC_PAYEE.has(w));
 }
 
+const CHECK_WORDS = new Set(["CHECK", "CHK", "CHEQUE", "DRAFT"]);
+/** What a bank adds around them without saying who a check was for. No card, fee or transfer words. */
+const AROUND_A_CHECK = new Set("SHARE PAPER PAID NO NUM NUMBER IMAGE CASHED PROCESSED SUBSTITUTE PAYMENT DEBIT CREDIT WITHDRAWAL DEPOSIT MOBILE REMOTE ONLINE ELECTRONIC".split(" "));
+
+/** A paper check the bank says nothing about: "Check #1042", "CHK PAID", "Check # XXXXXX7289". */
+export function isBlankCheck(description: string): boolean {
+  const s = (description || "")
+    .toUpperCase()
+    .replace(/\b(CHECK|CHK|CHEQUE)(?=\d)/g, "$1 ")
+    .replace(/(^|[\s#])[X*]{2,}\d*(?=\s|$)/g, "$1");
+  const words = plainWords(s);
+  return !isTransferLike(s) && words.some((w) => CHECK_WORDS.has(w)) && words.every((w) => CHECK_WORDS.has(w) || AROUND_A_CHECK.has(w));
+}
+
 /** Payment processors and wallets: not who was paid when the description names someone else. */
 const SERVICE = "PAYPAL|PP|SQUARE|SQ|VENMO|ZELLE|CASH APP|APPLE PAY|GOOGLE PAY|STRIPE|TOAST|TST|KLARNA|AFFIRM|AFTERPAY";
 const SERVICE_ONLY = new RegExp(`^(${SERVICE})( (INC|PAYMENT|TRANSFER|PURCHASE))*$`);

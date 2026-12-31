@@ -5,9 +5,9 @@ import { categoryVisible } from "./categories.ts";
 import { merchantHistory, incomeHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
-import { descriptionKey } from "./payee.ts";
+import { descriptionKey, isBlankCheck } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
-import { PayeeLookup } from "./payee-split.ts";
+import { PayeeLookup, sameCheck } from "./payee-split.ts";
 import { payeeChosenByUser } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 
@@ -63,10 +63,14 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   addIfAny("inflow", picked(inflow, "no_match"));
   const mixed = mixedRow(db, input);
   // For money coming in, what `categorize` reads is the payee's past income.
-  const past = (inflow ? incomeHistory(db, input, ids, id) : null) ?? merchantHistory(db, input, ids, id);
+  const blank = !stated && isBlankCheck(description);
+  const checked = blank ? sameCheck(ledger, "category_id", { id, accountId: t.account_id, amount: t.amount }) : null;
+  const past = blank
+    ? checked && categoryVisible(db, checked) ? { categoryId: checked } : null
+    : (inflow ? incomeHistory(db, input, ids, id) : null) ?? merchantHistory(db, input, ids, id);
   add("history", mixed ? { categoryId: null, why: "mixed_store" } : picked(past?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
-  add("similar", mixed ? { categoryId: null, why: "mixed_store" } : similarAnswer(ledger, id, similarInput(input, ids)));
+  add("similar", mixed ? { categoryId: null, why: "mixed_store" } : blank ? { categoryId: null, why: "no_match" } : similarAnswer(ledger, id, similarInput(input, ids)));
   add("model", picked(suggestion(db, id, "!="), wasAsked(db, id) ? "no_guess" : "not_asked"));
   addIfAny("order", picked(suggestion(db, id, "="), "no_suggestion"));
   return out;

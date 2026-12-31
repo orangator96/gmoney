@@ -1,7 +1,7 @@
 import { q, type Row } from "./db.ts";
 import { bankPayee, bankPayeeOf, learnBankPayee, payeeIdByName, reguessWaiting } from "./categorize.ts";
 import type { Ledger } from "./ledger.ts";
-import { descriptionKey } from "./payee.ts";
+import { descriptionKey, isBlankCheck } from "./payee.ts";
 import { findChangeBack, putBack } from "./payee-back.ts";
 import { settleProposals } from "./proposals.ts";
 import { CommandError } from "./types.ts";
@@ -35,10 +35,12 @@ export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: numbe
   if (!name) throw new CommandError("Payee can't be empty");
   const payeeId = payeeAsTyped(ledger, name);
   const key = t.bank_description && opts.learn !== false ? descriptionKey(t.bank_description) : null;
-  const alias = key ? q.get(db, "SELECT payee_id, split_at FROM payee_aliases WHERE key = ?", key) : undefined;
+  // Naming a blank check teaches nothing about the next one: no alias, and no bank payee either.
+  const blank = !!t.bank_description && isBlankCheck(t.bank_description);
+  const alias = key && !blank ? q.get(db, "SELECT payee_id, split_at FROM payee_aliases WHERE key = ?", key) : undefined;
   // Asked before the write below, which makes this a row a person named.
   const back = key && alias && !alias.split_at && opts.changeBack !== false ? findChangeBack(ledger, t, key, alias.payee_id, payeeId) : null;
-  const stated = key && !back && !alias?.split_at && opts.teachBank !== false ? bankPayeeOf(db, t.id, t.amount) : null;
+  const stated = key && !back && !blank && !alias?.split_at && opts.teachBank !== false ? bankPayeeOf(db, t.id, t.amount) : null;
   const bank = stated ? bankPayee(db, stated) : null;
   // Only when the bank's payee is where the row's name came from, not a description's own rename or a rule.
   const teach = bank && payeeId !== t.payee_id && t.payee_id === bank.id && !(bank.renamed && payeeId === payeeIdByName(db, stated!)) ? stated! : null;
@@ -53,7 +55,9 @@ export function setPayeeOn(ledger: Ledger, t: Row, payee: string, version: numbe
   };
   if (key) {
     // Learn the rename: this cleaned bank description now means this payee. A split one keeps its usual payee.
-    if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
+    if (blank) {
+      // Nothing to learn; the re-guess below lets checks of this amount follow, and takes back a name learned before.
+    } else if (!alias) ledger.insertRow("payee_aliases", { key, payee_id: payeeId, split_at: null }, "payee.alias_learned", {}, { pk: "key" });
     else if (back) {
       putBack(ledger, back, key, t.id, payeeId, changed);
       ledger.updateRow("payee_aliases", key, { payee_id: payeeId, split_at: ledger.now() }, "payee.alias_learned", { pk: "key" });

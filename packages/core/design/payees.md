@@ -44,6 +44,15 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    unlike row the usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
    named for a store makes that store's name count too, so a rename of it reaches near amounts only.
 
+- A paper check the bank says nothing about ("Check #1042", a padded number, "SHARE DRAFT 12": `isBlankCheck`) says
+   nothing about who it was for, and the payee "Check" stands for all of them. So naming one learns nothing for the
+   description, and no past of "Check" or similar rows gives it a category. Only the amount speaks (`sameCheck`): the
+   last reviewed checks of the same account with exactly that amount, at least two, all agreeing, give the payee, and by
+   the same test the category. A rule still applies, and so does a payee the bank states (SimpleFIN's). A name or
+   category an earlier version spread is taken back from waiting rows by the refresh at start, and no model is asked
+   about a check nobody has named. It goes by the description's wording: a check whose text names someone is read like
+   any other row.
+
 - When a row's bank text changes, its payee is derived again only if the row isn't touched, approved or from history
    (design/matching.md). On a card account named after its store, the store's name counts as a bank's name, so a padded
    text can still replace it.
@@ -125,6 +134,7 @@ A learned payee whose name also appears in an account's name counts as a bank's 
 | Asking "Rename the others too?" after a payee rename | Names wait in To review anyway. Changing one row back covers the odd case (`docs/specs/2026-12-22-payee-learning/`). |
 | An "Only this one" button in the rename toast | One more thing on screen for a rare case; changing a row back says the same and also teaches the difference. |
 | Payees in the sidebar, or a payee's usual category on the payees page | People tidy payees now and then, so they sit in Settings beside Categories, and a transaction leads to both the same way. Categories are guessed from the payee's recent transactions, so there is nothing to set there (`docs/specs/2026-12-23-payees/`). |
+| Learning a check's payee from a near amount, or from one check | A near or single match is often a different person; a wrong name costs more than a plain "Check". |
 | Treating any one-word description renamed to a longer name as a bank's | A store renamed to its full name has amounts that vary, and the rename would stop reaching them. |
 | The scorer for categories too, in place of the amount rule | A category with one or two rows kept beating a well-supported usual one: at a far amount, on a new card, at a branch named in the description. |
 | Reviewed rows voting on top of the amount rule for categories | Slower than the amount rule to follow a changed category: after 40 weekly rows of 6.00 moved to another one, the fifth was still guessed the old way. |
