@@ -2,7 +2,7 @@ import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { datedByRecord } from "./bank-date.ts";
+import { datedByRecord, declinedDate } from "./bank-date.ts";
 import { exportOf, takesText } from "./bank-text.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity, withoutAplPay } from "./payee.ts";
 import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
@@ -288,8 +288,9 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
       const recId = insertRecord(ctx, accountId, row, fingerprint, fpRec.transaction_id, "fingerprint", 1);
       ctx.seenRecords.add(recId);
       ctx.matchedTx.add(fpRec.transaction_id);
-      // Left pending by a feed that lags the source which first had it posted: nothing else would post it.
-      if (held.pending && !row.pending) applyBankUpdate(ctx, held, row);
+      // Left pending by a feed that lags the source which first had it posted: nothing else would post it. And a file's
+      // record can hold a date the row didn't take, which a connected bank now says itself.
+      if (!row.pending && (held.pending || (ctx.feed && held.date !== row.date && String(fpRec.source).startsWith("file:")))) applyBankUpdate(ctx, held, row);
       ctx.summary.autoMatched++;
       if (row.category) reguessIfWaiting(ctx, fpRec.transaction_id);
       return;
@@ -970,6 +971,10 @@ function bestHidden(ctx: Ctx, rows: Row[], row: ImportTx, key: string, alike: bo
 }
 
 function insertRecord(ctx: Ctx, accountId: string, row: ImportTx, fingerprint: string, txId: string, kind: string, score: number | null): string {
+  if (!row.pending) {
+    const tx = q.get(ctx.ledger.db, "SELECT account_id, date, cleared FROM transactions WHERE id = ?", txId);
+    if (tx && row.date > (tx.date as string)) countingDateChanged(ctx, tx);
+  }
   const old = ownUndone(ctx, accountId, row.externalId, fingerprint, txId);
   const id = (old?.id as string | undefined) ?? ctx.ledger.id();
   const now = ctx.ledger.now();
@@ -1032,10 +1037,9 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
   );
   if (!rec.transaction_id) return;
   ctx.matchedTx.add(rec.transaction_id);
-  // The starting balance reads record dates too (`POSTED`), also when the row doesn't take the new one.
-  if (rec.date !== row.date) ctx.staleBalance.add(rec.account_id as string);
   const tx = q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id);
   if (!tx) return;
+  if (rec.date !== row.date) countingDateChanged(ctx, tx);
   if (row.pending) {
     // A pending row the bank still returns after its posted version arrived: keep it, don't apply it.
     const posted = q.get(ctx.ledger.db, "SELECT 1 FROM imported_records WHERE transaction_id = ? AND id != ? AND pending = 0 AND gone = 0", tx.id, rec.id);
@@ -1078,7 +1082,16 @@ function movesDate(ctx: Ctx, tx: Row, row: ImportTx, said: { earlierDate?: strin
   if (tx.date === row.date) return false;
   if ((tx.pending && !row.pending) || said.purchaseDay) return true;
   if (said.earlierDate !== undefined) return said.earlierDate !== row.date;
-  return ctx.feed || !datedByRecord(ctx.ledger.db, tx.id as string, tx.date as string, notUndone("imported_records"));
+  if (ctx.feed) return !declinedDate(ctx.ledger.db, tx.id as string, row.date);
+  return !datedByRecord(ctx.ledger.db, tx.id as string, tx.date as string, notUndone("imported_records"));
+}
+
+/**
+ * A record's date can count toward the starting balance without the row taking it (design/accounts.md, the counting
+ * date), so the balance is worked out again. Not for a reconciled row: a locked period isn't changed unasked.
+ */
+function countingDateChanged(ctx: Ctx, tx: Row) {
+  if (tx.cleared !== "reconciled") ctx.staleBalance.add(tx.account_id as string);
 }
 
 /** The bank owns date, amount, description and pending. The user owns everything else. */

@@ -168,4 +168,70 @@ describe("account totals", () => {
     run({ type: "undoBatch", batchId: changed.batchId });
     expect(row()).toMatchObject({ date: "2026-03-10", approved: true, changed_by_bank: false });
   });
+
+  /** A file of the bank's own, which states the balance. */
+  const statement = (date: string, balance: number, extra: Partial<ImportTx> = {}) =>
+    L.importBatch({ source: "file:ofx:x", accounts: [{ accountId: acct, transactions: [charge(date, extra)], balance, balanceDate: "2026-03-12" }] });
+
+  it("follow a connected bank that says the date an unused file record already had", () => {
+    open("test:bank", []);
+    send("file:csv:a", "2026-03-10");
+    send("file:csv:b", "2026-03-12");
+    expect(only().date).toBe("2026-03-10");
+    const { batchId } = open("test:bank", [charge("2026-03-12", { externalId: "b1" })]);
+    expect(only().date).toBe("2026-03-12");
+    const after = total();
+    expect(recomputed()).toBe(after);
+    run({ type: "undoBatch", batchId });
+    const undone = total();
+    expect(recomputed()).toBe(undone);
+  });
+
+  it("count a later date from the bank's own statement file, though the row keeps its date", () => {
+    open("test:bank", []);
+    send("file:csv:a", "2026-03-10");
+    const before = total();
+    const { batchId } = statement("2026-03-12", 80_000);
+    expect(only().date).toBe("2026-03-10");
+    expect(total()).toBe(80_000);
+    expect(recomputed()).toBe(80_000);
+    run({ type: "undoBatch", batchId });
+    expect(recomputed()).toBe(before);
+  });
+
+  it("don't count a balance-less export, which changes neither the date nor the total", () => {
+    open("test:bank", [charge("2026-03-10", { externalId: "b1" })]);
+    const before = total();
+    const { batchId } = send("file:csv:a", "2026-03-12");
+    expect(only().date).toBe("2026-03-10");
+    expect(total()).toBe(before);
+    expect(recomputed()).toBe(before);
+    run({ type: "undoBatch", batchId });
+    expect(recomputed()).toBe(before);
+  });
+
+  it("keep the date a merged row brought, and give it back when the merge is undone", () => {
+    open("test:bank", []);
+    send("file:csv:a", "2026-03-10", { description: "CASH WITHDRAWAL" });
+    statement("2026-03-12", 80_000, { description: "ATM 0042 RIVERTON" });
+    expect(all()).toHaveLength(2);
+    const [early, late] = [all().find((t) => t.date === "2026-03-10")!, all().find((t) => t.date === "2026-03-12")!];
+    const unmerged = recomputed();
+    const { actionId } = L.execute({ type: "mergeTransactions", keepId: early.id, keepVersion: early.version, dropId: late.id, dropVersion: late.version }, "user");
+    expect(recomputed()).toBe(total());
+    run({ type: "undoAction", actionId });
+    expect(recomputed()).toBe(unmerged);
+  });
+
+  it("still count a connected bank's date the person declined", () => {
+    open("test:bank", [charge("2026-03-10", { externalId: "b1" })]);
+    run({ type: "approve", id: only().id, version: only().version });
+    open("test:bank", [charge("2026-03-12", { externalId: "b1" })]);
+    const restated = total();
+    const { actionId } = L.execute({ type: "keepDate", id: only().id, version: only().version }, "user");
+    expect(only().date).toBe("2026-03-10");
+    expect(recomputed()).toBe(restated);
+    run({ type: "undoAction", actionId });
+    expect(recomputed()).toBe(restated);
+  });
 });

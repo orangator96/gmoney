@@ -7,15 +7,24 @@ import { TRANSFER_SIDE_ADDED } from "./transfers.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 
 /**
- * The day a row `o` posted: the latest a bank gave it, or its own date when that is later. A file's later date counts only
- * when the row was moved from it to an earlier one (a file that dates a purchase when it was made can move a row to before
- * the coverage, and it isn't inside the bank's balance for that). A file date the row never took, or that the person
- * declined, says nothing.
+ * **The counting date** (design/accounts.md): when row `o` posted, for whether a bank's opening balance already holds it.
+ * That is separate from the date the row shows. It is the row's date, or a later posted date of one of its records `r`
+ * that is:
+ * - a connected bank's, or a file's that has reported this account's balance, also when the row didn't take it or the
+ *   person declined it;
+ * - or a date the row itself had: moved from it to an earlier one, or brought by a row merged into it.
+ * A later date from a file without a balance, which the row never had, says nothing.
  */
+const COUNTS = `(r.source NOT LIKE 'file:%'
+  OR EXISTS (SELECT 1 FROM bank_balances b JOIN import_batches s ON s.id = b.batch_id
+    WHERE b.account_id = o.account_id AND s.source = r.source AND s.undone = 0)
+  OR EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type IN ('transaction.bank_updated', 'transaction.import_undone')
+    AND json_extract(e.data, '$.undo.before.date') = r.date AND json_extract(e.data, '$.after.date') < r.date)
+  OR EXISTS (SELECT 1 FROM events e JOIN transactions m ON m.id = json_extract(e.data, '$.undo.before.transaction_id')
+    WHERE e.entity_id = r.id AND e.type = 'record.relinked' AND m.deleted = 1 AND m.date = r.date))`;
+
 const POSTED = `MAX(o.date, COALESCE((SELECT MAX(r.date) FROM imported_records r
-  WHERE r.transaction_id = o.id AND r.pending = 0 AND r.gone = 0 AND r.source NOT LIKE 'history:%' AND r.date > o.date
-    AND (r.source NOT LIKE 'file:%' OR EXISTS (SELECT 1 FROM events e WHERE e.entity_id = o.id AND e.type = 'transaction.bank_updated'
-      AND json_extract(e.data, '$.undo.before.date') = r.date AND json_extract(e.data, '$.after.date') < r.date))), o.date))`;
+  WHERE r.transaction_id = o.id AND r.pending = 0 AND r.gone = 0 AND r.source NOT LIKE 'history:%' AND r.date > o.date AND ${COUNTS}), o.date))`;
 
 /** `through` of a balance that counted rows of any date: it had no date, or its event was made before `through` was kept. */
 const ANY_DAY = "9999";

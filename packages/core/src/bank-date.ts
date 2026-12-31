@@ -29,3 +29,8 @@ export function beforeBankChange(db: Db, t: Row): { date: string | null; amount:
 export function datedByRecord(db: Db, txId: string, date: string, notUndone: string): boolean {
   return standingEvents(db, txId, ["transaction.date_kept"]).length > 0 || !!q.get(db, `SELECT 1 FROM imported_records WHERE transaction_id = ? AND date = ? AND source NOT LIKE 'history:%' AND ${notUndone} LIMIT 1`, txId, date);
 }
+
+/** Whether the person kept another date over this one, for this row. */
+export function declinedDate(db: Db, txId: string, date: string): boolean {
+  return standingEvents(db, txId, ["transaction.date_kept"]).some((e) => JSON.parse(e.data as string).undo.before.date === date);
+}

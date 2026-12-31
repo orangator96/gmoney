@@ -59,6 +59,9 @@ An approved row whose date did change can have the old one put back (`keepDate`)
 (`bank-date.ts`). Nothing else is stored: the record still holds the declined date, so the same source saying it again
 changes nothing, and a different date is asked about. A changed amount stays flagged, and a reconciled row is refused.
 
+What the row shows and what counts toward the opening balance are separate: see the counting date in
+[accounts.md](accounts.md). A connected bank that matches a file's record by fingerprint also dates the row.
+
 Rows that weren't approved had their dates moved without a question. The old date is in each
 `transaction.bank_updated` event; nothing repairs them.
 
