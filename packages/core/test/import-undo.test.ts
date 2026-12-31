@@ -548,6 +548,19 @@ describe("what a later import has said again", () => {
     expect(row()).toMatchObject({ amount: -4300 });
   });
 
+  it("stays posted when the syncs that posted and then corrected it are undone, and a later one said it again", () => {
+    // The bank keeps one id from pending through posted, so every sync writes the same record.
+    const again = (amount: number) => feed("pend", "2026-12-12", amount, false).batchId;
+    pend();
+    const first = again(-4200);
+    const corrected = again(-4500);
+    undo(first);
+    again(-4500);
+    undo(corrected);
+    expect(rest()).toHaveLength(1);
+    expect(row()).toMatchObject({ pending: 0, date: "2026-12-12", amount: -4500 });
+  });
+
   it("takes changes back newest first, those handed on to a file among them", () => {
     loadOn("file:ofx:a", "2026-12-12", -4300);
     const lower = loadOn("file:ofx:a", "2026-12-12", -4200);

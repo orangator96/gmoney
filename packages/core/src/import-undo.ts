@@ -57,6 +57,9 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
   const changes = events
     .map((e) => (e.type === KEPT ? q.get(db, "SELECT * FROM events WHERE seq = ?", JSON.parse(e.data as string).seq)! : e))
     .sort((a, b) => Number(b.seq) - Number(a.seq));
+  // Records go back after the rows are decided: `saidAgain` reads what they hold, and a later import's word on a record
+  // may repeat this one's, which putting the record back first would hide.
+  const records: { u: Row; after: Row }[] = [];
 
   for (const e of changes) {
     const data = e.data ? JSON.parse(e.data) : null;
@@ -114,6 +117,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       else if (e.type === "transaction.bank_updated" && t && !t.deleted && !t.pending && (heir = saidAgain(db, t, batchId, Number(e.seq))))
         ledger.appendEvent(KEPT, "transactions", u.id, { seq: e.seq }, { batchId: heir });
       else if (TIES.has(e.type)) ties.push({ u, after: data.after ?? {} });
+      else if (u.table === "imported_records") records.push({ u, after: data.after ?? {} });
       else revert(u, data.after ?? {});
     } else if (u.op === "delete") {
       const cols = Object.keys(u.row);
@@ -121,6 +125,7 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
       reverted++;
     }
   }
+  for (const { u, after } of records) revert(u, after);
   for (const r of q.all(db, "SELECT DISTINCT transaction_id AS id FROM imported_records WHERE batch_id = ? AND transaction_id IS NOT NULL", batchId)) touched.add(r.id);
 
   // Rows the person had deleted that this import brought back, and nobody has changed since: they go again.

@@ -32,6 +32,8 @@ again when that import is undone, unless another standing import has reported it
   its own import wrote nothing on the row to keep it by. The change passes to the import that said it
   (`transaction.bank_update_kept`, in that import's batch, naming the event), so undoing that one takes it back, or
   passes it on again. A history undo matches and writes posted rows only.
+  The records are put back only after every row has been decided: a later import's word on a record may repeat the
+  undone one's, and putting the record back first would hide it, leaving a pending row that the bank has posted.
   A bank row coming back from an undone import posts a pending row even when its record is unchanged.
 - Transfer links and suggestions the batch made are taken back only when one of the two rows goes.
 - Separating a match (`unmatch`) whose record belongs to an undone import marks the new row `user_touched`: no import
