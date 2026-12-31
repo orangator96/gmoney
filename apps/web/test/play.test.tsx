@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MoneyReport, ReportLine } from "../src/api.ts";
 import { amountAt, begun, fillAt, nextSpeed, playBy, settle, switched } from "../src/reports/play.ts";
 import { frameAt, largest, playStreams } from "../src/reports/playFlow.ts";
-import { topFlow, total, type Stream } from "../src/reports/flow.ts";
+import { branchStreams, topFlow, total, type Stream } from "../src/reports/flow.ts";
 
 const series = [1000, 0, -250, 4000];
 
@@ -247,6 +247,28 @@ describe("Money flow while it plays", () => {
       }
     const flow = playStreams(report, { side: "out", chosen: false, levels: true, payees: false, room: 1000 })!;
     expect(flow.tree!.flatMap((b) => b.children.map((c) => c.stream.key)).sort()).toEqual(["food1", "food2", "fun1", "fun2", "home1", "home2"]);
+  });
+
+  it.each([false, true])("draws the rest of a category while one inside it is below zero, inside a category: %s", (chosen) => {
+    const report = generated();
+    const up = report.periods.map(() => 500);
+    const down = report.periods.map(() => -200);
+    for (const c of report.out.categories) {
+      if (c.id === "food1" || c.id === "food2") c.periods = c.id === "food1" ? up : down;
+      else if (c.id === "food") c.periods = up.map((v) => v - 200);
+      if (c.id!.startsWith("food")) c.total = c.periods!.reduce((a, b) => a + b, 0);
+    }
+    const food = report.out.categories.find((c) => c.id === "food")!;
+    food.own = { amounts: [], total: 0, periods: report.periods.map(() => 0) };
+    const flow = playStreams(chosen ? { ...report, categoryId: "food" } : report, { side: "out", chosen, levels: true, payees: false, room: 1000 })!;
+    const f = frameAt(flow, 1, "one");
+    const all = branchStreams(f.tree!);
+    const drawn = (key: string) => all.find((s) => s.key === key)!.cents;
+    expect(drawn("food1")).toBe(500);
+    expect(drawn("food2")).toBe(0);
+    if (!chosen) expect(drawn("food")).toBe(500);
+    expect(f.left.find((s) => s.key === "refunded")!.cents).toBeGreaterThanOrEqual(200);
+    expect(total(f.left.length ? f.left : f.right)).toBe(chosen ? 200 : total(f.right));
   });
 
   it("is largest at a whole interval, and keeps a refunded category's minus in its label", () => {

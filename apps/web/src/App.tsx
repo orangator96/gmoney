@@ -12,12 +12,13 @@ import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
-import { formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
+import { cameFrom, formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
 import { AskGlen } from "./AskGlen.tsx";
 import { RoleContext, useCanEdit, useIsOwner } from "./access.ts";
 import { setConversationHousehold } from "./askConversation.ts";
 import { MenuTools, TopBar } from "./TopBar.tsx";
 import { PhoneBar } from "./PhoneBar.tsx";
+import { BackTo } from "./BackTo.tsx";
 import { createPortal } from "react-dom";
 import { PhoneBarContext } from "./phoneBar.ts";
 import { useTopModal } from "./ui/modal.tsx";
@@ -63,16 +64,23 @@ const NO_PICTURES = "gmoney can't read pictures. For a receipt, copy the order's
 const isPdf = async (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name) || (await file.slice(0, 5).text()) === "%PDF-";
 const NOT_A_RECEIPT = "The only PDF gmoney reads is a Costco warehouse receipt.";
 
-/** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
-function pageTitle(view: Route, state: State | null) {
-  const account = view.kind === "transactions" ? state?.accounts.find((a) => a.id === view.accountId) : undefined;
-  const page =
-    view.kind === "today" ? "Today"
-    : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
+/** A page by the name its screen or section goes by; Transactions and an account are named by `pageTitle`. */
+function pageName(view: Route) {
+  return view.kind === "today" ? "Today"
+    : view.kind === "settings" ? SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label
     : view.kind === "orders" ? "Store orders"
     : view.kind === "budget" ? "Budget"
     : view.kind === "suggestions" ? "Suggestions"
     : view.kind === "report" ? (view.report === "year" ? "Year in review" : REPORTS[view.report ?? "in-and-out"].name)
+    : "Transactions";
+}
+
+/** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
+function pageTitle(view: Route, state: State | null) {
+  const account = view.kind === "transactions" ? state?.accounts.find((a) => a.id === view.accountId) : undefined;
+  const page =
+    view.kind === "settings" ? `${pageName(view)} · Settings`
+    : view.kind !== "transactions" ? pageName(view)
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
   return page ? `${page} · gmoney` : "gmoney";
@@ -85,6 +93,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // The loaded part of the current list (pages of 200 fetched as the user scrolls), and the search that shapes it.
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
+  /** The page a filtered list was opened from: an app on a phone's Home Screen has no Back button of its own. */
+  const [cameVia, setCameVia] = useState<Route | null>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -298,6 +308,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
   useEffect(() => {
     if (state && view.kind === "suggestions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "suggestions" }, { replace: true });
   }, [state, view, navigate]);
+
+  // Once the list is left, so is the way back from it.
+  useEffect(() => {
+    if (view.kind !== "transactions") setCameVia(null);
+  }, [view.kind]);
 
   // The Account column goes away on an account's page, so its filter does too, however the page was reached.
   const accountPage = view.kind === "transactions" ? view.accountId : undefined;
@@ -819,7 +834,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const openReportList = (l: ReportList) => {
     setSearch("");
     setFilters({ ...NO_FILTERS, date: { from: l.from, to: l.to }, accountIds: l.accountIds, categoryIds: l.categoryIds ?? [], payees: l.payees ?? [], report: { counted: l.counted, exactCategory: l.exactCategory } });
+    setCameVia(view);
     navigate({ kind: "transactions", tab: "all" });
+  };
+  /** Leaves the list for the page it came from, taking the filters that page put on it. */
+  const goBack = (to: Route) => {
+    setFilters(NO_FILTERS);
+    if (cameFrom(to)) history.back();
+    else navigate(to);
   };
 
   const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.kind === "budget" ? "budget" : view.accountId ? { account: view.accountId } : "transactions";
@@ -846,7 +868,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
     reviewCount: state.reviewCounts.toReview ?? 0,
     live,
     report: reports.last,
-    go: fromMenu((pl: Place) => navigate(placeRoute(pl, reports.last))),
+    go: fromMenu((pl: Place) => {
+      setCameVia(null);
+      navigate(placeRoute(pl, reports.last));
+    }),
     pickFile: fromMenu(pickFile),
     onAddAccount: fromMenu(() => setAddingAccount(true)),
     onAccountDetails: fromMenu(setAccountDetails),
@@ -977,6 +1002,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             onAccountDetails={setAccountDetails}
             onReconcile={setReconciling}
             suggestions={suggestionsAbove()}
+            wayBack={cameVia && <BackTo name={pageName(cameVia)} onBack={() => goBack(cameVia)} />}
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
@@ -1099,6 +1125,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} id={view.id} selectPayee={(id) => navigate({ kind: "settings", section: "payees", id }, { replace: true })} payeeTransactions={(payee) => {
           setSearch("");
           setFilters({ ...NO_FILTERS, payees: [payee] });
+          setCameVia(view);
           navigate({ kind: "transactions", tab: "all" });
         }} />}
       </main>

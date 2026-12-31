@@ -3,7 +3,7 @@
  * at a position. The order and what is in "Other" are those of the whole range. Both sides always add up to the same.
  */
 import type { MoneyReport } from "../api.ts";
-import { branch, incomingItems, insideFlow, payeeColumn, topFlow, total, type Branch, type Stream } from "./flow.ts";
+import { allFlow, branch, incomingItems, insideFlow, payeeColumn, topFlow, total, type Branch, type Stream } from "./flow.ts";
 import { amountAt, type PlayMode } from "./play.ts";
 import { levelItems, type Side } from "./ring.ts";
 
@@ -13,6 +13,8 @@ export interface PlayFlow {
   payees: Stream[];
   /** With every level: `right` as branches. */
   tree?: Branch[];
+  /** With every level of money out: a category below zero at a moment comes in on the left, and the rest are drawn. */
+  crosses?: boolean;
   /** The whole report (who paid and where it went), or what is inside one category. */
   whole: boolean;
 }
@@ -75,7 +77,7 @@ const sum = (streams: Stream[], p: number, mode: PlayMode) => streams.reduce((a,
 export function playStreams(report: MoneyReport, o: { side: Side; chosen: boolean; levels: boolean; payees: boolean; room: number }): PlayFlow | null {
   const n = report.periods.length;
   // Where Money flow draws a list in place of streams, there is nothing to play.
-  if (o.chosen && !insideFlow(report, o.side).flow) return null;
+  if (o.chosen && !(o.levels ? allFlow(report, o.side, true) : insideFlow(report, o.side).flow)) return null;
   const top = o.chosen ? insideFlow(report, o.side, undefined, true).flow! : wholeStreams(report, n);
   let right = top.right;
   let tree: Branch[] | undefined;
@@ -86,7 +88,14 @@ export function playStreams(report: MoneyReport, o: { side: Side; chosen: boolea
   }
   const ends: Stream[] = tree ? leaves(tree) : right;
   const payees = o.payees ? payeeColumn(report, o.side, ends, o.levels ? Infinity : o.room, true) : [];
-  return { left: o.chosen ? [] : top.left, right, payees, tree, whole: !o.chosen };
+  const flow: PlayFlow = { left: o.chosen ? [] : top.left, right, payees, tree, whole: !o.chosen, crosses: o.levels && o.side === "out" };
+  // A category's parts below zero come in on the left too, which may need the stream for it.
+  if (flow.crosses && !flow.left.some((s) => s.key === "refunded") && stops(n).some((p) => (["add", "one"] as const).some((mode) => frameAt(flow, p, mode).refunded > 0))) {
+    const refunded: Stream = { key: "refunded", label: "Refunded", cents: 0, kind: "in" };
+    const gap = flow.left.findIndex((s) => s.key === "gap");
+    flow.left = gap < 0 ? [...flow.left, refunded] : [...flow.left.slice(0, gap), refunded, ...flow.left.slice(gap)];
+  }
+  return flow;
 }
 
 const leaves = (tree: Branch[]): Stream[] => tree.flatMap((b) => (b.children.length ? leaves(b.children) : [b.stream]));
@@ -105,6 +114,8 @@ export interface Frame {
   tree?: Branch[];
   /** What each stream's label says: signed, so a category below zero keeps its minus. */
   says: Map<string, number>;
+  /** What comes in on the left from categories below zero. */
+  refunded: number;
 }
 
 /** The streams at a position. A stream's `cents` is its thickness, never below zero. */
@@ -115,17 +126,32 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
     return { ...s, cents: Math.max(0, cents) };
   };
   const categories = flow.right.filter((s) => s.kind === "out" && !s.key.endsWith(":returned"));
-  const inside = !flow.whole ? under(flow.right, p, mode) : undefined;
-  const right = flow.right.map((s, i) => {
+  const inside = !flow.whole && !flow.crosses ? under(flow.right, p, mode) : undefined;
+  let right = flow.right.map((s, i) => {
     if (s.key === "spare") return s;
     const value = signed(s, p, mode);
     if (inside) return set(s, inside[i]!, value);
     return s.key.endsWith(":returned") ? set(s, -value) : set(s, value);
   });
-  let left = flow.left.map((s) => (s.key === "refunded" || s.key === "gap" ? s : set(s, signed(s, p, mode))));
+  // With every level of money out, a parent is as thick as its parts above zero, and those below come in on the left.
+  // One below zero itself has no parts drawn. At the top of the whole report, `back` below already counts it.
+  const framed = new Map<string, Stream>();
+  let nested = 0;
+  const drawn = (b: Branch, alive: boolean, top: boolean): Branch => {
+    const value = signed(b.stream, p, mode);
+    if (alive && value < 0 && !(top && flow.whole)) nested -= value;
+    const children = b.children.map((c) => drawn(c, alive && value > 0, false));
+    const cents = !alive || value <= 0 ? 0 : children.length ? total(children.map((c) => c.stream)) : value;
+    const stream = set(b.stream, cents, children.length && value > 0 && alive ? cents : value);
+    framed.set(stream.key, stream);
+    return { stream, children };
+  };
+  const crossing = flow.crosses ? flow.tree!.map((b) => (b.stream.kind === "out" && !b.stream.key.endsWith(":returned") ? drawn(b, true, true) : b)) : undefined;
+  if (crossing) right = right.map((s) => framed.get(s.key) ?? s);
+  const back = flow.whole ? categories.flatMap((s) => s.members ?? [s]).reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0) : 0;
+  const refunded = back + nested;
+  let left = flow.left.map((s) => (s.key === "refunded" ? set(s, refunded) : s.key === "gap" ? s : set(s, signed(s, p, mode))));
   if (flow.whole) {
-    const back = categories.flatMap((s) => s.members ?? [s]).reduce((a, s) => a + Math.max(0, -signed(s, p, mode)), 0);
-    left = left.map((s) => (s.key === "refunded" ? set(s, back) : s));
     const came = total(left.filter((s) => s.key !== "gap"));
     const went = total(right.filter((s) => s.key !== "spare"));
     left = left.map((s) => (s.key === "gap" ? set(s, Math.max(0, went - came)) : s));
@@ -134,7 +160,7 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
   }
   // What "Other" and "2 more" list says its own amount too, signed like any label.
   const members = (s: Stream): Stream[] | undefined => s.members?.map((m) => ({ ...set(m, signed(m, p, mode)), members: members(m) }));
-  const framed = new Map<string, Stream>(right.map((s) => [s.key, { ...s, members: members(s) }]));
+  for (const s of right) framed.set(s.key, { ...s, members: members(s) });
   const branch = (b: Branch, stream: Stream): Branch => {
     const amounts = under(b.children.map((c) => c.stream), p, mode);
     return {
@@ -146,7 +172,7 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
       }),
     };
   };
-  const tree = flow.tree?.map((b) => branch(b, framed.get(b.stream.key)!));
+  const tree = crossing ? crossing.map((b) => ({ ...b, stream: framed.get(b.stream.key)! })) : flow.tree?.map((b) => branch(b, framed.get(b.stream.key)!));
   const byParent = new Map<string, Stream[]>();
   for (const s of flow.payees) byParent.set(s.parent!, [...(byParent.get(s.parent!) ?? []), s]);
   const amounts = new Map<string, number>();
@@ -156,7 +182,7 @@ export function frameAt(flow: PlayFlow, p: number, mode: PlayMode): Frame {
   }
   const payees = flow.payees.map((s) => set(s, amounts.get(s.key)!, signed(s, p, mode)));
   const listed = (s: Stream) => ({ ...s, members: members(s) });
-  return { left: left.map(listed), right: right.map(listed), payees: payees.map(listed), tree, says };
+  return { left: left.map(listed), right: right.map(listed), payees: payees.map(listed), tree, says, refunded };
 }
 
 /** The position with the most to draw: its scale is the one every position uses. */
