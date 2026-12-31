@@ -364,10 +364,10 @@ export function endKey(f: Pick<BudgetFacts, "byId" | "settings" | "accounts">, e
   return envelope ? { envelope } : null;
 }
 
-export const inUseSince = (f: BudgetFacts, envelope: string) => (f.running ? (f.settings.get(envelope)?.usedFrom ?? null) : null);
+export const inUseSince = (f: Pick<BudgetFacts, "running" | "settings">, envelope: string) => (f.running ? (f.settings.get(envelope)?.usedFrom ?? null) : null);
 
 /** The envelopes in use. */
-export function usedEnvelopes(f: BudgetFacts): string[] {
+export function usedEnvelopes(f: Pick<BudgetFacts, "running" | "settings" | "byId">): string[] {
   return [...f.settings.keys()].filter((id) => inUseSince(f, id) && atLevel(f, id) && envelopeOf(f, id) === id);
 }
 

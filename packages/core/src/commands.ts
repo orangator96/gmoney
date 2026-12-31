@@ -32,6 +32,7 @@ import { applyChanges } from "./bulk-edit.ts";
 import { keptByUndo } from "./history-import.ts";
 import { moveTransactions } from "./move.ts";
 import { applyFixes } from "./fixes.ts";
+import { applyCategoryChanges } from "./category-changes.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { applyChange, waitingChange } from "./changes.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
@@ -660,6 +661,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return keepPayeesApart(ledger, cmd);
     case "acceptProposal":
       return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
+    case "applyCategoryChanges":
+      return applyCategoryChanges(ledger, cmd, (c) => applyCommand(ledger, c));
     case "applyFixes":
       return applyFixes(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals": {

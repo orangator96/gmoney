@@ -248,3 +248,24 @@ describe("applying suggested fixes", () => {
     expect(L.listTransactions({ accountId: acct.id })).toHaveLength(1);
   });
 });
+
+describe("applying suggested category changes", () => {
+  it("is for a signed-in person: listed with what it would do, refused to any token", async () => {
+    const h = setup();
+    const t = h.mint("write");
+    const made = async (body: object) => ((await (await h.req("/commands", command(body))).json()) as any).result;
+    const coffee = await made({ type: "createCategory", parentId: null, name: "Coffee shops" });
+    const L = h.households.ledger("home");
+    proposer(L)({ kind: "mcp", name: "Test" }, [{ kind: "categories", changes: [{ action: "rename", category: coffee.id, name: "Cafes" }] }]);
+    const listed = (await (await h.req("/categories/changes")).json()) as any;
+    expect(listed.steps).toMatchObject([{ action: "rename", from: ["Coffee shops"], to: ["Cafes"], problem: null }]);
+    const without = (await (await h.req("/categories/changes?leaveOut=1")).json()) as any;
+    expect(without.steps[0].leftOut).toBe(true);
+    const apply = { type: "applyCategoryChanges", id: listed.id, version: listed.version, basis: listed.basis, leaveOut: [] };
+    expect((await h.as(t.token, "/commands", command(apply))).status).toBe(403);
+    expect((await h.as(t.token, "/commands/batch", command({ commands: [apply] }))).status).toBe(403);
+    expect((await h.req("/commands", command({ ...apply, basis: "old" }))).status).toBe(409);
+    expect((await h.req("/commands", command(apply))).status).toBe(200);
+    expect(await (await h.req("/categories/changes")).json()).toBeNull();
+  });
+});

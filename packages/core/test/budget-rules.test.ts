@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "../src/migrate.ts";
 import { MIGRATIONS } from "../src/migrations.ts";
-import { ConflictError, Ledger, openDb, q, type Command, type MoveEnd } from "../src/index.ts";
+import { ConflictError, Ledger, openDb, proposer, q, type CategoryChange, type Command, type MoveEnd } from "../src/index.ts";
 import { openDbRaw } from "../src/db.ts";
 
 let L: Ledger;
@@ -572,4 +572,128 @@ describe("random days with categories becoming income and back", () => {
       expect(v.toDistribute.amount, log.join("\n")).toBe(cash - inEnvelopes - v.cards.reduce((n, x) => n + x.setAside, 0));
     }
   });
+});
+
+describe("category changes an assistant suggested", () => {
+  const build = () => {
+    goTo("2026-12-01");
+    L = new Ledger(openDb(":memory:"));
+    const chk = account("Everyday Checking", "checking", 500000);
+    const visa = account("Summit Card", "credit");
+    const bills = cat("Test Bills");
+    const home = cat("Test Home");
+    const ids: Record<string, string> = {
+      bills,
+      home,
+      water: cat("Test Water", bills),
+      power: cat("Test Power", bills),
+      garden: cat("Test Garden", home),
+      food: cat("Test Food"),
+      fun: cat("Test Fun"),
+      travel: cat("Test Travel"),
+    };
+    for (const id of [bills, home]) run({ type: "setEnvelopeLevel", categoryId: id, split: true, version: 0 } as Command);
+    for (const [i, name] of ["water", "power", "garden", "food", "fun"].entries()) move(null, env(ids[name]!), 10000 * (i + 1));
+    for (const name of ["power", "fun"]) {
+      const version = q.get(L.db, "SELECT version FROM category_budgets WHERE category_id = ?", ids[name]!)!.version as number;
+      run({ type: "setGoal", categoryId: ids[name]!, version, date: day, auto: false, goal: { kind: "every", amount: 1000, n: 7, unit: "day" } } as Command);
+    }
+    nextDay();
+    add(visa, -4000, ids.food);
+    add(visa, -2000, ids.fun);
+    add(visa, -90000, ids.water);
+    add(chk, -7000, ids.power);
+    add(chk, -1500, ids.travel);
+    return { chk, visa, ids };
+  };
+  type Built = ReturnType<typeof build>;
+
+  const money = () => {
+    const v = view();
+    const paths = new Map(L.listCategories().map((c) => [c.id, c.path.join("/")]));
+    const settings = q
+      .all(L.db, "SELECT category_id, split, used_from, used_on, goal_kind, goal_amount, auto FROM category_budgets")
+      .map((r) => JSON.stringify([paths.get(r.category_id as string), r.split, r.used_from, r.used_on, r.goal_kind, r.goal_amount, r.auto]))
+      .sort();
+    return {
+      td: v.toDistribute.amount,
+      debt: v.cardDebt,
+      cards: v.cards.map((c) => [c.setAside, c.debt]),
+      lines: v.lines.filter((l) => l.inUse).map((l) => [paths.get(l.categoryId!), l.available]).sort(),
+      settings,
+    };
+  };
+  const version = (id: string) => L.listCategories().find((c) => c.id === id)!.version;
+
+  /** One change, by hand: the command an assistant's step stands for. */
+  const byHand = (ids: Built["ids"], c: CategoryChange) => {
+    const id = (c as { category: string }).category;
+    if (c.action === "move") run({ type: "moveCategory", id, version: version(id), parentId: c.parent, index: Number.MAX_SAFE_INTEGER });
+    else if (c.action === "merge") run({ type: "deleteCategory", id, version: version(id), mergeInto: c.into });
+    else if (c.action === "hide" || c.action === "show") run({ type: "setCategoryHidden", id, version: version(id), hidden: c.action === "hide" });
+  };
+
+  /** A later purchase and refund on the card, which the two ways must treat alike too. */
+  const later_ = (b: Built, categoryId: string) => {
+    nextDay();
+    const still = L.listCategories().some((c) => c.id === categoryId) ? categoryId : null;
+    add(b.visa, -2500, still);
+    add(b.visa, 1000, still);
+    nextDay();
+  };
+
+  const compare = (changes: (ids: Built["ids"]) => CategoryChange[], leaveOut: number[] = [], moving = true) => {
+    const a = build();
+    changes(a.ids).forEach((c, i) => !leaveOut.includes(i + 1) && byHand(a.ids, c));
+    const hand = money();
+    later_(a, a.ids.food!);
+    const handLater = money();
+
+    const b = build();
+    const before = money();
+    const set = changes(b.ids);
+    expect(proposer(L)({ kind: "mcp", name: "Assistant" }, [{ kind: "categories", changes: set }])[0]).toMatchObject({ status: "created" });
+    const v = L.categoryChanges(leaveOut)!;
+    expect(money()).toEqual(before);
+    // Every move in one moment, as a fast machine would write them.
+    if (!moving) L.now = () => `${day}T13:00:00.000Z`;
+    const done = run({ type: "applyCategoryChanges", id: v.id, version: v.version, basis: v.basis, leaveOut });
+    expect(money()).toEqual(hand);
+    expect(v.toDistribute!.after).toBe(hand.td);
+    later_(b, b.ids.food!);
+    expect(money()).toEqual(handLater);
+    undo(done.actionId);
+    expect(money().settings).toEqual(before.settings);
+  };
+
+  const cases: [string, (ids: Built["ids"]) => CategoryChange[]][] = [
+    ["a chain of merges", (i) => [{ action: "merge", category: i.water!, into: i.power! }, { action: "merge", category: i.power!, into: i.food! }]],
+    ["a hide after a merge", (i) => [{ action: "merge", category: i.food!, into: i.fun! }, { action: "hide", category: i.fun! }]],
+    ["a move in and out again", (i) => [{ action: "move", category: i.food!, parent: i.fun! }, { action: "move", category: i.food!, parent: null }]],
+    ["moves into a group and between groups", (i) => [{ action: "move", category: i.water!, parent: i.home! }, { action: "move", category: i.fun!, parent: i.home! }, { action: "move", category: i.garden!, parent: null }]],
+    ["a hidden group shown again", (i) => [{ action: "hide", category: i.bills! }, { action: "show", category: i.bills! }, { action: "merge", category: i.travel!, into: i.food! }]],
+  ];
+
+  it.each(cases)("leaves every envelope and card as one by one would: %s", (_, changes) => compare(changes));
+  it.each(cases)("the same when every move is written in one moment: %s", (_, changes) => compare(changes, [], false));
+  it("the same with a change left out", () => compare((i) => [{ action: "merge", category: i.food!, into: i.fun! }, { action: "move", category: i.water!, parent: i.home! }, { action: "hide", category: i.power! }], [2]));
+
+  it("the same for random sets", () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      let n = seed * 7919;
+      const pick = <T,>(list: T[]) => list[(n = (n * 48271) % 2147483647) % list.length]!;
+      const names = ["bills", "home", "water", "power", "garden", "food", "fun", "travel"];
+      // Keep only the changes that still work after the ones before them.
+      const chosen: [string, string, string | null][] = [];
+      const b = build();
+      for (let tries = 0; chosen.length < 4 && tries < 40; tries++) {
+        const [action, x, y] = [pick(["move", "move", "merge", "hide", "show"]), pick(names), pick([...names, null])];
+        const trial = [...chosen, [action, x, y] as [string, string, string | null]];
+        if (!L.categorySetRefusal({ changes: trial.map((t) => toChange(b.ids, t)) })) chosen.push([action, x, y]);
+      }
+      compare((ids) => chosen.map((t) => toChange(ids, t)), chosen.length > 2 && seed % 3 === 0 ? [chosen.length] : [], seed % 2 === 0);
+    }
+  });
+  const toChange = (ids: Built["ids"], [action, x, y]: [string, string, string | null]) =>
+    (action === "move" ? { action, category: ids[x]!, parent: y && ids[y]! } : action === "merge" ? { action, category: ids[x]!, into: ids[y ?? "food"]! } : { action, category: ids[x]! }) as CategoryChange;
 });

@@ -62,6 +62,9 @@ interface change.
   comparison, with each row's payee left out of what is learned.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
   dry run); the command `applyFixes` is the only way they are applied.
+- **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and
+  `ledger.categoryUses()` change nothing; the command `applyCategoryChanges` is the only way a suggested set is applied. A
+  change that calls `keepingEnvelopes` many times over goes inside `envelopesOnce`.
 - **Income categories:** `listCategories` marks each with `income`, and `incomeIds(db)` gives their ids.
 - **Read helpers** (`txquery`, `summary`, `report`, `report-changes` (`whatChanged`), `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own

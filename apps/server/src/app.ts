@@ -18,7 +18,7 @@ import { reportSettingsRoutes, type ReportSettingsStore } from "./report-setting
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
-const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes"]);
+const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /**
@@ -159,6 +159,12 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
 
   api.get("/accounts", (c) => c.json(ledger.listAccounts()));
   api.get("/accounts/closed", (c) => c.json(ledger.listClosedAccounts()));
+  // The category changes an assistant suggested, as they would go now with some left out (`leaveOut`, numbered from 1).
+  api.get("/categories/changes", (c) => {
+    const leaveOut = (c.req.query("leaveOut") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    return c.json(ledger.categoryChanges(leaveOut));
+  });
+
   // The fixes assistants suggested for an account, and what applying the chosen ones (`ids`; all without it) would do.
   api.get("/accounts/:id/fixes", (c) => {
     const ids = c.req.query("ids");

@@ -22,6 +22,7 @@ import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-sc
 import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
 import { findDuplicates, type DuplicateQuery } from "./duplicates.ts";
 import { fixCounts, fixesFor, NOT_FIX_SQL, planFix, planRow, refusalOf } from "./fixes.ts";
+import { categoryChanges, categorySetProblems, categoryUses, openCategorySet, parseSetParts } from "./category-changes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
 import { accountBalanceSeries, type BalanceGranularity } from "./balances.ts";
 import { lastReportedBalance } from "./bank-balances.ts";
@@ -39,7 +40,7 @@ import { listLookalikes, type LookalikePair } from "./lookalike.ts";
 import { hasReversible, payeeSetByUser } from "./undo.ts";
 import { isPersonActor } from "./users.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, waitsElsewhere, type CategoryChange, type Command, type FixItem, type ProposalResult, type DetailRecord, type TransactionDetailData, type ImportOptions, type ImportSummary, type LedgerEvent, type FacetColumn, type FacetOption, type SelectionRow, type TransactionQuery, type HistoryInput, type HistoryPlan, type HistoryResult, type MovePreview } from "./types.ts";
 import { APPROVABLE, CHANGE_ID, CHANGE_LIVE, TO_REVIEW, TRACKING, UNCATEGORIZED, onBudgetByDefault, transactionOrder as listOrder, transactionWhere } from "./txquery.ts";
 
 const PAGE_DEFAULT = 200;
@@ -744,6 +745,22 @@ export class Ledger {
     return refused === null ? null : { status: "skipped", code: "refused", message: refused };
   }
 
+  /** Why a set of category changes can't be suggested, or null. Writes nothing; not to be called inside a transaction. */
+  categorySetRefusal(item: { changes: CategoryChange[] }): ProposalResult | null {
+    const problems = categorySetProblems(this, item.changes, (c) => applyCommand(this, c));
+    return problems.length ? { status: "skipped", code: "refused", message: "Nothing was suggested: some changes can't be made.", problems } : null;
+  }
+
+  /** The open set of category changes as it would go now, leaving some out (category-changes.ts). Writes nothing. */
+  categoryChanges(leaveOut: number[] = []) {
+    return categoryChanges(this, leaveOut, (c) => applyCommand(this, c));
+  }
+
+  /** What uses each category. */
+  categoryUses() {
+    return categoryUses(this.db, this.now().slice(0, 10));
+  }
+
   /** The open fixes of an account and what applying them would do (fixes.ts). Writes nothing: it rolls back a dry run. */
   fixesFor(accountId: string | null, ids?: string[]) {
     return fixesFor(this, accountId, ids, (c) => applyCommand(this, c));
@@ -773,7 +790,8 @@ export class Ledger {
       changedByBank: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.changed_by_bank = 1"),
       needsReview: n("SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.needs_review IS NOT NULL"),
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
-      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind != 'payee_merge' AND ${NOT_FIX_SQL} AND ${ANSWERABLE} AND (kind != 'change' OR EXISTS (SELECT 1 FROM transactions x, proposals p WHERE p.id = proposals.id AND x.id = p.transaction_id AND ${CHANGE_LIVE}))`),
+      proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind NOT IN ('payee_merge', 'categories') AND ${NOT_FIX_SQL} AND ${ANSWERABLE} AND (kind != 'change' OR EXISTS (SELECT 1 FROM transactions x, proposals p WHERE p.id = proposals.id AND x.id = p.transaction_id AND ${CHANGE_LIVE}))`),
+      categoryChanges: parseSetParts(openCategorySet(this.db)?.parts).steps.length,
       toReview: this.transactionCounts().review,
     };
   }
@@ -802,7 +820,7 @@ export class Ledger {
       needsReview: pick("t.needs_review IS NOT NULL"),
       unapproved: (q.get(this.db, `SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`) as Row).n as number,
       // Fixes wait in the Reconcile panel, not in To review.
-      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }).filter((p) => !isFixKind(p.kind)),
+      proposals: this.listProposals({ limit: PROPOSAL_LIMITS.openPerHousehold + PROPOSAL_LIMITS.openPerFeature }).filter((p) => !waitsElsewhere(p.kind)),
     };
   }
 

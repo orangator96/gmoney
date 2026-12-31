@@ -1,7 +1,7 @@
 import { isWaiting } from "./transfer-wait.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
-import { categoryPaths, categoryVisible } from "./categories.ts";
+import { categoryPaths, categoryVisible, listCategories } from "./categories.ts";
 import type { Ledger } from "./ledger.ts";
 import { dismissOrderSuggestion, settleRetail } from "./retail-settle.ts";
 import { descriptionKey } from "./payee.ts";
@@ -9,8 +9,9 @@ import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyChange, changeKey, changeLive, planChange, staleChange, type ChangeItem } from "./changes.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
+import { describeSet, openCategorySet, parseSetParts, planCategorySet } from "./category-changes.ts";
 import { mergePayees } from "./payee-merge.ts";
-import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, type Command, type FixItem, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
+import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, waitsElsewhere, type Command, type FixItem, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
 
 /**
  * Proposals: what an assistant (an MCP client, or one of gmoney's own AI features) suggests, and the user decides.
@@ -33,7 +34,11 @@ export function proposer(ledger: Ledger, defaultActor = "user") {
   return (origin: ProposalOrigin, items: ProposalItem[], actor?: string): ProposalResult[] => {
     // What a command would refuse in a fix is found by a dry run, which can't be made inside the command that writes the
     // suggestions, so it happens first. Items past the limit of a call are left to be refused for that.
-    const refused = (Array.isArray(items) ? items : []).map((item, i) => (i < PROPOSAL_LIMITS.itemsPerCall && isFixKind(item?.kind) ? ledger.fixRefusal(item as FixItem) : null));
+    const refused = (Array.isArray(items) ? items : []).map((item, i) => {
+      if (i >= PROPOSAL_LIMITS.itemsPerCall) return null;
+      if (item?.kind === "categories") return ledger.categorySetRefusal(item);
+      return isFixKind(item?.kind) ? ledger.fixRefusal(item as FixItem) : null;
+    });
     const results: ProposalResult[] = refused.map((r, i) => r ?? (i < PROPOSAL_LIMITS.itemsPerCall ? undefined : limitResult())) as ProposalResult[];
     const sent = items.map((item, i) => ({ item, i })).filter(({ i }) => !results[i]);
     const made = sent.length ? (ledger.execute({ type: "proposeSuggestions", origin, items: sent.map((s) => s.item) }, actor ?? defaultActor).result as ProposalResult[]) : [];
@@ -92,6 +97,7 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (item?.kind === "rule") return proposeRule(ledger, origin, item);
   if (item && isFixKind(item.kind)) return proposeFix(ledger, origin, item as FixItem);
   if (item?.kind === "change") return proposeChange(ledger, origin, item);
+  if (item?.kind === "categories") return proposeCategorySet(ledger, origin, item);
   if (!item || (item.kind !== "category" && item.kind !== "split") || typeof item.transactionId !== "string") return skip("invalid", "That suggestion isn't a category, a split or a rule.");
   const t = q.get(db, "SELECT * FROM transactions WHERE id = ? AND deleted = 0", item.transactionId);
   if (!t) return skip("not_found", "There's no transaction with that id.");
@@ -166,6 +172,34 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (categoryId) {
     ledger.updateRow("transactions", t.id, { category_id: categoryId, category_source: "model", category_confidence: confidence }, "transaction.suggested", { extra: { proposal_id: id, ...stamp } });
   }
+  return { status: "created", id };
+}
+
+/**
+ * A set of category changes (category-changes.ts): one row, one open per household, and nothing written on a category.
+ * What the commands would refuse was found by `proposer`, in a dry run before this.
+ */
+function proposeCategorySet(ledger: Ledger, origin: CleanOrigin, item: Extract<ProposalItem, { kind: "categories" }>): ProposalResult {
+  const db = ledger.db;
+  const { steps, problems } = planCategorySet(listCategories(db), item.changes);
+  if (problems.length) return { status: "skipped", code: "invalid", message: "Nothing was suggested: some changes can't be made.", problems };
+  const key = createHash("sha256").update(JSON.stringify(["categories", steps.map(({ reason: _, ...s }) => s)])).digest("hex");
+  const open = openCategorySet(db);
+  if (open && open.dedupe_key === key) return { status: "already_suggested", id: open.id as string };
+  if (q.get(db, "SELECT 1 FROM proposals WHERE dedupe_key = ? AND status = 'dismissed' LIMIT 1", key)) return skip("dismissed_before", "The user dismissed these changes.");
+  if (open && (open.origin_kind !== origin.kind || open.origin_name !== origin.name)) return skip("already_proposed", "Another assistant's category changes are waiting.");
+  if (overLimit(ledger, origin, !!open)) return skip("limit_reached", LIMIT_MESSAGE);
+
+  const now = ledger.now();
+  if (open) ledger.updateRow("proposals", open.id as string, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
+  const id = ledger.id();
+  const stamp = { origin_kind: origin.kind, origin_name: origin.name, origin_model: origin.model, ai_call_id: origin.aiCallId };
+  ledger.insertRow(
+    "proposals",
+    { id, kind: "categories", status: "open", parts: JSON.stringify({ steps }), reason: cleanProposalText(item.summary, PROPOSAL_LIMITS.reasonMax) || null, dedupe_key: key, ...stamp, created_at: now, updated_at: now },
+    "proposal.created",
+    { kind: "categories", ...stamp },
+  );
   return { status: "created", id };
 }
 
@@ -452,6 +486,7 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   if (p.version !== cmd.version) throw new ConflictError(p);
   if (p.status !== "open") throw new CommandError("This suggestion was already handled.");
   if (isFixKind(p.kind)) throw new CommandError("A fix is applied from the account's Reconcile panel.");
+  if (p.kind === "categories") throw new CommandError("Category changes are applied from Settings, Categories.");
   const stale = staleReason(ledger, p);
   if (stale) throw new CommandError(`This suggestion is out of date (${stale}). Dismiss it.`);
   if (p.kind === "payee_merge") {
@@ -584,6 +619,8 @@ export interface ProposalView {
   transactionId: string | null;
   /** duplicate: the row that stays. */
   otherTransactionId: string | null;
+  /** categories: each change in words, and whether the person left it out when applying. */
+  changes: { change: string; leftOut: boolean }[] | null;
   /** add: what would be added; its payee is `name` and its category `categoryId`. */
   add: { accountId: string; date: string; amount: number; memo: string | null } | null;
   categoryId: string | null;
@@ -629,7 +666,8 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
-    parts: p.parts && !isFixKind(p.kind) && p.kind !== "change" ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
+    parts: p.parts && !waitsElsewhere(p.kind) && p.kind !== "change" ? parseParts(p.parts).map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null })) : null,
+    changes: p.kind === "categories" ? describeSet(db, parseSetParts(p.parts)) : null,
     pattern: p.pattern ?? null,
     matchType: p.match_type ?? null,
     name: p.name ?? null,
