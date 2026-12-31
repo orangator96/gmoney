@@ -275,6 +275,15 @@ describe("categories when rows go back", () => {
     expect(on("2026-11-04").payee).toBe("Bonus");
   });
 
+  it("leaves an assistant's category where it is when the rows go back", () => {
+    const [r] = run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Claude", model: "m", aiCallId: null }, items: [{ kind: "category", transactionId: on("2026-11-02").id, categoryId: cats.home }] } as Command).result as { status: string }[];
+    expect(r!.status).toBe("created");
+    name("2026-11-06", PAY);
+    expect(on("2026-11-02").payee).toBe(PAY);
+    expect(row("2026-11-02")).toMatchObject({ category_id: cats.home, category_source: "model" });
+    expect(open("2026-11-02")).toEqual([{ category_id: cats.home }]);
+  });
+
   it("keeps a category a person set since", () => {
     run({ type: "categorize", id: on("2026-11-03").id, version: on("2026-11-03").version, categoryId: cats.home });
     // Named by hand since, with the same name the rename gave it.

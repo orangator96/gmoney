@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, q, type Command, type ImportTx, type ProposalItem, type ProposalOrigin, type ProposalResult } from "../src/index.ts";
+import { Ledger, normalizeTransactionQuery, openDb, q, type Command, type ImportTx, type ProposalItem, type ProposalOrigin, type ProposalResult } from "../src/index.ts";
 
 let L: Ledger;
 let acct: string;
@@ -104,4 +104,85 @@ describe("replacing gmoney's own guess", () => {
     expect(ids(["history"])).toEqual([]);
     expect(ids(["model"])).toEqual([id]);
   });
+
+  it("gives way to a bank update a rule or a transfer reading takes, and undoing that import brings it back", () => {
+    const rule = guessed();
+    suggest(rule, "Groceries");
+    run({ type: "createRule", pattern: "PLAZA", categoryId: cat("Coffee") });
+    const { batchId } = load(tx("new", "2026-11-05", "CORNER CAFE PLAZA"));
+    expect(get(rule)).toMatchObject({ category_id: cat("Coffee"), category_source: "rule" });
+    expect(open()).toHaveLength(0);
+    run({ type: "undoBatch", batchId }, "user");
+    expect(get(rule)).toMatchObject({ category_id: cat("Groceries"), category_source: "model" });
+    expect(open()).toHaveLength(1);
+    load(tx("new", "2026-11-05", "ONLINE TRANSFER TO SAVINGS"));
+    expect(get(rule)).toMatchObject({ category_id: null });
+    expect(open()).toHaveLength(0);
+  });
+
+  it("takes a transfer's category off even when the new guess comes from similar rows or the file", () => {
+    const id = guessed();
+    suggest(id, "Groceries");
+    const hint = { key: "file:x", text: "Coffee" };
+    q.run(L.db, "INSERT INTO import_category_settings (key, label, mode, version, created_at, updated_at) VALUES ('file:x', 'File', 'map', 1, '2026-01-01', '2026-01-01')");
+    q.run(L.db, "INSERT INTO import_category_maps (id, key, source_category, category_id, version, created_at, updated_at) VALUES ('m1', 'file:x', 'Coffee', ?, 1, '2026-01-01', '2026-01-01')", cat("Coffee"));
+    load({ ...tx("new", "2026-11-05", "ONLINE TRANSFER TO SAVINGS"), category: hint });
+    expect(get(id)).toMatchObject({ category_id: null });
+    expect(open()).toHaveLength(0);
+  });
+
+  it("leaves no suggestion open on a row that an import brings back", () => {
+    load(tx("old", "2026-11-01", "BOOK SHOP"));
+    const { batchId } = load(tx("new", "2026-11-05", "CORNER CAFE"));
+    const id = byDate("2026-11-05").id;
+    suggest(id, "Groceries");
+    run({ type: "undoBatch", batchId }, "user");
+    load(tx("new", "2026-11-05", "CORNER CAFE"));
+    expect(get(byDate("2026-11-05").id)).toBeTruthy();
+    expect(open()).toHaveLength(0);
+    expect(code(suggest(byDate("2026-11-05").id, "Groceries"))).toBe("created");
+    expect(get(byDate("2026-11-05").id).category_id).toBe(cat("Groceries"));
+  });
+
+  it("replaces only the sources nobody chose, on rows still open", () => {
+    const id = guessed();
+    const as = (source: string | null) => q.run(L.db, "UPDATE transactions SET category_source = ? WHERE id = ?", source, id);
+    for (const source of ["system", "user", null]) {
+      as(source);
+      expect(code(suggest(id, "Groceries"))).toBe("has_category");
+    }
+    for (const source of ["inflow", "imported", "similar"]) {
+      as(source);
+      const r = suggest(id, "Groceries");
+      expect(code(r)).toBe("created");
+      run({ type: "dismissProposals", ids: [(r as { id: string }).id] }, "user");
+      q.run(L.db, "DELETE FROM proposals");
+      q.run(L.db, "UPDATE transactions SET category_id = ? WHERE id = ?", cat("Dining Out"), id);
+    }
+    as("history");
+    q.run(L.db, "UPDATE transactions SET approved = 1 WHERE id = ?", id);
+    expect(code(suggest(id, "Groceries"))).toBe("already_approved");
+    expect(L.listTransactions({ guessedFrom: ["history"] })).toEqual([]);
+    q.run(L.db, "UPDATE transactions SET approved = 0 WHERE id = ?", id);
+    q.run(L.db, "UPDATE accounts SET on_budget = 0, type = 'investment' WHERE id = ?", acct);
+    expect(L.listTransactions({ guessedFrom: ["history"] })).toEqual([]);
+    q.run(L.db, "UPDATE accounts SET on_budget = 1, type = 'checking' WHERE id = ?", acct);
+    run({ type: "split", id, version: get(id).version, splits: [{ categoryId: cat("Coffee"), amount: -1000 }, { categoryId: cat("Groceries"), amount: -1000 }] } as Command);
+    expect(code(suggest(id, "Groceries"))).toBe("has_splits");
+    expect(() => normalizeTransactionQuery({ guessedFrom: ["user"] })).toThrow("guessedFrom");
+  });
+
+  it("leaves the row empty when dismissed and nothing can be guessed, and undoing a later choice brings it back", () => {
+    load(tx("a", "2026-11-05", "BOOK SHOP"));
+    const id = byDate("2026-11-05").id;
+    const r = suggest(id, "Groceries") as { id: string };
+    const { actionId } = run({ type: "categorize", id, version: get(id).version, categoryId: cat("Coffee") });
+    expect(open()).toHaveLength(0);
+    run({ type: "undoAction", actionId }, "user");
+    expect(get(id)).toMatchObject({ category_id: cat("Groceries"), category_source: "model" });
+    expect(open()).toHaveLength(1);
+    run({ type: "dismissProposals", ids: [r.id] }, "user");
+    expect(get(id).category_id).toBeNull();
+  });
 });
+

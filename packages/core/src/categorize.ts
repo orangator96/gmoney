@@ -414,7 +414,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
     // A similar-rows or imported guess never takes the place of an assistant's.
     const keepsModel = (guess.source === "similar" || guess.source === "imported") && t.category_source === "model";
-    if (guessOnly && category && !keepsModel && !keepsSuggestion(db, t, guess.source) && (category !== t.category_id || guess.source !== t.category_source)) {
+    if (guessOnly && category && !keepsModel && (category !== t.category_id || guess.source !== t.category_source) && !keepsSuggestion(db, t, guess.source)) {
       // A rule takes the place of an assistant's suggestion, and any new guess that of gmoney's own model.
       if (t.category_source === "model") supersedeGuess(ledger, t.id);
       patch.category_id = category;

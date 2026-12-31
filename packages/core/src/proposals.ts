@@ -133,7 +133,8 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   const key = createHash("sha256").update([item.kind, t.id, payload].join("\n")).digest("hex");
 
   const same = q.get(db, "SELECT id FROM proposals WHERE dedupe_key = ? AND status = 'open'", key);
-  if (same) return { status: "already_suggested", id: same.id as string };
+  // A category suggestion the row no longer carries is made again, taking the old one's place.
+  if (same && (item.kind !== "category" || t.category_id === categoryId)) return { status: "already_suggested", id: same.id as string };
 
   if (onPurposeUncategorized(ledger, t.id)) return skip("uncategorized_on_purpose", "The user chose to leave this uncategorized.");
   const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", t.id);
