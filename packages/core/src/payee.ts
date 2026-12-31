@@ -167,7 +167,7 @@ export function isBlankCheck(description: string): boolean {
   const s = (description || "")
     .toUpperCase()
     .replace(/\b(CHECK|CHK|CK|CHEQUE)(?=\d)/g, "$1 ")
-    .replace(/\bREF(ERENCE)?\b[\s#:.]*[A-Z]*\d[A-Z0-9]*/g, " ") // the bank's own code
+    .replace(/\b(REF(ERENCE)?|TRACE)\b[\s#:.]*((NO|NUM|NUMBER)\b[\s#:.]*)?([A-Z]*\d[A-Z0-9]*)?/g, " ") // the bank's own code, or what is left of it in a payee's name
     .replace(/(^|[\s#])[X*]{2,}\d*(?=\s|$)/g, "$1");
   const words = plainWords(s);
   return !isTransferLike(s) && words.some((w) => CHECK_WORDS.has(w)) && words.every((w) => CHECK_WORDS.has(w) || AROUND_A_CHECK.has(w));
