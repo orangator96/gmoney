@@ -29,7 +29,10 @@ starting balance included. If all of them don't match, it tries without the uncl
 removed rows never count. A date before the starting balance (or before the first row, with none) is `too_early`, not
 off. Investments are refused. The balance is in the ledger's sign, so money owed is below zero.
 
-An account with no `bank_balance` is locked from it (`docs/specs/2026-12-30-reconcile-statement`). Each uncleared row
+A statement also locks (`docs/specs/2026-12-30-reconcile-statement`). With a `bank_balance`, locking and adjusting are allowed
+only if `bankCheck` would agree afterwards (`agreesAfter`), so an older month locks without touching what the bank says.
+An adjustment must also be dated no later than the bank's balance, and must not on its own (before the lock) put off an
+account that agrees. Each uncleared row
 through the date is ticked or not; `reconcileStatement` locks the cleared rows and the ticked ones in one action.
 `adjustToStatement` adds an ordinary cleared row, "Balance adjustment", for the difference and locks nothing. Both take
 the ticked rows with their versions and work the total out again, so a stale screen or a second tab is refused.

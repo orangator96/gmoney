@@ -43,10 +43,10 @@ Docs
 
 ## Pull request 2: accounts with a bank balance
 
-- [ ] Write the tests for criteria 10 and 11.
-- [ ] Write the helper "would it agree afterwards", used by `statementCheck` and both commands, in place of the step 1 refusal.
-- [ ] Show the button, the adjustment and the one line in the section under **Check a statement**; screen tests.
-- [ ] Update the design file, `README.md`, `help.ts` and `BACKLOG.md`.
+- [x] Write the tests for criteria 10 and 11.
+- [x] Write the helper "would it agree afterwards", used by `statementCheck` and both commands, in place of the step 1 refusal.
+- [x] Show the button, the adjustment and the one line in the section under **Check a statement**; screen tests.
+- [x] Update the design file, `README.md`, `help.ts` and `BACKLOG.md`.
 
 ## Checks, for each pull request
 

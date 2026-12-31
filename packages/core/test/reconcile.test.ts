@@ -518,12 +518,9 @@ describe("reconciling against a statement, with no bank balance", () => {
     refused(() => lock(100500, [{ id: typed, version: now.version }]), /changed since/);
   });
 
-  it("is refused for an investment, a bank balance, a date too early and an unknown account", () => {
+  it("is refused for an investment, a date too early and an unknown account", () => {
     expect(() => run({ type: "reconcileStatement", accountId: cash, date: "2026-10-01", balance: 0, counted: [] })).toThrow(/starts after/);
     expect(() => run({ type: "reconcileStatement", accountId: "nope", date: "2026-11-30", balance: 0, counted: [] })).toThrow(/no account/);
-    expect(() => run({ type: "reconcileStatement", accountId: id, date: "2026-12-02", balance: 50000, counted: [] })).toThrow(/bank balance/);
-    expect(L.statementCheck(id, "2026-12-02", 50000)).toMatchObject({ status: "adds_up", canReconcile: false, adjustment: null });
-    expect(L.statementCheck(id, "2026-12-02", 1)).toMatchObject({ status: "off", canReconcile: false, adjustment: null });
     cash = account("investment", 5000);
     expect(() => run({ type: "reconcileStatement", accountId: cash, date: "2026-11-30", balance: 5000, counted: [] })).toThrow(/market/);
   });
@@ -608,5 +605,61 @@ describe("unlocking", () => {
     const start = L.listTransactions({ accountId: id }).find((t) => t.is_starting_balance)!;
     expect(() => unlock(start.id)).toThrow(/always reconciled/);
     expect(() => run({ type: "unlockTransaction", id: find(-3000).id, version: 0 })).toThrow(/changed|stale|conflict/i);
+  });
+});
+
+describe("a past statement on an account with a bank balance", () => {
+  // The bank says 500.00 on 12-02: 550.00 before the 20.00 on 12-01 and the 30.00 on 12-02.
+  const ask = (date: string, balance: number, notCounted?: string[]) => L.statementCheck(id, date, balance, notCounted);
+  const ticked = (rowId: string) => [{ id: rowId, version: L.getTransaction(rowId)!.version }];
+  const lock = (date: string, balance: number, counted: { id: string; version: number }[] = []) => run({ type: "reconcileStatement", accountId: id, date, balance, counted });
+  const adjust = (date: string, balance: number, amount: number, counted: { id: string; version: number }[] = []) =>
+    run({ type: "adjustToStatement", accountId: id, date, balance, amount, counted });
+
+  it("locks an earlier date while the account agrees with the bank", () => {
+    expect(ask("2026-12-01", 53000)).toMatchObject({ status: "adds_up", canReconcile: true });
+    lock("2026-12-01", 53000);
+    expect([find(-2000).cleared, find(-3000).cleared]).toEqual(["reconciled", "cleared"]);
+    expect(check().agrees).toBe(true);
+  });
+
+  it("refuses to lock while the account is off", () => {
+    sync([], 40000, "2026-12-03");
+    expect(ask("2026-12-01", 53000)).toMatchObject({ status: "adds_up", canReconcile: false });
+    expect(() => lock("2026-12-01", 53000)).toThrow(/off from the bank/);
+  });
+
+  it("refuses to clear a ticked row that would put the account off", () => {
+    const typed = type("2026-12-01", -450, "Kiosk");
+    expect(ask("2026-12-01", 52550, [])).toMatchObject({ status: "adds_up", canReconcile: false });
+    expect(() => lock("2026-12-01", 52550, ticked(typed))).toThrow(/off from the bank/);
+    lock("2026-12-01", 53000);
+    expect(L.getTransaction(typed)!.cleared).toBe("uncleared");
+  });
+
+  it("offers an adjustment that also settles the bank's difference", () => {
+    sync([], 49100, "2026-12-02");
+    expect(ask("2026-12-02", 49100).adjustment).toEqual({ date: "2026-12-02", amount: -900 });
+    adjust("2026-12-02", 49100, -900);
+    expect(check().agrees).toBe(true);
+    lock("2026-12-02", 49100);
+  });
+
+  it("offers none that would put an agreeing account off, or leave one off", () => {
+    expect(ask("2026-12-01", 52100).adjustment).toBeNull();
+    expect(() => adjust("2026-12-01", 52100, -900)).toThrow(/off from the bank/);
+    sync([], 49100, "2026-12-02");
+    expect(ask("2026-12-02", 48000).adjustment).toBeNull();
+  });
+
+  it("offers none dated after the bank's balance, which can't vouch for it", () => {
+    sync([], 49100, "2026-12-02");
+    expect(ask("2026-12-05", 49100).adjustment).toBeNull();
+  });
+
+  it("offers none that would be off on its own until the ticked rows are locked", () => {
+    const typed = type("2026-12-01", -450, "Kiosk");
+    expect(ask("2026-12-01", 53000, [])).toMatchObject({ status: "off", adjustment: null });
+    expect(() => adjust("2026-12-01", 53000, 450, ticked(typed))).toThrow(/off from the bank/);
   });
 });

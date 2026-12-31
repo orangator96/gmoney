@@ -1,6 +1,6 @@
 # Reconcile an account against a statement
 
-Status: **step 1 built; step 2 not yet.** Board: `docs/mockups/ReconcileStatement.dc.html`, approved.
+Status: **built.** Board: `docs/mockups/ReconcileStatement.dc.html`, approved.
 Continues [the statement check](../2026-12-24-statement-check/spec.md). Design: `packages/core/design/reconciling.md`.
 
 ## Goal
@@ -91,6 +91,8 @@ for an adjustment, this cleared row were added?", by adding their amounts to the
 `matched_to_date` for rows through `bank_balance_date`, `matched_last`, and `posted_balance` for the added row). `canReconcile` is
 `adds_up` and that answer; `adjustment` is set when `off` and that answer. The commands ask the same helper and refuse with "This would put
 the account off from the bank's balance."
+An adjustment is also refused when dated after the bank's balance, or when the row alone would put off an account that
+agrees now (it is added before the ticked rows are locked).
 
 ## Screen
 

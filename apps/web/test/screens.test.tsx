@@ -1503,8 +1503,8 @@ describe("main screens", () => {
     expect(panel.getByRole("button", { name: "Category" }).textContent).toBe("Uncategorized");
   });
 
-  it("only checks a statement inside the Reconcile panel of an account with a bank balance, and lists what it didn't count", async () => {
-    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [uncleared], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
+  it("locks a past statement inside the panel of an account with a bank balance", async () => {
+    statement = { accountId: "chk", date: "2026-11-30", balance: 100, status: "adds_up", total: 100, difference: 0, notCounted: [], counted: [uncleared], toLock: 3, canReconcile: true, adjustment: null, startsOn: "2026-01-01" };
     const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
     fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
     check(panel);
@@ -1512,9 +1512,20 @@ describe("main screens", () => {
     // Leaving the date box rewrites it, which isn't an edit.
     fireEvent.blur(panel.getByLabelText("Statement date", { selector: "input" }));
     expect(panel.getByText("Adds up through 11/30/2026.")).toBeTruthy();
-    expect(panel.getByText("Not counted, still uncleared")).toBeTruthy();
-    expect(panel.getByText(/Kiosk/)).toBeTruthy();
-    expect(panel.queryByRole("checkbox")).toBeNull();
+    expect(panel.getByRole("checkbox", { name: /On the statement: Kiosk/ })).toBeTruthy();
+    const lock = panel.getByRole("button", { name: "Reconcile 3 transactions" });
+    await waitFor(() => expect((lock as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(lock);
+    await waitFor(() => expect(commands).toContainEqual({ type: "reconcileStatement", accountId: "chk", date: "2026-11-30", balance: 100, counted: [{ id: "h1", version: 3 }] }));
+  });
+
+  it("says why there is no adjustment while the bank's balance agrees", async () => {
+    statement = { accountId: "chk", date: "2026-11-30", balance: 100, status: "off", total: -800, difference: -900, notCounted: [], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
+    const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
+    fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
+    check(panel);
+    expect(await panel.findByText("The bank's balance agrees now, so an adjustment would put it off.")).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Add an adjustment" })).toBeNull();
   });
 
   it.each([
