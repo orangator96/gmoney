@@ -189,7 +189,7 @@ export function StatementCheck(p: {
           {p.account.on_budget && (
             <div className="field">
               Category
-              <span className="cat-wrap">
+              <span className="cat-wrap tw:relative tw:block">
                 <Button data-picker-toggle variant="outline" size="control" className="tw:w-full tw:justify-start" aria-label="Category" onClick={() => setPicking(!picking)}>
                   {typeof categoryName === "string" ? categoryName : categoryName ? shortCategoryLabel(categoryName) : "Uncategorized"}
                 </Button>
