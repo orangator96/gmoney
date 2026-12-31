@@ -19,8 +19,9 @@
   Its address carries the other reports' settings for the other tabs; only the accounts count on it.
 - The top bar and the phone's bar show **Back** once a move in the app has added an entry (`canGoBack`, a count kept in
   `history.state`), since an app on a phone's Home Screen has no Back button. It is the browser's Back, so a new page needs
-  nothing. App also keeps which page filtered a list (a report, Budget, Payees) and takes the filters off when Back
-  returns there; a new way to open such a list goes through `openReportList`.
+  nothing. On a phone with Ask Glen open it closes the panel instead, which covers the page. App also keeps the address of the
+  page that filtered a list (a report, Budget, Payees) and takes the filters off on getting back there, by any route; a new
+  way to open such a list goes through `openReportList`.
 - Search, filters, the Transactions details panel, dialogs and Ask Glen aren't in the address. Back and Forward do what a sidebar click does:
   half-typed edits on the page are dropped without asking. A dialog that is open stays open over the new page.
 - Changing household, signing out and reloading after a crash go through `restartAtHome()`: an account's address belongs to one
