@@ -36,7 +36,7 @@ export interface CategoryGuess {
  */
 export function categorize(
   ledger: Ledger,
-  input: { /** the row being guessed, so it is never its own evidence */ id?: string; description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean; /** `payeeId` is the bank's own payee for the row: its history comes first */ stated?: boolean },
+  input: { /** the row being guessed, so it is never its own evidence */ id?: string; description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean; /** `payeeId` is the bank's own payee for the row: its history comes first */ stated?: boolean; /** the bank's records say cash from an ATM; a row with an `id` is looked up instead */ atm?: boolean },
   similar?: SimilarModel,
   memo?: CategorizeMemo,
 ): CategoryGuess {
@@ -207,7 +207,7 @@ export function incomeHistory(db: Db, input: PastInput & { description: string; 
   return d && d.categoryId !== readyToAssignId(db) ? d : null;
 }
 
-type PastInput = { description?: string; payeeId: string | null; stated?: boolean; amount: number; accountId?: string | null };
+type PastInput = { id?: string; atm?: boolean; description?: string; payeeId: string | null; stated?: boolean; amount: number; accountId?: string | null };
 
 function pastCategory(db: Db, input: PastInput, ids: string[], exceptId: string | undefined, memo: HistoryMemo | undefined, filter: typeof trainingFilter): { categoryId: string; confidence: number } | null {
   const of = (payeeIds: string[]) => {
@@ -223,22 +223,27 @@ function pastCategory(db: Db, input: PastInput, ids: string[], exceptId: string 
   };
   const own = input.stated && input.payeeId ? of([input.payeeId]) : null;
   if (own) return own;
-  return (filter === trainingFilter ? atmPast(db, input, exceptId, memo) : null) ?? of(ids);
+  // The wider past of all withdrawals only where the row's own payee has none.
+  const atm = filter === trainingFilter ? atmPast(db, input, exceptId, memo) : null;
+  if (atm) return (input.payeeId ? of([input.payeeId]) : null) ?? atm;
+  return of(ids);
 }
 
 /**
- * For cash from an ATM with no past under "ATM Withdrawal" (or what it was renamed to): the past of every withdrawal
- * the description shows to be one, whatever its payee. Rows approved before their wording was recognized keep a payee
- * per machine.
+ * For cash from an ATM: the past of every withdrawal the bank's records show to be one, whatever its payee. It speaks
+ * when the row's own payee ("ATM Withdrawal", or what it was renamed to) has none: rows approved before their wording
+ * was recognized keep a payee per machine.
  */
 function atmPast(db: Db, input: PastInput, exceptId: string | undefined, memo: HistoryMemo | undefined): { categoryId: string; confidence: number } | null {
-  const isAtm = (description: string | null | undefined, amount: number) => !!description && bankPayeeName({ description, amount }) === ATM_PAYEE;
-  if (!isAtm(input.description, input.amount)) return null;
+  if (input.amount >= 0) return null;
+  const atm = input.atm || (!!input.description && bankPayeeName({ description: input.description, amount: input.amount }) === ATM_PAYEE) || (!!input.id && bankPayeeOf(db, input.id, input.amount) === ATM_PAYEE);
+  if (!atm) return null;
   // A row whose description was renamed to another payee goes by that payee.
   if (input.payeeId && input.payeeId !== bankPayee(db, ATM_PAYEE).id) return null;
   let past = exceptId ? undefined : memo?.get("atm");
   if (!past) {
-    const rows = countedHistory(db, `t.amount < 0 AND t.bank_description LIKE '%ATM%'${exceptId ? " AND t.id != ?" : ""}`, exceptId ? [exceptId] : []).filter((r) => isAtm(r.bank_description, r.amount));
+    const where = `t.amount < 0 AND t.id IN (SELECT transaction_id FROM imported_records WHERE (raw LIKE '%ATM%' OR description LIKE '%ATM%') AND transaction_id IS NOT NULL)${exceptId ? " AND t.id != ?" : ""}`;
+    const rows = countedHistory(db, where, exceptId ? [exceptId] : []).filter((r) => bankPayeeOf(db, r.id, r.amount) === ATM_PAYEE);
     past = { rows, usual: defaultOf(rows.map((r) => r.category_id)) };
     if (!exceptId) memo?.set("atm", past);
   }
@@ -289,14 +294,14 @@ export function payeeDefaults(db: Db): Map<string, string> {
 interface Counted {
   payee_id: string;
   category_id: string;
+  id: string;
   account_id: string;
   amount: number;
-  bank_description: string | null;
 }
 
 /** The rows that count toward a payee's default (see `payeeDefault`), oldest first. */
 function countedHistory(db: Db, where: string, params: string[], filter = trainingFilter): Counted[] {
-  return q.all(db, `SELECT t.payee_id, t.category_id, t.account_id, t.amount, t.bank_description ${filter(where)} ORDER BY t.date, t.created_at, t.rowid`, ...params, ...CASH_TYPES) as unknown as Counted[];
+  return q.all(db, `SELECT t.id, t.payee_id, t.category_id, t.account_id, t.amount ${filter(where)} ORDER BY t.date, t.created_at, t.rowid`, ...params, ...CASH_TYPES) as unknown as Counted[];
 }
 
 /** The 2-of-3 walk over one payee's categories, oldest first. */
