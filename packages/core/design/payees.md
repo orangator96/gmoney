@@ -23,7 +23,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    for some banks is only a terminal number and a town. Each row is judged by what it holds, with no list of banks. A
    person's rename of the description and a rule win. A rename also teaches the bank's payee (a `bank:` key in
    `payee_aliases`), so other descriptions follow. Cash from an ATM is one payee, "ATM Withdrawal", however it is said
-   (payee, memo, OFX's TRNTYPE or the description); money in, fees and rebates don't count. ATM rows still waiting are
+   (payee, memo, OFX's TRNTYPE or the description): one field naming an ATM and a withdrawal, in any order, since banks
+   word it many ways. Money in, fees, rebates, deposits and transfers don't count. ATM rows still waiting are
    renamed after the next import, outside its batch (so undoing that import can't strip the category from a row approved
    since). Other rows stored earlier keep their names: a bad name on thousands of rows would be hard to reverse, so that
    waits for a count on real data. A CSV's extra columns aren't read, only its description.

@@ -133,8 +133,11 @@ export function plainPayeeName(full: string): string {
 }
 
 export const ATM_PAYEE = "ATM Withdrawal";
-/** How banks word cash taken from an ATM, at the start of whichever field says it. */
-const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL ((AT|FROM) )?(AN )?ATM)\b/i;
+/** A field that speaks of an ATM and of taking money out, in whatever order a bank puts them and what else it adds. */
+const ATM_MACHINE = /\bATM(?![A-Z])/i;
+const TAKEN_OUT = /\b(WITHDRAW(N|AL)?|WITHDRWL|WITHDRAWL|WDRWL|WDRL|WDL|WD|W\/D)(?![A-Z])/i;
+const NOT_A_WITHDRAWAL = /\b(DEPOSIT|DEP|TRANSFER|XFER)\b/i;
+const saysAtmCash = (v: string) => ATM_MACHINE.test(v) && TAKEN_OUT.test(v) && !NOT_A_WITHDRAWAL.test(v);
 /** Words that make a row about an ATM something else than cash taken out. */
 export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
 
@@ -197,7 +200,7 @@ function usablePayee(payee: string, full: string): string | null {
 export function bankPayeeName(row: { description: string; amount: number; raw?: unknown }): string | null {
   const r = (row.raw && typeof row.raw === "object" ? row.raw : {}) as Record<string, unknown>;
   const fields = [row.description, r.payee, r.name, r.memo].filter((v): v is string => typeof v === "string");
-  const atm = row.amount < 0 && !fields.some((v) => ATM_NOT_CASH.test(v)) && (String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => ATM_WITHDRAWAL.test(v)));
+  const atm = row.amount < 0 && !fields.some((v) => ATM_NOT_CASH.test(v)) && (String(r.type ?? "").toUpperCase() === "ATM" || fields.some((v) => saysAtmCash(v)));
   if (atm) return ATM_PAYEE;
   return typeof r.payee === "string" ? usablePayee(r.payee, row.description) : null;
 }
