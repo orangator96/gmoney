@@ -43,7 +43,7 @@ describe("category changes", () => {
     const toReview = L.reviewCounts();
     expect(suggest(L, example(s))).toMatchObject({ status: "created" });
     expect(tree(L)).toEqual(before);
-    expect(L.reviewCounts()).toEqual({ ...toReview, categoryChanges: 5 });
+    expect(L.reviewCounts()).toEqual({ ...toReview, categoryChanges: 5, assistant: 5 });
     expect(L.reviewQueue().proposals).toEqual([]);
     const v = L.categoryChanges()!;
     expect(v.steps.map((x) => [x.action, x.from?.join("/"), x.to?.join("/"), x.transactions, x.problem])).toEqual([

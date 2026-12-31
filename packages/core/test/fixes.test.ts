@@ -52,7 +52,7 @@ describe("fixes", () => {
     const [r] = suggest(L, dup(t.out1, t.out2));
     expect(r).toMatchObject({ status: "created" });
     expect(state(L)).toBe(before);
-    expect(L.reviewCounts()).toEqual(counts);
+    expect(L.reviewCounts()).toEqual({ ...counts, assistant: 1 });
     expect(L.reviewQueue().proposals).toEqual([]);
     const f = open(L);
     expect(f.fixes[0]).toMatchObject({ kind: "duplicate", stale: null, remove: { id: t.out2 }, keep: { id: t.out1 }, removeOther: { id: t.in2 }, keepOther: { id: t.in1 } });

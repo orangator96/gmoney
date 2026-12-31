@@ -263,12 +263,12 @@ export function staleFix(db: Db, p: Row): string | null {
 }
 
 /** The commands a fix runs, on the rows as they are now. Throws when a command refuses any of it. */
-export function runFix(db: Db, p: Row, run: Run): void {
+export function runFix(db: Db, p: Row, run: Run, { waiting = false } = {}): void {
   const parts = parseFixParts(p.parts);
   const version = (id: string) => q.get(db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number;
   if (p.kind === "add") {
     const add = parts.add!;
-    run({ type: "addTransaction", accountId: add.accountId, date: add.date, amount: add.amount, payee: p.name, categoryId: p.category_id ?? null, ...(add.memo ? { memo: add.memo } : {}), cleared: "cleared" });
+    run({ type: "addTransaction", accountId: add.accountId, date: add.date, amount: add.amount, payee: p.name, categoryId: p.category_id ?? null, ...(add.memo ? { memo: add.memo } : {}), cleared: "cleared", ...(waiting ? { approved: false } : {}) });
     return;
   }
   if (p.kind === "cleared") {
@@ -364,7 +364,7 @@ export interface Fixes {
   accounts: AccountOutcome[];
 }
 
-function accountState(db: Db, id: string) {
+export function accountState(db: Db, id: string) {
   const a = q.get(
     db,
     `SELECT a.*, ${BANK_CHECK_COLUMNS},
