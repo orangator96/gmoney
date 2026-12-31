@@ -9,7 +9,7 @@ import {
 } from "./budget.ts";
 import { paydays, type Goal } from "./budget-goals.ts";
 import type { Walked } from "./budget-walk.ts";
-import { createCategory, listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
+import { createCategory, listCategories, subtreeIds } from "./categories.ts";
 import { q, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { reportDay } from "./report.ts";
@@ -289,7 +289,7 @@ export function setGoal(ledger: Ledger, cmd: Cmd<"setGoal">) {
   const f = loadBudget(db, date);
   const id = cmd.categoryId;
   const category = f.byId.get(id);
-  if (!category || category.role === READY_TO_ASSIGN) throw new CommandError("Category not found", "not_found");
+  if (!category || category.income) throw new CommandError("Category not found", "not_found");
   const row = q.get(db, "SELECT * FROM category_budgets WHERE category_id = ?", id);
   const version = (row?.version as number | undefined) ?? 0;
   if (version !== cmd.version) throw new ConflictError({ categoryId: id, version });
@@ -330,7 +330,7 @@ function tidy(ledger: Ledger) {
     const id = r.category_id as string;
     if (gone.includes(id)) continue;
     // With nothing under it, a split category is one envelope again: the same one its "other" was.
-    if (r.split && !categories.some((c) => c.parent_id === id && c.role !== READY_TO_ASSIGN)) setCategory(ledger, id, { split: 0 });
+    if (r.split && !categories.some((c) => c.parent_id === id && !c.income)) setCategory(ledger, id, { split: 0 });
     if (r.auto && !byId.get(id)!.visible) setCategory(ledger, id, { auto: 0 });
   }
 }
@@ -510,7 +510,7 @@ function split(ledger: Ledger, categoryId: string) {
   const now = ledger.now();
   const f = loadBudget(ledger.db, serverDay(ledger));
   // Only an envelope in use has paid for anything, so only then is there something not to charge twice.
-  const children = inUseSince(f, categoryId) ? (f.children.get(categoryId) ?? []).filter((c) => c.role !== READY_TO_ASSIGN) : [];
+  const children = inUseSince(f, categoryId) ? (f.children.get(categoryId) ?? []).filter((c) => !c.income) : [];
   keepingEnvelopes(ledger, () => {
     setCategory(ledger, categoryId, { split: 1 });
     for (const c of children) setCategory(ledger, c.id, { level_since: now });
@@ -521,7 +521,7 @@ export function setEnvelopeLevel(ledger: Ledger, cmd: Cmd<"setEnvelopeLevel">) {
   const db = ledger.db;
   const f = loadBudget(db, serverDay(ledger));
   const category = f.byId.get(cmd.categoryId);
-  if (!category || category.role === READY_TO_ASSIGN) throw new CommandError("Category not found", "not_found");
+  if (!category || category.income) throw new CommandError("Category not found", "not_found");
   const row = f.settings.get(category.id);
   if ((row?.version ?? 0) !== cmd.version) throw new ConflictError({ categoryId: category.id, version: row?.version ?? 0 });
   if (!!row?.split === !!cmd.split) return { categoryId: category.id, split: !!cmd.split };
@@ -529,7 +529,7 @@ export function setEnvelopeLevel(ledger: Ledger, cmd: Cmd<"setEnvelopeLevel">) {
   // Undoing a split leaves what was set on the categories under it; they must not come back with it.
   tidy(ledger);
   if (cmd.split) {
-    if (!(f.children.get(category.id) ?? []).some((c) => c.role !== READY_TO_ASSIGN)) throw new CommandError("There are no subcategories to make envelopes of");
+    if (!(f.children.get(category.id) ?? []).some((c) => !c.income)) throw new CommandError("There are no subcategories to make envelopes of");
     split(ledger, category.id);
   } else keepingEnvelopes(ledger, () => setCategory(ledger, category.id, { split: 0 }));
   return { categoryId: category.id, split: !!cmd.split };

@@ -1,5 +1,5 @@
 import { isWaiting } from "./transfer-wait.ts";
-import { categoryVisible, readyToAssignId } from "./categories.ts";
+import { categoryVisible, incomeIds } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { dayDiff } from "./match.ts";
@@ -451,7 +451,7 @@ export function acceptDecided(ledger: Ledger, charge: Row, t: Row, itemIds: stri
  */
 function learn(ledger: Ledger, charge: Row, itemIds: string[], categoryId: string) {
   const db = ledger.db;
-  if (categoryId === readyToAssignId(db)) return;
+  if (incomeIds(db).has(categoryId)) return;
   const now = ledger.now();
   const keys = new Set(
     itemIds

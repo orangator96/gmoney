@@ -62,6 +62,7 @@ interface change.
   comparison, with each row's payee left out of what is learned.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
   dry run); the command `applyFixes` is the only way they are applied.
+- **Income categories:** `listCategories` marks each with `income`, and `incomeIds(db)` gives their ids.
 - **Read helpers** (`txquery`, `summary`, `report`, `report-changes` (`whatChanged`), `balances`, `investment-activity`): a transaction query, or an account and dates, in; pages, totals or
   balance points in whole cents out. They change nothing. One place builds the transaction filter. Splits count under their own
   categories. Totals always leave out starting balances, and leave out transfers unless asked for.
@@ -115,6 +116,7 @@ interface change.
 - `deleteAccount` removes the account and all its rows through `deleteRow` as one undoable action.
 - Account kinds are slugs in `ACCOUNT_SUBTYPES`; their labels are in the web's `AccountDetailsDialog` (`SUBTYPES`). Keep the two in step.
 - Categories are a tree of any depth and any category can hold transactions. Find Ready to Assign by `role`, never by name.
+  To ask whether a category is income, use `CategoryNode.income` or `incomeIds`, not the role: that is only Ready to Assign.
   Deleting a used category merges it into another.
 
 **Tracking-only accounts** (`accounts.on_budget = 0`)

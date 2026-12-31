@@ -751,3 +751,19 @@ describe("the list of orders", () => {
     expect(listRetailOrders(l.db).map((o) => [o.orderRef, o.reason])).toEqual([["112-2", null], ["112-1", "gift_card_unknown"]]);
   });
 });
+
+describe("an order filed as income", () => {
+  it("teaches nothing about its products, unlike one filed as spending", () => {
+    for (const income of [false, true]) {
+      const { l, bank, orders, category } = setup();
+      const rta = q.get(l.db, "SELECT id FROM categories WHERE role = 'ready_to_assign'")!.id as string;
+      const under = (l.execute({ type: "createCategory", name: "Resold", parentId: rta }).result as { id: string }).id;
+      const id = bank(-1500);
+      orders([order("112-1", 1500, [item("Pen", 1500)])]);
+      const run = (type: "categorize" | "approve", more: object = {}) => l.execute({ type, id, version: tx(l, id).version, ...more } as never);
+      run("categorize", { categoryId: income ? under : category("Office") });
+      if (!tx(l, id).approved) run("approve");
+      expect(learned(l)).toHaveLength(income ? 0 : 1);
+    }
+  });
+});

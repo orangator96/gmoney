@@ -1,5 +1,6 @@
 import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { q, type Db } from "./db.ts";
+import { INCOME_IDS } from "./categories.ts";
 import { CommandError, type CountedPart, type FacetColumn, type TransactionList, type TransactionQuery, type SortColumn } from "./types.ts";
 
 /**
@@ -82,9 +83,9 @@ export const REPORTABLE = `(t.is_starting_balance = 0 AND NOT ${TRADE})`;
 const COUNTED = `(${REPORTABLE} AND NOT ${SETTLED_TRANSFER} AND NOT ${POSSIBLE_TRANSFER})`;
 const LEFT_OUT = `(${REPORTABLE} AND NOT ${SETTLED_TRANSFER} AND ${POSSIBLE_TRANSFER})`;
 
-/** The SQL twin of report.ts's `sideOf`: money in is Ready to Assign, and uncategorized money into an account that isn't owed on. */
+/** The SQL twin of report.ts's `sideOf`: money in is an income category, and uncategorized money into an account that isn't owed on. */
 const moneyIn = (category: string, amount: string) =>
-  `(COALESCE(${category} IN (SELECT id FROM categories WHERE role = 'ready_to_assign'), 0)
+  `(COALESCE(${category} IN (${INCOME_IDS}), 0)
     OR (${category} IS NULL AND ${amount} > 0 AND t.account_id NOT IN (SELECT id FROM accounts WHERE type IN ('credit', 'loan'))))`;
 
 /**

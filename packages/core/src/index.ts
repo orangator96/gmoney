@@ -19,7 +19,7 @@ export type { Migration } from "./migrations.ts";
 export { MIGRATIONS } from "./migrations.ts";
 export { transactionWhere, normalizeTransactionQuery, parseAmountSearch, APPROVABLE, TRACKING_NO_CATEGORY } from "./txquery.ts";
 export { CATEGORY_SCHEMES, ENVELOPE_STARTER, categoryScheme, flattenScheme, type CategoryScheme, type SchemeNode } from "./category-schemes.ts";
-export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, CATEGORY_REFS, READY_TO_ASSIGN, MAX_NAME, type CategoryNode } from "./categories.ts";
+export { listCategories, categoryPaths, categoryUsage, subtreeIds, categoryVisible, readyToAssignId, incomeIds, CATEGORY_REFS, READY_TO_ASSIGN, MAX_NAME, type CategoryNode } from "./categories.ts";
 export { summarize, type Summary, type SummaryGroup, type SummaryGroupBy } from "./summary.ts";
 export { CHANGE_REASONS, type ChangeReason, type ChangeFigures, type ChangePayee, type ChangeCategory, type WhatChanged } from "./report-changes.ts";
 export { moneyReport, parseReportSettings, reportDay, type Waiting, type MoneyReport, type ReportSettings, type ReportAccounts, type ReportLine, type ReportSide, type ReportPeriod } from "./report.ts";

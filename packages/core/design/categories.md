@@ -44,6 +44,13 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    before the similar-rows guess, waiting in To review with their own mark; they never approve a row and never replace a
    category the user chose. Changing the map redoes only unapproved, guess-only rows of that source.
 
+- **Income categories** (`docs/specs/2026-12-30-income-categories`): Ready to Assign and everything under it, at any
+  depth, is income (`CategoryNode.income`; `incomeIds`, and `INCOME_IDS` in SQL). Nothing is stored: it is the category's
+  place in the tree, so creating, moving, merging, undo, export and the pickers need no rules of their own. What is filed
+  there is money in whatever its sign, and money in To distribute; it is never an envelope, a group or part of one. Moving
+  a category in gives money left in its envelope back to To distribute and drops its goal; a negative one was already
+  taken out. Ready to Assign stays the default for deposits and starting balances.
+
 - **Categories** are a tree of any depth (built). Reports show a parent's own transactions as an extra line beside its children. Labels that cut across the tree are still planned.
 - **Starter category schemes:** four ready-made trees (Simple, Everyday detail, Envelope starter, Needs wants savings;
   `packages/core/src/category-schemes.ts`, original names). Envelope starter seeds a new database. Settings →
@@ -74,4 +81,6 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 |---|---|
 | Storing every guesser's answer when a row is imported, to compare them later | It would need a table and go stale; asking again is quick and needs none. |
 | Guessing a store's charge once its past agrees often enough | A run of one kind of purchase is what spread one category over every charge. |
+| A "counts as income" setting on any category | A command, a control, and rules for a child that disagrees with its parent, where a place in the tree already says it. |
+| Counting what is in an "Income" group as income | That group is found only by its name, and what people already keep there would change their past figures without being asked. |
 | Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |
