@@ -33,6 +33,7 @@ export { Users, UsersError, INVITE_MS, makeInviteCode, ROLE_RANK, roleAtLeast, c
 export { USERS_MIGRATIONS } from "./users-migrations.ts";
 export { ProviderStore, type ProviderInput } from "./providers.ts";
 export { type Fixes, type FixView, type AccountOutcome } from "./fixes.ts";
+export { type AssistantSuggestion, type AssistantSuggestions, type SuggestionRow, type SuggestionValues, type SuggestionsChoice, type SuggestionsOutcome, type ApplySuggestionsResult } from "./assistant-suggestions.ts";
 export { proposer, listProposals, cleanProposalText, staleReason, featureSuggestionRoom, type ProposalView } from "./proposals.ts";
 export { rowsForModel, categoryExamples, guessTestRows, type GuessTestRow, type ModelRow, type RowsForModel, type CategoryExample } from "./rows-for-model.ts";
 export { SimilarModel, SIMILAR, featuresOf, similarModel, similarGuessesWithoutPayee, similarBuilds, type SimilarInput, type SimilarExplanation, type TrainingRow } from "./similar.ts";

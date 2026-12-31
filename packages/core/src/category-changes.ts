@@ -280,13 +280,13 @@ const rulesFor = (db: Db, ids: string[]) =>
 const goalIds = (db: Db) => new Set(q.all(db, "SELECT category_id AS id FROM category_budgets WHERE goal_kind IS NOT NULL").map((r) => r.id as string));
 
 /** What Apply is asked against: the tree, and which categories have a goal or money. New transactions don't change it. */
-function basisOf(db: Db): string {
+export function basisOf(db: Db): string {
   const tree = q.all(db, "SELECT id, version FROM categories ORDER BY id").map((r) => `${r.id}:${r.version}`);
   const budget = q.all(db, "SELECT category_id, goal_kind IS NOT NULL AS goal, used_from IS NOT NULL AS used FROM category_budgets ORDER BY category_id").map((r) => `${r.category_id}:${r.goal}${r.used}`);
   return createHash("sha256").update([...tree, "-", ...budget].join("\n")).digest("hex").slice(0, 32);
 }
 
-const budgeted = (db: Db, today: string): number | null => {
+export const budgeted = (db: Db, today: string): number | null => {
   if (budgetRow(db)?.budgeting_on == null) return null;
   return toDistribute(loadBudget(db, today));
 };

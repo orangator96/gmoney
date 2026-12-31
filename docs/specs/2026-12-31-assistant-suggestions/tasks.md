@@ -17,14 +17,17 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 1b. Core and server: reading and applying
 
-- [ ] The savepoint helper on `Ledger`, with its hidden payee test (criterion 6).
-- [ ] `addTransaction`'s `approved: false`, refused over HTTP.
-- [ ] `applyChanges`: don't read every row when `learn` is false. Its other tests pass untouched.
-- [ ] `assistant-suggestions.ts`: the list, the outcome and `applySuggestions`, taking `run` instead of importing `commands.ts`. Criterion 1 first.
-- [ ] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
-- [ ] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
-- [ ] Measure (criterion 13) and put the figures in the pull request.
-- [ ] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
+- [x] The savepoint helper on `Ledger`, with its hidden payee test (criterion 6).
+- [x] `addTransaction`'s `approved: false`, refused over HTTP.
+- [x] `applyChanges`: don't read every row when `learn` is false. Its other tests pass untouched.
+- [x] `assistant-suggestions.ts`: the list, the outcome and `applySuggestions`, taking `run` instead of importing `commands.ts`. Criterion 1 first.
+- [x] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
+- [x] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
+- [x] `startingBalancesOnce` in `starting-balance.ts`, used by `runEach` and `refusalOf` (spec, "Applying"). Tests first: the same cents as one by one.
+- [x] Measure again (criterion 13) and put the figures in the pull request. With 5,000 open: list 0.7 to 1.0 s, slowest call of 500
+  1.7 s, Apply 2.6 to 3.6 s, figures after one untick 2.4 to 4.1 s, usually under 3 (limit 5). With 500 open: figures 1.0 to 1.5 s
+  (limit 2) with budgeting on, 0.8 to 1.0 with it off. Within the limits, which were relaxed: the figures follow the tick.
+- [x] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
 
 ## 2. MCP
 
@@ -39,7 +42,8 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [ ] `docs/mockups/AssistantSuggestions.dc.html` from the approved drawing, with a phone, out of date, view only and empty; its row in the README there and `canvas.json`.
 - [ ] `api.ts` types and calls, `test/web-types.test.ts`, the route, the label in `undo.ts`.
 - [ ] Grouping, counting and words as plain functions, with tests.
-- [ ] The screen, on the category review's shared list.
+- [ ] The screen, on the category review's shared list. Ask for the outcome a short pause after the last tick, one request at a time, and drop an answer
+  that is no longer for the ticks shown.
 - [ ] The four ways in.
 - [ ] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`, and the wording in
   `help.ts` and `README.md`. Here and not earlier: until the screen exists, nothing else leads the person to those rows.

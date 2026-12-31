@@ -34,6 +34,7 @@ import { moveTransactions } from "./move.ts";
 import { applyFixes } from "./fixes.ts";
 import { adjustToStatement, RECONCILE_CHANGED, reconcileStatement } from "./reconcile.ts";
 import { applyCategoryChanges } from "./category-changes.ts";
+import { applySuggestions } from "./assistant-suggestions.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { applyChange, waitingChange } from "./changes.ts";
 import { linkTransfers } from "./transfer-plan.ts";
@@ -388,6 +389,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       if (memo && memo.length > 500) throw new CommandError("Keep memos to 500 characters");
       const cleared = cmd.cleared ?? "uncleared";
       if (cleared !== "cleared" && cleared !== "uncleared") throw new CommandError("Cleared is cleared or uncleared");
+      if (cmd.approved !== undefined && typeof cmd.approved !== "boolean") throw new CommandError("approved is true or false");
       const id = ledger.id();
       const now = ledger.now();
       ledger.insertRow(
@@ -402,7 +404,7 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
           category_source: cmd.categoryId ? "user" : null,
           memo,
           cleared,
-          approved: 1,
+          approved: cmd.approved === false ? 0 : 1,
           manual: 1,
           user_touched: 1,
           created_at: now,
@@ -696,6 +698,8 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       return acceptProposal(ledger, cmd, (c) => applyCommand(ledger, c));
     case "applyCategoryChanges":
       return applyCategoryChanges(ledger, cmd, (c) => applyCommand(ledger, c));
+    case "applySuggestions":
+      return applySuggestions(ledger, cmd, (c) => applyCommand(ledger, c));
     case "applyFixes":
       return applyFixes(ledger, cmd, (c) => applyCommand(ledger, c));
     case "dismissProposals": {

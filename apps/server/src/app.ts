@@ -18,7 +18,7 @@ import { reportSettingsRoutes, type ReportSettingsStore } from "./report-setting
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
-const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges", "unlockTransaction"]);
+const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges", "applySuggestions", "unlockTransaction"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /**
@@ -27,6 +27,10 @@ export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|
  */
 export const PERSONAL_WRITES = [/^\/ai\/providers(\/|$)/, /^\/ai\/ask$/, /^\/today\/visit$/, /^\/reports\/settings$/, /^\/budget\/settings$/];
 const SESSION_ONLY = { error: "Only you, signed in to the app, can do this; an API token can't.", code: "forbidden" } as const;
+
+/** A hand-added row is the person's own, so approved; only applying a suggestion leaves one waiting. */
+const choosesApproval = (cmd: Command) => cmd.type === "addTransaction" && "approved" in cmd;
+const NOT_APPROVAL = { error: "A transaction you add is approved; there is nothing to choose.", code: "invalid" } as const;
 
 const ORDER_STATUSES = ["open", "matched", "ignored", "cancelled"];
 
@@ -88,7 +92,9 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const found =
       cmd.type === "applyChanges"
         ? [...((result as { categorizedPayees?: string[] } | undefined)?.categorizedPayees ?? []), ...cmd.changes.filter((c) => c.approve).map((c) => payeeOf(ledger.getTransaction(c.id)))]
-        : (cmd.type === "categorize" && cmd.categoryId) || cmd.type === "splitByItem" || cmd.type === "approve" || cmd.type === "acceptProposal"
+        : cmd.type === "applySuggestions"
+          ? ((result as { categorizedPayees?: string[] } | undefined)?.categorizedPayees ?? [])
+          : (cmd.type === "categorize" && cmd.categoryId) || cmd.type === "splitByItem" || cmd.type === "approve" || cmd.type === "acceptProposal"
           ? [payeeOf(result)]
           : [];
     const ids = found.filter((x): x is string => !!x);
@@ -163,6 +169,20 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
   api.get("/categories/changes", (c) => {
     const leaveOut = (c.req.query("leaveOut") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
     return c.json(ledger.categoryChanges(leaveOut));
+  });
+
+  // What assistants suggested (`account` for one account's).
+  api.get("/suggestions", (c) => c.json(ledger.assistantSuggestions(c.req.query("account") || undefined)));
+  // What applying them would come to. Apart from the list, which shouldn't wait for this dry run. It writes nothing; a
+  // POST because the ids to leave out can be many.
+  api.post("/suggestions/outcome", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { leaveOut?: unknown; leaveOutSteps?: unknown; account?: unknown } | null;
+    const { leaveOut = [], leaveOutSteps = [], account } = b ?? {};
+    const listOf = (v: unknown, type: "string" | "number") => Array.isArray(v) && v.every((x) => typeof x === type);
+    if (!b || !listOf(leaveOut, "string") || !listOf(leaveOutSteps, "number") || (account !== undefined && typeof account !== "string")) {
+      return c.json({ error: "Send what to leave out", code: "invalid" }, 400);
+    }
+    return c.json(ledger.suggestionsOutcome({ leaveOut: leaveOut as string[], leaveOutSteps: leaveOutSteps as number[], accountId: account }));
   });
 
   // The fixes assistants suggested for an account, and what applying the chosen ones (`ids`; all without it) would do.
@@ -343,6 +363,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     if (AI_ONLY_COMMANDS.has(cmd.type)) return c.json({ error: "AI settings are changed through /api/ai.", code: "invalid" }, 400);
     if (INTERNAL_COMMANDS.has(cmd.type)) return c.json({ error: "Suggestions come from assistants, not from this route.", code: "invalid" }, 400);
     if (SESSION_ONLY_COMMANDS.has(cmd.type) && viaToken(c)) return c.json(SESSION_ONLY, 403);
+    if (choosesApproval(cmd)) return c.json(NOT_APPROVAL, 400);
     const out = ledger.execute(cmd, actorOf(c), header.actionId);
     reguessLater(cmd, out.result);
     return c.json(out);
@@ -358,6 +379,7 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     if (commands.some((cmd) => AI_ONLY_COMMANDS.has(cmd.type))) return c.json({ error: "AI settings are changed through /api/ai.", code: "invalid" }, 400);
     if (commands.some((cmd) => INTERNAL_COMMANDS.has(cmd.type))) return c.json({ error: "Suggestions come from assistants, not from this route.", code: "invalid" }, 400);
     if (viaToken(c) && commands.some((cmd) => SESSION_ONLY_COMMANDS.has(cmd.type))) return c.json(SESSION_ONLY, 403);
+    if (commands.some(choosesApproval)) return c.json(NOT_APPROVAL, 400);
     const header = actionHeader(c);
     if (header instanceof Response) return header;
     const actionId = header.actionId ?? randomUUID();

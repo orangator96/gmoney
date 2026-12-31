@@ -22,6 +22,7 @@ import { categoryVisible, listCategories as listCategoryTree } from "./categorie
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
 import { budgetView, cardDetail, envelopeDetail, type BudgetWindow } from "./budget.ts";
 import { findDuplicates, type DuplicateQuery } from "./duplicates.ts";
+import { assistantCount, assistantSuggestions, suggestionsOutcome, type SuggestionsChoice } from "./assistant-suggestions.ts";
 import { fixCounts, fixesFor, NOT_FIX_SQL, planFix, planRow, refusalOf } from "./fixes.ts";
 import { categoryChanges, categorySetProblems, categoryUses, openCategorySet, parseSetParts } from "./category-changes.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, reconcileReport, statementCheck } from "./reconcile.ts";
@@ -139,6 +140,26 @@ export class Ledger {
     }
     if (!opts.dryRun) this.afterCommit();
     return result;
+  }
+
+  /**
+   * Run fn in a savepoint inside the open transaction: a throw takes back what it wrote, and what the ledger remembered
+   * while writing it, then goes on up.
+   */
+  attempt<T>(fn: () => T): T {
+    if (!this.inTx) throw new Error("A savepoint needs an open transaction.");
+    this.db.exec("SAVEPOINT attempt");
+    try {
+      const result = fn();
+      this.db.exec("RELEASE attempt");
+      return result;
+    } catch (e) {
+      this.db.exec("ROLLBACK TO attempt");
+      this.db.exec("RELEASE attempt");
+      // Forgetting is always safe: a payee is only looked up again. One shown in what was rolled back is hidden again.
+      this.checkedShown.clear();
+      throw e;
+    }
   }
 
   get batch() {
@@ -772,6 +793,16 @@ export class Ledger {
     return fixesFor(this, accountId, ids, (c) => applyCommand(this, c));
   }
 
+  /** What assistants suggested, for the one screen that applies it (assistant-suggestions.ts). Writes nothing. */
+  assistantSuggestions(accountId?: string) {
+    return assistantSuggestions(this, accountId);
+  }
+
+  /** What applying the suggestions would come to, leaving some out. Writes nothing: it rolls back a dry run. */
+  suggestionsOutcome(opts: SuggestionsChoice) {
+    return suggestionsOutcome(this, opts, (c) => applyCommand(this, c));
+  }
+
   /** Assistant proposals (proposals.ts), newest first; `status` defaults to open. Read only. */
   listProposals(opts: { status?: string; limit?: number; inReview?: boolean } = {}): ProposalView[] {
     return listProposals(this, opts);
@@ -798,6 +829,7 @@ export class Ledger {
       unapproved: n(`SELECT COUNT(*) AS n FROM transactions t WHERE t.deleted = 0 AND t.approved = 0 AND NOT ${TRACKING}`),
       proposals: n(`SELECT COUNT(*) AS n FROM proposals WHERE status = 'open' AND kind NOT IN ('payee_merge', 'categories') AND ${NOT_FIX_SQL} AND ${ANSWERABLE} AND (kind != 'change' OR EXISTS (SELECT 1 FROM transactions x, proposals p WHERE p.id = proposals.id AND x.id = p.transaction_id AND ${CHANGE_LIVE}))`),
       categoryChanges: parseSetParts(openCategorySet(this.db)?.parts).steps.length,
+      assistant: assistantCount(this.db),
       toReview: this.transactionCounts().review,
     };
   }

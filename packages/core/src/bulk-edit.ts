@@ -88,7 +88,8 @@ export function applyChanges(ledger: Ledger, cmd: { changes: unknown; learn?: bo
   // Nor do rows teach it a name that a row outside the list doesn't share: that row would be renamed too.
   const renaming = new Set(keyOf.keys());
   const keptKeys = new Set<string>(q.all(db, "SELECT key FROM payee_aliases WHERE split_at IS NOT NULL").map((a) => a.key as string));
-  if (renaming.size) {
+  // Only for what may be taught: it reads every transaction.
+  if (cmd.learn !== false && renaming.size) {
     for (const r of q.all(db, "SELECT t.id, t.bank_description, p.name FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE t.deleted = 0 AND t.bank_description IS NOT NULL")) {
       if (renaming.has(r.id)) continue;
       const key = descriptionKey(r.bank_description);
