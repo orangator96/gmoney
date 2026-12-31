@@ -68,6 +68,8 @@ const NOT_CARD = /store credit|reward|rebate/i;
 const SHOP_CARD = /shop ?card|costco cash|gift ?card/i;
 /** Something that looks like money: a line with one that isn't understood means the receipt wasn't. */
 const HOLDS_AMOUNT = /\d\.\d\d(?!\d)/;
+/** A copy may run the time straight on from the year, as in 12/20/202613:05. */
+const WRITTEN_DATE = /(?<!\d)\d\d\/\d\d\/\d{4}(?=\d\d:\d\d|\D|$)/g;
 
 function readReceipt(plain: string): CostcoCopy | CostcoProblem {
   const lines = plain.split(/\r?\n/).map((l) => l.replace(/[\s\u00a0]+/g, " ").trim()).filter(Boolean);
@@ -117,7 +119,7 @@ function readReceipt(plain: string): CostcoCopy | CostcoProblem {
   // show others. They must agree.
   const first = lines.findIndex((l) => ITEM.test(l));
   const register = lines.findIndex((l) => /Trn\s*:?\s*\d/i.test(l));
-  const dates = new Set(lines.slice(Math.max(first, 0), register + 3).flatMap((l) => l.match(/\b\d\d\/\d\d\/\d{4}\b/g) ?? []));
+  const dates = new Set(lines.slice(Math.max(first, 0), register + 3).flatMap((l) => l.match(WRITTEN_DATE) ?? []));
   const date = dates.size === 1 ? /(\d\d)\/(\d\d)\/(\d{4})/.exec([...dates][0]) : null;
   if (total === 0) return fail("zero");
   if (second || subtotal === null || total === null || !date || !whse || !trm || !trn) return fail("receipt");
