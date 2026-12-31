@@ -9,6 +9,7 @@ import { hasPossibleOrder, rowOrder, transactionOrder, type TransactionOrder } f
 import { linkTransfer, mayAutoLink } from "./transfers.ts";
 import { BEFORE_HISTORY, WAITING_SQL } from "./transfer-wait.ts";
 import { transferCandidates, type TransferSearch } from "./transfer-search.ts";
+import { beforeBankChange } from "./bank-date.ts";
 import { cardJoin, ensureBudget } from "./budget-commands.ts";
 import { runBudgetFill } from "./budget-fill.ts";
 import { lineGoals, suggestSplit } from "./budget-goals.ts";
@@ -703,7 +704,7 @@ export class Ledger {
     const w = transactionWhere(query);
     const rows = q.all(
       this.db,
-      `SELECT t.id, t.version, t.approved, t.changed_by_bank, t.needs_review, t.is_starting_balance, t.transfer_peer_id, t.category_id, t.category_source,
+      `SELECT t.id, t.version, t.approved, t.changed_by_bank, t.date, t.amount, t.needs_review, t.is_starting_balance, t.transfer_peer_id, t.category_id, t.category_source,
          EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id) AS has_splits,
          (t.id IN (SELECT transaction_id FROM match_suggestions WHERE status = 'open')) AS in_suggestion,
          ${CHANGE_ID} AS change_id,
@@ -721,6 +722,7 @@ export class Ledger {
         version: r.version,
         approved: !!r.approved,
         changed_by_bank: !!r.changed_by_bank,
+        date_before_bank: beforeBankChange(this.db, r).date,
         needs_review: r.needs_review ?? null,
         is_starting_balance: !!r.is_starting_balance,
         transfer_peer_id: r.transfer_peer_id ?? null,
@@ -998,6 +1000,7 @@ export type TransactionView = Row & {
   change_id: string | null;
   transfer_like: boolean;
   changed_by_bank: boolean;
+  date_before_bank: string | null;
   user_touched: boolean;
   /** The user typed this row's payee (a rename), so gmoney's naming leaves it alone. */
   payee_by_user: boolean;
@@ -1032,6 +1035,7 @@ function decorate(ledger: Ledger, t: Row): TransactionView {
     approved: !!t.approved,
     transfer_like: !!t.transfer_like,
     changed_by_bank: !!t.changed_by_bank,
+    date_before_bank: beforeBankChange(ledger.db, t).date,
     user_touched: !!t.user_touched,
     payee_by_user: payeeSetByUser(ledger, t.id),
     manual: !!t.manual,

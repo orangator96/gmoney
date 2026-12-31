@@ -377,6 +377,9 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
       case "transaction.approved":
         push(e, { kind: "approved" });
         break;
+      case "transaction.date_kept":
+        push(e, { kind: "date_kept", date: after.date });
+        break;
       case "transaction.unapproved":
         push(e, { kind: "unapproved" });
         break;

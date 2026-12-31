@@ -2,6 +2,7 @@ import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
+import { datedByRecord } from "./bank-date.ts";
 import { exportOf, takesText } from "./bank-text.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity, withoutAplPay } from "./payee.ts";
 import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
@@ -329,7 +330,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     const changed = own!.date !== row.date || own!.amount !== row.amount || own!.description !== row.description || !!own!.pending !== row.pending;
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, ownRow.id, "new", null));
     ctx.matchedTx.add(ownRow.id);
-    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row, false, { earlier: own!.description });
+    if ((changed || (ownRow.pending && !row.pending)) && !(row.pending && !ownRow.pending)) applyBankUpdate(ctx, ownRow, row, false, { earlier: own!.description, earlierDate: own!.date });
     ctx.summary.autoMatched++;
     return;
   }
@@ -419,7 +420,7 @@ function joinByPurchase(ctx: Ctx, accountId: string, row: ImportTx, fingerprint:
   ctx.seenRecords.add(recId);
   ctx.matchedTx.add(fit.tx.id);
   // The row ends dated the day it posted, so an earlier date never moves it back.
-  if (row.date > fit.tx.date) applyBankUpdate(ctx, fit.tx, row);
+  if (row.date > fit.tx.date) applyBankUpdate(ctx, fit.tx, row, false, { purchaseDay: true });
   ctx.summary.autoMatched++;
   if (row.category) reguessIfWaiting(ctx, fit.tx.id);
 }
@@ -1049,7 +1050,7 @@ function refreshRecord(ctx: Ctx, rec: Row, row: ImportTx) {
     ctx.ledger.updateRow("transactions", tx.id, { deleted: 0 }, "transaction.restored");
     ctx.memo.history.clear();
   }
-  applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row, false, { earlier: rec.description });
+  applyBankUpdate(ctx, q.get(ctx.ledger.db, "SELECT * FROM transactions WHERE id = ?", rec.transaction_id)!, row, false, { earlier: rec.description, earlierDate: rec.date });
   // After the bank's facts: they can rename the row, which decides whether its payee question still stands.
   if (back) reopenDropped(ctx.ledger, rec.transaction_id);
   if (categoryChanged) reguessIfWaiting(ctx, rec.transaction_id);
@@ -1065,15 +1066,28 @@ function reguessIfWaiting(ctx: Ctx, txId: string) {
   reguessTransaction(ctx.ledger, t, batchSimilar(ctx), undefined, batchPayeeLookup(ctx));
 }
 
+/**
+ * Whether a row takes the date an import says. A source restating its own record moves it only when that record's date
+ * changed, so a date the person kept isn't set again. Another bank connection's date is the bank's word. A file's moves it
+ * only when it is news: the charge posting, the purchase's posting day, or a row no bank or file has dated (typed by
+ * hand, or from another app).
+ */
+function movesDate(ctx: Ctx, tx: Row, row: ImportTx, said: { earlierDate?: string; purchaseDay?: boolean }): boolean {
+  if (tx.date === row.date) return false;
+  if ((tx.pending && !row.pending) || said.purchaseDay) return true;
+  if (said.earlierDate !== undefined) return said.earlierDate !== row.date;
+  return ctx.feed || !datedByRecord(ctx.ledger.db, tx.id as string, tx.date as string, notUndone("imported_records"));
+}
+
 /** The bank owns date, amount, description and pending. The user owns everything else. */
-function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false, text: { earlier?: string; from?: string } = {}) {
+function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false, said: { earlier?: string; from?: string; earlierDate?: string; purchaseDay?: boolean } = {}) {
   const patch: Row = {};
   const extra: Row = {};
-  if (tx.date !== row.date) patch.date = row.date;
+  if (movesDate(ctx, tx, row, said)) patch.date = row.date;
   if (tx.amount !== row.amount) patch.amount = row.amount;
   const takes =
     tx.bank_description !== row.description &&
-    takesText(ctx.ledger.db, { transactionId: tx.id, held: tx.bank_description, said: row.description, from: text.from ?? exportOf(ctx.source, row.raw), earlier: text.earlier, amount: row.amount, accountType: accountType(ctx, tx.account_id) });
+    takesText(ctx.ledger.db, { transactionId: tx.id, held: tx.bank_description, said: row.description, from: said.from ?? exportOf(ctx.source, row.raw), earlier: said.earlier, amount: row.amount, accountType: accountType(ctx, tx.account_id) });
   if (takes) patch.bank_description = row.description;
   if (!!tx.pending !== row.pending) patch.pending = row.pending ? 1 : 0;
   // A posted bank row that matches a hand-entered one clears it, even when nothing else changes.
@@ -1142,7 +1156,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   // it alone, as recomputeStartingBalance does.
   if (!tx.manual) {
     const from = q.get(ctx.ledger.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", tx.account_id)?.f as string | null | undefined;
-    if (from && (tx.date < from || row.date < from)) ctx.staleBalance.add(tx.account_id);
+    if (from && (tx.date < from || (patch.date ?? tx.date) < from)) ctx.staleBalance.add(tx.account_id);
   }
   // A corrected amount is asked about like a row that just posted: it may now be what another source's row has.
   if ((tx.pending || "amount" in patch) && !row.pending) ctx.posted.add(tx.id);

@@ -24,7 +24,7 @@ const category = (id: string, name: string): Category => ({ id, parent_id: null,
 const tx = (id: string, payee: string, amount: number): Tx => ({
   id, account_id: "chk", account: "Everyday Checking", date: "2026-03-09", amount, version: 1, payee, category_id: "food",
   category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: payee.toUpperCase(),
-  created_at: "2026-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, needs_review: null, bank_conflict: null,
+  created_at: "2026-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, date_before_bank: null, needs_review: null, bank_conflict: null,
   transfer_state: "none", transfer_peer_id: null, transfer_account: null, user_touched: false, payee_by_user: false,
   is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [],
 });

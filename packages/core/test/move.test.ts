@@ -657,7 +657,10 @@ describe("any order of imports, syncs, moves, merges and undo", { timeout: 30_00
   /** What a row adds to an account's total there: nothing if the opening balance holds it already. */
   const adds = (accountId: string, t: Record<string, unknown>) => {
     const since = q.get(L.db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", accountId)!.f as string | null;
-    return since && !t.manual && (t.date as string) < since ? 0 : (t.amount as number);
+    // As the balance reads it: posted when the row says, or a bank or file record later than that.
+    const said = q.get(L.db, "SELECT MAX(date) AS d FROM imported_records WHERE transaction_id = ? AND pending = 0 AND gone = 0", t.id as string)!.d as string | null;
+    const posted = said && said > (t.date as string) ? said : (t.date as string);
+    return since && !t.manual && posted < since ? 0 : (t.amount as number);
   };
   const sound = () =>
     q.get(

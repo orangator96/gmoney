@@ -629,6 +629,8 @@ function phrase(b: HistoryBody): string {
       return "approved";
     case "unapproved":
       return "took the approval back";
+    case "date_kept":
+      return `kept the date ${showDate(b.date)}`;
     case "transfer_linked":
       return `linked as a transfer${b.otherAccount ? ` with ${b.otherAccount}` : ""}`;
     case "transfer_unlinked":

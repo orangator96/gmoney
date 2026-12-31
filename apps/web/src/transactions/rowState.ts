@@ -31,6 +31,7 @@ export const ruleRow = (t: Tx, inSuggestion: boolean): SelectionRow => ({
   version: t.version,
   approved: t.approved,
   changed_by_bank: t.changed_by_bank,
+  date_before_bank: t.date_before_bank,
   needs_review: t.needs_review,
   is_starting_balance: !!t.is_starting_balance,
   transfer_peer_id: t.transfer_peer_id,

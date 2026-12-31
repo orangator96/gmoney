@@ -748,12 +748,12 @@ describe("a row only the history knows, then the bank", () => {
     expect(rows(chk)).toHaveLength(1);
   });
 
-  it("isn't moved by a file that dates a later bank row before the history's first day", () => {
+  it("keeps the bank's date and total when a file dates a later bank row before the history's first day", () => {
     bring([one(chk, [row("2026-11-20", -500, "Opener")], { date: "2026-11-20", amount: 1000_00 })]);
     sync(chk, [bankRow("2026-11-22", -700, "GADGET HUT")]);
     const base = total(chk);
     L.importBatch({ source: "file:csv:a", accounts: [{ accountId: chk, transactions: [{ externalId: null, date: "2026-11-19", amount: -700, description: "GADGET HUT", pending: false }] }] });
-    expect(rows(chk).map((t) => t.date)).toContain("2026-11-19");
+    expect(rows(chk).map((t) => t.date)).toContain("2026-11-22");
     recompute(chk);
     expect(total(chk)).toBe(base);
   });

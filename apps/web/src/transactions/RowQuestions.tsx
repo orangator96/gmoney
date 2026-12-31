@@ -247,6 +247,7 @@ function decisionFor(t: Tx, run: Run, onSplit: () => void): ReactNode {
       <>
         <BankChange t={t} />
         {answer("Approve", () => run({ type: "approve", id: t.id, version: t.version }, "Approved"), true)}
+        {t.date_before_bank && t.cleared !== "reconciled" && answer("Keep old date", () => run({ type: "keepDate", id: t.id, version: t.version }, "Kept the old date"))}
       </>
     );
   return null;

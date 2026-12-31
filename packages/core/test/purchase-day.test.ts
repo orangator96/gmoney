@@ -383,7 +383,7 @@ describe("a date that moves across the start of the bank's coverage", () => {
     expect(L.listTransactions({ accountId: acct }).reduce((n, t) => n + t.amount, 0)).toBe(100_00 - 12_34);
   });
 
-  it("leaves the starting balance alone when the row moves to before the coverage", () => {
+  it("leaves the bank's date, and the starting balance, when a file dates the row before the coverage", () => {
     const bank = (rows: ImportTx[], balance: number) =>
       L.importBatch({ source: BANK, accounts: [{ accountId: acct, transactions: rows, window: { start: day(1), end: "2026-03-31" }, balance, balanceDate: day(1) }] });
     const total = () => L.listTransactions({ accountId: acct }).filter((t) => !t.deleted && !t.pending).reduce((n, t) => n + t.amount, 0);
@@ -391,7 +391,7 @@ describe("a date that moves across the start of the bank's coverage", () => {
     bank([], 1000_00);
     bank([first], 987_66);
     expect(load([fileRow(D)])).toMatchObject({ created: 0, autoMatched: 1 });
-    expect(dates()).toEqual([D]);
+    expect(dates()).toEqual([day(2)]);
     expect(total()).toBe(987_66);
     bank([first, bankRow("b2", day(3), { description: "HARBOR PHARMACY" })], 975_32);
     expect(total()).toBe(975_32);

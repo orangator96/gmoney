@@ -76,13 +76,13 @@ export function useBulkActions(p: {
   const outcome = (verb: string, done: number, conflicts: number, refused: number, skipped: number) =>
     `${verb} ${num(done)}${conflicts ? `; ${num(conflicts)} changed since and were skipped` : ""}${refused ? `; ${num(refused)} couldn't be changed` : ""}${skippedNote(skipped)}`;
 
-  const bulk = async (s: Selection, action: { approve: true } | { unapprove: true } | { categoryId: string | null; create?: NewCategory }) => {
+  const bulk = async (s: Selection, action: { approve: true } | { unapprove: true } | { keepDate: true } | { categoryId: string | null; create?: NewCategory }) => {
     if (progress) return;
     p.onStart();
     p.hold(true); // live refreshes wait; one runs at the end
     // The whole bulk action, every chunk and both steps, is one action for undo.
     const act = { id: newActionId(), undoable: false };
-    let label = "approve" in action ? "Approved" : "unapprove" in action ? "Unapproved" : "Categorized";
+    let label = "keepDate" in action ? "Kept the old date" : "approve" in action ? "Approved" : "unapprove" in action ? "Unapproved" : "Categorized";
     try {
       const resolved = await resolve(s);
       if (!resolved) return;
@@ -92,6 +92,13 @@ export function useBulkActions(p: {
         const res = tally(await runChunks("Approving", todo.map(approval), act));
         setSel(NO_SELECTION);
         label = outcome("Approved", res.done, res.conflicts, res.refused, resolved.filter(blocked).length);
+        p.notify(label, "done", act.undoable ? act.id : undefined);
+      } else if ("keepDate" in action) {
+        const todo = resolved.filter((r) => r.date_before_bank);
+        keep(todo.map((r) => r.id));
+        const res = tally(await runChunks("Keeping the old date on", todo.map((r) => ({ type: "keepDate", id: r.id, version: r.version })), act));
+        setSel(NO_SELECTION);
+        label = outcome("Kept the old date on", res.done, res.conflicts, res.refused, 0);
         p.notify(label, "done", act.undoable ? act.id : undefined);
       } else if ("unapprove" in action) {
         const todo = resolved.filter(canUnapprove);

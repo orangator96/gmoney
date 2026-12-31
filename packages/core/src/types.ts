@@ -60,6 +60,8 @@ export type Command =
   | { type: "approve"; id: string; version: number; changeId?: string }
   // Takes an approval back: the row waits for review again. Category, payee, splits and links stay.
   | { type: "unapprove"; id: string; version: number }
+  /** Put back the date an approved row had before the bank changed it. */
+  | { type: "keepDate"; id: string; version: number }
   | { type: "categorize"; id: string; version: number; categoryId: string | null }
   | { type: "setPayee"; id: string; version: number; payee: string }
   | { type: "setMemo"; id: string; version: number; memo: string | null }
@@ -453,6 +455,8 @@ export interface SelectionRow {
   version: number;
   approved: boolean;
   changed_by_bank: boolean;
+  /** The date the row had before the bank changed it, while that change waits: what `keepDate` puts back. */
+  date_before_bank: string | null;
   needs_review: string | null;
   is_starting_balance: boolean;
   transfer_peer_id: string | null;
@@ -523,6 +527,7 @@ export type HistoryBody =
   | { kind: "memo_set"; memo: string | null }
   | { kind: "approved" }
   | { kind: "unapproved" }
+  | { kind: "date_kept"; date: string }
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }
