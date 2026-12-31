@@ -154,7 +154,9 @@ function otherUses(db: Db, ids: string[]): string | null {
   if (any(`SELECT 1 FROM retail_product_categories WHERE category_id IN (${marks}) LIMIT 1`, ...ids)) return "Store products are filed there. Merge it instead.";
   if (any(`SELECT 1 FROM import_category_maps WHERE category_id IN (${marks}) LIMIT 1`, ...ids)) return "An imported file's categories are matched to it. Merge it instead.";
   const inParts = ids.map(() => "instr(parts, ?) > 0").join(" OR ");
-  if (any(`SELECT 1 FROM proposals WHERE status = 'open' AND kind != 'categories' AND (category_id IN (${marks}) OR (kind = 'split' AND (${inParts}))) LIMIT 1`, ...ids, ...ids.map((id) => `"${id}"`))) {
+  const inSplit = ids.map(() => "instr(json_extract(parts, '$.split'), ?) > 0").join(" OR ");
+  const quoted = ids.map((id) => `"${id}"`);
+  if (any(`SELECT 1 FROM proposals WHERE status = 'open' AND kind != 'categories' AND (category_id IN (${marks}) OR (kind = 'split' AND (${inParts})) OR (kind = 'change' AND (${inSplit}))) LIMIT 1`, ...ids, ...quoted, ...quoted)) {
     return "A waiting suggestion names it. Merge it instead.";
   }
   return null;

@@ -1,5 +1,6 @@
-// Fixes an assistant suggests for an account that doesn't match its bank (docs/specs/2026-12-29-assistant-fixes):
-// remove a duplicate, mark a row cleared, add a missing row. They are proposals of their own kinds. Suggesting writes
+// Fixes an assistant suggests to rows themselves (docs/specs/2026-12-29-assistant-fixes and
+// 2026-12-31-assistant-suggestions): remove a duplicate or a row, mark it cleared or not, add a missing row, link or
+// unlink a transfer. They are proposals of their own kinds. Suggesting writes
 // nothing on a transaction; the person applies them (`applyFixes`) through the same commands they'd use by hand, so
 // those commands' refusals and undo hold. What a command would refuse is found by running it in a dry run, never by
 // copying its rules. Commands are run through `run`, since this file can't import commands.ts.
@@ -8,6 +9,7 @@ import { categoryPaths, categoryVisible } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { broughtBy, DUPLICATE_APART, keptApart, listedTogether } from "./duplicates.ts";
 import type { Ledger } from "./ledger.ts";
+import { deleteRefusal } from "./row-holds.ts";
 import { dayDiff } from "./match.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, type BankCheck } from "./reconcile.ts";
 import { reportDay } from "./report.ts";
@@ -31,6 +33,8 @@ interface FixParts {
   rows: Seen[];
   /** What an `add` adds; it has no rows. */
   add?: { accountId: string; date: string; amount: number; memo: string | null };
+  /** A `cleared` that takes the mark off; without it, it marks the row cleared. */
+  to?: "uncleared";
 }
 
 export interface Refusal {
@@ -49,7 +53,7 @@ const seen = (t: Row): Seen => ({ id: t.id as string, date: t.date as string, am
 export function parseFixParts(s: unknown): FixParts {
   try {
     const v = JSON.parse(String(s ?? "{}"));
-    return { rows: Array.isArray(v?.rows) ? v.rows : [], ...(v?.add ? { add: v.add } : {}) };
+    return { rows: Array.isArray(v?.rows) ? v.rows : [], ...(v?.add ? { add: v.add } : {}), ...(v?.to === "uncleared" ? { to: "uncleared" as const } : {}) };
   } catch {
     return { rows: [] };
   }
@@ -123,13 +127,35 @@ export function planFix(ledger: Ledger, item: FixItem): Refusal | { plan: FixPla
     };
   }
   if (item.kind === "cleared") {
+    const to = item.to ?? "cleared";
+    if (to !== "cleared" && to !== "uncleared") return refuse("invalid", "to is cleared or uncleared.");
     const t = live(db, item.transactionId);
     if (!t) return refuse("not_found", "There's no transaction with that id.");
     const lockedRow = locked(t);
     if (lockedRow) return lockedRow;
-    if (t.cleared !== "uncleared") return refuse("already_cleared", "It is already cleared.");
-    return { plan: { kind: "cleared", transactionId: t.id as string, parts: { rows: [seen(t)] }, reason, identity: [t.id as string] } };
+    if (t.cleared === to) return to === "cleared" ? refuse("already_cleared", "It is already cleared.") : refuse("no_difference", "It is already uncleared.");
+    const uncleared = to === "uncleared";
+    return { plan: { kind: "cleared", transactionId: t.id as string, parts: { rows: [seen(t)], ...(uncleared ? { to } : {}) }, reason, identity: uncleared ? [t.id as string, to] : [t.id as string] } };
   }
+  if (item.kind === "delete") {
+    const t = live(db, item.transactionId);
+    if (!t) return refuse("not_found", "There's no transaction with that id.");
+    // Only what deleting by hand refuses: a pending charge can go, and comes back if it posts.
+    const refused = deleteRefusal(t);
+    if (refused) return refuse(t.is_starting_balance ? "starting_balance" : "reconciled", refused);
+    return { plan: { kind: "delete", transactionId: t.id as string, parts: { rows: [seen(t)] }, reason, identity: [t.id as string] } };
+  }
+  if (item.kind === "link" || item.kind === "unlink") {
+    const a = live(db, item.transactionId);
+    const b = live(db, item.kind === "link" ? item.otherId : a?.transfer_peer_id);
+    if (!a) return refuse("not_found", "There's no transaction with that id.");
+    if (item.kind === "unlink" && !a.transfer_peer_id) return refuse("refused", "It isn't linked as a transfer.");
+    if (!b) return refuse("not_found", "There's no transaction with that id.");
+    if (a.id === b.id) return refuse("invalid", "Pick two different transactions.");
+    const ids = [a.id as string, b.id as string];
+    return { plan: { kind: item.kind, transactionId: ids[0], otherId: ids[1], parts: { rows: [seen(a), seen(b)] }, reason, identity: ids.sort() } };
+  }
+  if (item.kind !== "add") return refuse("invalid", "That isn't a fix.");
   const account = q.get(db, "SELECT id FROM accounts WHERE id = ?", String(item.accountId));
   if (!account) return refuse("not_found", "There's no account with that id.");
   try {
@@ -175,16 +201,34 @@ const nearbyRow = (db: Db, accountId: string, amount: number, date: string) =>
     .all(db, "SELECT date FROM transactions WHERE account_id = ? AND amount = ? AND deleted = 0", accountId, amount)
     .some((t) => Math.abs(dayDiff(t.date as string, date)) <= DUPLICATE_APART);
 
-/** Whether a row or a new amount of this plan is in an open fix already. */
+/** The rows applying a fix would take out of the ledger. */
+function removes(kind: unknown, parts: FixParts): string[] {
+  if (kind === "delete") return parts.rows.slice(0, 1).map((r) => r.id);
+  // A linked pair's other copy goes too (rows: removed, kept, then their other sides).
+  if (kind === "duplicate") return parts.rows.filter((_, i) => i === 0 || (i === 2 && parts.rows.length === 4)).map((r) => r.id);
+  return [];
+}
+
+/**
+ * Whether an open fix is in this plan's way: a row one of them removes takes no other fix, a row takes one open fix of
+ * each kind, and a missing row is added once.
+ */
 export function inAnotherFix(db: Db, plan: FixPlan): boolean {
-  const mine = new Set(plan.parts.rows.map((r) => r.id));
-  // One that is out of date can't be applied, so it blocks nothing.
-  return openFixes(db).some((p) => {
-    if (staleFix(db, p)) return false;
+  const mine = plan.parts.rows.map((r) => r.id);
+  const add = plan.parts.add;
+  // Only those naming one of these rows are read: there can be thousands open.
+  const near = add
+    ? q.all(db, `SELECT * ${OPEN_FIXES} AND kind = 'add'`)
+    : q.all(db, `SELECT * ${OPEN_FIXES} AND (${mine.map(() => "instr(parts, ?) > 0").join(" OR ")})`, ...mine.map((id) => `"${id}"`));
+  return near.some((p) => {
     const other = parseFixParts(p.parts);
-    if (other.rows.some((r) => mine.has(r.id))) return true;
-    const [a, b] = [plan.parts.add, other.add];
-    return !!a && !!b && a.accountId === b.accountId && a.amount === b.amount && Math.abs(dayDiff(a.date, b.date)) <= DUPLICATE_APART;
+    const theirs = other.rows.map((r) => r.id);
+    const b = other.add;
+    const clash = add
+      ? !!b && add.accountId === b.accountId && add.amount === b.amount && Math.abs(dayDiff(add.date, b.date)) <= DUPLICATE_APART
+      : removes(p.kind, other).some((id) => mine.includes(id)) || removes(plan.kind, plan.parts).some((id) => theirs.includes(id)) || (p.kind === plan.kind && theirs.some((id) => mine.includes(id)));
+    // One that is out of date can't be applied, so it blocks nothing.
+    return clash && !staleFix(db, p);
   });
 }
 
@@ -204,7 +248,13 @@ export function staleFix(db: Db, p: Row): string | null {
     if (t.date !== s.date || t.amount !== s.amount || ((t.transfer_peer_id as string | null) ?? null) !== s.peer) return "a transaction changed";
     now.push(t);
   }
-  if (p.kind === "cleared") return now[0]?.cleared === "uncleared" && !now[0].pending ? null : "it was cleared already";
+  if (p.kind === "cleared") {
+    const from = parts.to ? "cleared" : "uncleared";
+    if (now[0]?.cleared === from && !now[0].pending) return null;
+    return parts.to ? "it isn't marked cleared any more" : "it was cleared already";
+  }
+  if (p.kind === "delete") return deleteRefusal(now[0]!) ? "it was reconciled since" : null;
+  if (p.kind === "link" || p.kind === "unlink") return null;
   const [drop, keep, dropPeer, keepPeer] = now;
   if (drop!.transfer_peer_id && keep!.transfer_peer_id && (losesMemo(drop!, keep!) || (dropPeer && keepPeer && losesMemo(dropPeer, keepPeer)))) {
     return "a memo was added to the one to remove";
@@ -222,17 +272,29 @@ export function runFix(db: Db, p: Row, run: Run): void {
     return;
   }
   if (p.kind === "cleared") {
-    run({ type: "setCleared", id: p.transaction_id, version: version(p.transaction_id), cleared: "cleared" });
+    run({ type: "setCleared", id: p.transaction_id, version: version(p.transaction_id), cleared: parts.to ?? "cleared" });
+    return;
+  }
+  const deleting = (ids: string[]) => {
+    // Deleting takes what it can and reports the rest: any of it refuses the whole fix.
+    const out = run({ type: "deleteTransactions", rows: ids.map((id) => ({ id, version: version(id) })) }) as { refused: { reason: string }[] };
+    if (out.refused.length) throw new CommandError(out.refused[0]!.reason);
+  };
+  if (p.kind === "delete") return deleting([p.transaction_id as string]);
+  if (p.kind === "link") {
+    const [id, otherId] = [p.transaction_id as string, p.other_transaction_id as string];
+    run({ type: "linkTransfer", id, version: version(id), otherId, otherVersion: version(otherId) });
+    return;
+  }
+  if (p.kind === "unlink") {
+    run({ type: "unlinkTransfer", id: p.transaction_id });
     return;
   }
   const keep = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.other_transaction_id)!;
   const drop = q.get(db, "SELECT * FROM transactions WHERE id = ?", p.transaction_id)!;
   if (keep.transfer_peer_id && drop.transfer_peer_id) {
-    // Deleting takes what it can and reports the rest, which here would leave half a pair: any of it refuses the fix.
-    const rows = [drop.id, drop.transfer_peer_id].map((id) => ({ id: id as string, version: version(id as string) }));
-    const out = run({ type: "deleteTransactions", rows }) as { refused: { reason: string }[] };
-    if (out.refused.length) throw new CommandError(out.refused[0]!.reason);
-    return;
+    // Half a pair left behind is what `deleting` refuses.
+    return deleting([drop.id as string, drop.transfer_peer_id as string]);
   }
   run({ type: "mergeTransactions", keepId: keep.id as string, keepVersion: keep.version as number, dropId: drop.id as string, dropVersion: drop.version as number });
 }
@@ -278,7 +340,7 @@ export interface AccountOutcome {
 export interface FixView {
   id: string;
   version: number;
-  kind: FixKind;
+  kind: "duplicate" | "cleared" | "add";
   reason: string;
   origin: { kind: string; name: string; model: string | null };
   /** Why it can't be applied, or null. */
@@ -313,19 +375,20 @@ function accountState(db: Db, id: string) {
   return { name: a.name as string, total: a.posted_balance as number, check: bankCheck(a) };
 }
 
-/** The open fixes, oldest first; a fix whose removed or cleared row is hidden is nobody's to answer (ANSWERABLE). */
-export const openFixes = (db: Db) =>
-  q.all(
-    db,
-    `SELECT * FROM proposals WHERE status = 'open' AND kind IN ('duplicate', 'cleared', 'add')
-       AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = proposals.transaction_id AND t.deleted = 1)
-     ORDER BY created_at, rowid`,
-  );
+/** A fix whose removed or cleared row is hidden is nobody's to answer (ANSWERABLE). */
+const OPEN_FIXES = `FROM proposals WHERE status = 'open' AND kind IN (${FIX_KINDS.map((k) => `'${k}'`).join(", ")})
+  AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = proposals.transaction_id AND t.deleted = 1)`;
+
+/** The open fixes, oldest first. */
+export const openFixes = (db: Db) => q.all(db, `SELECT * ${OPEN_FIXES} ORDER BY created_at, rowid`);
+
+/** Reconcile's list has words for these kinds only; the others wait for the one screen that applies suggestions. */
+const reconcileFixes = (db: Db) => openFixes(db).filter((p) => p.kind === "add" || p.kind === "duplicate" || (p.kind === "cleared" && !parseFixParts(p.parts).to));
 
 /** How many open fixes touch each account. */
 export function fixCounts(db: Db): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const p of openFixes(db)) for (const id of fixAccounts(db, p)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const p of reconcileFixes(db)) for (const id of fixAccounts(db, p)) counts.set(id, (counts.get(id) ?? 0) + 1);
   return counts;
 }
 
@@ -339,7 +402,7 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
   const db = ledger.db;
   if (accountId !== null && !q.get(db, "SELECT 1 FROM accounts WHERE id = ?", accountId)) throw new CommandError("There's no account with that id.", "not_found");
   const paths = categoryPaths(db);
-  const listed = openFixes(db)
+  const listed = reconcileFixes(db)
     .map((p) => ({ p, accountIds: fixAccounts(db, p) }))
     .filter((f) => accountId === null || f.accountIds.includes(accountId));
   const row = (id: unknown) => (typeof id === "string" ? (ledger.getTransaction(id) ?? null) : null);
@@ -351,7 +414,7 @@ export function fixesFor(ledger: Ledger, accountId: string | null, ids: string[]
     return {
       id: p.id as string,
       version: p.version as number,
-      kind: p.kind as FixKind,
+      kind: p.kind as FixView["kind"],
       reason: p.reason as string,
       origin: { kind: p.origin_kind as string, name: p.origin_name as string, model: (p.origin_model as string | null) ?? null },
       stale,

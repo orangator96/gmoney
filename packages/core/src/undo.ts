@@ -5,7 +5,7 @@ import { hasHistoryRecord, notUndone } from "./history-records.ts";
 import { deleteRefusal, heldByHistory, MERGE_MOVES } from "./row-holds.ts";
 import { accountAt } from "./as-of.ts";
 import { checkRedoneMoves, checkUndoCarried, stillFundedCheck } from "./budget-undo.ts";
-import { CommandError, UndoConflictError } from "./types.ts";
+import { CommandError, FIX_KINDS, UndoConflictError } from "./types.ts";
 
 /**
  * Undo and redo, server side. A user action is every event that carries one `events.action_id` (the ledger writes
@@ -230,7 +230,8 @@ function releaseFixes(ledger: Ledger, events: { data: any }[]) {
   for (const e of events) {
     const u = e.data?.undo;
     if (u?.table !== "transactions" || u.op !== "insert") continue;
-    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN ('duplicate', 'cleared', 'change') AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", u.id, u.id);
+    const kinds = JSON.stringify([...FIX_KINDS, "change"]);
+    const fixes = q.all(ledger.db, "SELECT id FROM proposals WHERE kind IN (SELECT value FROM json_each(?)) AND status != 'accepted' AND (transaction_id = ? OR other_transaction_id = ?)", kinds, u.id, u.id);
     for (const p of fixes) ledger.deleteRow("proposals", p.id as string, "proposal.released");
   }
 }

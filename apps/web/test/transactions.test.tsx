@@ -306,6 +306,14 @@ it("asks an assistant's change under an approved row, and A answers it", async (
   await sent({ type: "acceptProposal" }, { type: "dismissProposals" }, { type: "approve", id: "t1", changeId: "p1" });
 });
 
+it("words a suggested memo and split under the row", async () => {
+  rows[0] = { ...rows[0]!, approved: true, change_id: "p1" };
+  const part = (categoryPath: string, amount: number) => ({ categoryId: categoryPath, categoryPath, amount, memo: null });
+  review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: null, categoryPath: null, parts: [part("Food", -3000), part("Home", -1600)], memo: { from: null, to: "for the party" }, reason: null, stale: null, version: 2, origin: { name: "Assistant", model: null } }] as unknown as Review["proposals"];
+  await open();
+  expect(screen.getByText("Set the memo to “for the party” and split into Food −$30.00, Home −$16.00?")).toBeTruthy();
+});
+
 it("asks what to do about a bank change to a reconciled row", async () => {
   rows[0] = { ...rows[0]!, needs_review: "reconciled_changed", bank_conflict: { amount: -4600 } };
   await open();
