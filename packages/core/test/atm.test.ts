@@ -184,3 +184,23 @@ it("reads a long reference number beside a withdrawal quickly", () => {
   expect(word(`POS WITHDRAWAL ${"1234567890".repeat(4)} CORNER MARKET ATM`)).toBeNull();
   expect(Date.now() - started).toBeLessThan(200);
 });
+
+// Approved rows keep the name an earlier version read from the description, one per machine.
+it("guesses the category approved on withdrawals still named after their machine", () => {
+  const L = new Ledger(openDb(":memory:"));
+  const run = (cmd: Command) => L.execute(cmd, "user");
+  const acct = (run({ type: "createAccount", name: "Checking" }).result as { id: string }).id;
+  let n = 0;
+  const tx = (description: string, amount: number): ImportTx => ({ externalId: `p${++n}`, date: `2026-03-0${n}`, amount, description, pending: false });
+  const sync = (...rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: rows }] });
+  const row = (amount: number) => L.listTransactions({ accountId: acct }).find((t) => t.amount === amount)!;
+  const cash = (run({ type: "createCategory", parentId: null, name: "Cash spending" }).result as { id: string }).id;
+  sync(tx("WITHDRAWAL ATM 0042 RIVERTON WY", -4000), tx("HARBOR ATM 1105 #000001234 WITHDRWL MAIN ST", -10000));
+  for (const amount of [-4000, -10000]) {
+    const old = L.ensurePayee(`Machine ${amount}`);
+    L.transaction(() => L.updateRow("transactions", row(amount).id, { payee_id: old, category_id: cash, category_source: "user", approved: 1 }, "transaction.payee_set"), { actor: "user" });
+  }
+  L.transaction(() => L.db.exec("DELETE FROM payees WHERE name = 'ATM Withdrawal'"), { actor: "user" });
+  sync(tx("ATM 0099 CASH WDL LAKEWOOD OH", -6000));
+  expect(row(-6000)).toMatchObject({ payee: ATM_PAYEE, category_id: cash, approved: false });
+});
