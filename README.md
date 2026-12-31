@@ -318,7 +318,7 @@ or type + in the amount; - goes back to Out) and a cleared marker. The Add butto
 or 12212026 (without a year, the closest one is used) or pick from the calendar. A row you typed in can have its date and amount edited in
 place (click them, or press E) and be deleted from its details panel; once a bank row matches it, the bank owns them.
 The Bank column at the right of the table marks every row with a letter in a circle: an outlined C is uncleared, a
-filled C is cleared and a dashed P is pending; a lock means reconciled. Click a C to switch between uncleared and cleared.
+filled C is cleared and a dashed P is pending; a lock means reconciled (**Unlock** in the row's details takes it off). Click a C to switch between uncleared and cleared.
 Choosing a category never approves a row: approve it with A, Enter or its check. Press U or the gray check to take an
 approval back. **To …** or **From …** in the
 Category column goes to the other side. **Split between categories…** is at the foot of the category picker. In the category
@@ -329,6 +329,13 @@ On an account's page, **Reconcile** checks it against the balance the bank last 
 locks the cleared rows (Undo takes it back). When they don't, it shows the day they parted and the likely causes: a row
 that's there twice, an amount typed differently from the bank's, pending charges, a changed or removed row, a flipped
 sign or a missing transaction. An account whose total differs from the bank's shows ≠ bank in the sidebar.
+
+To change a locked row, open its details and press **Unlock** next to **Reconciled**. It goes back to cleared, so no
+total moves, and **Reconcile** locks it again. A starting balance stays locked.
+
+To make many rows transfers at once, check them, press **Set category…** and pick **Transfer** (not on a phone). gmoney
+says how many it can link to their other side and how many it leaves (no match, several, or something to look at
+first), and links nothing until you press **Link**. One Undo takes them all back. Up to 500 rows at a time.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
 what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to

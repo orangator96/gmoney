@@ -126,10 +126,10 @@ the account off from the bank's balance."
   the usual question about a reconciled row.
 - **A later file that brings a first bank balance:** the starting balance is worked out with the adjustment counted, so the total agrees with the
   bank. The account then follows step 2.
-- **The real transaction turns up after locking:** there is no unlock but Undo. The next statement is off by it, and a second
-  adjustment cancels the first.
+- **The real transaction turns up after locking:** Undo, or **Unlock** on a row, is the way back. Otherwise the next statement is
+  off by it, and a second adjustment cancels the first.
 - **Undo:** undoing the reconcile brings back each row's earlier mark. Undoing the adjustment after the lock is refused until
-  the reconcile is undone.
+  the reconcile is undone or the row unlocked.
 - **A balance of zero, and money owed:** as in the statement check. The web flips the sign, core doesn't.
 
 ## Acceptance criteria
@@ -162,5 +162,5 @@ By hand: 17. The panel matches the board at 1440 and 390px, light and dark, and 
 
 ## Out of scope
 
-Unlocking a reconciled row other than by Undo; a list of past statements; likely causes for a typed balance; comparing line by line with a file;
+Unlocking (built separately, one row at a time); a list of past statements; likely causes for a typed balance; comparing line by line with a file;
 setting an opening balance on an existing account; a tool that lets an assistant lock.

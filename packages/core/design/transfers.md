@@ -29,7 +29,17 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    matches it like any hand-entered row, or is asked about as a duplicate when its description doesn't read alike
    (merging keeps the link). A side added before the other account's starting balance was already in that balance,
    so `recomputeStartingBalance` counts it there, and deleting it or moving its date recomputes again. Picking it
-   approves like a category does; one Undo takes it all back. The details panel's "Unlink" undoes a wrong link.
+   doesn't change the row's approval; one Undo takes it all back. The details panel's "Unlink" undoes a wrong link.
+
+   **A selection.** The bulk "Set category…" picker ends with "Transfer" (`planTransfers` and `linkTransfers`,
+   `transfer-plan.ts`). No account is chosen: each row finds its own other side, so accounts and directions can be mixed.
+   The bar says how many would link and how many are left before anything is written. A pair needs an equal and opposite
+   amount within the transfer window, and each row being the other's one closest match: matches in two accounts, or a
+   tie, are left. Also left: a split, a bank change, an open duplicate or other transfer question, a store order (linking
+   would drop it), a pair the person took apart or turned down, and an unticked other side whose category they chose or
+   that they said is no transfer. A ticked row loses its category, as asked. A missing other side is never added.
+   It is one command, all or nothing, because links made one at a time teach transfer patterns between them, which
+   would link a later pair before its turn.
 
 ## Rules and traps
 

@@ -250,6 +250,7 @@ export type HistoryBody =
   | { kind: "transfer_expected" }
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
+  | { kind: "unlocked" }
   | { kind: "split_off" }
   | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
@@ -514,6 +515,13 @@ export const MOVE_REFUSALS: Record<MoveRefusal, string> = {
   already_there: "Already in the other account",
   undone_there: "Its import there was undone",
 };
+
+/** What making a selection transfers would do: the core's `TransferPlan`. */
+export interface TransferPlan {
+  pairs: { id: string; version: number; otherId: string; otherVersion: number; bothPicked?: boolean }[];
+  linked: number;
+  left: { id: string; reason: "none" | "several" | "look" }[];
+}
 
 /** What moving rows to another account would do. */
 export interface MovePreview {
@@ -1558,6 +1566,7 @@ export const api = {
   resolveSelection: (query: TxQuery, except: string[], expected?: number) =>
     call<{ rows: SelectionRow[] }>("/transactions/resolve", { method: "POST", body: JSON.stringify({ query, except, expected }) }),
   /** A read, though a POST: the ids can be many. */
+  transferPreview: (ids: string[]) => call<TransferPlan>("/transactions/transfer-preview", { method: "POST", body: JSON.stringify({ ids }) }),
   movePreview: (ids: string[], accountId: string | null) =>
     call<MovePreview>("/transactions/move-preview", { method: "POST", body: JSON.stringify({ ids, accountId }) }),
   /** `actionId` groups commands into one user action for undo (the x-gmoney-action header); `undoable` says there is something to undo. */

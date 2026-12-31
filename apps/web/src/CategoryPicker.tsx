@@ -5,7 +5,7 @@ import { checkNewCategory, parentChoices, parseNewCategory, splitPath, underOpti
 
 /** `next`: go on to the next row. Picking never approves. */
 export type PickOpts = { next?: boolean };
-type PickerOption = { id: string | null; label: string; full: string; accountId?: string; /** A new category can go inside it. */ holds?: boolean };
+type PickerOption = { id: string | null; label: string; full: string; accountId?: string; /** "Transfer" for a whole selection. */ bulkTransfer?: true; /** A new category can go inside it. */ holds?: boolean };
 /** The accounts a row can be a transfer with, its direction, and what picking one does. */
 export type TransferChoice = { accounts: { id: string; name: string }[]; outflow: boolean; onPick: (accountId: string, opts: PickOpts) => void };
 
@@ -93,6 +93,8 @@ export function CategoryPicker(p: {
   onSkip?: (next: boolean) => void;
   /** Also offer "Transfer to/from <account>" for each of these accounts, after the categories. */
   transfer?: TransferChoice;
+  /** Also offer "Transfer", after the categories: for a selection, where each row finds its own other side. */
+  onTransfer?: () => void;
   /** Leads to Settings, Categories. Only where the picker is changing a row. */
   manage?: () => void;
   /** Opens the split editor on the row. Only where the row can be split. */
@@ -114,6 +116,7 @@ export function CategoryPicker(p: {
     const all: PickerOption[] = [
       { id: null, label: "Uncategorized", full: "Uncategorized" },
       ...p.categories.filter((c) => c.visible).map((c) => ({ id: c.id as string | null, label: shortCategoryLabel(c), full: pathOf(c), holds: parents.has(c.id) })),
+      ...(p.onTransfer ? [{ id: "transfer", label: "Transfer", full: "Transfer", bulkTransfer: true as const }] : []),
       ...(p.transfer?.accounts ?? []).map((a) => {
         const label = `Transfer ${p.transfer!.outflow ? "to" : "from"} ${a.name}`;
         return { id: `transfer:${a.id}`, accountId: a.id, label, full: label };
@@ -125,7 +128,7 @@ export function CategoryPicker(p: {
     const typed = splitPath(query).join("\u0000").toLowerCase();
     const isTyped = (o: PickerOption) => Number(splitPath(o.full).join("\u0000").toLowerCase() === typed);
     return all.filter((o) => o.id && words.every((w) => o.full.toLowerCase().includes(w))).sort((a, b) => isTyped(b) - isTyped(a));
-  }, [query, p.categories, p.transfer]);
+  }, [query, p.categories, p.transfer, !!p.onTransfer]);
   const parsed = useMemo(() => parseNewCategory(query, p.categories, p.current), [query, p.categories, p.current]);
   const canNew = !!parsed && !parsed.exact;
   useEffect(() => {
@@ -157,12 +160,13 @@ export function CategoryPicker(p: {
       return;
     }
     const o = options[i];
-    if (o?.accountId) p.transfer?.onPick(o.accountId, opts);
+    if (o?.bulkTransfer) p.onTransfer?.();
+    else if (o?.accountId) p.transfer?.onPick(o.accountId, opts);
     else if (o) p.onPick(o.id, opts);
   };
   const tab = () => {
     const o = options[hi];
-    const completed = o?.id && !o.accountId ? `${o.full} › ` : null;
+    const completed = o?.id && !o.accountId && !o.bulkTransfer ? `${o.full} › ` : null;
     if (completed && query !== completed) setQuery(completed);
     else choose(hi, { next: true });
   };
