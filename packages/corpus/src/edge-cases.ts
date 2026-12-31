@@ -145,7 +145,8 @@ export function edgeCases(): Scenario[] {
     built.files = [
       { ...file, format: "ofx", ids: true, rows: rows((p) => `${p} PORTLAND OR`) },
       { ...file, format: "csv", layout: "long", ids: true, rows: rows((p, i) => `${p} PORTLAND OR REF 8812${i} DINE IN`) },
-      { ...file, format: "csv", layout: "short", ids: false, rows: rows((p) => p) },
+      // Cut off, so only the wording matches it: the description key differs from the feed's.
+      { ...file, format: "csv", layout: "short", ids: false, rows: rows((p) => p.split(" ").slice(0, -1).join(" ")) },
     ];
     out.push(built);
   }

@@ -332,7 +332,10 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
   }
   // A row the person deleted, reported now by another source or by this one anew, comes back as it was.
   const ownDeleted = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) && deletedByPerson(db, ownRow.id) ? (ownRow.id as string) : undefined;
-  const deletedId = ownDeleted ?? deletedRow(ctx, accountId, row, key);
+  // A live row worded unlike this one is asked about below; a deleted or undone one mustn't take the row over it
+  // on wording just as unlike.
+  const alike = !!best?.unlike;
+  const deletedId = ownDeleted ?? deletedRow(ctx, accountId, row, key, alike);
   if (deletedId) {
     const t = bringBack(ctx, deletedId);
     ctx.seenRecords.add(insertRecord(ctx, accountId, row, fingerprint, deletedId, "new", null));
@@ -341,7 +344,7 @@ function importRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, fing
     ctx.summary.autoMatched++;
     return;
   }
-  const back = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) ? ownRow.id : hiddenRow(ctx, accountId, row, key);
+  const back = ownRow?.deleted && !ctx.matchedTx.has(ownRow.id) ? ownRow.id : hiddenRow(ctx, accountId, row, key, alike);
   if (fit && own && !back) return joinByPurchase(ctx, accountId, row, fingerprint, fit);
 
   // E. A new transaction. What to ask about it: two rows fit its purchase day equally well, or the one that does is
@@ -446,10 +449,9 @@ interface Pair {
 }
 
 function suggestPairs(ctx: Ctx, pairs: Pair[]) {
-  const used = new Set<string>();
+  // One open question at most for each row and transaction: accepting two about one of them would lose a purchase.
   for (const p of pairs) {
-    if (used.has(p.txId) || used.has(p.otherId)) continue;
-    used.add(p.txId).add(p.otherId);
+    if (hasOpenDuplicate(ctx, p.txId) || hasOpenDuplicate(ctx, p.otherId)) continue;
     suggestDuplicate(ctx, p.txId, p.otherId, p.score, p.reasons);
   }
 }
@@ -917,7 +919,7 @@ function ownUndone(ctx: Ctx, accountId: string, externalId: string | null, finge
 }
 
 /** The best row the person deleted that this source has no standing record of, matched as across sources. */
-function deletedRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): string | undefined {
+function deletedRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, alike: boolean): string | undefined {
   const rows = q.all(
     ctx.ledger.db,
     `SELECT * FROM transactions t WHERE account_id = ? AND deleted = 1 AND is_starting_balance = 0 AND amount = ? AND date BETWEEN ? AND ?
@@ -930,11 +932,11 @@ function deletedRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): st
     ctx.source,
     ctx.layout,
   );
-  return bestHidden(ctx, rows.filter((t) => deletedByPerson(ctx.ledger.db, t.id)), row, key);
+  return bestHidden(ctx, rows.filter((t) => deletedByPerson(ctx.ledger.db, t.id)), row, key, alike);
 }
 
 /** The best hidden row that an undone import reported and this one probably is, matched as across sources. */
-function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): string | undefined {
+function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string, alike: boolean): string | undefined {
   const rows = q.all(
     ctx.ledger.db,
     `SELECT * FROM transactions t WHERE account_id = ? AND deleted = 1 AND is_starting_balance = 0 AND amount = ? AND date BETWEEN ? AND ?
@@ -945,17 +947,17 @@ function hiddenRow(ctx: Ctx, accountId: string, row: ImportTx, key: string): str
     shift(row.date, -MATCH.windowCrossSource),
     shift(row.date, MATCH.windowCrossSource),
   );
-  return bestHidden(ctx, rows, row, key);
+  return bestHidden(ctx, rows, row, key, alike);
 }
 
 /** The one of these hidden rows the reported row most likely is, if any is sure enough. */
-function bestHidden(ctx: Ctx, rows: Row[], row: ImportTx, key: string): string | undefined {
+function bestHidden(ctx: Ctx, rows: Row[], row: ImportTx, key: string, alike: boolean): string | undefined {
   let best: { id: string; score: number } | undefined;
   for (const tx of rows) {
     if (ctx.matchedTx.has(tx.id)) continue;
     const sim = Math.max(similarity(descriptionKey(tx.bank_description ?? ""), key), payeeSimilarity(ctx, tx, key));
     const score = 0.8 + 0.2 * sim - 0.03 * Math.abs(dayDiff(tx.date, row.date));
-    if (score >= MATCH.autoScore && (!best || score > best.score)) best = { id: tx.id, score };
+    if ((!alike || sim >= 0.5) && score >= MATCH.autoScore && (!best || score > best.score)) best = { id: tx.id, score };
   }
   return best?.id;
 }

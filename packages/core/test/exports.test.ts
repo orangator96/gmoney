@@ -89,4 +89,22 @@ describe("files of one account in different layouts", () => {
     expect(live()).toHaveLength(2);
     expect(questions()).toHaveLength(1);
   });
+
+  it("asks about the live row, and leaves a deleted one deleted, when only the town is in common", () => {
+    imp(OFX, "SUNNY BAKERY RIVERTON", "ACME HARDWARE RIVERTON");
+    const acme = live().find((t) => t.bank_description === "ACME HARDWARE RIVERTON")!;
+    L.execute({ type: "deleteTransactions", rows: [{ id: acme.id, version: acme.version }] }, "user");
+    imp(B, "Sun Bkry RIVERTON");
+    expect(live().map((t) => t.bank_description).sort()).toEqual(["SUNNY BAKERY RIVERTON", "Sun Bkry RIVERTON"].sort());
+    expect(questions()).toHaveLength(1);
+  });
+
+  it("puts a transaction in one question only, whichever way it is asked", () => {
+    imp(OFX, NAME);
+    const on = (date: string, description: string): ImportTx => ({ externalId: null, date, amount: -1200, description, pending: false, raw: { layout: "b" } });
+    L.importBatch({ source: B.source, accounts: [{ accountId: acct, transactions: [on("2026-03-05", "ACME HARDWARE"), on("2026-03-10", NAME)] }] });
+    const ids = questions().flatMap((s) => [s.a, s.b]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(questions()).toHaveLength(1);
+  });
 });
