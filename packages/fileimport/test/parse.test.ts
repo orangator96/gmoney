@@ -497,4 +497,13 @@ describe("a file with a description and a longer one beside it", () => {
     const d = detectCsv(text, "card.csv");
     expect(d.mapping.description).toEqual([1]);
   });
+
+  it("does so when the descriptions are short and repeat", () => {
+    const rows = Array.from({ length: 24 }, (_, i) => {
+      const shop = ["DELI", "GAS CO", "CAFE", "BOOKS"][i % 4];
+      return `03/${String(i + 1).padStart(2, "0")}/2026,${shop},${10 + i}.00,"${70000 + i} 555-010-0000 ${shop} RIVERTON WY Description : STORES Price : ${i}.25"`;
+    });
+    const d = detectCsv(["Date,Description,Amount,Extended Details", ...rows].join("\n"), "card.csv");
+    expect(d.mapping.description).toEqual([1]);
+  });
 });

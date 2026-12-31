@@ -403,8 +403,6 @@ function pickDescription(cols: Col[], exclude: Col[]): number[] {
   const score = (c: Col) => {
     let s = 0;
     if (/original description|original statement|bank description|full description/.test(c.h)) s += 6;
-    // "Extended details" sits beside the description and pads it with receipt lines, ids and categories.
-    else if (/(extended|additional) details/.test(c.h)) s += 3;
     else if (/description|desc|narrative|details/.test(c.h)) s += 5;
     else if (/payee|merchant|^name$|counterparty|beneficiary|transaction$/.test(c.h)) s += 4;
     else if (/memo/.test(c.h)) s += 1;
@@ -412,7 +410,11 @@ function pickDescription(cols: Col[], exclude: Col[]): number[] {
     s += Math.min(c.distinct / Math.max(1, c.filled.length), 1) * 2 + Math.min(c.avgLen / 20, 1);
     return s;
   };
-  const ranked = [...text].sort((a, b) => score(b) - score(a));
+  // "Extended details" sits beside a description and pads it with receipt lines, ids and categories. Left out by rule:
+  // a score would let its longer, more varied text win over short descriptions that repeat.
+  const extended = (c: Col) => /extended details/.test(c.h);
+  const plain = text.some((c) => !extended(c) && /description|narrative/.test(c.h) && !skip.test(c.h));
+  const ranked = text.filter((c) => !(plain && extended(c))).sort((a, b) => score(b) - score(a));
   if (!ranked.length || score(ranked[0]) < 1) return ranked.length ? [ranked[0].index] : [];
   return [ranked[0].index];
 }

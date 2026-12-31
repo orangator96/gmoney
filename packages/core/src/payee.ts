@@ -85,15 +85,26 @@ function beforeAchLabels(description: string): string {
 /** First words of two-word city names ("SAN FRANCISCO", "LOS ANGELES", "ST LOUIS"), left behind when the key drops "City ST". */
 export const CITY_STARTS = new Set(["SAN", "SANTA", "LOS", "LAS", "NEW", "ST", "SAINT", "FORT", "FT", "EL", "MT", "BATON", "CORPUS"]);
 
+/** "AplPay" says how the card was read, not who was paid. */
+export const withoutAplPay = (description: string) => description.replace(/^\s*APLPAY\s+/i, "");
+
+/**
+ * The payee a new row gets from its description. Rows already stored, and the bank's own payee field, are read by
+ * `plainPayeeName`, so the two rules added here rename nothing and change no learned `bank:` key.
+ */
+export function payeeNameFromDescription(full: string): string {
+  const description = withoutAplPay(beforeAchLabels(full));
+  // After Apple's own billing label comes a phone number or Apple's town ("... CUPERTINO CA"), never a shop.
+  if (/^\s*APPLE\.COM\/BILL\b/i.test(description)) return "Apple";
+  return plainPayeeName(description);
+}
+
 /**
  * A readable payee name from a description: "SQ *BLUE BOTTLE COFFEE #12" -> "Blue Bottle Coffee". Only the name
  * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
  */
-export function payeeNameFromDescription(full: string): string {
-  // "AplPay" says how the card was read, not who was paid.
-  const description = beforeAchLabels(full).replace(/^\s*APLPAY\s+/i, "");
-  // After Apple's own billing label comes a phone number or Apple's town ("... CUPERTINO CA"), never a shop.
-  if (/^\s*APPLE\.COM\/BILL\b/i.test(description)) return "Apple";
+export function plainPayeeName(full: string): string {
+  const description = beforeAchLabels(full);
   const words = descriptionKey(description).split(" ");
   // The key drops a trailing state and one city word; "SAN FRANCISCO CA" leaves "SAN" behind ("STUBHUB SAN").
   const original = (description || "").toUpperCase().trim().split(/\s+/);
@@ -154,7 +165,7 @@ function usablePayee(payee: string, full: string): string | null {
   const others = () => plainWords(payeeNameFromDescription(description).toUpperCase().replace(SERVICE_ANY, " ")).filter((w) => !GENERIC_PAYEE.has(w));
   if (SERVICE_ONLY.test(words.join(" ")) && others().length) return null;
   // Capitals only, or a processor's "*" in front: tidy it the way a description is.
-  return stated === stated.toUpperCase() || stated.includes("*") ? payeeNameFromDescription(stated) : stated;
+  return stated === stated.toUpperCase() || stated.includes("*") ? plainPayeeName(stated) : stated;
 }
 
 /**

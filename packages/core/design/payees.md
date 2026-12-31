@@ -31,7 +31,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 - A name read from a description leaves out a leading "AplPay" (how the card was read), and Apple's own
    `APPLE.COM/BILL` charges are named "Apple": what follows the label is a phone number or Apple's town. Only the name
-   changes; the description key keeps both, so fingerprints and learned names still match.
+   changes; the description key keeps both, so fingerprints and learned names still match. It holds for new names only:
+   rows already stored (the refresh at each start) and the bank's own payee field are read without these two rules
+   (`plainPayeeName`), so a deploy renames nothing and a rename learned for a bank's payee keeps its key.
 
 - A description that is only a bank's name (some banks and files say no more than that) covers bills, card
    payments and transfers alike. It counts as one when the whole cleaned description is an account's institution, or
