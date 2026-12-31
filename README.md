@@ -473,7 +473,7 @@ transactions from the bank's website and drop the file anywhere in gmoney, or us
   your categories by name, adjustable) or ignore them; you can change it later under Settings → Files from your bank, where the
   card folds to one line once nothing is left to decide.
   gmoney never logs in to Empower.
-- **Pending rows** in a CSV are skipped; they come in once they post. Investment files bring in cash rows; trades and holdings
+- **Pending rows** in a CSV are skipped; they come in once they post. Charges it marks declined are skipped for good. Investment files bring in cash rows; trades and holdings
   aren't imported yet. Loan statements aren't supported yet.
 
 ```bash

@@ -165,7 +165,9 @@ export class FileImports {
         const saved = this.savedMapping(layout);
         const picked = choices.mapping ?? saved ?? detection.mapping;
         // A mapping saved (or sent) before categories existed gets the detected column; null is the user's "don't read them".
-        const mapping = picked.category === undefined && detection.mapping.category != null ? { ...picked, category: detection.mapping.category } : picked;
+        let mapping = picked.category === undefined && detection.mapping.category != null ? { ...picked, category: detection.mapping.category } : picked;
+        // The status column is only detected once a row needs skipping, so an earlier file of this layout may not have had it.
+        if (mapping.status == null && detection.mapping.status != null) mapping = { ...mapping, status: detection.mapping.status };
         const source = choices.mapping ? "edited" : saved ? "saved" : "detected";
         parsed = applyCsvMapping(detection.rows, mapping, detection.last4, layout);
         if (source === "detected") mappingReview.push("First file with these columns: check that a few rows read right.", ...detection.review.reasons);

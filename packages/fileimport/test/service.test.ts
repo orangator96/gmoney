@@ -60,6 +60,20 @@ describe("first file, then no questions", () => {
     expect(live(acct)).toHaveLength(6);
   });
 
+  it("leaves out declined charges when the layout was remembered from a file that had none", () => {
+    const head = "Date,Amount,Status,Merchant\n";
+    const p = F.preview(F.stage(text(head + "2026-03-01,-12.50,Posted,CORNER GROCER\n"), "card.csv"));
+    expect(p.csv!.mapping.status).toBeUndefined();
+    const acct = F.commit(p.token, { mapping: p.csv!.mapping, statements: [{ accountId: "new", newName: "Card" }] }).results[0].accountId;
+
+    const next = head + "2026-03-01,-12.50,Posted,CORNER GROCER\n2026-03-02,-40.00,Declined,CORNER GROCER\n2026-03-03,-8.00,Posted,RIVERSIDE COFFEE\n";
+    const p2 = F.preview(F.stage(text(next), "card (1).csv"));
+    expect(p2.csv!.mappingSource).toBe("saved");
+    expect(p2.statements[0].skipped).toEqual([{ reason: "declined charges", count: 1 }]);
+    F.commit(p2.token);
+    expect(live(acct).map((t) => t.amount).sort((a, b) => a - b)).toEqual([-1250, -800]);
+  });
+
   it("names a new account from the file name when the file itself doesn't say", () => {
     const head = "Date,Description,Amount\n2026-03-01,STORE,-10.00\n2026-03-02,PAYMENT THANK YOU,50.00\n";
     expect(F.preview(F.stage(text(head), "Chase_Activity_20261211.csv")).statements[0]).toMatchObject({ suggestedName: "Chase Checking", suggestedType: "checking" });
