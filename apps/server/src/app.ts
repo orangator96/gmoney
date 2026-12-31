@@ -169,7 +169,10 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     // `Number("")` is 0, which would answer a question nobody asked.
     const balance = c.req.query("balance") ?? "";
     if (!/^-?\d+$/.test(balance)) return c.json({ error: "balance must be a whole number of cents" }, 400);
-    return c.json(ledger.statementCheck(c.req.param("id"), c.req.query("date") ?? "", Number(balance)));
+    // Left out, the ledger picks which uncleared rows count; empty, all of them do.
+    const notCounted = c.req.query("notCounted")?.split(",").filter(Boolean);
+    if (notCounted && notCounted.length > 200) return c.json({ error: "notCounted takes at most 200 ids" }, 400);
+    return c.json(ledger.statementCheck(c.req.param("id"), c.req.query("date") ?? "", Number(balance), notCounted));
   });
   api.get("/accounts/:id/detail", (c) => {
     const d = ledger.accountDetail(c.req.param("id"));

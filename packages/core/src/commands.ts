@@ -32,6 +32,7 @@ import { applyChanges } from "./bulk-edit.ts";
 import { keptByUndo } from "./history-import.ts";
 import { moveTransactions } from "./move.ts";
 import { applyFixes } from "./fixes.ts";
+import { adjustToStatement, RECONCILE_CHANGED, reconcileStatement } from "./reconcile.ts";
 import { acceptProposal, dismissProposals, proposeItems, refuseUnfilled, settleProposals, staleReason } from "./proposals.ts";
 import { applyChange, waitingChange } from "./changes.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
@@ -329,11 +330,17 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
     case "reconcile": {
       const total = q.get(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared != 'uncleared' AND date <= ?", cmd.accountId, cmd.throughDate)!.s;
       const bank = ledger.getAccount(cmd.accountId)?.bank_balance as number | null | undefined;
-      if (total !== cmd.balance || (bank != null && total !== bank)) throw new CommandError("The transactions or the bank's balance changed since you looked. Check again.", "changed");
+      if (total !== cmd.balance || (bank != null && total !== bank)) throw new CommandError(RECONCILE_CHANGED, "changed");
       const rows = q.all(db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.throughDate);
       for (const r of rows) ledger.updateRow("transactions", r.id, { cleared: "reconciled" }, "transaction.reconciled");
       return { reconciled: rows.length };
     }
+
+    case "reconcileStatement":
+      return reconcileStatement(ledger, cmd);
+
+    case "adjustToStatement":
+      return adjustToStatement(ledger, cmd, (c) => applyCommand(ledger, c));
 
     case "useBankAmount":
       return useBankAmount(ledger, cmd);

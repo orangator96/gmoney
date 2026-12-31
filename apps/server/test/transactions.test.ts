@@ -56,6 +56,12 @@ describe("statement check", () => {
       expect((await ask(q)).status, q).toBe(400);
     expect((await ask("date=2026-12-31&balance=1", "nope")).status).toBe(404);
   });
+
+  it("lets gmoney choose the uncleared rows unless notCounted is given, and takes at most 200", async () => {
+    for (const query of ["", "&notCounted=", "&notCounted=t01,t02"]) expect((await ask(`date=2026-12-31&balance=1${query}`)).status, query).toBe(200);
+    const many = Array.from({ length: 201 }, (_, i) => `id${i}`).join(",");
+    expect((await ask(`date=2026-12-31&balance=1&notCounted=${many}`)).status).toBe(400);
+  });
 });
 
 describe("comparing guesses", () => {

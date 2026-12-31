@@ -85,6 +85,11 @@ export type Command =
   | { type: "resolveConflict"; id: string; version: number; acceptBank: boolean }
   // Locks the cleared, posted rows through a date. `balance` is what they added up to when the user was shown them.
   | { type: "reconcile"; accountId: string; throughDate: string; balance: number }
+  // Locks an account with no bank balance against a statement: the cleared rows through `date`, and the uncleared
+  // ones named in `counted`. They must add up to `balance`.
+  | { type: "reconcileStatement"; accountId: string; date: string; balance: number; counted: { id: string; version: number }[] }
+  // Adds the row for the difference from a statement. `amount` is what the user was shown: `balance` less the total.
+  | { type: "adjustToStatement"; accountId: string; date: string; balance: number; amount: number; counted: { id: string; version: number }[]; categoryId?: string | null }
   // Folds a row typed by hand into the bank's row for the same purchase: the bank's amount and date, the user's notes.
   | { type: "useBankAmount"; handId: string; handVersion: number; bankId: string; bankVersion: number }
   /**
