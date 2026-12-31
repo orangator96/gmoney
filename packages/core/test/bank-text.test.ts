@@ -108,6 +108,23 @@ describe("a matched row's text", () => {
     expect(shown()).toEqual(["LANTERN NOODLE HO", "Lantern Noodle House"]);
   });
 
+  it("counts card payment wording as saying something on a card", () => {
+    feed("NORTHWIND");
+    expect(takesText(L.db, { transactionId: only().id, held: "NORTHWIND", said: "ONLINE PAYMENT", from: CSV, amount: 5000, accountType: "credit" })).toBe(true);
+  });
+
+  it("asks a reconciled row only about bank facts", () => {
+    imp(CSV, row("NORTHWIND", { raw: { layout: "a" } }));
+    imp(FEED, row("NORTHWIND FUNDS TRANSFER DB", { externalId: "far", date: "2026-03-20", amount: -1300 }));
+    const [a, b] = ["NORTHWIND", "NORTHWIND FUNDS TRANSFER DB"].map((d) => L.listTransactions({ accountId: acct }).find((t) => t.bank_description === d)!);
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(a!.id);
+    L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('s1', 'duplicate', ?, ?, 0.9, '[]', 'open', '2026-03-21')").run(b!.id, a!.id);
+    L.execute({ type: "acceptSuggestion", suggestionId: "s1" }, "user");
+    const conflict = q.get(L.db, "SELECT bank_conflict FROM transactions WHERE id = ?", a!.id)!.bank_conflict as string;
+    expect(Object.keys(JSON.parse(conflict))).not.toContain("transfer_like");
+    expect(JSON.parse(conflict)).toMatchObject({ amount: -1300 });
+  });
+
   const accept = (first: string, second: string) => {
     imp(CSV, row(first, { raw: { layout: "a" } }));
     imp(FEED, row(second, { externalId: "far", date: "2026-03-20" }));

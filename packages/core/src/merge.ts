@@ -75,7 +75,6 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
   }
   if (takeFacts) {
     const facts: Row = { date: drop.date, amount: drop.amount, bank_description: takesDropText ? drop.bank_description : keep.bank_description, pending: drop.pending };
-    if (takesDropText) facts.transfer_like = readsLikeTransfer(drop.bank_description, drop.amount, ledger.getAccount(keep.account_id)?.type) ? 1 : 0;
     if (keep.cleared === "reconciled") {
       // Reconciled facts stay. A different amount is asked about, as when the bank changes such a row.
       const proposed = Object.fromEntries(Object.entries(facts).filter(([c, v]) => keep[c] !== v));
@@ -84,6 +83,8 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
       }
     } else {
       if (!drop.pending && keep.cleared === "uncleared") facts.cleared = "cleared";
+      // Not part of a reconciled row's question above, which lists bank facts only.
+      if (takesDropText) facts.transfer_like = readsLikeTransfer(drop.bank_description, drop.amount, ledger.getAccount(keep.account_id)?.type) ? 1 : 0;
       // Splits that no longer add up are flagged, as for a bank's change.
       const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id);
       if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {
