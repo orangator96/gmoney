@@ -100,6 +100,8 @@ export interface Category {
   path: string[];
   leaf: boolean;
   role: string | null;
+  /** Ready to Assign or anywhere under it: money in, never an envelope. */
+  income: boolean;
   version: number;
   /** Only with `GET /api/categories?usage=1`: its own rows, not its subtree's. */
   usage?: { transactions: number; splits: number; rules: number };

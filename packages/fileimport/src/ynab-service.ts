@@ -218,7 +218,10 @@ function overlap(a: YnabAccount, theirs: Row[]): number | null {
 
 // ---------- categories ----------
 
-/** An earlier answer, else the same group and name, else the one category of that name, else a new one. */
+/**
+ * An earlier answer, else the same group and name, else the one category of that name, else a new one, or none where
+ * an income category holds the name the new one would need.
+ */
 function chooseCategories(ledger: Ledger, file: YnabFile, choices: YnabChoices): YnabPreview["categories"] {
   const nodes = ledger.listCategories();
   const earlier = importCategoryMap(ledger.db, YNAB_ORIGIN).map;
@@ -237,8 +240,13 @@ function chooseCategories(ledger: Ledger, file: YnabFile, choices: YnabChoices):
     const top = !hidden && group ? nodes.find((n) => !n.parent_id && same(n.name, cut(group))) : undefined;
     const child = top && nodes.find((n) => n.parent_id === top.id && same(n.name, cut(name)));
     if (child) return found(child.id);
-    const named = nodes.filter((n) => !n.role && same(n.name, cut(name)));
+    // By name alone never an income category: a spending category of the same name isn't income.
+    const named = nodes.filter((n) => !n.income && same(n.name, cut(name)));
     if (named.length === 1) return found(named[0].id);
+    // Where the new one would go (createCategories), undefined under a group still to be made.
+    const parentId = hidden || !group || top?.income ? null : top?.id;
+    // An income category has that name there: it can't be reused and a twin can't be made, so it's the user's pick.
+    if (nodes.some((n) => n.income && (n.parent_id ?? null) === parentId && same(n.name, cut(name)))) return found(null);
     return { text, count, categoryId: null, create: { parent: hidden || !group ? null : cut(group), name: cut(name), hidden } };
   });
 }
@@ -254,7 +262,9 @@ function createCategories(ledger: Ledger, items: YnabPreview["categories"], acto
   return new Map(
     ordered.map((c) => {
       if (!c.create) return [c.text, c.categoryId];
-      const parent = c.create.parent === null ? null : make(null, c.create.parent).node.id;
+      // Ready to Assign renamed to a group's name: what is in that group isn't income, so it goes at the top instead.
+      const group = c.create.parent === null ? null : make(null, c.create.parent).node;
+      const parent = group && !group.income ? group.id : null;
       const { node, made } = make(parent, c.create.name);
       // Only one made here: hiding one the user already had would be theirs to decide.
       if (c.create.hidden && made) ledger.execute({ type: "setCategoryHidden", id: node.id, version: node.version, hidden: true }, actor);

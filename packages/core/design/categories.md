@@ -5,8 +5,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 ## How it works
 
 - **Category guesses** (`packages/core/src/categorize.ts`, Dec 2026) go in a fixed order and record where they came from
-  (`category_source`): the user's rules (`rule`); then an inflow to an on-budget checking, savings or cash account
-  goes to Ready to Assign (`inflow`); then the payee's default (`history`), YNAB's rule: the default starts as the
+  (`category_source`): the user's rules (`rule`); then, for an inflow to an on-budget checking, savings or cash account,
+  the steps under "Money coming in" below, which end there; for any other row the payee's default (`history`), YNAB's rule: the default starts as the
   payee's first categorized row and moves only when 2 of its 3 most recent rows agree on a different category, so one
   odd purchase doesn't move it. Only reviewed rows count (approved, or categorized by hand), never split rows,
   transfers, starting balances or inflows to cash accounts. The add row's guess uses the same default. A guess always
@@ -44,6 +44,12 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    before the similar-rows guess, waiting in To review with their own mark; they never approve a row and never replace a
    category the user chose. Changing the map redoes only unapproved, guess-only rows of that source.
 
+- **Money coming in** (those inflows): the payee's past income (`incomeHistory`: its reviewed inflows to such accounts
+  filed in any income category, by the same 2-of-3 and near-amount rules; source `history`), when it gives a visible
+  category other than Ready to Assign; then the file's own category when mapped to such a one (`imported`); then Ready to
+  Assign (`inflow`). So a payee with a past in Ready to Assign moves to Salary after two paychecks filed there, a new one
+  after one. Inflows filed as spending don't count and don't change this.
+
 - **Income categories** (`docs/specs/2026-12-30-income-categories`): Ready to Assign and everything under it, at any
   depth, is income (`CategoryNode.income`; `incomeIds`, and `INCOME_IDS` in SQL). Nothing is stored: it is the category's
   place in the tree, so creating, moving, merging, undo, export and the pickers need no rules of their own. What is filed
@@ -69,8 +75,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 changes what counts toward a payee's history (approved rows, and rows with a category the person picked) has to empty
 `memo.history`. `PayeeNames` sees new payees but not a rename or delete, so neither may happen while one is held.
 
-**Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow, payee history, imported, similar, and only
-then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
+**Category guesses** (`categorize.ts`, `similar.ts`), in this order: rule, inflow (money into cash, which has its own
+past, imported and Ready to Assign steps), payee history, imported, similar, and only then a model's proposal. History follows YNAB: the default changes only when 2 of the payee's 3 most recent categorized rows
 agree on another category, and rows of a near amount in the same account can override it (`categoryFor`). `similar` is local (naive Bayes over approved rows, in memory) and abstains under 30 rows, 3 similar rows or
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.

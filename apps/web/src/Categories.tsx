@@ -2,6 +2,7 @@ import { useCanEdit } from "./access.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, categoryLabel, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
 import { isUntouchedSeed } from "./categoryPaths.ts";
+import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icons.tsx";
 import { PHONE, useMedia } from "./layout.ts";
 import { Block } from "./settings/Block.tsx";
@@ -14,7 +15,7 @@ type Notify = (t: string, k?: "info" | "error" | "done" | "trouble", undo?: stri
 
 /** Rows indent by a fixed step and stop adding indent past this level; a depth number shows instead. */
 const MAX_INDENT = 6;
-const READY_NOTE = "Starting balances";
+const READY_NOTE = "Money in";
 
 const SHORTCUTS: ShortcutList = [
   [["↑", "↓"], "Move", false],
@@ -46,6 +47,8 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
   const phone = useMedia(PHONE);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
+  /** A move that turns past transactions into money in, or back, waiting for a yes. */
+  const [asking, setAsking] = useState<{ c: Category; into: boolean; go: () => void } | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [schemes, setSchemes] = useState<CategoryScheme[]>([]);
   const [templating, setTemplating] = useState(false);
@@ -127,8 +130,13 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
   };
   const index = (c: Category) => kids(c.parent_id).findIndex((x) => x.id === c.id);
 
-  const move = (c: Category, parentId: string | null, at: number) =>
-    write({ type: "moveCategory", id: c.id, version: c.version, parentId, index: at }, `Moved ${c.name}`);
+  const move = (c: Category, parentId: string | null, at: number) => {
+    const go = () => void write({ type: "moveCategory", id: c.id, version: c.version, parentId, index: at }, `Moved ${c.name}`);
+    const into = c.role === "ready_to_assign" || !!(parentId && byId.get(parentId)?.income);
+    const used = list.some((x) => descendantOf(x.id, c.id) && (x.usage?.transactions || x.usage?.splits));
+    if (into !== c.income && used) setAsking({ c, into, go });
+    else go();
+  };
 
   const up = (c: Category) => index(c) > 0 && move(c, c.parent_id, index(c) - 1);
   const down = (c: Category) => index(c) < kids(c.parent_id).length - 1 && move(c, c.parent_id, index(c) + 1);
@@ -138,7 +146,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
   };
   const indent = (c: Category) => {
     const prev = kids(c.parent_id)[index(c) - 1];
-    if (prev && prev.role !== "ready_to_assign") {
+    if (prev) {
       setCollapsed((s) => (s.has(prev.id) ? new Set([...s].filter((x) => x !== prev.id)) : s));
       return move(c, prev.id, kids(prev.id).length);
     }
@@ -172,7 +180,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
 
   const onKey = (e: React.KeyboardEvent) => {
     // An open name box or dialog has the keys; view only has none open, whatever was open when it began.
-    if (canEdit && (editing || draft || deleting)) return;
+    if (canEdit && (editing || draft || deleting || asking)) return;
     const c = cursor ? byId.get(cursor) : undefined;
     const i = c ? shown.findIndex((x) => x.id === c.id) : -1;
     const key = e.key;
@@ -209,7 +217,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
     else if (e.ctrlKey || e.metaKey) return;
     else if (key.toLowerCase() === "n" && e.shiftKey) {
       handled();
-      if (c.role !== "ready_to_assign") startNew(c.id, kids(c.id).length);
+      startNew(c.id, kids(c.id).length);
     } else if (key.toLowerCase() === "n") {
       handled();
       startNew(c.parent_id, index(c) + 1);
@@ -222,7 +230,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
     setDragging(null);
     setDropOn(null);
     if (!c || c.id === target.id || descendantOf(target.id, c.id)) return;
-    if (where === "inside") return target.role === "ready_to_assign" ? undefined : move(c, target.id, kids(target.id).length);
+    if (where === "inside") return move(c, target.id, kids(target.id).length);
     const sibs = kids(target.parent_id).filter((x) => x.id !== c.id);
     const at = sibs.findIndex((x) => x.id === target.id) + (where === "after" ? 1 : 0);
     return move(c, target.parent_id, at);
@@ -279,7 +287,6 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
           const r = e.currentTarget.getBoundingClientRect();
           const y = (e.clientY - r.top) / r.height;
           const where = y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
-          if (where === "inside" && protectedRow) return;
           e.preventDefault();
           if (dropOn?.id !== c.id || dropOn.where !== where) setDropOn({ id: c.id, where });
         }}
@@ -319,7 +326,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
           </span>
         )}
         {c.depth > MAX_INDENT && <span className="depth" title={`Level ${c.depth}`}>L{c.depth}</span>}
-        {protectedRow && <span className="tag" title="It can be renamed and moved, but not hidden or deleted">{READY_NOTE}</span>}
+        {protectedRow && <span className="tag" title="Money in, with everything inside it. It can be renamed and moved, but not hidden or deleted">{READY_NOTE}</span>}
         {c.hidden && <span className="tag">hidden</span>}
         {!c.hidden && !c.visible && <span className="tag">hidden above</span>}
         <span className="grow" />
@@ -335,11 +342,11 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
         {canEdit && menu === c.id && (
           <div className="cat-menu" role="menu" onClick={(e) => e.stopPropagation()}>
             <button role="menuitem" onClick={() => (setMenu(null), setEditing(c.id))}>Rename</button>
-            <button role="menuitem" disabled={protectedRow} onClick={() => startNew(c.id, kids(c.id).length)}>New inside</button>
+            <button role="menuitem" onClick={() => startNew(c.id, kids(c.id).length)}>New inside</button>
             <button role="menuitem" onClick={() => startNew(c.parent_id, index(c) + 1)}>New after</button>
             <button role="menuitem" disabled={index(c) === 0} onClick={() => (setMenu(null), up(c))}>Move up</button>
             <button role="menuitem" disabled={index(c) === kids(c.parent_id).length - 1} onClick={() => (setMenu(null), down(c))}>Move down</button>
-            <button role="menuitem" disabled={index(c) === 0 || kids(c.parent_id)[index(c) - 1]?.role === "ready_to_assign"} onClick={() => (setMenu(null), indent(c))}>Indent</button>
+            <button role="menuitem" disabled={index(c) === 0} onClick={() => (setMenu(null), indent(c))}>Indent</button>
             <button role="menuitem" disabled={!c.parent_id} onClick={() => (setMenu(null), outdent(c))}>Outdent</button>
             <button role="menuitem" disabled={protectedRow} onClick={() => (setMenu(null), toggleHidden(c))}>{c.hidden ? "Show" : "Hide"}</button>
             <button role="menuitem" disabled={protectedRow} onClick={() => startDelete(c)}>Delete</button>
@@ -411,6 +418,15 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
             if (ok) setTemplating(false);
           }}
         />
+      )}
+      {canEdit && asking && (
+        <Dialog title={asking.into ? `Count ${asking.c.name} as money in?` : `Stop counting ${asking.c.name} as money in?`} onClose={() => setAsking(null)}>
+          <p>Its past transactions move too.</p>
+          <footer>
+            <button onClick={() => setAsking(null)}>Cancel</button>
+            <button className="primary" autoFocus onClick={() => (setAsking(null), asking.go())}>Move</button>
+          </footer>
+        </Dialog>
       )}
       {canEdit && deleting && (
         <DeleteDialog

@@ -96,6 +96,9 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
       return row(key, name(l.name), l.name, l, { categoryIds: [categoryId], payees: [{ id, name: l.name }], counted: side }, { depth, bar: side });
     });
 
+  // Over the whole report the bars are on money out's scale, so money in has none.
+  const bar = (side: Side) => (chosen || side === "out" ? side : undefined);
+
   const categories = (side: Side, parentId: string | null, depth: number): ReactNode =>
     report[side].categories
       .filter((c) => c.parentId === parentId)
@@ -116,7 +119,7 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
         );
         return (
           <Fragment key={id}>
-            {row(id, label, c.name, c, { categoryIds: [id], counted: side }, { depth, bar: side })}
+            {row(id, label, c.name, c, { categoryIds: [id], counted: side }, { depth, bar: bar(side) })}
             {shown && nested && categories(side, id, depth + 1)}
             {shown && nested && own(side, c, depth + 1)}
             {shown && !nested && payees(side, c.payees!, id, depth + 1)}
@@ -126,7 +129,7 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
 
   /** A parent's own rows, as a line of their own under it. */
   const own = (side: Side, c: ReportLine, depth: number): ReactNode =>
-    c.own?.amounts.some(Boolean) && row(`${c.id}:own`, name(`${c.name}, other`), `${c.name}, other`, c.own, { categoryIds: [c.id!], exactCategory: true, counted: side }, { depth, bar: side });
+    c.own?.amounts.some(Boolean) && row(`${c.id}:own`, name(`${c.name}, other`), `${c.name}, other`, c.own, { categoryIds: [c.id!], exactCategory: true, counted: side }, { depth, bar: bar(side) });
 
   const tracking = (side: Side) =>
     report[side].tracking.length > 0 && (
@@ -143,6 +146,9 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
   const difference = { amounts: report.in.amounts.map((v, i) => v - report.out.amounts[i]!), total: report.totals.net };
   const uncategorized = report.out.uncategorized;
   const self = chosen ? report[inside.side].categories.find((c) => c.id === chosen) : undefined;
+  // Money in by category, once an income category has any: they are listed under Money in so the lines add up.
+  const income = report.in.categories.find((c) => c.parentId === null);
+  const byIncome = !!income && report.in.categories.length > 1;
   return (
     <table className="tw:w-full tw:border-separate tw:border-spacing-0" aria-label={inside ? `In ${inside.name}` : "By category"}>
       <thead className={totals ? "tw:sr-only" : undefined}>
@@ -168,9 +174,15 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
       ) : (
         <tbody>
           {/* A phone shows these two as figures above the chart. */}
-          {(!totals || report.in.tracking.length > 0) && row("in", "Money in", "Money in", report.in, { counted: "in" }, { strong: true })}
+          {(!totals || report.in.tracking.length > 0 || byIncome) && row("in", "Money in", "Money in", report.in, { counted: "in" }, { strong: true })}
+          {byIncome && categories("in", income.id, 1)}
+          {byIncome && own("in", income, 1)}
+          {byIncome &&
+            report.in.uncategorized &&
+            row("in:uncategorized", name("Uncategorized"), "Uncategorized money in", report.in.uncategorized, { categoryIds: ["uncategorized"], counted: "in" }, { depth: 1 })}
           {tracking("in")}
-          {(!totals || report.out.tracking.length > 0) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
+          {/* With income categories listed above, the heading is what tells the spending lines apart. */}
+          {(!totals || report.out.tracking.length > 0 || byIncome) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
           {uncategorized &&
             row(
               "uncategorized",

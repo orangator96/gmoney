@@ -74,6 +74,20 @@ describe("compareGuesses", () => {
     expect(source(bank("BEAN THERE COFFEE 201", -450))).toBe("rule");
   });
 
+  it("reads a deposit's income category from the payee's history and from a file", () => {
+    const rta = L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    run({ type: "createCategory", name: "Salary", parentId: rta.id });
+    const first = bank("ACME PAYROLL", 250000, { account: chk });
+    choose(first, "Salary");
+    approve(first);
+    const paid = bank("ACME PAYROLL", 250000, { account: chk });
+    expect(way(paid, "history")).toEqual({ way: "history", used: true, categoryId: cat("Salary") });
+    expect(way(paid, "inflow")!.used).toBe(false);
+    run({ type: "setImportCategories", key: "file:t", label: "A file", mode: "map", map: [{ sourceCategory: "Wages", categoryId: cat("Salary") }] });
+    const filed = bank("BRIGHTSIDE DEPOSIT", 90000, { account: chk, category: { key: "file:t", text: "Wages" } });
+    expect(way(filed, "imported")).toEqual({ way: "imported", used: true, categoryId: cat("Salary") });
+  });
+
   it("never counts the row as evidence about itself", () => {
     const only = approved("LUNA TAQUERIA", "Dining Out");
     expect(way(only, "history")).toEqual({ way: "history", used: false, categoryId: null, why: "no_history" });

@@ -33,7 +33,7 @@ export function AddCategoryDialog({ categories, run, onClose }: { categories: Ca
         <Field label="Under">
           <select aria-label="Under" className="tw:w-full tw:min-w-0" value={parent} onChange={(e) => setParent(e.target.value)}>
             <option value="">Top level</option>
-            {categories.filter((c) => c.visible && c.role !== "ready_to_assign").map((c) => (
+            {categories.filter((c) => c.visible && !c.income).map((c) => (
               <option key={c.id} value={c.id}>{c.path.join(" › ")}</option>
             ))}
           </select>

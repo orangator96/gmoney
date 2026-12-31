@@ -178,7 +178,8 @@ export function useCategory(p: {
     p.moving();
     p.navigate(p.to(categoryId));
   };
-  const parent = chosen?.parent_id ? p.categories.find((c) => c.id === chosen.parent_id) : undefined;
+  // Money in stops at Ready to Assign, so the way out of it is to all categories, wherever it sits.
+  const parent = chosen?.parent_id && chosen.role !== "ready_to_assign" ? p.categories.find((c) => c.id === chosen.parent_id) : undefined;
   const upLabel = parent?.name ?? "All categories";
   const up = () => {
     p.moving();

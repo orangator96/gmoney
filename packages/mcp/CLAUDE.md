@@ -19,7 +19,7 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   the web app; it can't tell that steps went stale.
 - `in_and_out` is the report itself (`moneyReport`, projected line by line). For gmoney's own features its result also
   carries `forUser` (`ReportTileRef`: the settings, the days they meant, bars or over time) for the app's tile; an outside
-  client gets numbers only (and a report about Ready to Assign, or a group holding it, has no tile, since a category's tile draws money out), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
+  client gets numbers only (and a report about an income category, or a group holding one, has no tile here, though the app's own screens pin them), and Ask Glen takes it off before the model sees the result. `ctx.today` is what a preset
   means. An account id the report doesn't know is refused here, since the report itself would fall back to on budget.
 - `what_changed` is core's `whatChanged`, projected: the largest changes by category and payee, with the rest counted and
   added up so the sums hold. Glen is told to repeat its reasons and add none. For gmoney's own features it also carries

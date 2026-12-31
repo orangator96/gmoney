@@ -44,6 +44,7 @@ export function projectCategory(c: CategoryNode) {
     parentId: c.parent_id,
     hidden: !c.visible,
     isReadyToAssign: c.role === "ready_to_assign",
+    isIncome: c.income,
   };
 }
 

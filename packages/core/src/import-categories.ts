@@ -99,8 +99,9 @@ export function setImportCategories(ledger: Ledger, cmd: Extract<Command, { type
 
 /**
  * After a setting or its map changed: redo the guess on rows still waiting for review that this source categorized.
- * Only unapproved rows whose category is a guess (none, imported or similar) and that have no splits and no transfer
- * peer; never anything the user, a rule, the inflow rule, payee history or an assistant set, and never `approved`.
+ * Only unapproved rows whose category is a guess (none, imported, similar, or a deposit's Ready to Assign, which a
+ * mapping to an income category replaces) and that have no splits and no transfer
+ * peer; never anything the user, a rule, payee history or an assistant set, and never `approved`.
  * An imported guess whose mapping went away falls back to the similar guess or to none. Returns how many rows changed.
  */
 export function reguessImported(ledger: Ledger, key: string, onlyTexts?: Set<string>): number {
@@ -109,7 +110,7 @@ export function reguessImported(ledger: Ledger, key: string, onlyTexts?: Set<str
     db,
     `SELECT t.* FROM transactions t
       WHERE t.deleted = 0 AND t.approved = 0 AND t.is_starting_balance = 0 AND t.transfer_peer_id IS NULL AND t.transfer_state != 'before_history' AND t.bank_description IS NOT NULL
-        AND (t.category_source IS NULL OR t.category_source IN ('imported', 'similar'))
+        AND (t.category_source IS NULL OR t.category_source IN ('imported', 'similar', 'inflow'))
         AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
         AND EXISTS (SELECT 1 FROM imported_records r WHERE r.transaction_id = t.id AND r.gone = 0 AND r.category_key = ?)`,
     key,

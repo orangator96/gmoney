@@ -6,7 +6,7 @@ import { App } from "../src/App.tsx";
 import type { Account, Category, LookalikePair, PayeeInfo, State, Tx } from "../src/api.ts";
 
 const account: Account = { id: "chk", name: "Everyday Checking", type: "checking", version: 1, sort_order: null, on_budget: 1, balance: 0, posted_balance: 0, bank_balance: null, bank_balance_date: null, bank_check: null, unapproved: 1, synced: 0, has_files: 0 };
-const category: Category = { id: "food", parent_id: null, name: "Groceries", path: ["Groceries"], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null };
+const category: Category = { id: "food", parent_id: null, name: "Groceries", path: ["Groceries"], depth: 1, sort: 0, hidden: false, visible: true, leaf: true, version: 1, role: null, income: false };
 const tx: Tx = {
   id: "t1", account_id: "chk", account: "Everyday Checking", date: "2026-03-09", amount: -4512, version: 1, payee: "Corner Grocer", category_id: "food",
   category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: "CORNER GROCER 12",

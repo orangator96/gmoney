@@ -84,7 +84,7 @@ export function MoneyFlow(p: {
   const opened = openedAt.level === p.settings.categoryId ? openedAt.keys : new Set<string>();
   const to = (categoryId: string | undefined): Route => ({ kind: "report", report: "money-flow", settings: { ...p.settings, categoryId } });
   const { category, chosen, name, inside, up, upLabel } = useCategory({ ...p, to, moving: () => setOpened({ keys: new Set() }) });
-  const side: Side = chosen?.role === "ready_to_assign" ? "in" : "out";
+  const side: Side = chosen?.income ? "in" : "out";
   const change = (patch: Partial<ReportSettings>) => {
     setOpened({ keys: new Set() });
     p.onSettings({ ...p.settings, ...patch });

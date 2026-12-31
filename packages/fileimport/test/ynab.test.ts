@@ -112,6 +112,36 @@ describe("importing a YNAB register", () => {
     expect(L.listAccounts()).toHaveLength(accounts);
   });
 
+  it("doesn't pair a category with an income one by name alone", () => {
+    const L = ledger();
+    const rta = L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    L.execute({ type: "createCategory", name: "Food", parentId: rta.id });
+    const files = new FileImports(L);
+    expect(files.preview(stage(files, file())).ynab!.categories.find((c) => c.text === "Pets: Food")!.create).toEqual({ parent: "Pets", name: "Food", hidden: false });
+  });
+
+  it("puts nothing inside income when Ready to Assign has a group's name", () => {
+    const L = ledger();
+    const rta = () => L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    L.execute({ type: "moveCategory", id: rta().id, version: rta().version, parentId: null, index: 0 });
+    L.execute({ type: "renameCategory", id: rta().id, version: rta().version, name: "Pets" });
+    const files = new FileImports(L);
+    files.commit(stage(files, file()));
+    expect(L.listCategories().find((c) => c.name === "Food")).toMatchObject({ income: false, depth: 1 });
+  });
+
+  it.each(["Everyday", "Hidden Categories"])("leaves unmatched a %s category whose name an income one holds at the top", (group) => {
+    const L = ledger();
+    const rta = () => L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    L.execute({ type: "moveCategory", id: rta().id, version: rta().version, parentId: null, index: 0 });
+    L.execute({ type: "renameCategory", id: rta().id, version: rta().version, name: "Earned" });
+    const files = new FileImports(L);
+    const spent = stage(files, register([[CHK, "08/14/2024", "Corner Bakery", group === "Everyday" ? "Earned" : group, "Earned", "", "$6.40", "$0.00"]]));
+    expect(files.preview(spent).ynab!.categories[0]).toMatchObject({ categoryId: null, create: null });
+    files.commit(spent);
+    expect(q.get(L.db, "SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?", rta().id)!.n).toBe(0);
+  });
+
   it("undoes as one batch", () => {
     const L = ledger();
     const files = new FileImports(L);

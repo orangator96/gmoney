@@ -24,6 +24,8 @@ const load = (rows: ImportTx[]) => L.importBatch({ source: `file:csv:${chk}`, ac
 const row = (description: string) => L.listTransactions({ accountId: chk }).find((t) => t.bank_description === description)!;
 const guess = (description: string, imported: { key: string; text: string } | null, amount = -2500) =>
   categorize(L, { description, key: description.toUpperCase(), payeeId: null, amount, accountId: chk, imported });
+/** A later change of the map, on the version stored. */
+const mapMode2 = (pairs: [string, string | null][]) => run({ type: "setImportCategories", key: KEY, version: setting().version, label: "Empower", mode: "map", map: map(...pairs) });
 const mapMode = (pairs: [string, string | null][] = [["Dining", cat("Dining Out")]]) => run({ type: "setImportCategories", key: KEY, label: "Empower", mode: "map", map: map(...pairs) });
 
 beforeEach(() => {
@@ -198,5 +200,23 @@ describe("history, the list and categories", () => {
     const k = L.listCategories().find((x) => x.id === cat("Coffee"))!;
     run({ type: "deleteCategory", id: k.id, version: k.version, mergeInto: null });
     expect(q.get(L.db, "SELECT category_id FROM import_category_maps WHERE key = ?", KEY)!.category_id).toBeNull();
+  });
+});
+
+describe("a source category mapped to an income category", () => {
+  it("is the guess for a deposit, reaches waiting ones, and gives way to the payee's past income", () => {
+    const rta = () => L.listCategories().find((c) => c.role === "ready_to_assign")!.id;
+    const under = (name: string) => (run({ type: "createCategory", name, parentId: rta() }).result as { id: string }).id;
+    const salary = under("Salary");
+    const bonus = under("Bonus");
+    load([fileRow("ACME PAYROLL", "Paycheck", 200000)]);
+    expect(row("ACME PAYROLL")).toMatchObject({ category_id: rta(), category_source: "inflow" });
+    mapMode([["Paycheck", salary]]);
+    expect(row("ACME PAYROLL")).toMatchObject({ category_id: salary, category_source: "imported", approved: false });
+    // Mapped to spending, a deposit stays in Ready to Assign.
+    mapMode2([["Paycheck", cat("Groceries")]]);
+    expect(row("ACME PAYROLL")).toMatchObject({ category_id: rta(), category_source: "inflow" });
+    run({ type: "addTransaction", accountId: chk, date: "2026-10-05", amount: 1000, payee: "Luna Taqueria", categoryId: bonus });
+    expect(guess("LUNA TAQUERIA", { key: KEY, text: "Paycheck" }, 1000)).toMatchObject({ categoryId: bonus, source: "history" });
   });
 });
