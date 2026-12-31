@@ -172,7 +172,7 @@ function fragmentCode(name: "join" | "reset"): string | null {
 
 /** Drop a one-time link's fragment once it has been used or turned down. */
 export function dropFragment() {
-  history.replaceState(null, "", location.pathname + location.search);
+  history.replaceState(history.state, "", location.pathname + location.search);
 }
 
 /** The address as far as it names a page: only a report's query is part of that. */
@@ -182,10 +182,15 @@ const here = () => location.pathname + (location.pathname.startsWith("/reports")
 function write(route: Route, replace: boolean) {
   const path = formatRoute(route);
   const query = route.kind === "report" || location.pathname.startsWith("/reports") ? "" : location.search;
-  // A new entry remembers the address it was reached from, which a correction of it keeps.
+  // A new entry remembers the address it was reached from and how many moves in the app led to it; a correction keeps both.
   if (replace) history.replaceState(history.state, "", path + query + location.hash);
-  else if (path !== here()) history.pushState({ from: here() }, "", path);
+  else if (path !== here()) history.pushState({ from: here(), depth: depth() + 1 }, "", path);
 }
+
+const depth = (): number => (history.state as { depth?: number } | null)?.depth ?? 0;
+
+/** Whether an earlier page of the app is behind this one, so that the bar offers Back. Read while drawing: every move redraws. */
+export const canGoBack = (): boolean => depth() > 0;
 
 /**
  * Whether the entry before this one is that page, so that leaving for it should go Back rather than add to the history.

@@ -12,13 +12,12 @@ import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
-import { cameFrom, formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
+import { cameFrom, canGoBack, formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
 import { AskGlen } from "./AskGlen.tsx";
 import { RoleContext, useCanEdit, useIsOwner } from "./access.ts";
 import { setConversationHousehold } from "./askConversation.ts";
 import { MenuTools, TopBar } from "./TopBar.tsx";
 import { PhoneBar } from "./PhoneBar.tsx";
-import { BackTo } from "./BackTo.tsx";
 import { createPortal } from "react-dom";
 import { PhoneBarContext } from "./phoneBar.ts";
 import { useTopModal } from "./ui/modal.tsx";
@@ -93,7 +92,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // The loaded part of the current list (pages of 200 fetched as the user scrolls), and the search that shapes it.
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
-  /** The page a filtered list was opened from: an app on a phone's Home Screen has no Back button of its own. */
+  /** The page a filtered list was opened from, whose filters Back takes off again. */
   const [cameVia, setCameVia] = useState<Route | null>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
@@ -837,12 +836,16 @@ export function App({ joined }: { /** The household just joined by invite, said 
     setCameVia(view);
     navigate({ kind: "transactions", tab: "all" });
   };
-  /** Leaves the list for the page it came from, taking the filters that page put on it. */
-  const goBack = (to: Route) => {
-    setFilters(NO_FILTERS);
-    if (cameFrom(to)) history.back();
-    else navigate(to);
-  };
+  /**
+   * The bar's Back: an app on a phone's Home Screen has no button of the browser's. Returning to the page that filtered
+   * the list takes its filters off.
+   */
+  const back = canGoBack()
+    ? () => {
+        if (cameVia && cameFrom(cameVia)) setFilters(NO_FILTERS);
+        history.back();
+      }
+    : undefined;
 
   const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.kind === "budget" ? "budget" : view.accountId ? { account: view.accountId } : "transactions";
   const openSuggestions = (accountId?: string) => navigate({ kind: "suggestions", accountId });
@@ -933,13 +936,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
           open={menuOpen}
           setOpen={setMenuOpen}
           undo={bar.undo}
+          back={back}
           viewOnly={bar.viewOnly}
           titleSlot={setBarTitle}
           actionsSlot={setBarActions}
           menu={<Sidebar {...sidebar} menu={{ onClose: () => setMenuOpen(false), extra: <MenuTools {...bar} /> }} />}
         />
       ) : (
-        <TopBar {...bar} />
+        <TopBar {...bar} back={back} />
       )}
       <ResetBanner page={formatRoute(view)} />
       {askOpen && (
@@ -1002,7 +1006,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
             onAccountDetails={setAccountDetails}
             onReconcile={setReconciling}
             suggestions={suggestionsAbove()}
-            wayBack={cameVia && <BackTo name={pageName(cameVia)} onBack={() => goBack(cameVia)} />}
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
