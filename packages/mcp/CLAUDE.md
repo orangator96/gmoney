@@ -30,15 +30,20 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   `duplicates.ts`). Change the answer there, not in the tool.
 - `suggest_category_changes` answers with core's `categoryChanges`, projected. What may be suggested is core's
   `category-changes.ts`. `list_categories` gives what uses each category only with `usage`, which makes it much longer.
-- `suggest_categories` may replace a guess gmoney made itself (`guessedFrom` on a row, and as a `list_transactions` filter):
+- `suggest_changes` is the one tool for changes to rows. `suggest-changes.ts` turns each item into what core stores, by
+  whether the row is waiting (category and split go on as kind `category` or `split`) or approved (they wait as a
+  `change`). An item can be several suggestions, so `propose` is called in chunks of `itemsPerCall`. A second item in one
+  call doing the same to one row is skipped, because core would let it silently replace the first. A memo core will cut
+  (`PROPOSAL_LIMITS.memoMax`) is said in the result.
+- It may replace a guess gmoney made itself (`guessedFrom` on a row, and as a `list_transactions` filter):
   core decides which (`design/suggestions.md` there).
-- `suggest_fixes` goes through `ctx.propose` like the other suggest tools; what may be suggested is core's `fixes.ts`.
+- `suggest_fixes` is Ask Glen's only: a tool in `FEATURE_SUGGESTS` is left out for outside clients.
 - Output is built field by field in `project.ts`. Never spread a row. `maskNumbers` hides runs of 6 or more digits.
 - Never returned: credentials, `last4`, bank or record ids, raw records.
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,
   `suggest` or `write`). `callTool` is the one place that checks access, and `tools/list` leaves out what a token can't use.
 - **A new tool joins `test/readonly.test.ts`,** which runs every listed tool and checks nothing changed.
-- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess. Three differ: fixes (`suggest_fixes`), a set of category changes (`suggest_category_changes`, one per household) and changes (`suggest_changes`, nothing written on the row) wait on the Suggestions screen; a change on a row still in To review is also a question under it.
+- Suggest tools never write a user-owned field. Everything but a rule idea waits on the Suggestions screen. A category or split for a waiting row also shows in To review as Glen's guess, and a payee or memo change as a question under its row.
 - A feature of gmoney's own only reads, apart from the suggest tools `FEATURE_SUGGESTS` names for it (`ask`:
   `suggest_fixes`). `toolsFor` and `callTool` both check the list; the host still has to hand over `propose`.
 - In-app features never get `list_households`. `propose_changes` is for gmoney's own features only: an outside client has no

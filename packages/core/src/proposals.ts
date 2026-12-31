@@ -647,6 +647,8 @@ export interface ProposalView {
   transactionId: string | null;
   /** duplicate: the row that stays. */
   otherTransactionId: string | null;
+  /** cleared: the mark it would set. */
+  cleared: "cleared" | "uncleared" | null;
   /** categories: each change in words, and whether the person left it out when applying. */
   changes: { change: string; leftOut: boolean }[] | null;
   /** add: what would be added; its payee is `name` and its category `categoryId`. */
@@ -701,6 +703,7 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
+    cleared: p.kind === "cleared" ? (parseFixParts(p.parts).to ?? "cleared") : null,
     parts: own(p) ? views(own(p)!) : null,
     memo: p.kind === "change" ? (parseChangeParts(p.parts).memo ?? null) : null,
     changes: p.kind === "categories" ? describeSet(db, parseSetParts(p.parts)) : null,

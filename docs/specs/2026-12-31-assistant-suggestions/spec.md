@@ -1,6 +1,6 @@
 # One place to apply what an assistant suggests
 
-Status: **steps 1a, 1b and 3 built (the new kinds; reading and applying, core and server; the screen); step 2 and the rest designed, not built.** The screen's drawing is approved.
+Status: **steps 1a to 3 built (the new kinds; reading and applying, core and server; the MCP tool; the screen); the rest designed, not built.** The screen's drawing is approved.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Builds on [suggested fixes](../2026-12-29-assistant-fixes/spec.md) and

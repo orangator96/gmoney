@@ -41,18 +41,19 @@ describe("suggest tools", () => {
       const client = new Client({ name: "t", version: "1" });
       await client.connect(a);
       const names = (await client.listTools()).tools.map((t) => t.name);
-      expect(names.includes("suggest_categories"), String(scope)).toBe(listed);
+      expect(names.includes("suggest_changes"), String(scope)).toBe(listed);
+      for (const gone of ["suggest_categories", "suggest_split", "suggest_fixes"]) expect(names).not.toContain(gone);
       expect(names).toContain("list_suggestions");
       await client.close();
     }
-    expect(callTool("suggest_categories", { items: [] }, ctxOf(L, "read"))).toMatchObject({ ok: false });
-    expect(toolSpecs({ kind: "feature", feature: "ask" }).map((t) => t.name)).not.toContain("suggest_categories");
+    expect(callTool("suggest_changes", { items: [] }, ctxOf(L, "read"))).toMatchObject({ ok: false });
+    expect(toolSpecs({ kind: "feature", feature: "ask" }).map((t) => t.name)).not.toContain("suggest_changes");
   });
 
   it("change only proposals, their events and the row's guess, as the token's actor", () => {
     const { L, tx, cat } = setup();
     const before = hashes(L);
-    const r = callTool("suggest_categories", { items: [{ transactionId: tx.id, categoryId: cat, reason: "A cafe" }], model: "m1" }, ctxOf(L, "suggest"));
+    const r = callTool("suggest_changes", { items: [{ transactionId: tx.id, categoryId: cat, reason: "A cafe" }], model: "m1" }, ctxOf(L, "suggest"));
     expect(r).toMatchObject({ ok: true });
     const after = hashes(L);
     const changed = Object.keys(after).filter((t) => after[t] !== before[t]).sort();
@@ -72,8 +73,8 @@ describe("suggest tools", () => {
     const other = L.listCategories().find((c) => c.name === "Groceries")!.id;
     const snap = () => q.all(L.db, "SELECT * FROM transactions ORDER BY id");
     const before = snap();
-    callTool("suggest_categories", { items: [{ transactionId: tx.id, categoryId: cat }] }, ctxOf(L, "suggest"));
-    callTool("suggest_split", { transactionId: second.id, parts: [{ categoryId: cat, amount: -1000 }, { categoryId: other, amount: -2000 }] }, ctxOf(L, "suggest"));
+    callTool("suggest_changes", { items: [{ transactionId: tx.id, categoryId: cat, reason: "x" }] }, ctxOf(L, "suggest"));
+    callTool("suggest_changes", { items: [{ transactionId: second.id, split: [{ categoryId: cat, amount: -1000 }, { categoryId: other, amount: -2000 }], reason: "x" }] }, ctxOf(L, "suggest"));
     const touched = new Set<string>();
     for (const a of snap()) {
       const b = before.find((r) => r.id === a.id)!;
@@ -84,13 +85,13 @@ describe("suggest tools", () => {
     expect(touched.has("category_id")).toBe(true);
   });
 
-  it("suggest_split and list_suggestions work, and a bad total is a skip, not an error", () => {
+  it("a split and list_suggestions work, and a bad total is a skip, not an error", () => {
     const { L, tx, cat } = setup();
     const other = L.listCategories().find((c) => c.name === "Groceries")!.id;
-    const bad = callTool("suggest_split", { transactionId: tx.id, parts: [{ categoryId: cat, amount: -500 }, { categoryId: other, amount: -500 }] }, ctxOf(L, "suggest")) as any;
-    expect(bad.value.results[0]).toMatchObject({ status: "skipped", code: "bad_parts" });
-    const ok = callTool("suggest_split", { transactionId: tx.id, parts: [{ categoryId: cat, amount: -500 }, { categoryId: other, amount: -1500 }] }, ctxOf(L, "suggest")) as any;
-    expect(ok.value.results[0].status).toBe("created");
+    const bad = callTool("suggest_changes", { items: [{ transactionId: tx.id, reason: "x", split: [{ categoryId: cat, amount: -500 }, { categoryId: other, amount: -500 }] }] }, ctxOf(L, "suggest")) as any;
+    expect(bad.value.results[0].suggestions[0]).toMatchObject({ status: "skipped", code: "bad_parts" });
+    const ok = callTool("suggest_changes", { items: [{ transactionId: tx.id, reason: "x", split: [{ categoryId: cat, amount: -500 }, { categoryId: other, amount: -1500 }] }] }, ctxOf(L, "suggest")) as any;
+    expect(ok.value.results[0].suggestions[0].status).toBe("created");
     const list = callTool("list_suggestions", {}, ctxOf(L, "read")) as any;
     expect(list.value).toHaveLength(1);
     expect(JSON.stringify(list.value)).not.toMatch(/user:u1|token:t1/);
@@ -110,12 +111,12 @@ describe("suggest tools", () => {
     expect(list.value[0]).toMatchObject({ kind: "rule", transactionId: null });
   });
 
-  it("suggest_changes leaves a change on an approved row, which Ask Glen can't", () => {
+  it("leaves a change on an approved row, which Ask Glen can't", () => {
     const { L, tx } = setup();
     L.execute({ type: "approve", id: tx.id, version: tx.version } as Command);
     const before = hashes(L);
     const args = { items: [{ transactionId: tx.id, payee: "Corner Coffee", reason: "The receipt says so" }], model: "m1" };
-    expect((callTool("suggest_changes", args, ctxOf(L, "suggest")) as any).value.results[0].status).toBe("created");
+    expect((callTool("suggest_changes", args, ctxOf(L, "suggest")) as any).value.results[0].suggestions[0].status).toBe("created");
     const after = hashes(L);
     expect(Object.keys(after).filter((t) => after[t] !== before[t] && t !== "subscribers").sort()).toEqual(["events", "proposals"]);
     expect((callTool("list_suggestions", {}, ctxOf(L, "read")) as any).value[0]).toMatchObject({ kind: "change", transactionId: tx.id, payee: "Corner Coffee", outOfDate: false });
@@ -125,7 +126,7 @@ describe("suggest tools", () => {
 
   it("without propose, a suggest tool returns a plain error", () => {
     const { L, tx, cat } = setup();
-    expect(callTool("suggest_categories", { items: [{ transactionId: tx.id, categoryId: cat }] }, ctxOf(L, "suggest", { propose: undefined }))).toMatchObject({ ok: false });
+    expect(callTool("suggest_changes", { items: [{ transactionId: tx.id, categoryId: cat, reason: "x" }] }, ctxOf(L, "suggest", { propose: undefined }))).toMatchObject({ ok: false });
   });
 });
 
@@ -145,7 +146,7 @@ describe("correcting gmoney's guesses", () => {
     const listed = call("list_transactions", { guessedFrom: ["history"] });
     expect(listed.rows).toHaveLength(1);
     expect(listed.rows[0]).toMatchObject({ guessedFrom: "history", category: "Dining Out" });
-    expect(call("suggest_categories", { items: [{ transactionId: listed.rows[0].id, categoryId: cat("Coffee") }] }).results[0]).toMatchObject({ status: "created" });
+    expect(call("suggest_changes", { items: [{ transactionId: listed.rows[0].id, categoryId: cat("Coffee"), reason: "x" }] }).results[0].suggestions[0]).toMatchObject({ status: "created" });
     expect(call("list_transactions", { guessedFrom: ["history"] }).rows).toEqual([]);
     expect(call("list_transactions", { guessedFrom: ["model"] }).rows[0]).toMatchObject({ guessedFrom: "model" });
     expect(call("list_transactions", {}).rows.find((r: any) => r.id === first.id).guessedFrom).toBeNull();

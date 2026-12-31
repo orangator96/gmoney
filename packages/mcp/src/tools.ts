@@ -1,6 +1,7 @@
 import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CHANGES_MAX, type CategoryChange, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY, GUESS_SOURCES, PROPOSAL_LIMITS } from "@gmoney/core";
+import { changeItem, planSuggestions, type ChangeRequest } from "./suggest-changes.ts";
 import { z } from "zod";
-import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectCategorySet, projectCategoryUse, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
+import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectCategorySet, projectCategoryUse, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, projectSuggestedAccount, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
 import { HELP_TOPICS, HELP_TOPIC_IDS } from "./help.ts";
 
@@ -446,7 +447,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "check_account",
     title: "Check an account against its bank",
     description:
-      "Why gmoney and the bank differ for one account, as the Reconcile panel works it out: the difference (gmoney's posted total less the bank's balance), the last day it matched and the first day it didn't, likely causes with their transactions, and what is still waiting for the bank. A cause is a lead to check, not a finding. With a Read and suggest token, suggest_fixes proposes the fixes. For an account the bank gave no balance for, use check_statement. Amounts are integer cents. Each list holds at most 100 rows and gives the count.",
+      "Why gmoney and the bank differ for one account, as the Reconcile panel works it out: the difference (gmoney's posted total less the bank's balance), the last day it matched and the first day it didn't, likely causes with their transactions, and what is still waiting for the bank. A cause is a lead to check, not a finding. Where you have a suggest tool, it can propose the fixes. For an account the bank gave no balance for, use check_statement. Amounts are integer cents. Each list holds at most 100 rows and gives the count.",
     shares: `one account's difference from the bank, when it went off, and the transactions that may explain it (date, amount, payee, bank description); ${NEVER}`,
     dataClasses: ["accounts", "balances", "dates", "amounts", "payees", "descriptions"],
     inputSchema: { accountId: z.string() },
@@ -474,7 +475,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "find_duplicates",
     title: "Find possible duplicates",
     description:
-      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. 10 pairs a page unless limit says otherwise (at most 100); pass next as cursor. Nothing here changes anything. To have the user remove one, use suggest_fixes (a Read and suggest token); without it, tell them which transactions to delete or merge.",
+      "Pairs of transactions in one account with the same amount, at most 3 days apart, newest first: candidates, not findings. Each side has the transaction as in list_transactions, the other side when it is a linked transfer, and which import or connection brought it and when. sameImport means one import listed both, which usually means two real purchases; read both bank descriptions before calling a pair a duplicate. Pairs the user chose to keep apart are left out. 10 pairs a page unless limit says otherwise (at most 100); pass next as cursor. Nothing here changes anything. To have the user remove one, use your suggest tool if you have one; without it, tell them which transactions to delete or merge.",
     shares: `pairs of look-alike transactions in one account (date, amount, payee, bank description, category, memo), their other sides, and which import or connection brought each; ${NEVER}`,
     dataClasses: ["accounts", "dates", "amounts", "payees", "descriptions", "categories", "memos"],
     inputSchema: { accountId: z.string(), dateFrom: z.iso.date().optional().describe("Only pairs with a transaction on or after this day"), dateTo: z.iso.date().optional().describe("Only pairs with a transaction on or before this day"), cursor: z.string().optional(), limit: z.number().int().optional().describe(`Pairs a page, default ${DUPLICATE_PAGE_DEFAULT}, at most 100 (10 for gmoney's own features)`) },
@@ -488,7 +489,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "list_suggestions",
     title: "List suggestions",
     description: "Suggestions waiting for the user (or settled), with what was suggested, for which transaction, by whom, and whether they are out of date. Read only.",
-    shares: "each suggestion's kind, the transaction id, the suggested category names, category changes and amounts, the reason given, who suggested it, and its status",
+    shares: "each suggestion's kind, the transaction ids, the suggested payee names, memos, category names, cleared marks, category changes and amounts, the reason given, who suggested it, and its status",
     dataClasses: ["categories", "amounts"],
     inputSchema: { status: z.enum(["open", "accepted", "dismissed", "superseded", "all"]).optional().describe("Default open"), limit: z.number().int().optional().describe("Default 50, at most 200") },
     handler: ({ ledger }, { status, limit }) => ledger.listProposals({ status: status ?? "open", limit: clamp(limit, 50, 200) }).map(projectProposal),
@@ -517,6 +518,40 @@ function suggest(ctx: ToolContext, model: string | undefined, items: ProposalIte
   };
 }
 
+/** The kinds whose applying can change an account's total or difference. */
+const MOVES_TOTALS = new Set(["cleared", "add", "duplicate", "delete"]);
+
+/** `suggest_changes`: what each item became, and what that does to the accounts it can move. */
+function suggestChanges(ctx: ToolContext, model: string | undefined, requests: ChangeRequest[]) {
+  if (!ctx.propose) throw new CommandError("Suggestions aren't turned on here.");
+  const planned = planSuggestions(ctx.ledger, requests);
+  const flat = planned.flatMap((p) => p.planned);
+  const made: ProposalResult[] = [];
+  // An item can be several suggestions, and core takes only so many at once.
+  for (let i = 0; i < flat.length; i += PROPOSAL_LIMITS.itemsPerCall) {
+    made.push(...ctx.propose(originOf(ctx, model), flat.slice(i, i + PROPOSAL_LIMITS.itemsPerCall).map((x) => x.item), ctx.actor));
+  }
+  const touched = new Set<string>();
+  let n = 0;
+  const results = planned.map((p) => {
+    const suggestions: object[] = p.planned.map(({ what, note }) => {
+      const r = made[n++]!;
+      if (r.status === "skipped") return { what, ...r };
+      if (MOVES_TOTALS.has(what)) for (const id of p.accountIds) touched.add(id);
+      return { what, ...r, ...(note ? { note } : {}) };
+    });
+    suggestions.push(...p.refused.map((r) => ({ ...(r.what ? { what: r.what } : {}), status: "skipped", code: "invalid", message: r.message })));
+    return { ...p.target, suggestions };
+  });
+  // A dry run of what is open, so only when something here can move a total.
+  const accounts = touched.size ? ctx.ledger.suggestionsOutcome({ accountId: touched.size === 1 ? [...touched][0] : null }).accounts : [];
+  return {
+    note: "Nothing changed for the user yet: each suggestion waits for them to apply it.",
+    results,
+    accounts: accounts.filter((a) => touched.has(a.accountId)).map(projectSuggestedAccount),
+  };
+}
+
 /**
  * Tools that leave proposals. Never listed or callable unless the host turns suggesting on (`ctx.scope`), and they
  * write nothing themselves: the host's `propose` does, into the proposals table and the row's guess, for the user to
@@ -524,41 +559,25 @@ function suggest(ctx: ToolContext, model: string | undefined, items: ProposalIte
  */
 export const SUGGEST_TOOLS: readonly ToolDef[] = [
   tool({
-    name: "suggest_categories",
-    title: "Suggest categories",
+    name: "suggest_changes",
+    title: "Suggest changes to transactions",
     needs: "suggest",
     description:
       SUGGEST_NOTE +
-      "Suggest a category for up to 500 transactions waiting for review that have no category, or one gmoney only guessed (guessedFrom in list_transactions), which yours then replaces. Never one a person or one of their rules set. Each is skipped (with a reason) when the transaction is approved, a transfer, already chosen or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
-    shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
-    dataClasses: [],
+      `Suggest changes to up to ${PROPOSAL_LIMITS.itemsPerCall} transactions at once, waiting for review or approved. The user sees them on the Suggestions screen, unticks what they don't want and applies the rest together. Applying never approves a transaction. ` +
+      "Each item has a reason and is one of: a transactionId with any of categoryId, split, payee, memo, cleared, transferWith and unlinkTransfer (split excludes categoryId; a transfer takes neither); a transactionId with delete: true, or with duplicateOf, the copy that stays; or add, a missing transaction or a plain row for an unexplained difference (take it from check_statement, after the duplicates you also suggest). " +
+      "Send one item per transaction with everything for it: a newer suggestion replaces your earlier one. " +
+      "A category may replace one gmoney only guessed (guessedFrom in list_transactions), never one a person or one of their rules set on a transaction waiting for review. " +
+      "A category that only waits in suggest_category_changes can't be used until the user applies it. " +
+      "Before fixing an account that doesn't match its bank, check with check_account and find_duplicates, and suggest only what they back up. " +
+      "Returns, for each item in order, what was created, already_suggested or skipped with a reason, and each affected account's difference from its bank now and with every open suggestion applied.",
+    shares: "only ids and statuses (why a part was skipped or a memo cut), and each affected account's name, total and difference from its bank now and with the open suggestions applied",
+    dataClasses: ["accounts", "amounts", "balances"],
     inputSchema: {
-      items: z
-        .array(z.object({ transactionId: z.string(), categoryId: z.string(), confidence: z.number().min(0).max(1).optional().describe("0 to 1"), reason: reasonField }))
-        .min(1)
-        .max(PROPOSAL_LIMITS.itemsPerCall),
+      items: z.array(changeItem).min(1).max(PROPOSAL_LIMITS.itemsPerCall),
       model: modelField,
     },
-    handler: (ctx, { items, model }) =>
-      suggest(ctx, model as string | undefined, (items as { transactionId: string; categoryId: string; confidence?: number; reason?: string }[]).map((i) => ({ kind: "category" as const, ...i }))),
-  }),
-  tool({
-    name: "suggest_split",
-    title: "Suggest a split",
-    needs: "suggest",
-    description:
-      SUGGEST_NOTE +
-      "Suggest splitting one transaction that is waiting for review across 2 to 20 categories. Amounts are integer cents with the same sign as the transaction and must add up to its amount exactly. Returns created, already_suggested or skipped with a reason.",
-    shares: "only ids and statuses: whether the suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
-    dataClasses: [],
-    inputSchema: {
-      transactionId: z.string(),
-      parts: z.array(z.object({ categoryId: z.string(), amount: z.number().int().describe("Whole cents, same sign as the transaction"), memo: z.string().optional() })).min(2).max(20),
-      reason: reasonField,
-      model: modelField,
-    },
-    handler: (ctx, { transactionId, parts, reason, model }) =>
-      suggest(ctx, model as string | undefined, [{ kind: "split", transactionId: transactionId as string, parts: parts as { categoryId: string; amount: number; memo?: string }[], reason: reason as string | undefined }]),
+    handler: (ctx, { items, model }) => suggestChanges(ctx, model as string | undefined, items as ChangeRequest[]),
   }),
   tool({
     name: "suggest_fixes",
@@ -601,28 +620,6 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
         ...(ctx.caller?.kind === "feature" && touched.size ? { forUser } : {}),
       };
     },
-  }),
-  tool({
-    name: "suggest_changes",
-    title: "Suggest changes to transactions",
-    needs: "suggest",
-    description:
-      SUGGEST_NOTE +
-      "Suggest another payee or category for up to 50 transactions the user already approved, with or without a category now. " +
-      "On a transaction still waiting for review only a payee can be suggested here: use suggest_categories for its category. " +
-      "The user sees each one on the Suggestions screen and under its transaction, with Change and Keep. Only the transactions listed are renamed. " +
-      "Returns one result per item: created, already_suggested or skipped with a reason.",
-    shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
-    dataClasses: [],
-    inputSchema: {
-      items: z
-        .array(z.object({ transactionId: z.string(), payee: z.string().optional(), categoryId: z.string().optional(), reason: z.string().describe("Why, in a sentence the user can check") }))
-        .min(1)
-        .max(50),
-      model: modelField,
-    },
-    handler: (ctx, { items, model }) =>
-      suggest(ctx, model as string | undefined, (items as { transactionId: string; payee?: string; categoryId?: string; reason: string }[]).map((i) => ({ kind: "change" as const, ...i }))),
   }),
   tool({
     name: "suggest_category_changes",
@@ -839,6 +836,8 @@ export type ToolResult = { ok: true; value: unknown } | { ok: false; error: stri
  * still needs the host's `propose`.
  */
 export const FEATURE_SUGGESTS: Readonly<Record<string, ReadonlySet<string>>> = { ask: new Set(["suggest_fixes"]) };
+/** Those are the features' alone: an outside client suggests the same things with `suggest_changes`. */
+const NOT_OUTSIDE = new Set(Object.values(FEATURE_SUGGESTS).flatMap((s) => [...s]));
 const letIn = (caller: Caller | undefined, name: string) => caller?.kind === "feature" && !!FEATURE_SUGGESTS[caller.feature]?.has(name);
 
 /** The tools a caller may use. In-app features don't get the household list; with a `scope`, only tools it allows. */
@@ -847,7 +846,7 @@ export function toolsFor(caller: Caller | undefined, scope?: TokenScope): readon
   list =
     caller?.kind === "feature"
       ? list.filter((t) => !FEATURE_HIDDEN.has(t.name) && ((t.needs ?? "read") === "read" || letIn(caller, t.name)))
-      : list.filter((t) => !FEATURE_ONLY.has(t.name));
+      : list.filter((t) => !FEATURE_ONLY.has(t.name) && !NOT_OUTSIDE.has(t.name));
   return scope ? list.filter((t) => letIn(caller, t.name) || scopeAtLeast(scope, t.needs ?? "read")) : list;
 }
 

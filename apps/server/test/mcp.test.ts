@@ -156,7 +156,7 @@ describe("/mcp", () => {
     L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: "a", date: "2026-12-01", amount: -2000, description: "CORNER CAFE", pending: false }] }] });
     const tx = L.listTransactions({ accountId: acct })[0]!;
     const cat = L.listCategories().find((c) => c.name === "Dining Out")!.id;
-    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "suggest_categories", arguments: { items: [{ transactionId: tx.id, categoryId: cat }] } } };
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "suggest_changes", arguments: { items: [{ transactionId: tx.id, categoryId: cat, reason: "A cafe" }] } } };
     const as = async (token: string, headers: Record<string, string> = {}) => {
       const r = await post("/mcp", { headers: { authorization: `Bearer ${token}`, ...headers }, body: JSON.stringify(call) });
       return (await r.json()).result as { isError?: boolean };

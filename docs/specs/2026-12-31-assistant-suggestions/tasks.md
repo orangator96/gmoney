@@ -31,11 +31,11 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 2. MCP
 
-- [ ] The new `suggest_changes`; the other three gone for outside assistants; `suggest_fixes` for Ask Glen only.
-- [ ] Waiting rows that have gmoney's own guess go through whatever the bulk guess pull request settled.
-- [ ] `project.ts`, `list_suggestions` for the new kinds, `readonly.test.ts`, tests per scope and for Ask Glen.
-- [ ] Docs: `packages/mcp/CLAUDE.md`, `DESIGN.md`.
-- [ ] Ready before step 3, but merged right after it: until then these suggestions have no screen.
+- [x] The new `suggest_changes`; the other three gone for outside assistants; `suggest_fixes` for Ask Glen only.
+- [x] Waiting rows that have gmoney's own guess go through whatever the bulk guess pull request settled.
+- [x] `project.ts`, `list_suggestions` for the new kinds, `readonly.test.ts`, tests per scope and for Ask Glen.
+- [x] Docs: `packages/mcp/CLAUDE.md`, `DESIGN.md`.
+- [x] Ready before step 3, but merged right after it: until then these suggestions have no screen.
 
 ## 3. The screen (web)
 
@@ -61,4 +61,4 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 - [ ] `BACKLOG.md`: this feature. `docs/agents/not-built-yet.md`: the line on MCP write tools now says they were turned down, and points here.
 - [ ] Each pull request: `pnpm typecheck` and `pnpm test:affected` while coding; before the merge the full suite and `pnpm eval --every 1`, `2`, `3` and `5`.
-- [ ] Through a real MCP client on sample data: suggest every kind, untick some, apply, undo.
+- [x] Through a real MCP client on sample data: suggest every kind, untick some, apply, undo.

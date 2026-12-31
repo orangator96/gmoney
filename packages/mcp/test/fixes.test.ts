@@ -12,24 +12,29 @@ const setup = () => {
   return { L, acct, a, b, call };
 };
 
-describe("suggest_fixes", () => {
+describe("suggest_fixes, Ask Glen's own", () => {
+  const ask = (L: Ledger): ToolContext => ({ ledger: L, propose: proposer(L), caller: { kind: "feature", feature: "ask" }, households: { list: () => [], current: () => "home" }, feature: { model: "m9" } });
+
   it("suggests from what find_duplicates shows, and gives the account now and with the fix", () => {
     const { L, acct, call } = setup();
     const [first, second] = call("find_duplicates", { accountId: acct }).value.pairs[0].rows.map((s: any) => s.transaction.id);
-    const r = call("suggest_fixes", { items: [{ kind: "duplicate", keepId: first, removeId: second, reason: "Two copies" }], model: "m1" });
-    expect(r.value.results).toEqual([{ status: "created", id: expect.any(String) }]);
-    expect(r.value.accounts).toEqual([expect.objectContaining({ accountId: acct, name: "Checking ••••", now: expect.objectContaining({ total: -2000, agrees: null }), withOpenFixes: expect.objectContaining({ total: -1000 }) })]);
+    const fix = (items: object[]) => (callTool("suggest_fixes", { items }, ask(L)) as any).value;
+    const r = fix([{ kind: "duplicate", keepId: first, removeId: second, reason: "Two copies" }]);
+    expect(r.results).toEqual([{ status: "created", id: expect.any(String) }]);
+    expect(r.accounts).toEqual([expect.objectContaining({ accountId: acct, name: "Checking ••••", now: expect.objectContaining({ total: -2000, agrees: null }), withOpenFixes: expect.objectContaining({ total: -1000 }) })]);
     expect(L.listTransactions({ accountId: acct })).toHaveLength(2);
     expect(call("list_suggestions", {}).value[0]).toMatchObject({ kind: "duplicate", transactionId: second, keepTransactionId: first, parts: null, reason: "Two copies" });
-    expect(call("suggest_fixes", { items: [{ kind: "cleared", transactionId: first, reason: "x" }] }).value.results[0]).toMatchObject({ status: "skipped", code: "already_cleared" });
+    expect(fix([{ kind: "cleared", transactionId: first, reason: "x" }]).results[0]).toMatchObject({ status: "skipped", code: "already_cleared" });
   });
 
   const add = (accountId: string) => ({ items: [{ kind: "add", accountId, date: "2026-05-01", amount: -1, payee: "x", reason: "x" }] });
   const suggestNames = (feature: string) => toolSpecs({ kind: "feature", feature }, "write").map((t) => t.name).filter((n) => SUGGEST_TOOLS.some((t) => t.name === n));
 
-  it("isn't there for a read token", () => {
+  it("isn't there for an outside client, whatever its token", () => {
     const { acct, call } = setup();
-    expect(call("suggest_fixes", add(acct), "read")).toMatchObject({ ok: false });
+    for (const scope of ["read", "suggest", "write"] as const) expect(call("suggest_fixes", add(acct), scope)).toMatchObject({ ok: false });
+    expect(toolSpecs({ kind: "mcp" }, "write").map((t) => t.name)).not.toContain("suggest_fixes");
+    expect(toolSpecs(undefined, "write").map((t) => t.name)).not.toContain("suggest_fixes");
   });
 
   it("lets Ask Glen use this suggest tool and no other, and no other feature use any", () => {
@@ -38,12 +43,9 @@ describe("suggest_fixes", () => {
     expect(suggestNames("categorize")).toEqual([]);
     const ctx = (feature: string): ToolContext => ({ ledger: L, propose: proposer(L), caller: { kind: "feature", feature }, households: { list: () => [], current: () => "home" }, feature: { model: "m9" } });
     expect(callTool("suggest_fixes", add(acct), ctx("categorize"))).toMatchObject({ ok: false });
-    expect(callTool("suggest_categories", { items: [{ transactionId: b, categoryId: "c" }] }, ctx("ask"))).toMatchObject({ ok: false });
+    expect(callTool("suggest_changes", { items: [{ transactionId: b, categoryId: "c", reason: "x" }] }, ctx("ask"))).toMatchObject({ ok: false });
     const r = callTool("suggest_fixes", add(acct), ctx("ask"));
     expect(r).toMatchObject({ ok: true, value: { forUser: { fixes: [{ accountId: acct, count: 1 }] } } });
     expect(L.fixesFor(null).fixes[0]!.origin).toEqual({ kind: "feature", name: "ask", model: "m9" });
-    // An outside client has no use for the app's part.
-    const mcp = callTool("suggest_fixes", add(acct), { ...ctx("ask"), scope: "suggest", caller: { kind: "mcp" } }) as { value: object };
-    expect(mcp.value).not.toHaveProperty("forUser");
   });
 });
