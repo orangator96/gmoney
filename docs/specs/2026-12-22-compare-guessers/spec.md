@@ -100,6 +100,7 @@ In the details panel, after History:
 - On a phone it's the same box in the full-screen details, with 44px targets.
 - A line whose pick isn't the row's category has a **Use** button (also after **Ask**). It's the picker's `categorize` command with the row's
   version, so it approves nothing and Undo takes it back. None for a view-only member or a split row.
+  It's there because a person comparing guesses, on a phone especially, wants to take one from the same place.
 - No keyboard shortcut and no setting.
 
 The board's Ask button is for later: it needs a model that guesses categories, which is phase D of `docs/specs/2026-12-17-ai-features`. Don't
