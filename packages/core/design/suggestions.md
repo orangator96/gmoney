@@ -33,17 +33,16 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   `category_id` hold a new payee and category, `parts` what they would replace, beside the new `memo` (`from`, `to`) and
   `split`. A split excludes a category. On an approved row it isn't kind `split`, which shows in the category cell and is
   taken by approving.
-- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one asks its question under the row.
-  It doesn't put an approved row in To review: hundreds of them would bury new transactions. It is live only while
-  something would still differ and the row holds what it would replace (a split: the same category, no split, no transfer
+- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one puts its row in To review and
+  counts as approvable. It is live only while something would still differ and the row holds what it would replace (a split: the same category, no split, no transfer
   link, and the parts still add up to the amount), so a deleted or merged category or a renamed payee can end it with no
   write, and undo brings it back.
-- `A`, Approve and bulk Approve, which act on rows waiting for approval, take it by sending its id as `approve`'s
-  `changeId`. Every other approval (Ask Glen's
+- `A`, Approve and bulk Approve take it by sending its id as `approve`'s `changeId`. Every other approval (Ask Glen's
   preview, keeping a dropped pending charge, a bank change) leaves it waiting: a person takes only what they were shown.
   The Change button applies it and approves nothing.
-- One is open on a row at a time. A person's own edit of a value it would replace closes it (`settleProposals`); an edit of
-  the other field leaves it.
+- One is open on a row at a time. A person's own edit of a payee or category it would replace, or their own split, closes
+  it (`settleProposals`); an edit of another field leaves it. A memo edited by hand doesn't close it: it stays open and is out
+  of date, so it asks nothing.
 - Accepting marks it accepted first, then runs `applyChanges` with `learn: false` for the payee and category, `setMemo` and
   `split` for the others: only the rows listed are renamed, and no
   name is taught to a bank description or bank payee. A name already known keeps its own capitals, so naming one row never

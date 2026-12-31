@@ -532,7 +532,7 @@ export function acceptProposal(ledger: Ledger, cmd: { id: string; version: numbe
   return ledger.getTransaction(p.transaction_id);
 }
 
-/** The user dismisses proposals (up to 500). A category proposal whose guess still sits on the row takes the guess away. */
+/** The user dismisses proposals (up to 5,000). A category proposal whose guess still sits on the row takes the guess away. */
 export function dismissProposals(ledger: Ledger, cmd: { ids: string[] }) {
   const db = ledger.db;
   if (!Array.isArray(cmd.ids) || cmd.ids.length < 1 || cmd.ids.length > PROPOSAL_LIMITS.dismissMax || cmd.ids.some((x) => typeof x !== "string")) {

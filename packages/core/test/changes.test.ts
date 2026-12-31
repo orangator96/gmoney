@@ -31,13 +31,13 @@ beforeEach(() => {
 });
 
 describe("suggested changes", () => {
-  it("writes nothing on the row, which stays out of To review", () => {
+  it("writes nothing on the row and puts it in To review until answered", () => {
     const before = rows();
     expect(review()).not.toContain("CITY UTIL 4411");
     expect(code(suggest([change("CITY UTIL 4411", { payee: "City Water", categoryId: cat("Dining Out") })])[0]!)).toBe("created");
     expect(rows()).toBe(before);
-    expect(review()).not.toContain("CITY UTIL 4411");
-    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: false });
+    expect(review()).toContain("CITY UTIL 4411");
+    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: true });
     expect(open()[0]).toMatchObject({ kind: "change", name: "City Water", categoryId: cat("Dining Out"), parts: null, stale: null });
     expect(L.reviewCounts()).toMatchObject({ proposals: 1 });
   });
@@ -54,7 +54,7 @@ describe("suggested changes", () => {
     expect(row("CITY UTIL 4411").payee).not.toBe("City Water");
     expect(JSON.parse(rows())[1].category_id).toBe(JSON.parse(before)[1].category_id);
     expect(open()).toHaveLength(1);
-    expect(row("CITY UTIL 4411").change_id).not.toBeNull();
+    expect(review()).toContain("CITY UTIL 4411");
   });
 
   it("Approve with the change takes it, on an approved row and on a waiting one", () => {
@@ -215,12 +215,11 @@ describe("suggested changes", () => {
     expect(kinds).toEqual(expect.arrayContaining(["proposed", "proposal_accepted"]));
   });
 
-  it("marks a waiting row for a bulk approval, and leaves an approved one out of it", () => {
-    suggest([change("CITY UTIL 4411", { payee: "City Water" }), change("CORNER CAFE", { payee: "Corner Coffee" })]);
+  it("marks the rows a bulk approval over a whole list has to answer", () => {
+    suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
     const picked = L.resolveSelection({ show: "review" });
-    expect(picked.find((r) => r.id === row("CORNER CAFE").id)).toMatchObject({ approved: false, change_id: row("CORNER CAFE").change_id });
-    expect(picked.map((r) => r.id)).not.toContain(row("CITY UTIL 4411").id);
-    expect(L.pageTransactions({ show: "review" }).approvable).toBe(2);
+    expect(picked.find((r) => r.id === row("CITY UTIL 4411").id)).toMatchObject({ approved: true, change_id: open()[0]!.id });
+    expect(L.pageTransactions({ show: "review" }).approvable).toBe(3);
   });
 });
 
@@ -288,24 +287,12 @@ describe("suggested memos and splits", () => {
     expect(suggest([item, { ...item, split: undefined, reason: "again" }]).map(code)).toEqual(["dismissed_before", "dismissed_before"]);
   });
 
-  it("follows a category merged away, and blocks deleting one it names", () => {
+  it("goes out of date when its category is merged away, and blocks a category set deleting one", () => {
     suggest([{ kind: "change", transactionId: approved().id, split: parts() }]);
     expect(L.categorySetRefusal({ changes: [{ action: "delete", category: cat("Dining Out") }] })).toMatchObject({ problems: [expect.objectContaining({ message: expect.stringContaining("waiting suggestion") })] });
     const dining = L.listCategories().find((c) => c.name === "Dining Out")!;
     run({ type: "deleteCategory", id: dining.id, version: dining.version, mergeInto: cat("Gas") } as Command);
     expect(approved().change_id).toBeNull();
     expect(open()[0]!.stale).not.toBeNull();
-  });
-});
-
-describe("an approved row with a suggested change", () => {
-  it("is not in To review or its count, and still has the question", () => {
-    const count = L.reviewCounts().toReview;
-    suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
-    expect(review()).not.toContain("CITY UTIL 4411");
-    expect(L.reviewCounts().toReview).toBe(count);
-    expect(row("CITY UTIL 4411")).toMatchObject({ change_id: open()[0]!.id, to_review: false });
-    expect(L.pageTransactions({}).approvable).toBe(2);
-    expect(L.reviewQueue().proposals.map((p) => p.kind)).toEqual(["change"]);
   });
 });

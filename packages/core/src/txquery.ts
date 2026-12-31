@@ -48,6 +48,7 @@ export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.delet
 
 /** The id of such a change waiting on the row `t`, or null. Looked up by the row's own index, so reading one row stays cheap. */
 export const CHANGE_ID = `(SELECT p.id FROM proposals p INDEXED BY idx_proposals_tx JOIN transactions x ON x.id = p.transaction_id WHERE p.transaction_id = t.id AND ${CHANGE_LIVE} LIMIT 1)`;
+export const CHANGE_WAITING = `${CHANGE_ID} IS NOT NULL`;
 
 /**
  * Waiting for the user: not approved yet (tracking rows don't need that), or needing a decision (a possible duplicate or transfer pair, a row the
@@ -55,10 +56,11 @@ export const CHANGE_ID = `(SELECT p.id FROM proposals p INDEXED BY idx_proposals
  */
 export const TO_REVIEW = `((t.approved = 0 AND NOT ${TRACKING}) OR t.needs_review IS NOT NULL OR t.changed_by_bank = 1 OR t.transfer_state = 'suggested'
   OR t.id IN (SELECT transaction_id FROM match_suggestions WHERE status = 'open')
-  OR t.id IN (SELECT other_transaction_id FROM match_suggestions WHERE status = 'open'))`;
+  OR t.id IN (SELECT other_transaction_id FROM match_suggestions WHERE status = 'open')
+  OR ${CHANGE_WAITING})`;
 
 /** Waiting for approval and not blocked: the SQL twin of the web's `needsApprove && !blocked`. */
-export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared')
+export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared' OR ${CHANGE_WAITING})
   AND COALESCE(t.needs_review, '') NOT IN ('split_mismatch', 'reconciled_changed'))`;
 
 /** No category, not split, not a transfer between accounts (or one older than history), not a starting balance and not in a tracking account. */

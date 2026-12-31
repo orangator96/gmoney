@@ -10,7 +10,6 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [x] `fixes.ts`: plan, stale check and run for each, tests first. One open fix of a kind per row; none beside a `duplicate` or `delete`.
 - [x] `undo.ts` (`releaseFixes`), `openFixes`, `history.ts`: the new kinds. Search for every place that names kinds one by one.
 - [x] `changes.ts` and `CHANGE_LIVE`: memo and split. Applying them, and the words under the row in the web app (`RowQuestions.tsx`).
-- [x] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`.
 - [x] Limits, the guess job's own batch size, and `reviewQueue` filtering in SQL.
 - [x] Until step 3 lands, Reconcile's list shows only the kinds it knows: filter the new ones out of `fixesFor` and `fixCounts`.
 - [x] Debug bundle test for memo and split text in `parts`.
@@ -42,6 +41,8 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [ ] Grouping, counting and words as plain functions, with tests.
 - [ ] The screen, on the category review's shared list.
 - [ ] The four ways in.
+- [ ] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`, and the wording in
+  `help.ts` and `README.md`. Here and not earlier: until the screen exists, nothing else leads the person to those rows.
 - [ ] Reconcile's list of fixes and the category review move here. Then remove what nothing uses: `applyFixes`, `GET /accounts/:id/fixes`, the review modal, and the filter from 1a.
 - [ ] `screens.test.tsx`; screenshots with sample data at 1440 and 390px, light and dark, and by keyboard.
 - [ ] Docs: `packages/mcp/src/help.ts` (reconcile and categories topics, and a new one), `README.md`, `apps/web/CLAUDE.md`, the boards of the two old reviews.
