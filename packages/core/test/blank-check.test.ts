@@ -26,7 +26,7 @@ beforeEach(() => {
 
 describe("what counts as a check the bank says nothing about", () => {
   it("is the word and a number, however padded", () => {
-    for (const d of ["Check", "CHECK 1042", "Check # Xxxxxx7289", "CHK#001042", "CHECK1042", "CHECK PAID #88", "SHARE DRAFT 12", "CHECK 1042 REF 99812AB", "CHECK 1042 REF NO 99812", "CHECK 1042 REF# 99812", "CHECK 1042 TRACE 998877", "Check 1042 Ref", "INCLEARING CHECK 1042", "DDA CHECK 1042", "CHECK CLEARED 1042", "REGULAR CHECK 1042", "CHECK SERIAL 1042", "CHECKS 1042", "CK 1042", "CK#1042", "MOBILE CHECK DEPOSIT"]) expect(isBlankCheck(d), d).toBe(true);
+    for (const d of ["Check", "CHECK 1042", "Check # Xxxxxx1234", "CHK#001042", "CHECK1042", "CHECK PAID #88", "SHARE DRAFT 12", "CHECK 1042 REF 99812AB", "CHECK 1042 REF NO 99812", "CHECK 1042 REF# 99812", "CHECK 1042 TRACE 998877", "Check 1042 Ref", "INCLEARING CHECK 1042", "DDA CHECK 1042", "CHECK CLEARED 1042", "REGULAR CHECK 1042", "CHECK SERIAL 1042", "CHECKS 1042", "CK 1042", "CK#1042", "MOBILE CHECK DEPOSIT"]) expect(isBlankCheck(d), d).toBe(true);
     for (const d of ["CHECK 1042 CITY WATER", "CHECKCARD 0305 LUNA TAQUERIA", "CHECK CARD PURCHASE", "CHECK ORDER FEE", "DEPOSIT", "TRANSFER TO CHECKING"]) expect(isBlankCheck(d), d).toBe(false);
   });
 });
@@ -87,6 +87,15 @@ describe("blank checks", () => {
     name(101, "City Water");
     expect(rowsForModel(L).map((r) => r.id)).toEqual([row(101).id]);
     expect(compareGuesses(L, row(102).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: null });
+  });
+
+  it("is not named by a bank's payee that only says it is a check", () => {
+    sync([{ ...check(201, -3100), raw: { payee: "Paper Check" } }, { ...check(202, -3200), raw: { payee: "Share Draft" } }]);
+    expect([row(201).payee, row(202).payee]).toEqual(["Check", "Check"]);
+    file(201, "Electric");
+    approve(201);
+    L.refreshWaiting();
+    expect(row(202).category_id).toBeNull();
   });
 
   it("takes back a name and category an earlier version spread", () => {

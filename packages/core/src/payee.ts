@@ -140,7 +140,7 @@ const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH
  * between them. Some banks call every debit a withdrawal, so anything else between them is someone's name.
  */
 const TAKEN = "(?:WITHDRAW(?:N|AL)?|WITHDRWL|WITHDRAWL|WDRWL|WDRL|WDL|WD(?!-?\\d)|W\\/D)(?![A-Z])";
-const BETWEEN = "(?:[\\s#*:.-]|\\d[A-Z0-9]*|(?:CASH|DEBIT|AT|FROM|AN)(?![A-Z]))*";
+const BETWEEN = "(?:[\\s#*:.-]|\\d[A-Z0-9]*(?![A-Z0-9])|(?:CASH|DEBIT|AT|FROM|AN)(?![A-Z]))*";
 const ATM_SIDE_BY_SIDE = new RegExp(`\\bATM(?![A-Z])${BETWEEN}${TAKEN}|\\b${TAKEN}${BETWEEN}ATM(?![A-Z])`, "i");
 /** A company that deals in ATMs, or a payment that isn't cash. */
 const NOT_A_MACHINE = /\b(ACH|LLC|INC|CORP|SERVICES?|LEASING|INVOICE|DEPOSIT|DEP|TRANSFER|XFER)\b/i;
@@ -162,7 +162,7 @@ const CHECK_WORDS = new Set(["CHECK", "CHECKS", "CHK", "CK", "CHEQUE", "DRAFT"])
 /** What a bank adds around them without saying who a check was for. No card, fee or transfer words. */
 const AROUND_A_CHECK = new Set("SHARE PAPER PAID NO NUM NUMBER NBR SERIAL INCLEARING CLEARING CLEARED DDA REGULAR POSTED IMAGE CASHED PROCESSED SUBSTITUTE PAYMENT DEBIT CREDIT WITHDRAWAL DEPOSIT MOBILE REMOTE ONLINE ELECTRONIC".split(" "));
 
-/** A paper check the bank says nothing about: "Check #1042", "CHK PAID", "Check # XXXXXX7289". */
+/** A paper check the bank says nothing about: "Check #1042", "CHK PAID", "Check # XXXXXX1234". */
 export function isBlankCheck(description: string): boolean {
   const s = (description || "")
     .toUpperCase()
@@ -187,7 +187,7 @@ function usablePayee(payee: string, full: string): string | null {
   if (!stated || stated.toUpperCase() === description.replace(/\s+/g, " ").trim().toUpperCase()) return null;
   if (/\d{5,}|X{3,}\d|\*{2,}/i.test(stated)) return null; // a code, not a name
   const words = plainWords(stated);
-  if (words.every((w) => GENERIC_PAYEE.has(w))) return null;
+  if (words.every((w) => GENERIC_PAYEE.has(w)) || isBlankCheck(stated)) return null;
   const described = plainWords(description);
   // Cut off in the middle of a word ("Lantern Noodle Ho"); a missing plural "s" isn't that.
   const last = words[words.length - 1];

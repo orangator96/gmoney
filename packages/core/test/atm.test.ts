@@ -178,3 +178,9 @@ describe("other ways a bank words it", () => {
     expect(rows().map((t) => [t.payee, t.category_id])).toEqual([1, 2, 3].map(() => [ATM_PAYEE, cash]));
   });
 });
+
+it("reads a long reference number beside a withdrawal quickly", () => {
+  const started = Date.now();
+  expect(word(`POS WITHDRAWAL ${"1234567890".repeat(4)} CORNER MARKET ATM`)).toBeNull();
+  expect(Date.now() - started).toBeLessThan(200);
+});
