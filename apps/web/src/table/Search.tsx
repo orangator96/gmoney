@@ -31,7 +31,7 @@ export function SearchBox(p: { label: string; searchBox: RefObject<HTMLInputElem
         <Button
           variant="icon"
           size="icon"
-          className="tw:-mr-2 tw:size-6 tw:flex-none tw:pointer-coarse:size-10"
+          className="tw:-mr-2 tw:size-6 tw:flex-none tw:p-0 tw:pointer-coarse:size-10"
           aria-label="Clear search"
           onClick={() => {
             p.setText("");
