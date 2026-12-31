@@ -67,6 +67,7 @@ export const HELP_TOPICS = {
       "An assistant you connected, or Glen, can only suggest changes. They wait on **Suggestions**: press **Review** on the ✦ line on **Today**, above the list on **Transactions**, in an account's **Reconcile** panel (that account's) or above the tree in **Settings** → **Categories**.",
       "Untick what you don't want; a group's box takes all of it. A bar at the bottom says what the ticked ones change in an account's difference from its bank and in To distribute. **Apply** takes the ticked ones in one step that **Undo** takes back. **Dismiss** drops everything listed, ticked or not.",
       "Applying never approves a transaction: one waiting in **To review** gets the change and goes on waiting. One that changed since it was suggested is dimmed, says why and is left out.",
+      "A row can be suggested for a category that is only suggested too. It says \"Needs\" and the category's name while that change is unticked or left out, and can't be applied then.",
     ],
   },
   "find-transactions": {

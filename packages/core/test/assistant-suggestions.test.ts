@@ -848,3 +848,42 @@ describe("a category that is only suggested", () => {
     expect(s.tx(id).category_id).toBeNull();
   });
 });
+
+describe("To distribute with a row for a suggested category", () => {
+  it.each([["ticked", [] as number[]], ["unticked", [1]]])("is what Apply leaves, with the step %s", (_, off) => {
+    const s = setup();
+    const { L, cat, run } = s;
+    // The budget began on the real day, so the clock goes back to it.
+    let at = Date.now();
+    L.now = () => new Date(at++).toISOString();
+    const day = L.now().slice(0, 10);
+    const budget = () => L.budgetView({ today: day, from: `${day.slice(0, 7)}-01`, to: `${day.slice(0, 7)}-31` }).toDistribute.amount;
+    const envelope = L.listCategories().find((c) => c.id === cat("Groceries"))!.parent_id!;
+    run({ type: "distribute", amounts: [{ to: { categoryId: envelope }, amount: 5000 }], date: day, lastMoveId: null });
+    const id = s.imported(s.checking, "PET SHOP", day, -1500);
+    run({ type: "categorize", id, version: s.tx(id).version as number, categoryId: cat("Groceries") });
+    s.approve(id);
+    s.suggest({ kind: "categories", changes: [{ action: "create", ref: "new:pets", name: "Pets", parent: null }, { action: "create", ref: "new:boats", name: "Boats", parent: null }] });
+    s.suggest({ kind: "change", transactionId: id, categoryId: "new:pets", ...why });
+    const before = budget();
+    const outcome = L.suggestionsOutcome({ leaveOutSteps: off });
+    expect(budget()).toBe(before);
+    s.apply(undefined, s.items(), s.setOf(off));
+    expect(outcome.toDistribute).toEqual({ now: before, after: budget() });
+    if (!off.length) expect(budget()).not.toBe(before);
+  });
+});
+
+describe("the reasons before Apply", () => {
+  it("are the ones Apply gives for a row another suggestion changed first", () => {
+    const s = setup();
+    const a = s.imported(s.checking, "PET SHOP", "2026-03-01", -1500);
+    const b = s.imported(s.card, "PET SHOP CARD", "2026-03-01", 1500);
+    s.suggest({ kind: "categories", changes: [{ action: "create", ref: "new:pets", name: "Pets", parent: null }] });
+    s.suggest({ kind: "change", transactionId: a, categoryId: "new:pets", ...why }, { kind: "link", transactionId: a, otherId: b, ...why });
+    const outcome = s.L.suggestionsOutcome({});
+    const done = s.apply(undefined, s.items(), s.setOf());
+    expect(outcome.refused).toEqual(done.leftOut);
+    expect(done.leftOut).toHaveLength(1);
+  });
+});

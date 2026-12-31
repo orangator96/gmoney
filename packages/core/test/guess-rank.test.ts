@@ -229,3 +229,76 @@ describe("replacing gmoney's own guess", () => {
     expect(open()).toHaveLength(0);
   });
 });
+
+describe("a row waiting for a category that is only suggested", () => {
+  const toPets = (id: string) => propose([{ kind: "change", transactionId: id, categoryId: "new:pets" }])[0]!;
+  const createPets = () => expect(code(propose([{ kind: "categories", changes: [{ action: "create", ref: "new:pets", name: "Pets", parent: null }] }])[0]!)).toBe("created");
+  const stale = () => L.assistantSuggestions().suggestions.map((s) => s.stale);
+  const listed = (id: string) => L.assistantSuggestions().suggestions.find((s) => s.row!.id === id)!;
+  const apply = (ids: string[], withSet: boolean) => {
+    const set = L.categoryChanges()!;
+    const items = ids.map((id) => ({ id: listed(id).id, version: listed(id).version }));
+    return run({ type: "applySuggestions", items, ...(withSet && set ? { categories: { id: set.id, version: set.version, basis: set.basis, leaveOut: [] } } : {}) }, "user:u1").result as { applied: number; leftOut: { reason: string }[] };
+  };
+  const payeeOf = (id: string) => q.get(L.db, "SELECT id, version FROM payees WHERE id = ?", get(id).payee_id)!;
+
+  it("keeps its guess through a re-guess, and a sync that says the row again", () => {
+    const id = guessed();
+    createPets();
+    expect(code(toPets(id))).toBe("created");
+    const stays = () => {
+      expect(get(id)).toMatchObject({ category_id: cat("Dining Out"), category_source: "history" });
+      expect(stale()).toEqual([null, null].slice(0, stale().length));
+    };
+    // The payee's history now says another category.
+    const old = byDate("2026-11-01");
+    run({ type: "categorize", id: old.id, version: old.version, categoryId: cat("Groceries") });
+    run({ type: "approve", id: old.id, version: get(old.id).version });
+    L.refreshWaiting();
+    L.reguessPayees([get(id).payee_id!]);
+    stays();
+    const payee = payeeOf(id);
+    run({ type: "renamePayee", id: payee.id as string, version: payee.version as number, name: "Corner Cafe Downtown" });
+    stays();
+    load(tx("new", "2026-11-05", "CORNER CAFE STORE 12"));
+    stays();
+  });
+
+  it("takes no guess when it had none, but one of the person's rules", () => {
+    load(tx("new", "2026-11-05", "PET SHOP"));
+    const id = byDate("2026-11-05").id;
+    expect(get(id).category_id).toBeNull();
+    createPets();
+    toPets(id);
+    load(tx("other", "2026-11-01", "PET SHOP"));
+    const other = byDate("2026-11-01");
+    run({ type: "categorize", id: other.id, version: other.version, categoryId: cat("Groceries") });
+    L.refreshWaiting();
+    expect(get(id).category_id).toBeNull();
+    expect(stale()).toEqual([null]);
+    expect(code(suggest(id, "Coffee", { kind: "feature", name: "categorize", model: "m" }))).toBe("already_proposed");
+    expect(code(suggest(id, "Coffee", { kind: "mcp", name: "Another", model: "m" }))).toBe("already_proposed");
+    run({ type: "createRule", pattern: "PET SHOP", matchType: "contains", categoryId: cat("Shopping"), payee: null });
+    expect(get(id)).toMatchObject({ category_id: cat("Shopping"), category_source: "rule" });
+    expect(stale()).toEqual(["the transaction changed"]);
+  });
+
+  it("leaves the other rows of a payee applicable when one is applied", () => {
+    load(tx("old", "2026-10-01", "PET SHOP"));
+    const old = byDate("2026-10-01");
+    run({ type: "categorize", id: old.id, version: old.version, categoryId: cat("Groceries") });
+    run({ type: "approve", id: old.id, version: get(old.id).version });
+    load(tx("a", "2026-11-01", "PET SHOP"), tx("b", "2026-11-02", "PET SHOP"), tx("c", "2026-11-03", "PET SHOP"));
+    const ids = ["2026-11-01", "2026-11-02", "2026-11-03"].map((d) => byDate(d).id);
+    createPets();
+    for (const id of ids) toPets(id);
+    expect(apply([ids[0]!], true)).toMatchObject({ leftOut: [] });
+    expect(stale()).toEqual([null, null]);
+    // Two picks of the payee's last three move its usual category, which the third row's guess mustn't follow.
+    expect(apply([ids[1]!], false)).toMatchObject({ applied: 1, leftOut: [] });
+    L.refreshWaiting();
+    expect(stale()).toEqual([null]);
+    expect(apply([ids[2]!], false)).toMatchObject({ applied: 1, leftOut: [] });
+    for (const id of ids) expect(get(id)).toMatchObject({ category_id: cat("Pets"), approved: false });
+  });
+});

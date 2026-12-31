@@ -358,7 +358,8 @@ What a connected assistant or Ask Glen suggests waits on one screen. Today, Tran
 Settings → Categories show how many there are, with **Review**. They are grouped by what they would do and all ticked. A
 bar at the bottom says what the ticked ones change in an account's difference from its bank and in To distribute. Untick
 any you don't want, then **Apply** (one Undo takes it all back). **Dismiss** drops everything listed, ticked or not.
-Nothing changes until you apply, and applying approves nothing: a row waiting in To review still waits there.
+Nothing changes until you apply, and applying approves nothing: a row waiting in To review still waits there. A row can be
+suggested for a category that is itself only suggested; it says **Needs** and the category's name while that change is unticked.
 
 ## Merge a duplicate
 
@@ -1000,7 +1001,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `check_statement` | whether an account adds up to a statement's ending balance on its ending date |
 | `find_duplicates` | pairs of look-alike transactions in one account, with their transfer's other side and which import brought each |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
-| `suggest_changes` | with a "Read and suggest" token (or `gmoney mcp --suggest`): up to 500 changes at once: a category (also in place of a guess gmoney made, never of your choice or a rule), split, payee, memo, cleared mark, transfer link or unlink, delete, duplicate or missing transaction; each comes back created, already there or skipped with a reason, with each affected account's difference now and with the open suggestions; not offered to Ask Glen |
+| `suggest_changes` | with a "Read and suggest" token (or `gmoney mcp --suggest`): up to 500 changes at once: a category (also in place of a guess gmoney made, never of your choice or a rule), split, payee, memo, cleared mark, transfer link or unlink, delete, duplicate or missing transaction, and rows for a category that is so far only suggested (**Needs** and its name shows while that change is left out); each comes back created, already there or skipped with a reason, with each affected account's difference now and with the open suggestions; not offered to Ask Glen |
 | `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together on the Suggestions screen; not offered to Ask Glen |
 | `suggest_rule` | with a "Read and suggest" token: propose a rule, shown above To review |
 

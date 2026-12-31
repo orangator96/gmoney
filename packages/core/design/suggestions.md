@@ -85,6 +85,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - The category set runs after all of those: rows suggested for a category that the set merges away are filed first and then
   move with the merge, and a set that deletes a category no longer finds those suggestions waiting on it. Only rows waiting
   for a category the set creates run after it.
+- Each account's starting balance is worked out once, after the last item (`startingBalancesOnce`; see
+  [accounts.md](accounts.md)). `add` stays before the removals, since its stale check reads dates, the starting balance's among them.
 
 **A category that is only suggested**
 - A `change`, on a waiting row too, since there is no category to put on the row: `category_id` null and
@@ -96,11 +98,11 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   `applyCategoryChanges` kept in `parts.made`, and anything else is "Needs <name>". So a row left unticked can still be
   applied once the category exists.
 - Applying files a waiting row by `categorize` (the person's pick, not approved) and an approved one as any change.
+- While it is open and its set can still make the category, it ranks as an assistant's suggestion does (`madeSuggestion`,
+  `guess-rank.ts`): a re-guess or sync leaves the row's guess, and only a rule or the person moves it.
 - On a waiting row it is held to what a category suggestion is (rule, chosen category, dismissal, another assistant). The
   assistant's own earlier category or split on the row is superseded and its guess guessed again, so that Apply doesn't
   file the older one first and find the row changed. The guess job passes over a row that has such a change.
-- Each account's starting balance is worked out once, after the last item (`startingBalancesOnce`; see
-  [accounts.md](accounts.md)). `add` stays before the removals, since its stale check reads dates, the starting balance's among them.
 
 **Sets of category changes** (`category-changes.ts`, kind `categories`, `docs/specs/2026-12-30-assistant-category-changes/`)
 - A whole set is one `proposals` row, its steps in order in `parts`, because later steps depend on earlier ones. One is open

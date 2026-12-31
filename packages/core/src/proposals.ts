@@ -8,7 +8,7 @@ import { descriptionKey } from "./payee.ts";
 import { isTracking, TRACKING_NO_CATEGORY } from "./txquery.ts";
 import { applyChange, changeKey, changeLive, parseChangeParts, planChange, staleChange, type ChangeItem, type ChangeParts, type SplitPart } from "./changes.ts";
 import { reguessWaiting } from "./categorize.ts";
-import { REPLACEABLE_GUESSES } from "./guess-rank.ts";
+import { madeSuggestion, REPLACEABLE_GUESSES } from "./guess-rank.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
 import { createByRef, describeSet, madeNames, openCategorySet, parseSetParts, planCategorySet } from "./category-changes.ts";
@@ -132,6 +132,9 @@ function proposeOne(ledger: Ledger, origin: CleanOrigin, item: ProposalItem): Pr
   if (same && (item.kind !== "category" || t.category_id === categoryId)) return { status: "already_suggested", id: same.id as string };
 
   if (onPurposeUncategorized(ledger, t.id)) return skip("uncategorized_on_purpose", "The user chose to leave this uncategorized.");
+  // A suggestion for a new category puts nothing on the row, and still only its own assistant may take its place.
+  const made = item.kind === "category" ? madeSuggestion(db, t) : undefined;
+  if (made && (made.origin_kind !== origin.kind || made.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested this for the transaction.");
   const open = q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open'", t.id);
   const sameKind = open.filter((p) => p.kind === item.kind);
   if (item.kind === "category" && open.some((p) => p.kind === "split")) return skip("already_proposed", "A split is already suggested for this transaction.");

@@ -369,7 +369,8 @@ const refiles = (p: Row) => p.kind === "link" || p.kind === "unlink" || (p.kind 
 function tiedToMoney(ticked: Row[], budget: boolean): Row[] {
   const named = new Map<string, Row[]>();
   for (const p of ticked) for (const id of rowsOf(p)) named.set(id, [...(named.get(id) ?? []), p]);
-  const tied = new Set(ticked.filter((p) => MONEY.has(p.kind as string) || (budget && refiles(p))));
+  // With a row that waits for a new category goes whatever Apply runs on that row before it.
+  const tied = new Set(ticked.filter((p) => MONEY.has(p.kind as string) || needsSet(p) || (budget && refiles(p))));
   // A set is walked as it grows, so what is added is followed too.
   for (const p of tied) for (const id of rowsOf(p)) for (const other of named.get(id)!) tied.add(other);
   return ticked.filter((p) => tied.has(p));
@@ -399,9 +400,9 @@ export function suggestionsOutcome(ledger: Ledger, opts: SuggestionsChoice, run:
       const before = set ? budgeted(db, today) : null;
       // To distribute is only said with a set, and only when something is budgeted.
       const tied = tiedToMoney(ticked, before !== null);
-      // Rows that wait for a new category run whether or not they move money, so that each one refused is said.
-      const later = rowsAfterSet(ledger, ticked, run);
       refused = runEach(ledger, tied.filter((p) => !needsSet(p)), run).leftOut;
+      // Rows that wait for a new category all run, moving money or not, so that each one refused is said.
+      const later = rowsAfterSet(ledger, ticked, run);
       if (set) {
         if (new Set(leaveOutSteps.filter((n) => Number.isInteger(n) && n >= 1 && n <= steps)).size < steps) {
           const done = runSet(ledger, set.id as string, leaveOutSteps, run);
