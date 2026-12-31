@@ -1,3 +1,4 @@
+import { beforeBankChange } from "./bank-date.ts";
 import { cardJoin, distribute, forgetAccountMoves, keepingEnvelopes, moveMoney, setAllocated, setEnvelopeLevel, setGoal, settleRows, stopBudget } from "./budget-commands.ts";
 import { undoImport } from "./import-undo.ts";
 import { lastReporterPosted } from "./bank-balances.ts";
@@ -91,6 +92,19 @@ export function applyCommand(ledger: Ledger, cmd: Command): unknown {
       }
       ledger.updateRow("transactions", t.id, { approved: 1, changed_by_bank: 0, needs_review: null }, "transaction.approved", { expectedVersion: version });
       settleProposals(ledger, t.id, { how: "approve" });
+      return ledger.getTransaction(t.id);
+    }
+
+    case "keepDate": {
+      const t = tx(cmd.id);
+      if (t.version !== cmd.version) throw new ConflictError(ledger.getTransaction(t.id));
+      if (t.cleared === "reconciled") throw new CommandError("This transaction is reconciled. Unlock it first.");
+      const was = beforeBankChange(db, t);
+      if (!was.date) throw new CommandError("The bank hasn't changed this date");
+      // A changed amount still waits for approval.
+      ledger.updateRow("transactions", t.id, { date: was.date, ...(was.amount === null ? { changed_by_bank: 0 } : {}) }, "transaction.date_kept", { expectedVersion: cmd.version });
+      const from = q.get(db, "SELECT starting_balance_from AS f FROM accounts WHERE id = ?", t.account_id)?.f as string | null | undefined;
+      if (!t.manual && from && (t.date < from || was.date < from)) recomputeStartingBalance(ledger, t.account_id);
       return ledger.getTransaction(t.id);
     }
 

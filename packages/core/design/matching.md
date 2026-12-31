@@ -48,6 +48,23 @@ words. A text that names nobody, or loses transfer wording, never replaces a bet
 again only when the text was taken, and never on a touched, approved or history row
 (`docs/specs/2026-12-31-matched-row-text/`).
 
+## Which date a row keeps
+
+A source restating its own row moves the date when its date for it changed. Another bank connection's date is the bank's word and
+moves it too. A file moves it only when that is
+news: the charge posting, the purchase's posting day (below), or a row no bank or file has dated (`movesDate`). Before,
+any match moved the date, so a file dated a day apart flagged every approved row.
+
+An approved row whose date did change can have the old one put back (`keepDate`), read from the events
+(`bank-date.ts`). Nothing else is stored: the record still holds the declined date, so the same source saying it again
+changes nothing, and a different date is asked about. A changed amount stays flagged, and a reconciled row is refused.
+
+What the row shows and what counts toward the opening balance are separate: see the counting date in
+[accounts.md](accounts.md). A connected bank that matches a file's record by fingerprint also dates the row.
+
+Rows that weren't approved had their dates moved without a question. The old date is in each
+`transaction.bank_updated` event; nothing repairs them.
+
 ## Exports, and what is asked
 
 An **export** is a source plus, for a CSV, its column layout (`exportOf`). "Has this source already got the row" means the

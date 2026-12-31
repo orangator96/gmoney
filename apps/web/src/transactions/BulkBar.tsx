@@ -31,6 +31,8 @@ export function BulkBar(p: {
   onApprove: () => void;
   /** Given when every checked row is approved: it takes Approve's place. */
   onUnapprove?: () => void;
+  /** Given when a checked row has a date the bank changed. */
+  onKeepDate?: () => void;
   categories: Category[];
   /** The category picker is open. */
   picking: boolean;
@@ -90,6 +92,11 @@ export function BulkBar(p: {
           <Button variant={p.duplicates !== 0 ? "outline" : "primary"} size="control" className={p.duplicates !== 0 ? plain : main} onClick={p.onUnapprove ?? p.onApprove}>
             {p.onUnapprove ? "Unapprove" : "Approve"} {p.checkedCount === 1 ? "it" : `all ${num(p.checkedCount)}`}
           </Button>
+          {p.onKeepDate && (
+            <Button variant="outline" size="control" className={plain} onClick={p.onKeepDate}>
+              Keep old date
+            </Button>
+          )}
           <span className="bulk-pick">
             <Button variant="outline" size="control" className={plain} data-picker-toggle onClick={() => p.setPicking(!p.picking)}>
               Set category…

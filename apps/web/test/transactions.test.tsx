@@ -20,7 +20,7 @@ const category = (id: string, name: string): Category => ({ id, parent_id: null,
 const tx = (id: string, payee: string, amount: number, extra: Partial<Tx> = {}): Tx => ({
   id, account_id: "chk", account: "Everyday Checking", date: "2025-03-09", amount, version: 1, payee, category_id: "food",
   category: "Groceries", category_source: "history", category_confidence: null, memo: null, bank_description: payee.toUpperCase(),
-  created_at: "2025-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, needs_review: null, bank_conflict: null,
+  created_at: "2025-03-09T12:00:00Z", pending: false, approved: false, changed_by_bank: false, date_before_bank: null, needs_review: null, bank_conflict: null,
   transfer_state: "none", transfer_peer_id: null, transfer_account: null, user_touched: false, payee_by_user: false,
   is_starting_balance: 0, cleared: "cleared", manual: false, hand_entered: false, splits: [], ...extra,
 });
@@ -625,6 +625,18 @@ it("says what the bank changed under the row, with Approve", async () => {
   expect(await screen.findByText("Bank changed the amount from −$45.12 to −$46.00, the date from 03/08/2025 to 03/09/2025")).toBeTruthy();
   fireEvent.click(underRow("Corner Grocer").getByRole("button", { name: "Approve" }));
   await sent({ type: "approve", id: "t1", version: 1 });
+});
+
+it("keeps the old date, under one row or for all the checked rows", async () => {
+  rows = rows.map((t) => ({ ...t, approved: true, changed_by_bank: true, date_before_bank: "2025-03-08" }));
+  await open();
+  fireEvent.click(underRow("Corner Grocer").getByRole("button", { name: "Keep old date" }));
+  await sent({ type: "keepDate", id: "t1", version: 1 });
+  await settle();
+  commands.length = 0;
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "Selected transactions" })).getByRole("button", { name: "Keep old date" }));
+  await sent({ type: "keepDate", id: "t1" }, { type: "keepDate", id: "t2" });
 });
 
 it("approves nothing from a mouse resting on the picker, or a key held down", async () => {

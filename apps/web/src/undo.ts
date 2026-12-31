@@ -134,6 +134,7 @@ export function clearStacks() {
 const LABELS: Record<string, string> = {
   approve: "Approved",
   unapprove: "Unapproved",
+  keepDate: "Kept the old date",
   categorize: "Categorized",
   setPayee: "Renamed the payee",
   setAllocated: "Changed an allocation",

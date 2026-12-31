@@ -356,12 +356,12 @@ describe("starting balance", () => {
       expect(posted()).toBe(OPEN);
     });
 
-    it("isn't moved by a file that dates a later bank row before the coverage", () => {
+    it("isn't changed by a file that dates a later bank row before the coverage", () => {
       const first = row("s1", "2026-12-01", -4200);
       sync([first], OPEN);
       sync([first, row("s2", "2026-11-28", -700)], OPEN - 700);
       load([row("s2", "2026-11-26", -700)]);
-      expect(rest().map((t) => t.date)).toContain("2026-11-26");
+      expect(rest().map((t) => t.date)).toContain("2026-11-28"); // the bank's date stands
       const other = load([row("z", "2026-11-01", -333)]);
       L.execute({ type: "undoBatch", batchId: other.batchId });
       expect(posted()).toBe(OPEN - 700);

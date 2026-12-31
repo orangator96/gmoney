@@ -482,6 +482,9 @@ export function TransactionsView(p: {
   const selectDuplicates = () => setSel({ kind: "ids", ids: new Set(loadedDuplicateRows.map((t) => t.id)) });
   const approveChecked = () => bulk(sel, { approve: true });
   const unapproveChecked = () => bulk(sel, { unapprove: true });
+  const keepDateChecked = () => bulk(sel, { keepDate: true });
+  // A whole list that isn't all loaded may hold some further down, so it always offers it; only those rows are changed.
+  const dateChanged = (sel.kind === "matching" && total > rows.length) || rows.some((t) => t.date_before_bank && (sel.kind === "ids" ? sel.ids.has(t.id) : !sel.except.has(t.id)));
   // Known only for hand-checked rows: a whole list isn't loaded.
   const allApproved = sel.kind === "ids" && sel.ids.size > 0 && rows.filter((t) => sel.ids.has(t.id)).every((t) => canUnapprove(ruleOf(t)));
   // Two hand-checked rows of one account and amount may be one transaction that nobody was asked about.
@@ -895,6 +898,7 @@ export function TransactionsView(p: {
           onMerge={mergeChecked}
           onApprove={approveChecked}
           onUnapprove={allApproved ? unapproveChecked : undefined}
+          onKeepDate={dateChanged ? keepDateChecked : undefined}
           categories={p.categories}
           picking={bulkPicking}
           setPicking={setBulkPicking}

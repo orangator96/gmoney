@@ -1095,7 +1095,8 @@ Key design points (see the design doc for the full reasoning):
 
 - **The bank owns facts; the user owns decisions.** A sync updates date, amount, description and pending state, and never
   overwrites payee, category, splits, memo or approval. When the bank changes an approved transaction it's flagged
-  for review. A reconciled transaction becomes a conflict for you to resolve, never a silent edit.
+  for review; a changed date can be put back with **Keep old date**, under the row or for all the selected rows. A file
+  reporting a transaction gmoney already has doesn't move its date. A reconciled transaction becomes a conflict for you to resolve, never a silent edit.
 - **Every change is a command** in one SQLite transaction, with events appended to the same transaction. Apps change data only through
   `POST /api/commands`. Version numbers on each row catch concurrent edits (HTTP 409 with the current row).
 - **The Transactions screen scrolls through everything.** Pages of 200 rows load as you scroll (only the rows on screen are

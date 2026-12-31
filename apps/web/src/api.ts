@@ -173,6 +173,8 @@ export interface Tx {
   pending: boolean;
   approved: boolean;
   changed_by_bank: boolean;
+  /** The date before the bank changed it, while that waits. */
+  date_before_bank: string | null;
   needs_review: string | null;
   bank_conflict: Record<string, unknown> | null;
   transfer_state: "none" | "awaiting" | "expected" | "before_history" | "suggested" | "linked" | "declined";
@@ -244,6 +246,7 @@ export type HistoryBody =
   | { kind: "memo_set"; memo: string | null }
   | { kind: "approved" }
   | { kind: "unapproved" }
+  | { kind: "date_kept"; date: string }
   | { kind: "transfer_linked"; otherAccount: string | null }
   | { kind: "transfer_unlinked" }
   | { kind: "not_transfer" }
@@ -538,6 +541,7 @@ export interface SelectionRow {
   version: number;
   approved: boolean;
   changed_by_bank: boolean;
+  date_before_bank: string | null;
   needs_review: string | null;
   is_starting_balance: boolean;
   transfer_peer_id: string | null;
