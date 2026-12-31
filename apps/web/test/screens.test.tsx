@@ -3067,6 +3067,24 @@ describe("report tiles on Today", () => {
     expect(card.getAllByTitle("$2,500.00").length).toBeGreaterThan(0);
   });
 
+  it.each(["bars", "over-time", "running-total"])("shows what came in on an income category's %s tile", async (visual) => {
+    state = {
+      ...full,
+      categories: [
+        { ...category("rta", "Ready to Assign"), role: "ready_to_assign", income: true },
+        { ...category("salary", "Salary"), parent_id: "rta", income: true },
+      ],
+    };
+    const paid = { ...line("salary", "Salary", 250000), periods: [250000] };
+    report = { ...REPORT, categoryId: "salary", totals: { in: 250000, out: 0, net: 250000 }, in: side(250000, [paid]), out: side(0, []), periods: [{ from: "2026-03-01", to: "2026-03-31", in: 250000, out: 0, running: 0 }] };
+    savedReports = pinned(visual, "half", { categoryId: "salary" });
+    await open();
+    const card = within(await screen.findByRole("group", { name: /^Salary, / }));
+    await waitFor(() => expect(card.getAllByTitle("$2,500.00").length).toBeGreaterThan(0));
+    if (visual !== "bars") expect(await card.findByRole("img", { name: /: in \$2,500.00/ })).toBeTruthy();
+    else expect(card.getByText("In")).toBeTruthy();
+  });
+
   it.each(["over-time", "running-total"])("lets a click on the %s chart through to the tile's link", async (visual) => {
     savedReports = pinned(visual, "half");
     await open();

@@ -352,7 +352,7 @@ const READ_TOOLS: readonly ToolDef[] = [
       const tile: ReportTileRef = { report: "in-and-out", settings, days: { from: report.from, to: report.to }, visual: by && by !== "auto" ? "over-time" : "bars" };
       const tree = ctx.ledger.listCategories();
       const only = categoryId ? categoryAndUnder(tree, categoryId) : null;
-      // A category's tile draws money out, so one holding income categories (money in) would read wrong: no tile.
+      // Income has no tile here: one for a group holding income categories would mix money in with money out.
       const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.income);
       return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
     },

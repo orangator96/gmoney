@@ -101,7 +101,7 @@ export function setImportCategories(ledger: Ledger, cmd: Extract<Command, { type
  * After a setting or its map changed: redo the guess on rows still waiting for review that this source categorized.
  * Only unapproved rows whose category is a guess (none, imported, similar, or a deposit's Ready to Assign, which a
  * mapping to an income category replaces) and that have no splits and no transfer
- * peer; never anything the user, a rule, the inflow rule, payee history or an assistant set, and never `approved`.
+ * peer; never anything the user, a rule, payee history or an assistant set, and never `approved`.
  * An imported guess whose mapping went away falls back to the similar guess or to none. Returns how many rows changed.
  */
 export function reguessImported(ledger: Ledger, key: string, onlyTexts?: Set<string>): number {

@@ -39,6 +39,35 @@ describe("moving a category into income", () => {
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ type: "moveCategory", id: "side", parentId: "rta" }), expect.anything());
   });
 
+  it("asks before a move out of income", async () => {
+    vi.spyOn(api, "categoryUsage").mockResolvedValue([list[0]!, category("pay", "Pay", { parent_id: "rta", depth: 2, income: true, usage: { transactions: 1, splits: 0, rules: 0 } })]);
+    render(<Categories seq={0} notify={() => {}} reload={async () => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Pay" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Outdent" }));
+    expect(screen.getByText("Stop counting Pay as money in?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("asks on a drop, where only a category inside has transactions", async () => {
+    vi.spyOn(api, "categoryUsage").mockResolvedValue([list[0]!, category("work", "Work", { leaf: false }), category("gig", "Gig", { parent_id: "work", depth: 2, usage: { transactions: 0, splits: 1, rules: 0 } })]);
+    render(<Categories seq={0} notify={() => {}} reload={async () => {}} />);
+    const target = (await screen.findByText("Ready to Assign")).closest('[role="treeitem"]')!;
+    const dataTransfer = { setData: () => {}, effectAllowed: "" };
+    fireEvent.dragStart(screen.getByText("Work").closest('[role="treeitem"]')!, { dataTransfer });
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: -10, height: 20 } as DOMRect);
+    fireEvent.dragOver(target, { clientY: 0 });
+    fireEvent.drop(target);
+    expect(screen.getByText("Count Work as money in?")).toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("offers New inside on Ready to Assign", async () => {
+    render(<Categories seq={0} notify={() => {}} reload={async () => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Ready to Assign" }));
+    expect((screen.getByRole("menuitem", { name: "New inside" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("doesn't ask for a move that changes no past figure", async () => {
     vi.spyOn(api, "categoryUsage").mockResolvedValue([list[0]!, list[2]!]);
     await indent("Fresh");

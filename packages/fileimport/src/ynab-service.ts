@@ -218,7 +218,10 @@ function overlap(a: YnabAccount, theirs: Row[]): number | null {
 
 // ---------- categories ----------
 
-/** An earlier answer, else the same group and name, else the one category of that name, else a new one. */
+/**
+ * An earlier answer, else the same group and name, else the one category of that name, else a new one, or none where
+ * an income category holds the name the new one would need.
+ */
 function chooseCategories(ledger: Ledger, file: YnabFile, choices: YnabChoices): YnabPreview["categories"] {
   const nodes = ledger.listCategories();
   const earlier = importCategoryMap(ledger.db, YNAB_ORIGIN).map;
@@ -240,6 +243,10 @@ function chooseCategories(ledger: Ledger, file: YnabFile, choices: YnabChoices):
     // By name alone never an income category: a spending category of the same name isn't income.
     const named = nodes.filter((n) => !n.income && same(n.name, cut(name)));
     if (named.length === 1) return found(named[0].id);
+    // Where the new one would go (createCategories), undefined under a group still to be made.
+    const parentId = hidden || !group || top?.income ? null : top?.id;
+    // An income category has that name there: it can't be reused and a twin can't be made, so it's the user's pick.
+    if (nodes.some((n) => n.income && (n.parent_id ?? null) === parentId && same(n.name, cut(name)))) return found(null);
     return { text, count, categoryId: null, create: { parent: hidden || !group ? null : cut(group), name: cut(name), hidden } };
   });
 }
