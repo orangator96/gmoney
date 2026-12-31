@@ -13,6 +13,7 @@ import { deleteRefusal } from "./row-holds.ts";
 import { dayDiff } from "./match.ts";
 import { BANK_CHECK_COLUMNS, bankCheck, type BankCheck } from "./reconcile.ts";
 import { reportDay } from "./report.ts";
+import { startingBalancesOnce } from "./starting-balance.ts";
 import { CommandError, ConflictError, PROPOSAL_LIMITS, FIX_KINDS, isFixKind, type Command, type FixItem, type FixKind, type ProposalSkipCode } from "./types.ts";
 
 type Run = (cmd: Command) => unknown;
@@ -311,7 +312,8 @@ export function fixAccounts(db: Db, p: Row): string[] {
 /** What a command would say to this fix, from a dry run. Outside any other transaction only. */
 export function refusalOf(ledger: Ledger, p: Row, run: Run): string | null {
   try {
-    ledger.transaction(() => runFix(ledger.db, p, run), { dryRun: true });
+    // No total is read, and working the starting balance out refuses nothing, so it is skipped.
+    ledger.transaction(() => startingBalancesOnce(ledger, () => runFix(ledger.db, p, run), { write: false }), { dryRun: true });
     return null;
   } catch (e) {
     if (e instanceof CommandError) return e.message;

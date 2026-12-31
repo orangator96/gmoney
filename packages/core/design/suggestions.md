@@ -65,8 +65,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   first because its stale check compares a row's transfer side, which `link` and `unlink` change.
 - The category set runs last: rows suggested for a category that the set merges away are filed first and then move with
   the merge, and a set that deletes a category no longer finds those suggestions waiting on it.
-- Known limit: `delete` and `duplicate` each work the account's starting balance out again, which reads every row of the
-  account, so hundreds of them on a large bank account take tens of seconds, in the outcome and in Apply.
+- Each account's starting balance is worked out once, after the last item (`startingBalancesOnce`; see
+  [accounts.md](accounts.md)). `add` stays before the removals, since its stale check reads dates, the starting balance's among them.
 
 **Sets of category changes** (`category-changes.ts`, kind `categories`, `docs/specs/2026-12-30-assistant-category-changes/`)
 - A whole set is one `proposals` row, its steps in order in `parts`, because later steps depend on earlier ones. One is open

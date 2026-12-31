@@ -121,6 +121,11 @@ Rules:
   other error stops everything.
 - **What the ledger remembers in memory has to go back with a savepoint.** `checkedShown` (`ledger.ts`) is one: after a rollback a hidden payee could stay hidden. Add
   one helper on `Ledger` that does the savepoint and restores it, and use it for every item. `envelopesOnce` cleans up after itself.
+- **Each account's starting balance is worked out once**, after the last item and before the category set or any total reads it, not after every removed
+  row (`startingBalancesOnce`, on the pattern of `envelopesOnce`). The amount comes from the rows and events as they stand, not from the amount before, so
+  once at the end gives the same cents. Its date may be later than one by one: deleting a typed row that was the oldest doesn't move it today, and here a
+  bank row removed in the same Apply does. An item rolled back leaves no account behind to work out. The check for refusals before a suggestion is stored
+  skips it: it can't refuse anything, and that check reads no totals.
 - A suggestion left out stays open, except steps unticked in the set, which are dropped with it, as now.
 - Nothing applied at all: `ConflictError`, nothing written.
 - `applyChange` stays one row at a time with `learn: false`. `applyChanges` reads every transaction to decide what a rename may teach; skip that when `learn` is false,
@@ -233,7 +238,9 @@ same assistant's open set:
 10. `applySuggestions` is refused to every token, alone and in a batch. View only can read the list. (`server/test/tokens.test.ts`)
 11. A read token doesn't see `suggest_changes`; Ask Glen's tools are the same as before. (mcp tests)
 12. The screen matches its board at 1440 and 390px, light and dark, and by keyboard. (`screens.test.tsx`, by hand)
-13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, unticking one row takes under 1, a call of 500 takes under 5 and Apply under 10.
+13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, a call of 500 takes under 5, Apply under 10, and the figures after
+    unticking one row under 3; with 500 open, under 1. The tick itself shows at once and only the figures wait: they come from really applying everything
+    left ticked in a dry run, and a quicker sum of amounts would be wrong for rows inside the starting balance.
     Measured by hand, in the pull request. Over that: stop and ask Opus, with a profile.
 14. `pnpm eval --every 1`, `2`, `3` and `5` have zero errors.
 

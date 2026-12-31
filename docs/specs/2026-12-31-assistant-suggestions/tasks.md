@@ -23,8 +23,9 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [x] `assistant-suggestions.ts`: the list, the outcome and `applySuggestions`, taking `run` instead of importing `commands.ts`. Criterion 1 first.
 - [x] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
 - [x] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
-- [ ] Measure (criterion 13) and put the figures in the pull request. Measured: over the limits because of the starting balance
-  worked out per removed row. Waits for an Opus decision.
+- [x] `startingBalancesOnce` in `starting-balance.ts`, used by `runEach` and `refusalOf` (spec, "Applying"). Tests first: the same cents as one by one.
+- [ ] Measure again (criterion 13) and put the figures in the pull request. Measured: all within the limits but the
+  list: `GET /api/suggestions` with 5,000 open takes 2.7 to 3.3 s against 2, since it works the outcome out too.
 - [x] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
 
 ## 2. MCP
@@ -40,7 +41,8 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [ ] `docs/mockups/AssistantSuggestions.dc.html` from the approved drawing, with a phone, out of date, view only and empty; its row in the README there and `canvas.json`.
 - [ ] `api.ts` types and calls, `test/web-types.test.ts`, the route, the label in `undo.ts`.
 - [ ] Grouping, counting and words as plain functions, with tests.
-- [ ] The screen, on the category review's shared list.
+- [ ] The screen, on the category review's shared list. Ask for the outcome a short pause after the last tick, one request at a time, and drop an answer
+  that is no longer for the ticks shown.
 - [ ] The four ways in.
 - [ ] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`, and the wording in
   `help.ts` and `README.md`. Here and not earlier: until the screen exists, nothing else leads the person to those rows.

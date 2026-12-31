@@ -115,6 +115,10 @@ interface change.
 - One calculation: `walkRows` gives each part of a row its category, amount and side; `moneyReport` and `summarize` both add
   up what it gives. Don't total money in or out anywhere else.
 
+**Starting balances**
+- Inside `startingBalancesOnce` (`starting-balance.ts`) a starting balance row is stale until the batch ends: read no totals
+  there, and no dates of rows that may be one.
+
 **Rows**
 - A hand-entered row that no bank row has matched is the one case where the user owns date and amount (`editManualTransaction`,
   `deleteManualTransaction`). A bank row that matches it clears it. Pending and reconciled rows are locked for `setCleared`;

@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { recomputeStartingBalance } from "../src/starting-balance.ts";
 import { Ledger, openDb, proposer, q, type ApplySuggestionsResult, type Command, type ProposalItem, type ProposalOrigin } from "../src/index.ts";
 
 const ORIGIN: ProposalOrigin = { kind: "mcp", name: "Assistant", model: "m1" };
@@ -329,5 +333,254 @@ describe("applying suggestions", () => {
     for (const items of [[], [{ id: "a", version: 1 }, { id: "a", version: 1 }], [{ id: "a" }]]) {
       expect(() => s.run({ type: "applySuggestions", items } as Command)).toThrow(/suggestion/);
     }
+  });
+});
+
+/**
+ * Accounts whose starting balances rows were counted in, stand on top of, or came before: two made from a bank's balance
+ * and one from another app's history.
+ */
+const balances = () => {
+  const s = setup();
+  const { L, run, tx, checking, card } = s;
+  const savings = s.account("Savings Pot");
+  let n = 0;
+  const bankRow = (date: string, amount: number, description: string) => ({ externalId: `x${n++}`, date, amount, description, pending: false });
+  const find = (description: string) => {
+    const made = q.get(L.db, "SELECT id FROM transactions WHERE bank_description = ? AND deleted = 0", description);
+    if (!made) throw new Error(`${description} was matched to another row`);
+    return made.id as string;
+  };
+  const file = (accountId: string, source: string, ...rows: ReturnType<typeof bankRow>[]) => L.importBatch({ source, accounts: [{ accountId, transactions: rows }] });
+  const sync = (accountId: string, balance: number, ...rows: ReturnType<typeof bankRow>[]) =>
+    L.importBatch({ source: `simplefin:${accountId}`, accounts: [{ accountId, transactions: rows, window: { start: "2026-03-01", end: "2026-12-10" }, balance, balanceDate: "2026-12-10" }] });
+  // Both copies here before the balance is made: both counted.
+  file(checking, "file:csv:a", bankRow("2026-04-01", -1111, "HARDWARE BARN"));
+  file(checking, "file:csv:b", bankRow("2026-04-03", -1111, "SOMETHING ELSE ENTIRELY"));
+  sync(
+    checking,
+    500000,
+    bankRow("2026-05-01", -2222, "COUNTED DELETE"),
+    bankRow("2026-05-10", -3333, "ONE COPY COUNTED"),
+    bankRow("2026-06-01", -4444, "STAYS"),
+    bankRow("2026-07-01", -45000, "CARD PAYMENT OUT"),
+  );
+  sync(card, -90000, bankRow("2026-07-02", 45000, "PAYMENT RECEIVED"), bankRow("2026-08-01", -600, "CARD SHOP"));
+  // Added since: on top of the balance. Then from before what the bank covers.
+  file(checking, "file:csv:c", bankRow("2026-05-12", -3333, "UNRELATED WORDING"), bankRow("2026-09-01", -5555, "ON TOP DELETE"));
+  file(checking, "file:csv:d", bankRow("2026-01-15", -6666, "BEFORE DELETE"), bankRow("2026-02-10", -7777, "MOVED TO CARD"), bankRow("2026-01-05", -888, "OLDEST STAYS"));
+  const out2 = (file(checking, "file:csv:e", bankRow("2026-07-03", -45000, "TRANSFER AGAIN")), find("TRANSFER AGAIN"));
+  const in2 = (file(card, "file:csv:e", bankRow("2026-07-04", 45000, "CREDIT AGAIN")), find("CREDIT AGAIN"));
+  const link = (a: string, b: string) => {
+    if (!tx(a).transfer_peer_id) run({ type: "linkTransfer", id: a, otherId: b });
+  };
+  link(find("CARD PAYMENT OUT"), find("PAYMENT RECEIVED"));
+  link(out2, in2);
+  // The other side gmoney adds for a row dated before the card's coverage, which its starting balance held.
+  const moved = find("MOVED TO CARD");
+  const added = run<{ otherId: string }>({ type: "markTransfer", id: moved, version: tx(moved).version as number, accountId: card }).otherId;
+  // Another app's history, with an opening balance, and a bank file's rows from before and after it began.
+  L.importHistory({
+    origin: "ynab",
+    leftovers: "leave",
+    accounts: [{ accountId: savings, startingBalance: { date: "2026-03-01", amount: 100000 }, rows: [{ date: "2026-03-05", amount: -900, payee: "History Shop", memo: null, cleared: "cleared", raw: { account: "Savings Pot", lines: [] } }] }],
+  });
+  const history = q.get(L.db, "SELECT id FROM transactions WHERE account_id = ? AND is_starting_balance = 0", savings)!.id as string;
+  file(savings, "file:csv:f", bankRow("2026-02-01", -1234, "POT BEFORE"), bankRow("2026-04-01", -2345, "POT AFTER"));
+  file(savings, "file:csv:g", bankRow("2026-02-03", -1234, "DIFFERENT WORDS"));
+  const typedDelete = s.typed(checking, "2026-09-05", -999, "Typed Cafe");
+
+  const fixes: ProposalItem[] = [
+    { kind: "duplicate", keepId: find("HARDWARE BARN"), removeId: find("SOMETHING ELSE ENTIRELY"), ...why },
+    { kind: "duplicate", keepId: find("UNRELATED WORDING"), removeId: find("ONE COPY COUNTED"), ...why },
+    { kind: "duplicate", keepId: find("CARD PAYMENT OUT"), removeId: out2, ...why },
+    { kind: "duplicate", keepId: find("POT BEFORE"), removeId: find("DIFFERENT WORDS"), ...why },
+    { kind: "delete", transactionId: find("COUNTED DELETE"), ...why },
+    { kind: "delete", transactionId: find("ON TOP DELETE"), ...why },
+    { kind: "delete", transactionId: find("BEFORE DELETE"), ...why },
+    { kind: "delete", transactionId: added, ...why },
+    { kind: "delete", transactionId: typedDelete, ...why },
+    { kind: "delete", transactionId: history, ...why },
+    { kind: "delete", transactionId: find("POT AFTER"), ...why },
+    { kind: "add", accountId: checking, date: "2026-11-20", amount: -7001, payee: "Water", ...why },
+  ];
+  return { ...s, savings, accounts: [checking, card, savings], find, fixes };
+};
+type B = ReturnType<typeof balances>;
+
+const starting = (L: Ledger, accountId: string) => q.get(L.db, "SELECT * FROM transactions WHERE account_id = ? AND is_starting_balance = 1 AND deleted = 0", accountId)!;
+const figures = (b: { L: Ledger }, accounts: string[]) =>
+  accounts.map((id) => {
+    const { amount, date } = starting(b.L, id);
+    const account = b.L.listAccounts().find((a) => a.id === id)!;
+    return { id, amount, date, total: account.posted_balance, check: account.bank_check };
+  });
+const startingWrites = (L: Ledger, since: number) =>
+  q.all(L.db, "SELECT t.account_id AS a FROM events e JOIN transactions t ON t.id = e.entity_id AND t.is_starting_balance = 1 WHERE e.seq > ? AND e.type = 'transaction.starting_balance_adjusted'", since).map((r) => r.a as string);
+
+/** The same ledger again, ids and all. */
+const copy = (L: Ledger) => {
+  const dir = mkdtempSync(join(tmpdir(), "gmoney-copy-"));
+  try {
+    L.db.exec(`VACUUM INTO '${join(dir, "copy.db")}'`);
+    const made = new Ledger(openDb(join(dir, "copy.db")));
+    made.now = L.now;
+    return made;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+/** Each suggestion by the command a person would use, in the order Apply takes them. */
+const byHand = (L: Ledger, list: ReturnType<Ledger["assistantSuggestions"]>["suggestions"]) => {
+  const run = (cmd: Command) => L.execute(cmd, "user").result;
+  const version = (id: string) => q.get(L.db, "SELECT version FROM transactions WHERE id = ?", id)!.version as number;
+  const remove = (...ids: string[]) => run({ type: "deleteTransactions", rows: ids.map((id) => ({ id, version: version(id) })) });
+  for (const kind of ["add", "duplicate", "delete"]) {
+    for (const x of list.filter((y) => y.kind === kind)) {
+      if (x.kind === "add") run({ type: "addTransaction", accountId: x.add!.accountId, date: x.add!.date, amount: x.add!.amount, payee: x.add!.payee, cleared: "cleared", approved: false });
+      else if (x.kind === "delete") remove(x.row!.id);
+      else if (x.rowPeer) remove(x.row!.id, x.rowPeer.id);
+      else run({ type: "mergeTransactions", keepId: x.other!.id, keepVersion: version(x.other!.id), dropId: x.row!.id, dropVersion: version(x.row!.id) });
+    }
+  }
+};
+
+describe("starting balances, worked out once", () => {
+  it("writes each account's starting balance once per Apply", () => {
+    const b = balances();
+    b.suggest(...b.fixes);
+    const since = b.L.latestSeq();
+    expect(b.apply()).toMatchObject({ applied: b.fixes.length, leftOut: [] });
+    const writes = startingWrites(b.L, since);
+    expect(writes.sort()).toEqual([...new Set(writes)].sort());
+    expect(writes.length).toBeGreaterThan(1);
+  });
+
+  it("gives the same figures as removing the rows one by one", () => {
+    const b = balances();
+    b.suggest(...b.fixes);
+    const other = copy(b.L);
+    const before = figures(b, b.accounts);
+    const list = b.L.assistantSuggestions().suggestions;
+    expect(figures({ L: other }, b.accounts)).toEqual(before);
+    expect(b.apply()).toMatchObject({ applied: b.fixes.length, leftOut: [] });
+    byHand(other, list);
+    const after = figures(b, b.accounts);
+    expect(after).toEqual(figures({ L: other }, b.accounts));
+    // Every one of the three really moved.
+    expect(after.map((x, i) => x.amount !== before[i]!.amount)).toEqual([true, true, true]);
+    // Worked out again from scratch, nothing moves.
+    const since = b.L.latestSeq();
+    for (const id of b.accounts) b.L.transaction(() => recomputeStartingBalance(b.L, id));
+    expect(b.L.latestSeq()).toBe(since);
+    expect(figures(b, b.accounts)).toEqual(after);
+  });
+
+  it("dates it as a fresh working-out would when the oldest row was typed", () => {
+    const s = balances();
+    const { L, checking } = s;
+    const oldest = s.typed(checking, "2025-11-01", -321, "Old Typed");
+    L.transaction(() => recomputeStartingBalance(L, checking));
+    expect(starting(L, checking).date).toBe("2025-10-31");
+    s.suggest({ kind: "delete", transactionId: s.find("COUNTED DELETE"), ...why }, { kind: "delete", transactionId: oldest, ...why });
+    const other = copy(L);
+    const list = L.assistantSuggestions().suggestions;
+    s.apply();
+    byHand(other, list);
+    const deferred = starting(L, checking);
+    const single = starting(other, checking);
+    expect(deferred.amount).toBe(single.amount);
+    // One by one the typed row's removal works nothing out, so the date can stay behind it.
+    other.transaction(() => recomputeStartingBalance(other, checking));
+    expect(deferred.date).toBe(starting(other, checking).date);
+    const since = L.latestSeq();
+    L.transaction(() => recomputeStartingBalance(L, checking));
+    expect(L.latestSeq()).toBe(since);
+  });
+
+  it("leaves an account alone when its removal is rolled back", () => {
+    const b = balances();
+    const { L, card } = b;
+    b.suggest(b.fixes[0]!, { kind: "delete", transactionId: b.find("CARD SHOP"), ...why });
+    // Off already, so a working-out of this account would show.
+    L.db.prepare("UPDATE transactions SET amount = amount + 1 WHERE account_id = ? AND is_starting_balance = 1").run(card);
+    const before = starting(L, card);
+    const since = L.latestSeq();
+    // Refused after it has removed the row and noted the account.
+    const real = L.updateRow.bind(L);
+    L.updateRow = ((table: string, id: string, patch: any, type: string, opts?: any) => {
+      if (table === "proposals" && patch.status === "accepted" && q.get(L.db, "SELECT kind FROM proposals WHERE id = ?", id)!.kind === "delete") real(table, "nobody", patch, type, opts);
+      return real(table, id, patch, type, opts);
+    }) as Ledger["updateRow"];
+    expect(b.apply()).toMatchObject({ applied: 1, leftOut: [{ reason: expect.any(String) }] });
+    expect(starting(L, card)).toEqual(before);
+    expect(startingWrites(L, since)).not.toContain(card);
+  });
+
+  it("writes nothing on an unexpected error, and works the next removal out at once", () => {
+    const b = balances();
+    const { L, checking } = b;
+    b.suggest(...b.fixes);
+    const before = state(L);
+    const real = L.updateRow.bind(L);
+    let removed = 0;
+    L.updateRow = ((table: string, id: string, patch: any, type: string, opts?: any) => {
+      if (type === "transaction.deleted" && ++removed === 2) throw new Error("disk full");
+      return real(table, id, patch, type, opts);
+    }) as Ledger["updateRow"];
+    expect(() => b.apply()).toThrow("disk full");
+    L.updateRow = real;
+    expect(state(L)).toBe(before);
+    const since = L.latestSeq();
+    const id = b.find("COUNTED DELETE");
+    b.run({ type: "deleteTransactions", rows: [{ id, version: b.tx(id).version as number }] });
+    expect(startingWrites(L, since)).toEqual([checking]);
+  });
+
+  it("shows the totals and To distribute that applying gives", () => {
+    const b = balances();
+    const { L, cat, run } = b;
+    // The budget began on the real day, so the clock goes back to it.
+    L.now = () => new Date().toISOString();
+    const envelope = L.listCategories().find((c) => c.id === cat("Groceries"))!.parent_id!;
+    run({ type: "distribute", amounts: [{ to: { categoryId: envelope }, amount: 1000 }], date: new Date(L.now()).toISOString().slice(0, 10), lastMoveId: null });
+    b.suggest(...b.fixes, { kind: "categories", changes: [{ action: "hide", category: envelope }] });
+    const outcome = L.suggestionsOutcome({});
+    expect(outcome.refused).toEqual([]);
+    expect(outcome.toDistribute!.after).not.toBe(outcome.toDistribute!.now);
+    b.apply(undefined, b.items(), b.setOf());
+    for (const a of outcome.accounts) {
+      const account = L.listAccounts().find((x) => x.id === a.accountId)!;
+      expect(account.posted_balance).toBe(a.after.total);
+      expect(account.bank_check).toEqual(a.after.check);
+    }
+    const day = L.now().slice(0, 10);
+    expect(L.budgetView({ today: day, from: `${day.slice(0, 7)}-01`, to: `${day.slice(0, 7)}-31` }).toDistribute.amount).toBe(outcome.toDistribute!.after);
+  });
+
+  it("puts the exact amount and date back on undo, and again on redo", () => {
+    const b = balances();
+    b.suggest(...b.fixes);
+    const before = figures(b, b.accounts);
+    b.apply("one");
+    const after = figures(b, b.accounts);
+    const undone = b.L.execute({ type: "undoAction", actionId: "one" }, "user").actionId;
+    expect(figures(b, b.accounts)).toEqual(before);
+    b.run({ type: "undoAction", actionId: undone });
+    expect(figures(b, b.accounts)).toEqual(after);
+  });
+
+  it("says what a command refuses without working a starting balance out, and writes nothing", () => {
+    const b = balances();
+    const { L } = b;
+    const since = L.latestSeq();
+    const before = state(L);
+    const drop = b.find("ONE COPY COUNTED");
+    expect(L.fixRefusal({ kind: "delete", transactionId: drop, ...why })).toBeNull();
+    const out = b.find("CARD PAYMENT OUT");
+    expect(L.fixRefusal({ kind: "link", transactionId: out, otherId: b.find("CARD SHOP"), ...why })).toMatchObject({ code: "refused", message: expect.any(String) });
+    expect(state(L)).toBe(before);
+    expect(L.latestSeq()).toBe(since);
   });
 });

@@ -8,11 +8,16 @@ import { q, type Db, type Row } from "./db.ts";
 import { accountState, fixAccounts, parseFixParts, runFix, staleFix, type AccountOutcome } from "./fixes.ts";
 import type { Ledger } from "./ledger.ts";
 import { ANSWERABLE, refuseUnfilled, staleReason } from "./proposals.ts";
+import { startingBalancesOnce } from "./starting-balance.ts";
 import { CommandError, ConflictError, isFixKind, PROPOSAL_LIMITS, type Command } from "./types.ts";
 
 type Run = (cmd: Command) => unknown;
 
-/** The order kinds are applied in. The category set comes after all of them. */
+/**
+ * The order kinds are applied in. The category set comes after all of them. `add` stays before `duplicate` and `delete`:
+ * its stale check reads the dates of rows of its amount, the starting balance's among them, which are put right only
+ * after the last removal (`startingBalancesOnce`).
+ */
 const ORDER = ["cleared", "unlink", "link", "change", "category", "split", "add", "duplicate", "delete"];
 /** The kinds that can change an account's figures; only these are tried when working out what applying comes to. */
 const MONEY = new Set(["cleared", "add", "duplicate", "delete"]);
@@ -266,21 +271,26 @@ function runEach(ledger: Ledger, chosen: Row[], run: Run) {
   let applied = 0;
   const leftOut: ApplySuggestionsResult["leftOut"] = [];
   const payees = new Set<string>();
-  for (const { id } of inOrder(chosen)) {
-    const p = q.get(ledger.db, "SELECT * FROM proposals WHERE id = ?", id);
-    const why = !p || p.status !== "open" ? "another change here settled it" : staleReason(ledger, p);
-    if (why) {
-      leftOut.push({ id: id as string, reason: why });
-      continue;
+  // Each account's starting balance is worked out when this returns, so what reads totals or the category set comes after.
+  startingBalancesOnce(ledger, (mark) => {
+    for (const { id } of inOrder(chosen)) {
+      const p = q.get(ledger.db, "SELECT * FROM proposals WHERE id = ?", id);
+      const why = !p || p.status !== "open" ? "another change here settled it" : staleReason(ledger, p);
+      if (why) {
+        leftOut.push({ id: id as string, reason: why });
+        continue;
+      }
+      const back = mark();
+      try {
+        for (const x of ledger.attempt(() => runSuggestion(ledger, p!, run))) payees.add(x);
+        applied++;
+      } catch (e) {
+        back();
+        if (!(e instanceof CommandError)) throw e;
+        leftOut.push({ id: id as string, reason: e.message });
+      }
     }
-    try {
-      for (const x of ledger.attempt(() => runSuggestion(ledger, p!, run))) payees.add(x);
-      applied++;
-    } catch (e) {
-      if (!(e instanceof CommandError)) throw e;
-      leftOut.push({ id: id as string, reason: e.message });
-    }
-  }
+  });
   return { applied, leftOut, payees };
 }
 

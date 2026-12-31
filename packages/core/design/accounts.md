@@ -67,6 +67,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   later), so a file that dates a purchase when it was made doesn't move a bank row inside.
 - A bank change to a row dated before the coverage, or moved there, works the balance out again (`staleBalance`) rather
   than adjusting it by the difference in amounts.
+- Working it out reads every row of the account, so many removals at once run inside `startingBalancesOnce`, which works
+  each account out once at the end. The amount comes from the rows and events as they stand, not from the amount before,
+  so the cents are the same.
 
 ## Why it's built this way
 
