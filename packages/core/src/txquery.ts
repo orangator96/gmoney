@@ -24,12 +24,22 @@ export function onBudgetByDefault(type: string): boolean {
 
 /**
  * An assistant's suggested change (changes.ts, alias `p`, on the row `x`) that can still be answered: the row holds the
- * values it would replace, and a category can still go on it.
+ * values it would replace, and a category or split can still go on it.
  */
 export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.deleted = 0
   AND ((p.category_id IS NOT NULL AND p.category_id IS NOT x.category_id)
-    OR (p.name IS NOT NULL AND lower(p.name) != lower(COALESCE((SELECT y.name FROM payees y WHERE y.id = x.payee_id), ''))))
+    OR (p.name IS NOT NULL AND lower(p.name) != lower(COALESCE((SELECT y.name FROM payees y WHERE y.id = x.payee_id), '')))
+    OR (json_type(p.parts, '$.memo') IS NOT NULL AND x.memo IS NOT json_extract(p.parts, '$.memo.to'))
+    OR json_type(p.parts, '$.split') IS NOT NULL)
   AND (p.name IS NULL OR x.payee_id IS json_extract(p.parts, '$.payee_id'))
+  AND (json_type(p.parts, '$.memo') IS NULL OR x.memo IS json_extract(p.parts, '$.memo.from'))
+  AND (json_type(p.parts, '$.split') IS NULL OR (x.category_id IS json_extract(p.parts, '$.category_id') AND x.transfer_peer_id IS NULL
+    AND x.account_id NOT IN (SELECT id FROM accounts WHERE on_budget = 0)
+    AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = x.id)
+    AND x.amount = (SELECT SUM(json_extract(j.value, '$.amount')) FROM json_each(p.parts, '$.split') j)
+    AND NOT EXISTS (SELECT 1 FROM json_each(p.parts, '$.split') j WHERE NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = json_extract(j.value, '$.category_id')))
+    AND NOT EXISTS (WITH RECURSIVE up(id) AS (SELECT json_extract(j.value, '$.category_id') FROM json_each(p.parts, '$.split') j UNION SELECT c.parent_id FROM categories c JOIN up ON c.id = up.id)
+      SELECT 1 FROM up JOIN categories c ON c.id = up.id WHERE c.hidden = 1)))
   AND (p.category_id IS NULL OR (x.category_id IS json_extract(p.parts, '$.category_id') AND x.transfer_peer_id IS NULL
     AND x.account_id NOT IN (SELECT id FROM accounts WHERE on_budget = 0)
     AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = x.id)

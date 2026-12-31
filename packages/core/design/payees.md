@@ -44,6 +44,10 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    unlike row the usual payee. A plain name that the person renamed or merged away on the payees page takes the new name. An account
    named for a store makes that store's name count too, so a rename of it reaches near amounts only.
 
+- When a row's bank text changes, its payee is derived again only if the row isn't touched, approved or from history
+   (design/matching.md). On a card account named after its store, the store's name counts as a bank's name, so a padded
+   text can still replace it.
+
 ## Several payees behind a bank's name
 
 The amount rule decides whether a row gets a learned name at all: it needs a reviewed row of the same account and

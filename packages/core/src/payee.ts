@@ -142,6 +142,12 @@ export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHA
 const GENERIC_PAYEE = new Set(
   "PURCHASE DEBIT CREDIT CARD CHECKCARD POS ACH ATM PAYMENT PMT WITHDRAWAL DEPOSIT CASHOUT TRANSFER XFER CHECK ONLINE MOBILE ELECTRONIC TRANSACTION MISCELLANEOUS MISC POINT OF SALE VISA MASTERCARD FEE UNKNOWN OTHER INST AUTH PENDING RECURRING BILL PAY DIRECT BANK BANKING INTERNET PHONE EXTERNAL WEB THANK YOU CHECKING SAVINGS ACCOUNT ACCT THE TO FROM".split(" "),
 );
+/** Only words that say how money moved: no payee, no check number, and nothing that reads like a transfer. */
+export function namesNobody(description: string): boolean {
+  if (/\b(CHECK|CHK)\s*#?\s*\d/i.test(description) || isTransferLike(description)) return false;
+  return plainWords(description).every((w) => GENERIC_PAYEE.has(w));
+}
+
 /** Payment processors and wallets: not who was paid when the description names someone else. */
 const SERVICE = "PAYPAL|PP|SQUARE|SQ|VENMO|ZELLE|CASH APP|APPLE PAY|GOOGLE PAY|STRIPE|TOAST|TST|KLARNA|AFFIRM|AFTERPAY";
 const SERVICE_ONLY = new RegExp(`^(${SERVICE})( (INC|PAYMENT|TRANSFER|PURCHASE))*$`);

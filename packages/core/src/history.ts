@@ -279,7 +279,7 @@ export function buildHistory(ledger: Ledger, txId: string): { entries: HistoryEn
         if (p && p.kind !== "category") {
           const parts = p.parts ? safeParse(p.parts) : null;
           const otherPayee = p.kind === "payee_merge" ? (names.payee(p.other_payee_id ?? data?.other_payee_id) ?? "another payee") : undefined;
-          push(e, { kind: "proposed", proposal: p.kind, origin: originOf(p, data), ...(Array.isArray(parts) ? { parts: parts.length } : {}), ...(otherPayee ? { otherPayee } : {}) }, { by: "gmoney" });
+          push(e, { kind: "proposed", proposal: p.kind, origin: originOf(p, data), ...(p.kind === "cleared" && parts?.to === "uncleared" ? { uncleared: true as const } : {}), ...(Array.isArray(parts) ? { parts: parts.length } : {}), ...(otherPayee ? { otherPayee } : {}) }, { by: "gmoney" });
         }
         break;
       }
