@@ -176,7 +176,7 @@ it("opens Transactions filtered to the payee", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "148 transactions ›" }));
   expect(location.pathname).toBe("/transactions/all");
   expect(await screen.findByRole("button", { name: "Remove the payee filter" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Back to Payees" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
   await waitFor(() => expect(location.pathname).toBe("/settings/payees/p1"));
 });
 

@@ -15,15 +15,20 @@ const REDO_KEYS = MAC ? "⇧⌘Z" : "Ctrl+Shift+Z";
 type Props = { sources: Source[]; undo: () => void; redo: () => void; reload: () => Promise<unknown>; notify: Notify; openSignIn: () => void; askOpen: boolean; onAsk: () => void; /** The household's name, when you can only look at it. */ viewOnly?: string };
 
 /**
- * The bar above every screen (docs/mockups/TopBar.dc.html): Ask Glen, sync status, undo and redo, the household, and the
+ * The bar above every screen (docs/mockups/TopBar.dc.html): Back at the left, then Ask Glen, sync status, undo and redo, the household, and the
  * signed-in user (name with initial; Sign-in settings and Sign out) at the right. Search (left) joins it when it's
  * built; until then that space stays empty. Anything that belongs to one screen stays in that screen's header.
  */
-export function TopBar(p: Props) {
+export function TopBar(p: Props & { /** Goes to the page before; absent on the first one. */ back?: () => void }) {
   useSyncExternalStore(subscribeStacks, stacksVersion);
   const next = peekStacks();
   return (
     <div className="topbar" role="banner">
+      {p.back && (
+        <button className="topbar-icon" onClick={p.back} aria-label="Back" title="Back">
+          <Icon name="back" />
+        </button>
+      )}
       <span className="grow" />
       <button className={`topbar-pill ${p.askOpen ? "on" : ""}`} onClick={p.onAsk} aria-pressed={p.askOpen} title="Ask Glen about your money (G)">
         <span className="label">Ask Glen</span>

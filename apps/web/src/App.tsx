@@ -12,13 +12,12 @@ import { RetailImportDialog } from "./RetailImportDialog.tsx";
 import { YnabImport } from "./YnabImport.tsx";
 import { accountLabel } from "./accountLabel.ts";
 import { Sidebar, placeRoute, type Place } from "./Sidebar.tsx";
-import { cameFrom, formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
+import { canGoBack, formatRoute, linkProps, useRoute, type Route, type SettingsSection } from "./route.ts";
 import { AskGlen } from "./AskGlen.tsx";
 import { RoleContext, useCanEdit, useIsOwner } from "./access.ts";
 import { setConversationHousehold } from "./askConversation.ts";
 import { MenuTools, TopBar } from "./TopBar.tsx";
 import { PhoneBar } from "./PhoneBar.tsx";
-import { BackTo } from "./BackTo.tsx";
 import { createPortal } from "react-dom";
 import { PhoneBarContext } from "./phoneBar.ts";
 import { useTopModal } from "./ui/modal.tsx";
@@ -93,8 +92,8 @@ export function App({ joined }: { /** The household just joined by invite, said 
   // The loaded part of the current list (pages of 200 fetched as the user scrolls), and the search that shapes it.
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
-  /** The page a filtered list was opened from: an app on a phone's Home Screen has no Back button of its own. */
-  const [cameVia, setCameVia] = useState<Route | null>(null);
+  /** The address of the page that filtered the list: getting back there takes its filters off. */
+  const filteredFrom = useRef<string | null>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [list, setListState] = useState<TxListState>({ rows: [], total: 0, approvable: 0, query: null });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -299,6 +298,12 @@ export function App({ joined }: { /** The household just joined by invite, said 
   }, [reload]);
 
   // An account that is gone (an undone add) can't stay open.
+  // Back to the page that filtered the list, by the bar, the browser or a swipe, however many steps: drop its filters.
+  useEffect(() => {
+    if (filteredFrom.current !== formatRoute(view)) return;
+    filteredFrom.current = null;
+    setFilters(NO_FILTERS);
+  }, [view]);
   useEffect(() => {
     if (state && view.kind === "transactions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "transactions", tab: "all" }, { replace: true });
     // A tracking account's own list has no Uncategorized tab.
@@ -308,11 +313,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
   useEffect(() => {
     if (state && view.kind === "suggestions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "suggestions" }, { replace: true });
   }, [state, view, navigate]);
-
-  // Once the list is left, so is the way back from it.
-  useEffect(() => {
-    if (view.kind !== "transactions") setCameVia(null);
-  }, [view.kind]);
 
   // The Account column goes away on an account's page, so its filter does too, however the page was reached.
   const accountPage = view.kind === "transactions" ? view.accountId : undefined;
@@ -834,15 +834,19 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const openReportList = (l: ReportList) => {
     setSearch("");
     setFilters({ ...NO_FILTERS, date: { from: l.from, to: l.to }, accountIds: l.accountIds, categoryIds: l.categoryIds ?? [], payees: l.payees ?? [], report: { counted: l.counted, exactCategory: l.exactCategory } });
-    setCameVia(view);
+    filteredFrom.current = formatRoute(view);
     navigate({ kind: "transactions", tab: "all" });
   };
-  /** Leaves the list for the page it came from, taking the filters that page put on it. */
-  const goBack = (to: Route) => {
-    setFilters(NO_FILTERS);
-    if (cameFrom(to)) history.back();
-    else navigate(to);
-  };
+  /**
+   * The bar's Back: an app on a phone's Home Screen has no button of the browser's. Ask Glen covers a phone's page, so
+   * there it closes first rather than change the page underneath unseen.
+   */
+  const back = canGoBack()
+    ? () => {
+        if (phone && askOpen) setAskOpen(false);
+        else history.back();
+      }
+    : undefined;
 
   const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.kind === "budget" ? "budget" : view.accountId ? { account: view.accountId } : "transactions";
   const openSuggestions = (accountId?: string) => navigate({ kind: "suggestions", accountId });
@@ -869,7 +873,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
     live,
     report: reports.last,
     go: fromMenu((pl: Place) => {
-      setCameVia(null);
       navigate(placeRoute(pl, reports.last));
     }),
     pickFile: fromMenu(pickFile),
@@ -933,13 +936,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
           open={menuOpen}
           setOpen={setMenuOpen}
           undo={bar.undo}
+          back={back}
           viewOnly={bar.viewOnly}
           titleSlot={setBarTitle}
           actionsSlot={setBarActions}
           menu={<Sidebar {...sidebar} menu={{ onClose: () => setMenuOpen(false), extra: <MenuTools {...bar} /> }} />}
         />
       ) : (
-        <TopBar {...bar} />
+        <TopBar {...bar} back={back} />
       )}
       <ResetBanner page={formatRoute(view)} />
       {askOpen && (
@@ -1002,7 +1006,6 @@ export function App({ joined }: { /** The household just joined by invite, said 
             onAccountDetails={setAccountDetails}
             onReconcile={setReconciling}
             suggestions={suggestionsAbove()}
-            wayBack={cameVia && <BackTo name={pageName(cameVia)} onBack={() => goBack(cameVia)} />}
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
@@ -1125,7 +1128,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
         {view.kind === "settings" && <SettingsPage state={state} notify={notify} reload={reload} pickFile={pickFile} section={view.section} setSection={(section, replace) => navigate({ kind: "settings", section }, { replace })} onAccountDetails={setAccountDetails} id={view.id} selectPayee={(id) => navigate({ kind: "settings", section: "payees", id }, { replace: true })} payeeTransactions={(payee) => {
           setSearch("");
           setFilters({ ...NO_FILTERS, payees: [payee] });
-          setCameVia(view);
+          filteredFrom.current = formatRoute(view);
           navigate({ kind: "transactions", tab: "all" });
         }} />}
       </main>

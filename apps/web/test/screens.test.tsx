@@ -5,6 +5,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearStacks, recordAction } from "../src/undo.ts";
 import { App } from "../src/App.tsx";
 import { pdfText } from "../src/orders/pdfText.ts";
 import { Crashed } from "../src/Crashed.tsx";
@@ -1712,6 +1713,26 @@ describe("on a phone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(menu().getByRole("button", { name: /Ask Glen/ })).toBeTruthy();
     expect(screen.queryAllByRole("button", { name: /to (un|re)do|^(Undo|Redo)/ })).toEqual([]);
+  });
+
+  it("closes Ask Glen with Back before leaving the page under it", async () => {
+    await toTransactions();
+    fireEvent.click(bar().getByRole("button", { name: "Menu" }));
+    fireEvent.click(menu().getByRole("button", { name: /Ask Glen/ }));
+    await screen.findByRole("complementary", { name: "Ask Glen" });
+    fireEvent.click(bar().getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("complementary", { name: "Ask Glen" })).toBeNull();
+    expect(location.pathname).toBe("/transactions");
+    fireEvent.click(bar().getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(location.pathname).toBe("/"));
+  });
+
+  it("shows Undo beside Back only when there is something to undo", async () => {
+    await toTransactions();
+    expect(bar().queryByRole("button", { name: /undo/i })).toBeNull();
+    act(() => recordAction({ actionId: "a1", label: "Approved" }));
+    expect(bar().getByRole("button", { name: "Undo: Approved" })).toBeTruthy();
+    act(() => clearStacks());
   });
 
   it("has a bar and a menu for the sidebar, which choosing a place closes", async () => {
@@ -3593,18 +3614,41 @@ describe("the In and out report", () => {
     fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
     await screen.findByText("In this report");
     expect(location.pathname).toBe("/transactions/all");
-    fireEvent.click(screen.getByRole("button", { name: "Back to Money flow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location.pathname + location.search).toBe("/reports/money-flow?dates=last-month"));
     expect(await screen.findByRole("button", { name: "2 not approved, $45" })).toBeTruthy();
   });
 
-  it("drops the way back once the list is left, and has none on a list opened from the sidebar", async () => {
+  it("has Back only once something is behind, and it keeps the report's filters off the list", async () => {
+    history.replaceState(null, "", "/reports/money-flow");
+    render(<App />);
+    const notApproved = await screen.findByRole("button", { name: "2 not approved, $45" });
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    fireEvent.click(notApproved);
+    await screen.findByText("In this report");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(location.pathname).toBe("/reports/money-flow"));
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await waitFor(() => expect(location.pathname).toBe("/transactions"));
+    expect(screen.queryByText("In this report")).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+  });
+
+  it("takes the report's filters off however the report is reached again", async () => {
     history.replaceState(null, "", "/reports/money-flow");
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
-    await screen.findByRole("button", { name: "Back to Money flow" });
+    await screen.findByText("In this report");
+    fireEvent.click(sidebar().getByRole("link", { name: "Settings" }));
+    // The browser's own Back, or a swipe, two steps.
+    act(() => history.back());
+    await screen.findByText("In this report");
+    act(() => history.back());
+    await waitFor(() => expect(location.pathname).toBe("/reports/money-flow"));
     fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull());
+    await waitFor(() => expect(location.pathname).toBe("/transactions"));
+    expect(screen.queryByText("In this report")).toBeNull();
   });
 
   it("lists what waits for a category from inside it, and says nothing at zero", async () => {

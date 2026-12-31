@@ -84,8 +84,6 @@ export function TransactionsView(p: {
   onReconcile?: (id: string) => void;
   /** The way to what assistants suggested, shown above the list. */
   suggestions?: ReactNode;
-  /** The way back to the page this list was opened from. */
-  wayBack?: ReactNode;
   /** A transaction to show in the details panel (one Ask Glen cited); a new `n` asks again. */
   openTx?: { tx: Tx; n: number } | null;
   onOpened: () => void;
@@ -749,7 +747,6 @@ export function TransactionsView(p: {
           bar.actions,
         )}
 
-      {p.wayBack}
 
       <Header
         phone={phone}

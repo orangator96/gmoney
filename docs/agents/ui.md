@@ -87,6 +87,8 @@ The category picker and the column filters keep their own code and get this page
 - **Settings** is a column of blocks, at most 880px (Payees takes the full width, its details beside the list, and the strip
   of sections is full width on every section): a 14px semibold heading with its actions at the right over one bordered box of rows
   (`src/settings/Block.tsx`). No card inside a card, and no paragraph under a heading: that goes in its `title`.
+- **Back** is one arrow in the top bar and the phone's bar, there whenever an earlier page of the app is behind this one.
+  A screen doesn't draw its own "Back to" for that; a report's way up a level (`WayBack`) is a different thing.
 - **Page header:** title and count at the left; search at the right. Tabs go below, with the list's own tools at the right end and, last,
   the list's main button (Add), so it sits next to what it adds to. A page with no list keeps its main button in the header.
 - **Data tables work like the Transactions register.** The same column filters, search (`/`), sort (the register's
@@ -94,7 +96,7 @@ The category picker and the column filters keep their own code and get this page
   the pair of icon buttons at the right above the table. Reuse the register's parts; don't copy them or draw another.
 - **Rows line up.** Every row's cells are vertically centered, and a header sits exactly over its values, on the same side.
 - **Phone:** a 56px bar with the menu, title and icon buttons; details and forms fill the screen with their actions in a bar at the bottom; nothing scrolls sideways
-  except a tab strip.
+  except a tab strip. Beside **Back**, the bar's Undo shows only when there is something to undo, so the title has room.
 
 ## Motion
 
