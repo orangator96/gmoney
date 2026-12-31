@@ -35,7 +35,9 @@ On In and out (inside a category and on the large ring too) and Money flow (insi
 - **Dragging** follows the finger with a short glide. On letting go, on pause and when switching between the two, it settles on the nearest whole interval.
 - The label under the bar names the days shown: "to Aug 31", or "Aug 1–31". At the end the report is back as it was, and pressing play starts over.
 - **Steady:** while playing, the scale is that of the largest moment, and the order, colors and what is in "Other" are those of the whole range. The ring is a gray circle when nothing was spent.
-- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal. Those are the top categories. While an inner category or a payee is below zero in
+- **Below zero** in an interval: no slice and no stream; its label keeps the minus amount. In Money flow those amounts come in on the left as one stream, "Refunded", and "More out than in" comes and goes as needed, so the sides stay equal. Those are the top categories, and with All levels, in money out, an inner
+  category below zero too: its siblings stay, its parent is as thick as they are, and its amount joins "Refunded"
+  ([money-flow.md](money-flow.md)). With All levels off, and for payees and money in, while one of them is below zero in
   what is drawn, its parent has no streams to that column, since the parent's own amount already has the refund in it; they fade out and back. A payer below zero stays on the right as "…, returned", as in
   [money-flow.md](money-flow.md).
 - In Money flow small light dots run along the streams while it plays, and stop with it.
@@ -52,7 +54,8 @@ How the player is built, and why:
   the glide's keys, and puts it all back at the end.
 - While it plays, Money flow holds every stream there can be at any moment ("Refunded", "More out than in", "Not spent",
   a returned payment), sized for the moment with the most; the others take no room to speak of and are hidden.
-- Money flow with **All levels** plays the same way: an inner category below zero takes its parent's streams to that column.
+- Money flow with **All levels** finds each parent's width, and what joins "Refunded", at every position, from the deepest
+  level up.
 - The figures beside a chosen category ("A month", its share) stay the whole range's, as does the table.
 
 ## Tests
@@ -60,4 +63,5 @@ How the player is built, and why:
 1. The position to amounts, as a plain function: ends, whole intervals, halfway, one interval, an empty one, one below zero. At a whole interval the amounts equal the report's to the cent.
 2. Settling, for both ways of playing. Which step is used: 1, 2, 10, 62 and 63 days, 3 and 4 months, a range that ends after today.
 3. The two sides of Money flow are equal at 50 positions of generated data with refunds and a returned payment, and each parent's streams to the next column add up to it, or it has none, with a refund in an inner category and from a payee.
+   With All levels, an inner category below zero leaves its siblings drawn.
 4. Changing the speed keeps the position.

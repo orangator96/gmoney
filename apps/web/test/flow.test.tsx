@@ -201,11 +201,47 @@ describe("every level of money flow", () => {
     expect(keys(branchStreams(flow.tree))).toEqual(["Mortgage", "Utilities", "Power", "Water", "Home, other"]);
   });
 
-  it("stops at a category that has a line below zero directly in it", () => {
-    const refunded = categories.map((c) => (c.id === "water" ? under("water", "Water", -3000, "bills") : c));
-    const streams = branchStreams(allFlow(report({ categories: refunded }), "out", false)!.tree);
-    expect(streams.some((s) => s.parent === "home")).toBe(true);
-    expect(streams.some((s) => s.parent === "bills")).toBe(false);
+  /** The same categories with Water and Home's own rows at other amounts, each parent the sum of what is in it. */
+  const having = (water: number, own = 1000) => {
+    const bills = 6000 + water;
+    const totals: Record<string, number> = { water, bills, home: bills + 90000 + own };
+    return categories.map((c) => (c.id! in totals ? { ...c, total: totals[c.id!]!, ...(c.own ? { own: { amounts: [], total: own } } : {}) } : c));
+  };
+
+  it("draws the rest of a category with a refund in it, the refund coming in on the left", () => {
+    const flow = allFlow(report({ payers: [acme], categories: having(-3000) }), "out", false)!;
+    const streams = branchStreams(flow.tree);
+    expect(keys(streams.filter((s) => s.parent === "bills"))).toEqual(["Power"]);
+    expect(keys(flow.left)).toContain("Water, refunded");
+    const refund = flow.left.find((s) => s.label === "Water, refunded")!;
+    expect(refund).toMatchObject({ cents: 3000, kind: "in", list: { categoryIds: ["water"], counted: "out" } });
+    expect(refund.categoryId).toBeUndefined();
+  });
+
+  it("gives every parent what is drawn inside it, and keeps the net beside it, at every level", () => {
+    const r = report({ payers: [acme], categories: having(-3000, -500) });
+    const flow = allFlow(r, "out", false)!;
+    const streams = branchStreams(flow.tree);
+    for (const s of streams) {
+      const inside = streams.filter((c) => c.parent === s.key);
+      if (inside.length) expect(total(inside)).toBe(s.cents);
+    }
+    const back = (label: string) => flow.left.find((s) => s.label === label)!.cents;
+    expect(back("Home, other refunds")).toBe(500);
+    // Drawn, less the refunds under it, is the report's own figure, which is kept beside it.
+    const find = (id: string) => streams.find((s) => s.categoryId === id)!;
+    expect(find("bills")).toMatchObject({ cents: 6000, refunded: 3000 });
+    expect(find("bills").cents - back("Water, refunded")).toBe(3000);
+    expect(find("home")).toMatchObject({ cents: 96000, refunded: 3500 });
+    expect(find("home").cents - back("Water, refunded") - back("Home, other refunds")).toBe(92500);
+    expect(total(flow.left)).toBe(total(flow.tree.map((b) => b.stream)));
+  });
+
+  it("does the same inside a chosen category, and lists one that is below zero itself", () => {
+    const flow = allFlow({ ...report({ categories: having(-3000) }), categoryId: "bills" }, "out", true)!;
+    expect(keys(flow.left)).toEqual(["Water, refunded"]);
+    expect(keys(branchStreams(flow.tree))).toEqual(["Power"]);
+    expect(allFlow({ ...report({ categories: having(-7000) }), categoryId: "bills" }, "out", true)).toBeNull();
   });
 
   it("lays out branches and payees without two names on each other, early ends going on to the payees", () => {

@@ -11,7 +11,7 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
   always balance. It doesn't say where that money came from: a balance and a card's debt look the same here.
 - **Refunds:** a category below zero can't be a stream out, so it comes in on the left as "Travel, refunded". A payer below zero goes out on the right
   the same way, "Acme Corp, returned". The figures at the top are In and out's own. Going inside a category that has a line below zero
-  shows its lines and amounts as a list, without streams.
+  shows its lines and amounts as a list, without streams (with All levels, see below).
 - **Payers** are the in side's `payees` (its categorized money), then "Uncategorized" (its uncategorized line, whoever paid) and a line for each tracking account, under the account's name. The three never overlap. No payee is "No payee". A tracking account's money
   out stands among the categories.
 - **Small ones:** two or more categories under 3.5% of everything together (the middle) each become "Other (3)", except Uncategorized, which is always last and by itself. Payers group by the
@@ -25,11 +25,23 @@ Designed-by: Claude Opus 5.6. Approved by the owner on 12/23/2026. Boards: `Repo
   Claude Opus 5.6, approved by the owner 12/29/2026). Every category at every depth has its own column, after everything
   together, and no category is grouped into Other (payers still are). A parent's own rows are "Food, other". A branch
   with no children stops at its column; with Payees on its flow goes on to the payees' column, up to 3 lines per category
-  and no limit on the column. A category with a line below zero directly in it stops there, since its parts can't be
-  streams: going inside lists them. Everything together is 520px high (440 on a phone) and each branch keeps its own band,
+  and no limit on the column.
+  Everything together is 520px high (440 on a phone) and each branch keeps its own band,
   so nothing crosses and the chart grows as tall as it needs. Columns are at least 180px (165 on a phone); past the
   chart's width it scrolls sideways inside its card. Offered on phones too (Payees still isn't), and inside a category,
   where it shows everything below; not offered where the streams are payees already. Tiles never draw it.
+- **A refund under a category, with All levels** (designed by Claude Opus 5.6, 12/31/2026). A category whose own figure
+  is below zero (refunds or reimbursements beat spending), at any depth, is one stream in from the left for that amount,
+  "Water, refunded" ("Home, other refunds" for a parent's own rows), opening its transactions, and isn't opened further.
+  A category whose parts are drawn is as thick as those parts, worked out from the deepest level up, so it is over its
+  own figure by the refunds under it: what is drawn less those refunds is what In and out says. Hover and screen readers
+  give it as "spent, refunded, net"; the chart carries no line explaining it. A category below zero itself is as at the
+  top level, and going inside one lists its lines. Inside a chosen category the refunds come in on its left the same way.
+  A phone draws no left side and lists them in words. While playing, a moment's refunds join "Refunded". Money in with a
+  line below zero directly in a category still stops there.
+  - This replaces "a category with a line below zero directly in it stops there", which hid all of a category's
+    subcategories over one refund.
+  - Decided against: keeping the parent at its net and squeezing its parts into it, which breaks the one scale.
 - **Accounts aren't in the picture.** The Accounts setting already shows one account's flow, and splitting each category by account would repeat the same names on thin streams.
 - **Phone:** everything together, then categories, and going inside as above. The left side isn't drawn, here or
   in the half tile; when it has "More out than in" or a refunded category, the page lists those with their amounts under the figures. The tile leaves them out.

@@ -3227,6 +3227,20 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
   });
 
+  it.each(["", "&category=food"])("says a refunded subcategory on a phone, and both figures for what is drawn over it: all levels%s", async (inside) => {
+    windowWidth(390);
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }, { ...category("eggs", "Eggs"), parent_id: "food" }] };
+    report = { ...REPORT, categoryId: inside ? "food" : null, out: side(4000, [line("food", "Food", 4000), { ...line("milk", "Milk", 5000), parentId: "food" }, { ...line("eggs", "Eggs", -1000), parentId: "food" }]) };
+    await flowAt(`?levels=1${inside}`);
+    expect(within(screen.getByRole("list", { name: "Also" })).getByRole("button", { name: /^Eggs, refunded/ })).toBeTruthy();
+    if (inside) return;
+    const spoken = "Food: spent $50.00, refunded $10.00, net $40.00";
+    const food = screen.getByRole("button", { name: spoken });
+    expect(food.querySelector("title")!.textContent).toBe(spoken);
+    const row = within(screen.getByRole("table", { name: "Money flow" })).getByRole("rowheader", { name: "Food" });
+    expect(row.parentElement!.textContent).toBe("Foodspent $50.00, refunded $10.00, net $40.00");
+  });
+
   it("draws Uncategorized in its own color on Money flow", async () => {
     insideFood();
     report = { ...report, out: { ...side(5262, [line("food", "Food", 5162)]), uncategorized: line(null, "Uncategorized", 100) } };
@@ -3570,6 +3584,27 @@ describe("the In and out report", () => {
     fireEvent.click(screen.getAllByRole("button", { name })[0]!);
     await screen.findByText("In this report");
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
+  });
+
+  it.each([true, false])("leads back to the report from a list opened there, on a phone: %s", async (phone) => {
+    if (phone) windowWidth(390);
+    history.replaceState(null, "", "/reports/money-flow?dates=last-month");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    expect(location.pathname).toBe("/transactions/all");
+    fireEvent.click(screen.getByRole("button", { name: "Back to Money flow" }));
+    await waitFor(() => expect(location.pathname + location.search).toBe("/reports/money-flow?dates=last-month"));
+    expect(await screen.findByRole("button", { name: "2 not approved, $45" })).toBeTruthy();
+  });
+
+  it("drops the way back once the list is left, and has none on a list opened from the sidebar", async () => {
+    history.replaceState(null, "", "/reports/money-flow");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByRole("button", { name: "Back to Money flow" });
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull());
   });
 
   it("lists what waits for a category from inside it, and says nothing at zero", async () => {
