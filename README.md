@@ -967,7 +967,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `list_accounts` | open accounts: name, type, balances (all rows, cleared, posted), rows awaiting approval, how it connects, last sync, the bank's reported balance and whether gmoney agrees with it |
 | `list_categories` | the category tree with each full path |
 | `find_payees` | payee names with how many transactions each has |
-| `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
+| `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status, how a waiting category was guessed), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
 | `get_transaction` | one transaction with what each bank record said and its history |
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month, and how much is not approved (counted as uncategorized) |
 | `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
@@ -982,7 +982,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
 | `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together in Settings → Categories; not offered to Ask Glen |
 | `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
-| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
+| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 200 transactions (also in place of a guess gmoney made, never of your choice or a rule), or a split for one; each comes back created, already there or skipped with a reason |
 
 Amounts come as whole cents plus a display text. Never returned: bank access URLs or any stored credential, account
 numbers (`last4`), the bank's own ids, the raw records, or internal ids of records and versions. Any run of six or more

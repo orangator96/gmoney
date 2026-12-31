@@ -1,7 +1,7 @@
 import { BEFORE_HISTORY } from "./transfer-wait.ts";
 import { q, type Db } from "./db.ts";
 import { INCOME_IDS } from "./categories.ts";
-import { CommandError, type CountedPart, type FacetColumn, type TransactionList, type TransactionQuery, type SortColumn } from "./types.ts";
+import { CommandError, GUESS_SOURCES, type CountedPart, type FacetColumn, type GuessSource, type TransactionList, type TransactionQuery, type SortColumn } from "./types.ts";
 
 /**
  * A row in a tracking-only account (investments, loans, anything left out of the budget). It takes no category, is left
@@ -235,6 +235,10 @@ export function transactionWhere(query: TransactionQuery, omit?: FacetColumn, as
     where.push(ids.length ? `t.id IN (${marks(ids.length)})` : "0");
     params.push(...ids);
   }
+  if (query.guessedFrom?.length) {
+    where.push(`(t.approved = 0 AND t.is_starting_balance = 0 AND t.category_id IS NOT NULL AND t.category_source IN (${marks(query.guessedFrom.length)}) AND NOT ${TRACKING})`);
+    params.push(...query.guessedFrom);
+  }
   if (query.show === "review") where.push(TO_REVIEW);
   if (query.status === "review") where.push(TO_REVIEW);
   if (query.status === "approved") where.push(`t.approved = 1 AND NOT ${TO_REVIEW}`);
@@ -428,6 +432,11 @@ export function normalizeTransactionQuery(raw: Record<string, unknown>): Transac
   if (min !== undefined && max !== undefined && min > max) throw bad("amountMin can't be above amountMax");
   if (min !== undefined) out.amountMin = min;
   if (max !== undefined) out.amountMax = max;
+  const guessed = ids(raw, "guessedFrom");
+  if (guessed) {
+    if (guessed.some((g) => !(GUESS_SOURCES as readonly string[]).includes(g))) throw bad(`guessedFrom must be ${GUESS_SOURCES.join(", ")}`);
+    out.guessedFrom = guessed as GuessSource[];
+  }
   const only = ids(raw, "ids");
   if (only) {
     if (only.length > 50) throw bad("ids can hold at most 50 values");

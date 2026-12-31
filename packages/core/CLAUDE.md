@@ -86,6 +86,8 @@ interface change.
 ## Rules and traps
 
 **Writes, events, undo**
+- Whatever writes a guess on a waiting row asks `keepsSuggestion` (`guess-rank.ts`) first: an assistant's open suggestion
+  gives way only to a rule.
 - Every write in a command path uses `insertRow`, `updateRow` or `deleteRow`; raw SQL can't be undone. A table with a `version` column
   belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.

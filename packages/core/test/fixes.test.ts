@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Ledger, openDb, proposer, q, type Command, type FixItem, type ProposalOrigin } from "../src/index.ts";
+import { Ledger, PROPOSAL_LIMITS, openDb, proposer, q, type Command, type FixItem, type ProposalOrigin } from "../src/index.ts";
 
 const origin: ProposalOrigin = { kind: "mcp", name: "Assistant", model: "m1" };
 
@@ -340,7 +340,7 @@ describe("fixes", () => {
     expect(suggest(L, { kind: "cleared", transactionId: held, reason: "x" })[0]).toMatchObject({ code: "pending" });
     expect(start).toBeTruthy();
     expect(suggest(L, { kind: "cleared", transactionId: start!.id as string, reason: "x" })[0]).toMatchObject({ code: "starting_balance" });
-    const many = Array.from({ length: 51 }, (_, i): FixItem => ({ kind: "add", accountId: checking, date: "2026-04-01", amount: -1 - i, payee: "x", reason: "x" }));
+    const many = Array.from({ length: PROPOSAL_LIMITS.itemsPerCall + 1 }, (_, i): FixItem => ({ kind: "add", accountId: checking, date: "2026-04-01", amount: -1 - i, payee: "x", reason: "x" }));
     expect(suggest(L, ...many).at(-1)).toMatchObject({ code: "limit_reached" });
   });
 

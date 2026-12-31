@@ -1,4 +1,4 @@
-import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CHANGES_MAX, type CategoryChange, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CHANGES_MAX, type CategoryChange, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY, GUESS_SOURCES, PROPOSAL_LIMITS } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectCategorySet, projectCategoryUse, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -284,7 +284,12 @@ const READ_TOOLS: readonly ToolDef[] = [
       "Transactions newest first, filtered like the Transactions screen. Amounts are integer cents (negative is money out). Returns { total, rows, next }; pass next as cursor for the following page.",
     shares: `date, amount, payee, the bank's description (long numbers masked), category, memo, account name, cleared and review state; ${NEVER}`,
     dataClasses: ["dates", "amounts", "payees", "descriptions", "categories", "memos", "accounts"],
-    inputSchema: { ...FILTERS, cursor: z.string().optional(), limit: z.number().int().optional().describe(`Default ${TX_PAGE_DEFAULT}, at most ${TX_PAGE_MAX}`) },
+    inputSchema: {
+      ...FILTERS,
+      guessedFrom: z.array(z.enum(GUESS_SOURCES)).optional().describe("Only rows waiting for review whose category was guessed one of these ways (each row's guessedFrom). To find guesses worth correcting, ask for history, similar, imported and inflow"),
+      cursor: z.string().optional(),
+      limit: z.number().int().optional().describe(`Default ${TX_PAGE_DEFAULT}, at most ${TX_PAGE_MAX}`),
+    },
     handler: ({ ledger }, { cursor, limit, ...filters }) => {
       const query = normalizeTransactionQuery(filters);
       const page = ledger.pageTransactions(query, { cursor, limit: clamp(limit, TX_PAGE_DEFAULT, TX_PAGE_MAX) });
@@ -524,14 +529,14 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     needs: "suggest",
     description:
       SUGGEST_NOTE +
-      "Suggest a category for up to 50 transactions that are waiting for review and have no category yet. Each is skipped (with a reason) when the transaction is approved, a transfer, already categorized or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
+      "Suggest a category for up to 200 transactions waiting for review that have no category, or one gmoney only guessed (guessedFrom in list_transactions), which yours then replaces. Never one a person or one of their rules set. Each is skipped (with a reason) when the transaction is approved, a transfer, already chosen or split, or the user dismissed a suggestion for it. Returns one result per item: created, already_suggested or skipped.",
     shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
     dataClasses: [],
     inputSchema: {
       items: z
         .array(z.object({ transactionId: z.string(), categoryId: z.string(), confidence: z.number().min(0).max(1).optional().describe("0 to 1"), reason: reasonField }))
         .min(1)
-        .max(50),
+        .max(PROPOSAL_LIMITS.itemsPerCall),
       model: modelField,
     },
     handler: (ctx, { items, model }) =>

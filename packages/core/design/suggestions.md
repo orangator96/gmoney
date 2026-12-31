@@ -14,6 +14,20 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   no transaction and is accepted through `acceptProposal`.
 - `applyChanges` (`bulk-edit.ts`) is the one undoable action behind Ask Glen's bulk changes.
 
+**Replacing gmoney's own guess** (`guess-rank.ts`; spec `docs/specs/2026-12-31-assistant-replaces-guesses`)
+- An outside assistant's category suggestion may take the place of a guess by payee history, money in, the file's category,
+  similar rows or gmoney's own model, on a row nobody has approved. Never a choice, a rule, a split, a store order's or
+  another assistant's. gmoney's own features still only fill empty rows. The list of replaceable sources is an allow-list.
+- While it's open, only the person, a rule, a store order, a bank description that now reads like a transfer, or the same
+  assistant again replaces it, closing it in the same action. History and money in never take it back: they did once, which
+  would have undone a whole pass of corrections at the next rename or restart.
+- Dismissing it gives the row the guess gmoney would make now, worked out again, since payees and history may have moved.
+- An assistant finds such rows with `guessedFrom` on `list_transactions`, and may send 200 a call, with 2,000 open and
+  2,000 a day. On 20,000 rows a call of 200 takes about 0.1 s.
+- Decided against: replacing a rule's category (the next re-guess would put it back; fixing the rule fixes every row); a
+  question under the row instead (two categories to weigh on hundreds of rows that only hold a guess); suggesting by payee
+  (it would write on rows the assistant never read); storing the replaced guess (it goes stale, and history keeps it).
+
 **Taking an approval back** (`unapprove`)
 - It only sets `approved` to 0. Category, payee, splits, links and order stay, and whatever reads `approved` (To review,
   learning, reports' possible transfers) follows by itself. Refused for starting balances and tracking accounts.

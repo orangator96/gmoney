@@ -1,3 +1,4 @@
+import { GUESS_SOURCES } from "@gmoney/core";
 import type { AccountOutcome, BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView, CategorySetView, CategoryUse } from "@gmoney/core";
 
 /** Replaces every run of 6 or more digits (an account number in a description or file name) with a mask. */
@@ -103,6 +104,8 @@ export function projectRow(t: TransactionView) {
     pending: t.pending,
     cleared: t.cleared as string,
     approved: t.approved,
+    // Set only while the category is a guess nobody has approved; null on one a person chose.
+    guessedFrom: !t.approved && !t.tracking && !t.is_starting_balance && t.category_id && (GUESS_SOURCES as readonly string[]).includes(t.category_source as string) ? (t.category_source as string) : null,
     toReview: t.to_review,
     transferAccount: maskOrNull(t.transfer_account),
     isStartingBalance: !!t.is_starting_balance,

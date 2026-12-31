@@ -318,6 +318,7 @@ export type ProposalSkipCode =
   | "transfer"
   | "has_splits"
   | "has_category"
+  | "set_by_rule"
   | "no_difference"
   | "use_suggest_categories"
   | "uncategorized_on_purpose"
@@ -386,6 +387,10 @@ export type CountedPart = "all" | "in" | "out" | "leftOut" | "unapproved";
 /** What a list of transactions is filtered by. The one place filters grow: `transactionWhere` reads it. */
 export type SortColumn = "date" | "payee" | "category" | "account" | "amount";
 
+/** How gmoney or an assistant guessed a category nobody has approved. */
+export const GUESS_SOURCES = ["rule", "inflow", "history", "imported", "similar", "model"] as const;
+export type GuessSource = (typeof GUESS_SOURCES)[number];
+
 export interface TransactionQuery {
   show?: TransactionList;
   accountId?: string;
@@ -408,6 +413,8 @@ export interface TransactionQuery {
   /** The list's order (`transactionOrder`); newest first without it. It changes no row's membership. */
   sort?: SortColumn;
   sortDir?: "asc" | "desc";
+  /** Only unapproved rows whose category was guessed one of these ways. */
+  guessedFrom?: GuessSource[];
   /** Only these rows (at most 50), ANDed with the rest. */
   ids?: string[];
   /**
@@ -537,12 +544,12 @@ export interface TransactionDetailData<T> {
 }
 
 export const PROPOSAL_LIMITS = {
-  itemsPerCall: 50,
-  openPerOrigin: 200,
-  openPerHousehold: 1000,
+  itemsPerCall: 200,
+  openPerOrigin: 2000,
+  openPerHousehold: 2000,
   /** gmoney's own AI features: a cap of their own, with no daily one, and not counted toward the household's */
   openPerFeature: 2000,
-  perOriginPerDay: 500,
+  perOriginPerDay: 2000,
   reasonMax: 280,
   nameMax: 80,
   memoMax: 200,

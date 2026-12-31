@@ -5,6 +5,7 @@ import type { Ledger } from "./ledger.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity, withoutAplPay } from "./payee.ts";
 import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
+import { hasAssistantSuggestion, keepsSuggestion, supersedeGuess } from "./guess-rank.ts";
 import { reguessTransaction } from "./import-categories.ts";
 import { importedHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
@@ -1064,7 +1065,9 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
       // A similar-rows or imported guess never replaces Glen's model guess (its proposal stays open).
       const keepsModel = tx.category_source === "model" && (guess.source === "similar" || guess.source === "imported");
       // A tracking row gets no guess, and keeps the one stored from before.
-      if (tx.category_source !== "user" && !tx.transfer_peer_id && tx.transfer_state !== "before_history" && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id) && !hasOrderSuggestion(ctx.ledger.db, tx.id)) {
+      if (tx.category_source !== "user" && !tx.transfer_peer_id && tx.transfer_state !== "before_history" && !keepsModel && !isTracking(ctx.ledger.db, tx.account_id) && !hasOrderSuggestion(ctx.ledger.db, tx.id) && !(!patch.transfer_like && keepsSuggestion(ctx.ledger.db, tx, guess.source))) {
+        // What is written here takes an assistant's suggestion off the row (a rule, or a transfer reading).
+        if (hasAssistantSuggestion(ctx.ledger.db, tx)) supersedeGuess(ctx.ledger, tx.id as string);
         const category = patch.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
         patch.category_id = category;
         patch.category_source = category ? guess.source : null;
