@@ -23,7 +23,7 @@ Plain text, one line per thing. Its tabs matter little: read by shape.
 | Discount | `300001 / 1000001 3.00-` | takes money off the item it names, by number or by a word of its name (`/OIL`) |
 | Totals | `SUBTOTAL`, `TAX`, `Total` | |
 | Paid with | `Cobrand VISA 52.10` between the total and `Change` | one line per way of paying |
-| Which receipt | date, `Whse:`, `Trm:`, `Trn:` | |
+| Which receipt | date, `Whse:`, `Trm:`, `Trn:` | the date may run straight into its time, as in `03/04/202613:05` |
 
 **Never kept:** the member number, the barcode, card digits, the approval lines and the warehouse's address. The browser reads
 the receipt and sends only the fields used here.

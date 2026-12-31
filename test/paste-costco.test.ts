@@ -94,6 +94,18 @@ describe("a receipt", () => {
     expect(problem(receipt().replace("Whse:1", "12/19/2026 Whse:1"))).toBe(COSTCO_PROBLEMS.receipt);
   });
 
+  it("reads a date that the copy glues to its time", () => {
+    // The website's own receipt: the time follows the year with no space, and the register line stands below the footer
+    const glued = receipt()
+      .replace("12/20/2026 13:05 1 22 333 444", "12/20/202613:051234567890\nCobrand VISA\t40.25\nChange\t0\n12/20/202613:05 1234567890")
+      .replace("12/20/2026 13:05\nWhse:1 Trm:22 Trn:333 OP:444", "Whse: 1\nTrm: 22\nTrn: 333\nOPT: 4\nItems Sold: 4\nP7 12/20/2026 01:05")
+      .replace("Cobrand VISA 40.25\nChange 0.00\n", "");
+    expect(read(glued)).toMatchObject({ date: "2026-12-20", total: 4025, cardTotal: 4025 });
+    // Still refused when the glued dates disagree, or the digits run on into something that isn't a time
+    expect(problem(glued.replace("12/20/202613:051", "12/21/202613:051"))).toBe(COSTCO_PROBLEMS.receipt);
+    expect(problem(glued.replace(/12\/20\/202613:05/g, "12/20/20261305"))).toBe(COSTCO_PROBLEMS.receipt);
+  });
+
   it("is refused when a second receipt is in the same copy", () => {
     expect(problem(`${receipt()}\n${receipt().replace("Trn:333", "Trn:334")}`)).toBe(COSTCO_PROBLEMS.receipt);
   });
