@@ -91,6 +91,14 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const [view, navigate] = useRoute();
   // The loaded part of the current list (pages of 200 fetched as the user scrolls), and the search that shapes it.
   const [search, setSearch] = useState("");
+  // A search belongs to the list it was typed on: another account's starts without it. Coming back to the same list
+  // from another page keeps it. Set while rendering, so the next list never mounts with the old text.
+  const listAccount = view.kind === "transactions" ? (view.accountId ?? "") : undefined;
+  const [searchedAccount, setSearchedAccount] = useState(listAccount);
+  if (listAccount !== undefined && listAccount !== searchedAccount) {
+    setSearchedAccount(listAccount);
+    setSearch("");
+  }
   const [filters, setFilters] = useState<ColumnFilters>(NO_FILTERS);
   /** The address of the page that filtered the list: getting back there takes its filters off. */
   const filteredFrom = useRef<string | null>(null);

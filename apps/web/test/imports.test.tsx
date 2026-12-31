@@ -70,6 +70,11 @@ it("searches, reached with /", async () => {
   expect(document.activeElement).toBe(box);
   fireEvent.change(box, { target: { value: "amazon" } });
   expect(body()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect((box as HTMLInputElement).value).toBe("");
+  expect(body().length).toBeGreaterThan(1);
+  expect(document.activeElement).toBe(box);
+  expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
 });
 
 it("filters by where an import came from, and by day", async () => {
