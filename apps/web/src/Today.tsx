@@ -152,7 +152,7 @@ function MatchCard({ accounts, openAccount }: { accounts: Account[]; openAccount
           </span>
           {offFromBank(a) ? (
             <span className="tw:text-muted-foreground tw:tabular-nums" title={`gmoney ${money(a.posted_balance)}, bank ${money(a.bank_balance!)}`}>
-              {a.bank_check!.difference ? `off by ${money(Math.abs(a.bank_check!.difference))}` : "not marked cleared"}
+              off by {money(Math.abs(a.bank_check!.difference))}
             </span>
           ) : (
             a.bank_check && <span className="tw:text-muted-foreground">agrees</span>

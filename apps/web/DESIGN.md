@@ -29,6 +29,7 @@ The screens. It talks to the server over HTTP and imports no other module. Scree
 | A chart opened large is a page with its own address, not a dialog | Back, reload, bookmarks and a new tab work, and a phone gets the whole screen. Pop-ups are for small choices such as dates. |
 | Charts are drawn by hand as SVG, without a chart library | The few shapes needed (bars, a ring, streams in fixed columns) are small functions that can be tested, follow the app's colors and add nothing to download. |
 | Charts move between states, but at rest every number is a real one | Movement shows what turned into what. A figure from halfway between two months would be made up. |
+| The sidebar and Today warn only when an account's total differs from the bank's, not when rows just aren't marked cleared | A "≠ bank" beside two identical amounts read as a mistake. Reconcile still says "Not marked cleared" and lists the rows. |
 
 ## Decided against
 

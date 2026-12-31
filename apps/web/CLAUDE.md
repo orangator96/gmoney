@@ -21,7 +21,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   and `windows.ts` the Show by periods. Every number is the server's. What a person opened, answered or chose to show by
   is kept by `/budget/settings` (`useBudgetSettings.ts`).
 - `ReconcilePanel.tsx` is the Reconcile panel: it shows what `/accounts/:id/reconcile` says and runs the commands. Whether an
-  account agrees is the server's `bank_check`; no screen compares balances itself. `StatementCheck.tsx` in it checks a
+  account agrees is the server's `bank_check`; no screen compares balances itself. The sidebar and Today warn only when
+  its `difference` isn't 0 (`offFromBank`); 0 with `agrees` false is rows not marked cleared, which only the panel says. `StatementCheck.tsx` in it checks a
   typed statement (`/accounts/:id/statement-check`), and is all the panel shows for an account with no `bank_check`.
   `ReconcileFixes.tsx` is the fixes assistants suggested (`/accounts/:id/fixes`, asked only when `account.fixes`): the
   server says what "after" is for the ticked ids, and `applyFixes` sends those totals back. A cause or typed pair about a

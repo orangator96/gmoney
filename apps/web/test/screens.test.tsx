@@ -1019,6 +1019,19 @@ describe("main screens", () => {
     expect(asked).toContainEqual(expect.stringMatching(/^\/api\/transactions\?.*show=review/));
   });
 
+  it("warns about an account only when its total and the bank's balance differ", async () => {
+    const chk = (difference: number) => account("chk", "Everyday Checking", { bank_balance: 612000, bank_check: { agrees: false, through: null, difference } });
+    state = { ...full, accounts: [chk(1)] };
+    await open();
+    expect(sidebar().getByText("≠ bank")).toBeTruthy();
+    cleanup();
+    // The totals match and only the cleared marks don't: Reconcile says so, the sidebar and Today don't warn.
+    state = { ...full, accounts: [chk(0)] };
+    await open();
+    expect(await screen.findByText("Every account's total agrees with the balance its bank last reported.")).toBeTruthy();
+    expect(sidebar().queryByText("≠ bank")).toBeNull();
+  });
+
   it("offers no Reconcile to someone who can only view", async () => {
     role = "view-only";
     state = { ...full, accounts: [account("chk", "Everyday Checking", { bank_balance: 1, bank_check: { agrees: false, through: null, difference: 1 } })] };

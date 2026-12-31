@@ -211,8 +211,9 @@ function Amount({ cents }: { cents: number }) {
 
 /** The bank can vouch for this account's total: it reported a balance, and it isn't an investment (whose value moves with the market, not only its transactions). */
 export const checkedAgainstBank = (a: Account) => a.bank_check != null;
-/** gmoney doesn't agree with the bank. The server decides, by the same rule Reconcile uses. */
-export const offFromBank = (a: Account) => a.bank_check?.agrees === false;
+/** An account to warn about: gmoney doesn't agree with the bank (the server's `bank_check`, as in Reconcile) and the
+ *  totals differ. A difference of 0 is rows not yet marked cleared, which only Reconcile says. */
+export const offFromBank = (a: Account) => a.bank_check?.agrees === false && a.bank_check.difference !== 0;
 
 /** "Last synced today at 6:02 AM", "Last synced yesterday", "Last synced Dec 9". The day is the last sync that
  *  brought data; a failed one since, or trouble at a bank, adds "needs attention". */

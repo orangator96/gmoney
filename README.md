@@ -327,7 +327,8 @@ phone, the + beside a category does the same.
 On an account's page, **Reconcile** checks it against the balance the bank last reported. When they agree, one press
 locks the cleared rows (Undo takes it back). When they don't, it shows the day they parted and the likely causes: a row
 that's there twice, an amount typed differently from the bank's, pending charges, a changed or removed row, a flipped
-sign or a missing transaction. An account gmoney can't agree with shows ≠ bank in the sidebar.
+sign or a missing transaction. An account whose total differs from the bank's shows ≠ bank in the sidebar. When the totals
+match and only some rows aren't marked cleared, there is no warning there; Reconcile lists those rows.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
 what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
