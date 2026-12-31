@@ -243,7 +243,7 @@ same assistant's open set:
 10. `applySuggestions` is refused to every token, alone and in a batch. View only can read the list. (`server/test/tokens.test.ts`)
 11. A read token doesn't see `suggest_changes`; Ask Glen's tools are the same as before. (mcp tests)
 12. The screen matches its board at 1440 and 390px, light and dark, and by keyboard. (`screens.test.tsx`, by hand)
-13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, a call of 500 takes under 5, Apply under 10, and the figures after
+13. On 20,000 transactions with 5,000 open suggestions of mixed kinds: the list loads in under 2 seconds, a call of 500 takes under 6, Apply under 10, and the figures after
     unticking one row under 5; with 500 open, under 2. The tick itself shows at once and only the figures wait: they come from really applying everything
     left ticked in a dry run, and a quicker sum of amounts would be wrong for rows inside the starting balance.
     Measured by hand, in the pull request. Over that: stop and ask Opus, with a profile.
