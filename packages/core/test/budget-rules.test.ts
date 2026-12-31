@@ -704,7 +704,7 @@ describe("category changes an assistant suggested", () => {
       }
       compare((ids) => chosen.map((t) => toChange(ids, t)), chosen.length > 2 && seed % 3 === 0 ? [chosen.length] : [], seed % 2 === 0);
     }
-  });
+  }, 30_000); // 25 budgets built and compared: about 4 seconds, and more on a busy runner
   const toChange = (ids: Built["ids"], [action, x, y]: [string, string, string | null]) =>
     (action === "move" ? { action, category: ids[x]!, parent: y && ids[y]! } : action === "merge" ? { action, category: ids[x]!, into: ids[y ?? "food"]! } : { action, category: ids[x]! }) as CategoryChange;
 });
