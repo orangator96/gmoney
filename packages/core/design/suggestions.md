@@ -1,6 +1,6 @@
 # core: suggestions (proposals)
 
-Fixes to an account that doesn't match its bank are proposals too, with their own rules: [reconciling.md](reconciling.md).
+Fixes to rows themselves (remove, add, mark cleared, link or unlink a transfer) are proposals too, with their own rules: [reconciling.md](reconciling.md).
 
 How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
@@ -27,18 +27,25 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - It doesn't set `user_touched`, which would keep the row when its import is undone, and it starts no re-guess. A later
   re-guess of the payee can still change or clear a guessed category, as on any row waiting. Assistants can't do it.
 
-**Changes to a payee or category** (`changes.ts`, kind `change`, the MCP tool `suggest_changes`)
-- For approved rows; on a row still waiting it is a payee only, since a category there is a guess written on the row. Nothing
-  is written until the person answers: `name` and `category_id` hold what's asked, `parts` what it would replace.
-- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one puts its row in To review and counts
-  as approvable. It is live only while something would still differ, so a deleted or merged category or a renamed payee can
-  end it with no write, and undo brings it back.
-- `A`, Approve and bulk Approve take it by sending its id as `approve`'s `changeId`. Every other approval (Ask Glen's
+**Changes to a row** (`changes.ts`, kind `change`, the MCP tool `suggest_changes`)
+- A payee, category, memo or split for an approved row; on a row still waiting it is a payee or memo only, since a category
+  there is a guess written on the row and a split is kind `split`. Nothing is written until the person answers: `name` and
+  `category_id` hold a new payee and category, `parts` what they would replace, beside the new `memo` (`from`, `to`) and
+  `split`. A split excludes a category. On an approved row it isn't kind `split`, which shows in the category cell and is
+  taken by approving.
+- Whether one is live is derived, never stored: `CHANGE_LIVE` in `txquery.ts`. A live one asks its question under the row.
+  It doesn't put an approved row in To review: hundreds of them would bury new transactions. It is live only while
+  something would still differ and the row holds what it would replace (a split: the same category, no split, no transfer
+  link, and the parts still add up to the amount), so a deleted or merged category or a renamed payee can end it with no
+  write, and undo brings it back.
+- `A`, Approve and bulk Approve, which act on rows waiting for approval, take it by sending its id as `approve`'s
+  `changeId`. Every other approval (Ask Glen's
   preview, keeping a dropped pending charge, a bank change) leaves it waiting: a person takes only what they were shown.
   The Change button applies it and approves nothing.
 - One is open on a row at a time. A person's own edit of a value it would replace closes it (`settleProposals`); an edit of
   the other field leaves it.
-- Accepting marks it accepted first, then runs `applyChanges` with `learn: false`: only the rows listed are renamed, and no
+- Accepting marks it accepted first, then runs `applyChanges` with `learn: false` for the payee and category, `setMemo` and
+  `split` for the others: only the rows listed are renamed, and no
   name is taught to a bank description or bank payee. A name already known keeps its own capitals, so naming one row never
   respells a payee everywhere. Why: a name learned for a whole description is how a wrong one spreads.
 - Kept (dismissed) values are not suggested again for that row, field by field. Ask Glen doesn't get the tool, because
@@ -56,6 +63,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   this takes about 1.5 s. Envelopes, cards and To distribute come out as if the commands had run one by one
   (`budget-rules.test.ts` holds that); only the number of `adjust` moves differs.
 
-**Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
+**Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are on open ones, per origin and per household, with
+no daily limit. They are room for one large tidy-up, not rationing, since nothing changes until the person says so. gmoney's own
 features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
-a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.
+a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps, and leaves
+out kinds it doesn't show in SQL (`listProposals`' `inReview`), before paths and stale reasons are worked out.

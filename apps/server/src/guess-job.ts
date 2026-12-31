@@ -1,6 +1,9 @@
 import { featureSuggestionRoom, itemsForModel, recordAsked, recordItemGuesses, PROPOSAL_LIMITS, type Ledger, type ProposalItem } from "@gmoney/core";
 import { AiError, AiRunner, GUESS_BATCH, RateLimits, guessQuestions, guessRequest, itemRequest, readGuesses, type GuessQuestion } from "@gmoney/ai";
 
+/** Guesses written per command: smaller than what one call may suggest, so each write stays short. */
+const PROPOSE_BATCH = 50;
+
 /** The name on a model's guesses. */
 const GUESSER = "Glen";
 /** The events that mean new rows came in. An edit, an approval or the job's own writes start nothing. */
@@ -97,8 +100,8 @@ export function createGuessJob(ledger: Ledger, runner: AiRunner, opts: GuessJobO
           continue;
         }
         const found: ProposalItem[] = batch.flatMap((q, i) => (guesses[i] ? q.ids.map((transactionId) => ({ kind: "category" as const, transactionId, categoryId: guesses[i]! })) : []));
-        for (let i = 0; i < found.length; i += PROPOSAL_LIMITS.itemsPerCall) {
-          ledger.execute({ type: "proposeSuggestions", origin: { kind: "feature", name: GUESSER, model: answer.model, aiCallId: answer.callId }, items: found.slice(i, i + PROPOSAL_LIMITS.itemsPerCall) }, "system");
+        for (let i = 0; i < found.length; i += PROPOSE_BATCH) {
+          ledger.execute({ type: "proposeSuggestions", origin: { kind: "feature", name: GUESSER, model: answer.model, aiCallId: answer.callId }, items: found.slice(i, i + PROPOSE_BATCH) }, "system");
         }
         const asked = batch.flatMap((q) => q.ids);
         recordAsked(ledger, asked, { feature: "categorize", ...by, callId: answer.callId });

@@ -81,13 +81,11 @@ export function LookalikeQuestion({ proposal, run }: { proposal: ReviewProposal;
 
 /** "✦ Rename to City Water?": an assistant's change to a row. Change takes it, Keep turns it down for good. */
 export function ChangeQuestion({ proposal, run }: { proposal: ReviewProposal; run: Run }) {
-  const rename = proposal.name ? `Rename to ${proposal.name}` : null;
-  const move = proposal.categoryPath ? `${rename ? "move" : "Move"} to ${proposal.categoryPath}` : null;
   const by = proposal.origin.model || proposal.origin.name;
   return (
     <QuestionLine>
       <SourceMark source="model" label={[proposal.reason, `Suggested by ${by}`].filter(Boolean).join(" · ")} />
-      <span>{[rename, move].filter(Boolean).join(" and ")}?</span>
+      <span>{changeWords(proposal)}?</span>
       <Button variant="primary" size="inline" onClick={() => run({ type: "acceptProposal", id: proposal.id, version: proposal.version }, "Changed")}>
         Change
       </Button>
@@ -96,6 +94,19 @@ export function ChangeQuestion({ proposal, run }: { proposal: ReviewProposal; ru
       </Button>
     </QuestionLine>
   );
+}
+
+/** "Rename to City Water and move to Bills: Water": everything a change would do, as one sentence. */
+function changeWords({ name, categoryPath, memo, parts }: ReviewProposal) {
+  const words = [
+    name && `rename to ${name}`,
+    categoryPath && `move to ${categoryPath}`,
+    memo && (memo.to ? `set the memo to “${memo.to}”` : "clear the memo"),
+    parts && `split into ${parts.map((x) => `${x.categoryPath} ${money(x.amount)}`).join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** A transfer whose other side hasn't turned up. */

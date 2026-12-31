@@ -31,13 +31,13 @@ beforeEach(() => {
 });
 
 describe("suggested changes", () => {
-  it("writes nothing on the row and puts it in To review until answered", () => {
+  it("writes nothing on the row, which stays out of To review", () => {
     const before = rows();
     expect(review()).not.toContain("CITY UTIL 4411");
     expect(code(suggest([change("CITY UTIL 4411", { payee: "City Water", categoryId: cat("Dining Out") })])[0]!)).toBe("created");
     expect(rows()).toBe(before);
-    expect(review()).toContain("CITY UTIL 4411");
-    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: true });
+    expect(review()).not.toContain("CITY UTIL 4411");
+    expect(row("CITY UTIL 4411")).toMatchObject({ approved: true, change_id: open()[0]!.id, to_review: false });
     expect(open()[0]).toMatchObject({ kind: "change", name: "City Water", categoryId: cat("Dining Out"), parts: null, stale: null });
     expect(L.reviewCounts()).toMatchObject({ proposals: 1 });
   });
@@ -54,7 +54,7 @@ describe("suggested changes", () => {
     expect(row("CITY UTIL 4411").payee).not.toBe("City Water");
     expect(JSON.parse(rows())[1].category_id).toBe(JSON.parse(before)[1].category_id);
     expect(open()).toHaveLength(1);
-    expect(review()).toContain("CITY UTIL 4411");
+    expect(row("CITY UTIL 4411").change_id).not.toBeNull();
   });
 
   it("Approve with the change takes it, on an approved row and on a waiting one", () => {
@@ -215,10 +215,97 @@ describe("suggested changes", () => {
     expect(kinds).toEqual(expect.arrayContaining(["proposed", "proposal_accepted"]));
   });
 
-  it("marks the rows a bulk approval over a whole list has to answer", () => {
-    suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
+  it("marks a waiting row for a bulk approval, and leaves an approved one out of it", () => {
+    suggest([change("CITY UTIL 4411", { payee: "City Water" }), change("CORNER CAFE", { payee: "Corner Coffee" })]);
     const picked = L.resolveSelection({ show: "review" });
-    expect(picked.find((r) => r.id === row("CITY UTIL 4411").id)).toMatchObject({ approved: true, change_id: open()[0]!.id });
-    expect(L.pageTransactions({ show: "review" }).approvable).toBe(3);
+    expect(picked.find((r) => r.id === row("CORNER CAFE").id)).toMatchObject({ approved: false, change_id: row("CORNER CAFE").change_id });
+    expect(picked.map((r) => r.id)).not.toContain(row("CITY UTIL 4411").id);
+    expect(L.pageTransactions({ show: "review" }).approvable).toBe(2);
+  });
+});
+
+describe("suggested memos and splits", () => {
+  const approved = () => row("CITY UTIL 4411");
+  const parts = (a = -1000, b = -2000) => [
+    { categoryId: cat("Groceries"), amount: a, memo: "water" },
+    { categoryId: cat("Dining Out"), amount: b },
+  ];
+  const memo = (desc: string, text: string) => run({ type: "setMemo", id: row(desc).id, version: row(desc).version, memo: text });
+
+  it("Change sets the memo and the split, approves nothing new, and one undo restores them", () => {
+    memo("CITY UTIL 4411", "old note");
+    const before = rows();
+    expect(code(suggest([{ kind: "change", transactionId: approved().id, memo: "new note", split: parts(), reason: "The bill" }])[0]!)).toBe("created");
+    expect(rows()).toBe(before);
+    expect(open()[0]).toMatchObject({ kind: "change", memo: { from: "old note", to: "new note" }, parts: [{ categoryPath: expect.stringContaining("Groceries"), amount: -1000, memo: "water" }, { amount: -2000 }], stale: null });
+    accept("act-1");
+    expect(approved()).toMatchObject({ memo: "new note", approved: true, category_id: null });
+    expect(approved().splits.map((s) => s.amount).sort()).toEqual([-1000, -2000]);
+    expect(open()).toEqual([]);
+    run({ type: "undoAction", actionId: "act-1" });
+    expect(approved()).toMatchObject({ memo: "old note", category_id: cat("Groceries") });
+    expect(approved().splits).toEqual([]);
+    expect(open()).toHaveLength(1);
+  });
+
+  it("takes a memo on a waiting row, which stays waiting, but no split", () => {
+    expect(suggest([{ kind: "change", transactionId: row("CORNER CAFE").id, memo: "coffee" }]).map(code)).toEqual(["created"]);
+    accept();
+    expect(row("CORNER CAFE")).toMatchObject({ memo: "coffee", approved: false });
+    const two = [{ categoryId: cat("Groceries"), amount: -1000 }, { categoryId: cat("Gas"), amount: -500 }];
+    expect(suggest([{ kind: "change", transactionId: row("BOOK SHOP").id, split: two }]).map(code)).toEqual(["use_suggest_categories"]);
+  });
+
+  it("refuses a split that doesn't add up, sits beside a category or changes nothing", () => {
+    const id = approved().id;
+    const item = (extra: object) => ({ kind: "change" as const, transactionId: id, ...extra });
+    expect(suggest([item({ split: parts(-1000, -1000) }), item({ split: parts(), categoryId: cat("Gas") }), item({ memo: "" })]).map(code)).toEqual(["bad_parts", "invalid", "no_difference"]);
+  });
+
+  it("is live only while the row holds what it replaces", () => {
+    suggest([{ kind: "change", transactionId: approved().id, memo: "new note" }]);
+    memo("CITY UTIL 4411", "my own");
+    expect(open()[0]!.stale).not.toBeNull();
+    expect(approved().change_id).toBeNull();
+
+    suggest([{ kind: "change", transactionId: approved().id, split: parts() }]);
+    const split = () => open().find((p) => p.parts)!;
+    expect(split().stale).toBeNull();
+    file("CITY UTIL 4411", "Gas");
+    expect(approved().change_id).toBeNull();
+  });
+
+  it("goes out of date once the row is split", () => {
+    suggest([{ kind: "change", transactionId: approved().id, split: parts() }]);
+    run({ type: "split", id: approved().id, version: approved().version, splits: parts(-500, -2500) });
+    expect(approved().change_id).toBeNull();
+  });
+
+  it("isn't suggested again once kept", () => {
+    const item = { kind: "change" as const, transactionId: approved().id, memo: "new note", split: parts() };
+    suggest([item]);
+    run({ type: "dismissProposals", ids: [open()[0]!.id] });
+    expect(suggest([item, { ...item, split: undefined, reason: "again" }]).map(code)).toEqual(["dismissed_before", "dismissed_before"]);
+  });
+
+  it("follows a category merged away, and blocks deleting one it names", () => {
+    suggest([{ kind: "change", transactionId: approved().id, split: parts() }]);
+    expect(L.categorySetRefusal({ changes: [{ action: "delete", category: cat("Dining Out") }] })).toMatchObject({ problems: [expect.objectContaining({ message: expect.stringContaining("waiting suggestion") })] });
+    const dining = L.listCategories().find((c) => c.name === "Dining Out")!;
+    run({ type: "deleteCategory", id: dining.id, version: dining.version, mergeInto: cat("Gas") } as Command);
+    expect(approved().change_id).toBeNull();
+    expect(open()[0]!.stale).not.toBeNull();
+  });
+});
+
+describe("an approved row with a suggested change", () => {
+  it("is not in To review or its count, and still has the question", () => {
+    const count = L.reviewCounts().toReview;
+    suggest([change("CITY UTIL 4411", { payee: "City Water" })]);
+    expect(review()).not.toContain("CITY UTIL 4411");
+    expect(L.reviewCounts().toReview).toBe(count);
+    expect(row("CITY UTIL 4411")).toMatchObject({ change_id: open()[0]!.id, to_review: false });
+    expect(L.pageTransactions({}).approvable).toBe(2);
+    expect(L.reviewQueue().proposals.map((p) => p.kind)).toEqual(["change"]);
   });
 });

@@ -6,15 +6,15 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 1a. Core: the new kinds
 
-- [ ] `types.ts`: `delete`, `link`, `unlink` and `cleared`'s `to` in `FixItem` and `FIX_KINDS`; `memo` and `split` on `change`.
-- [ ] `fixes.ts`: plan, stale check and run for each, tests first. One open fix of a kind per row; none beside a `duplicate` or `delete`.
-- [ ] `undo.ts` (`releaseFixes`), `openFixes`, `history.ts`: the new kinds. Search for every place that names kinds one by one.
-- [ ] `changes.ts` and `CHANGE_LIVE`: memo and split. Applying them, and the words under the row in the web app (`RowQuestions.tsx`).
-- [ ] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`.
-- [ ] Limits, the guess job's own batch size, and `reviewQueue` filtering in SQL.
-- [ ] Until step 3 lands, Reconcile's list shows only the kinds it knows: filter the new ones out of `fixesFor` and `fixCounts`.
-- [ ] Debug bundle test for memo and split text in `parts`.
-- [ ] Docs: `packages/core/design/suggestions.md`, `reconciling.md`, `packages/core/CLAUDE.md`.
+- [x] `types.ts`: `delete`, `link`, `unlink` and `cleared`'s `to` in `FixItem` and `FIX_KINDS`; `memo` and `split` on `change`.
+- [x] `fixes.ts`: plan, stale check and run for each, tests first. One open fix of a kind per row; none beside a `duplicate` or `delete`.
+- [x] `undo.ts` (`releaseFixes`), `openFixes`, `history.ts`: the new kinds. Search for every place that names kinds one by one.
+- [x] `changes.ts` and `CHANGE_LIVE`: memo and split. Applying them, and the words under the row in the web app (`RowQuestions.tsx`).
+- [x] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`.
+- [x] Limits, the guess job's own batch size, and `reviewQueue` filtering in SQL.
+- [x] Until step 3 lands, Reconcile's list shows only the kinds it knows: filter the new ones out of `fixesFor` and `fixCounts`.
+- [x] Debug bundle test for memo and split text in `parts`.
+- [x] Docs: `packages/core/design/suggestions.md`, `reconciling.md`, `packages/core/CLAUDE.md`.
 
 ## 1b. Core and server: reading and applying
 

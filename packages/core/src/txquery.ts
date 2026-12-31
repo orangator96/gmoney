@@ -24,12 +24,22 @@ export function onBudgetByDefault(type: string): boolean {
 
 /**
  * An assistant's suggested change (changes.ts, alias `p`, on the row `x`) that can still be answered: the row holds the
- * values it would replace, and a category can still go on it.
+ * values it would replace, and a category or split can still go on it.
  */
 export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.deleted = 0
   AND ((p.category_id IS NOT NULL AND p.category_id IS NOT x.category_id)
-    OR (p.name IS NOT NULL AND lower(p.name) != lower(COALESCE((SELECT y.name FROM payees y WHERE y.id = x.payee_id), ''))))
+    OR (p.name IS NOT NULL AND lower(p.name) != lower(COALESCE((SELECT y.name FROM payees y WHERE y.id = x.payee_id), '')))
+    OR (json_type(p.parts, '$.memo') IS NOT NULL AND x.memo IS NOT json_extract(p.parts, '$.memo.to'))
+    OR json_type(p.parts, '$.split') IS NOT NULL)
   AND (p.name IS NULL OR x.payee_id IS json_extract(p.parts, '$.payee_id'))
+  AND (json_type(p.parts, '$.memo') IS NULL OR x.memo IS json_extract(p.parts, '$.memo.from'))
+  AND (json_type(p.parts, '$.split') IS NULL OR (x.category_id IS json_extract(p.parts, '$.category_id') AND x.transfer_peer_id IS NULL
+    AND x.account_id NOT IN (SELECT id FROM accounts WHERE on_budget = 0)
+    AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = x.id)
+    AND x.amount = (SELECT SUM(json_extract(j.value, '$.amount')) FROM json_each(p.parts, '$.split') j)
+    AND NOT EXISTS (SELECT 1 FROM json_each(p.parts, '$.split') j WHERE NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = json_extract(j.value, '$.category_id')))
+    AND NOT EXISTS (WITH RECURSIVE up(id) AS (SELECT json_extract(j.value, '$.category_id') FROM json_each(p.parts, '$.split') j UNION SELECT c.parent_id FROM categories c JOIN up ON c.id = up.id)
+      SELECT 1 FROM up JOIN categories c ON c.id = up.id WHERE c.hidden = 1)))
   AND (p.category_id IS NULL OR (x.category_id IS json_extract(p.parts, '$.category_id') AND x.transfer_peer_id IS NULL
     AND x.account_id NOT IN (SELECT id FROM accounts WHERE on_budget = 0)
     AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = x.id)
@@ -38,7 +48,6 @@ export const CHANGE_LIVE = `(p.status = 'open' AND p.kind = 'change' AND x.delet
 
 /** The id of such a change waiting on the row `t`, or null. Looked up by the row's own index, so reading one row stays cheap. */
 export const CHANGE_ID = `(SELECT p.id FROM proposals p INDEXED BY idx_proposals_tx JOIN transactions x ON x.id = p.transaction_id WHERE p.transaction_id = t.id AND ${CHANGE_LIVE} LIMIT 1)`;
-export const CHANGE_WAITING = `${CHANGE_ID} IS NOT NULL`;
 
 /**
  * Waiting for the user: not approved yet (tracking rows don't need that), or needing a decision (a possible duplicate or transfer pair, a row the
@@ -46,11 +55,10 @@ export const CHANGE_WAITING = `${CHANGE_ID} IS NOT NULL`;
  */
 export const TO_REVIEW = `((t.approved = 0 AND NOT ${TRACKING}) OR t.needs_review IS NOT NULL OR t.changed_by_bank = 1 OR t.transfer_state = 'suggested'
   OR t.id IN (SELECT transaction_id FROM match_suggestions WHERE status = 'open')
-  OR t.id IN (SELECT other_transaction_id FROM match_suggestions WHERE status = 'open')
-  OR ${CHANGE_WAITING})`;
+  OR t.id IN (SELECT other_transaction_id FROM match_suggestions WHERE status = 'open'))`;
 
 /** Waiting for approval and not blocked: the SQL twin of the web's `needsApprove && !blocked`. */
-export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared' OR ${CHANGE_WAITING})
+export const APPROVABLE = `(((t.approved = 0 AND NOT ${TRACKING}) OR t.changed_by_bank = 1 OR t.needs_review = 'pending_disappeared')
   AND COALESCE(t.needs_review, '') NOT IN ('split_mismatch', 'reconciled_changed'))`;
 
 /** No category, not split, not a transfer between accounts (or one older than history), not a starting balance and not in a tracking account. */

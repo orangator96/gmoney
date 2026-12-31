@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Ledger, openDb, proposer, q, type Command, type FixItem, type ProposalOrigin } from "../src/index.ts";
+import { Ledger, openDb, proposer, PROPOSAL_LIMITS, q, type Command, type FixItem, type ProposalOrigin } from "../src/index.ts";
 
 const origin: ProposalOrigin = { kind: "mcp", name: "Assistant", model: "m1" };
 
@@ -340,7 +340,7 @@ describe("fixes", () => {
     expect(suggest(L, { kind: "cleared", transactionId: held, reason: "x" })[0]).toMatchObject({ code: "pending" });
     expect(start).toBeTruthy();
     expect(suggest(L, { kind: "cleared", transactionId: start!.id as string, reason: "x" })[0]).toMatchObject({ code: "starting_balance" });
-    const many = Array.from({ length: 51 }, (_, i): FixItem => ({ kind: "add", accountId: checking, date: "2026-04-01", amount: -1 - i, payee: "x", reason: "x" }));
+    const many = Array.from({ length: PROPOSAL_LIMITS.itemsPerCall + 1 }, (_, i): FixItem => ({ kind: "add", accountId: checking, date: "2026-04-01", amount: -1 - i, payee: "x", reason: "x" }));
     expect(suggest(L, ...many).at(-1)).toMatchObject({ code: "limit_reached" });
   });
 
@@ -376,5 +376,110 @@ describe("fixes", () => {
     const [f] = open(L).fixes;
     expect(f!.brought!.remove).toEqual([]);
     expect(f!.brought!.keep).toHaveLength(1);
+  });
+});
+
+describe("delete, link, unlink and uncleared", () => {
+  const get = (L: Ledger, id: string) => q.get(L.db, "SELECT * FROM transactions WHERE id = ?", id)!;
+  const del = (transactionId: string): FixItem => ({ kind: "delete", transactionId, reason: "Not mine" });
+  const tie = (transactionId: string, otherId: string): FixItem => ({ kind: "link", transactionId, otherId, reason: "Same money" });
+  const untie = (transactionId: string): FixItem => ({ kind: "unlink", transactionId, reason: "Two separate charges" });
+  const mark = (transactionId: string, to?: "cleared" | "uncleared"): FixItem => ({ kind: "cleared", transactionId, ...(to ? { to } : {}), reason: "The statement says so" });
+  const code = (r: ReturnType<typeof suggest>[number]) => (r.status === "skipped" ? r.code : r.status);
+  const stale = (L: Ledger) => L.listProposals({}).map((p) => p.stale);
+  const kinds = (L: Ledger, id: string) => L.transactionDetail(id)!.history.map((h) => h.kind);
+  it("suggests each without writing on a transaction, and Reconcile lists none of them", () => {
+    const { L, checking, card } = setup();
+    const gone = type(L, checking, "2026-03-01", -1000, "A");
+    const out = type(L, checking, "2026-03-05", -5000, "Card payment");
+    const into = type(L, card, "2026-03-05", 5000, "Payment received");
+    const l1 = type(L, checking, "2026-04-05", -700, "Out");
+    const l2 = type(L, card, "2026-04-05", 700, "In");
+    link(L, l1, l2);
+    const cleared = type(L, checking, "2026-05-01", -900, "B");
+    L.execute({ type: "setCleared", id: cleared, version: get(L, cleared).version as number, cleared: "cleared" } as Command);
+    const before = state(L);
+    expect(suggest(L, del(gone), tie(out, into), untie(l1), mark(cleared, "uncleared")).map(code)).toEqual(["created", "created", "created", "created"]);
+    expect(state(L)).toBe(before);
+    expect(stale(L)).toEqual([null, null, null, null]);
+    expect(L.fixesFor(null)).toEqual({ fixes: [], accounts: [] });
+    expect(L.listAccounts().map((a) => a.fixes)).toEqual([0, 0]);
+    expect(L.reviewQueue().proposals).toEqual([]);
+    expect(L.reviewCounts().proposals).toBe(0);
+    expect(kinds(L, gone)).toContain("proposed");
+    expect(kinds(L, l2)).toContain("proposed");
+  });
+
+  it("refuses what the commands would refuse", () => {
+    const { L, checking, card } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const b = type(L, card, "2026-03-01", 2000, "B");
+    const locked = type(L, checking, "2026-03-02", -300, "C");
+    L.execute({ type: "setCleared", id: locked, version: get(L, locked).version as number, cleared: "cleared" } as Command);
+    L.execute({ type: "reconcile", accountId: checking, throughDate: "2026-03-31", balance: -300 } as Command);
+    const start = type(L, checking, "2026-04-01", -100, "D");
+    const results = suggest(L, del(locked), tie(a, b), tie(a, a), untie(a), mark(start, "uncleared"), del("nope"));
+    expect(results.map(code)).toEqual(["reconciled", "refused", "invalid", "refused", "no_difference", "not_found"]);
+  });
+
+  it("takes a deleted pending row, and no other fix on a row that would be removed", () => {
+    const { L, checking, card } = setup();
+    load(L, "test:bank", checking, [{ ...row("p", "2026-03-01", -100, "PENDING SHOP"), pending: true }]);
+    expect(suggest(L, del(byText(L, "PENDING SHOP").id as string)).map(code)).toEqual(["created"]);
+    const out = type(L, checking, "2026-03-05", -5000, "Card payment");
+    const into = type(L, card, "2026-03-05", 5000, "Payment received");
+    expect(suggest(L, del(out)).map(code)).toEqual(["created"]);
+    expect(suggest(L, tie(out, into), mark(out, "cleared")).map(code)).toEqual(["in_another_fix", "in_another_fix"]);
+    // The other way round: a removal of a row that another fix is on.
+    expect(suggest(L, mark(into, "cleared"), del(into)).map(code)).toEqual(["created", "in_another_fix"]);
+  });
+
+  it("lets one row have one open fix of each kind", () => {
+    const { L, checking, card } = setup();
+    const out = type(L, checking, "2026-03-05", -5000, "Card payment");
+    const into = type(L, card, "2026-03-05", 5000, "Payment received");
+    const other = type(L, card, "2026-03-06", 5000, "Another");
+    expect(suggest(L, tie(out, into), mark(out, "cleared"), tie(out, other)).map(code)).toEqual(["created", "created", "in_another_fix"]);
+    expect(suggest(L, tie(into, out)).map(code)).toEqual(["already_suggested"]);
+    // The row a duplicate keeps takes other fixes.
+    const keep = type(L, checking, "2026-06-01", -100, "K");
+    const drop = type(L, checking, "2026-06-01", -100, "K2");
+    expect(suggest(L, dup(keep, drop), mark(keep, "cleared"), mark(drop, "cleared"), del(keep)).map(code)).toEqual(["created", "created", "in_another_fix", "in_another_fix"]);
+  });
+
+  it("goes out of date when the rows change", () => {
+    const { L, checking, card } = setup();
+    const a = type(L, checking, "2026-03-01", -1000, "A");
+    const l1 = type(L, checking, "2026-04-05", -700, "Out");
+    const l2 = type(L, card, "2026-04-05", 700, "In");
+    link(L, l1, l2);
+    const c = type(L, checking, "2026-05-01", -900, "B");
+    L.execute({ type: "setCleared", id: c, version: get(L, c).version as number, cleared: "cleared" } as Command);
+    suggest(L, del(a), untie(l1), mark(c, "uncleared"));
+    L.execute({ type: "setCleared", id: a, version: get(L, a).version as number, cleared: "cleared" } as Command);
+    L.execute({ type: "reconcile", accountId: checking, throughDate: "2026-03-31", balance: -1000 } as Command);
+    L.execute({ type: "unlinkTransfer", id: l1 } as Command);
+    L.execute({ type: "setCleared", id: c, version: get(L, c).version as number, cleared: "uncleared" } as Command);
+    expect(stale(L).every((s) => s !== null)).toBe(true);
+  });
+
+  it("goes with its row when the change that added it is undone", () => {
+    const { L, checking, card } = setup();
+    const out = type(L, checking, "2026-03-05", -5000, "Card payment");
+    const made = L.execute({ type: "addTransaction", accountId: card, date: "2026-03-05", amount: 5000, payee: "Payment" } as Command);
+    const into = (made.result as { id: string }).id;
+    suggest(L, tie(out, into), del(into));
+    L.execute({ type: "undoAction", actionId: made.actionId } as Command);
+    expect(L.listProposals({})).toEqual([]);
+  });
+
+  it("goes with its account", () => {
+    const { L, checking, card } = setup();
+    const out = type(L, checking, "2026-03-05", -5000, "Card payment");
+    const into = type(L, card, "2026-03-05", 5000, "Payment received");
+    suggest(L, tie(out, into), del(into));
+    const a = L.getAccount(card)!;
+    L.execute({ type: "deleteAccount", id: card, version: a.version, confirm: a.name } as Command);
+    expect(L.listProposals({})).toEqual([]);
   });
 });

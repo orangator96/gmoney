@@ -1,6 +1,6 @@
 # One place to apply what an assistant suggests
 
-Status: **designed, not built.** The screen's drawing is approved.
+Status: **step 1a built (the new kinds); the rest designed, not built.** The screen's drawing is approved.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Builds on [suggested fixes](../2026-12-29-assistant-fixes/spec.md) and

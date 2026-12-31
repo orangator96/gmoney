@@ -290,7 +290,7 @@ it("answers a possible duplicate, a look-alike payee and a rule idea", async () 
   await sent({ type: "acceptSuggestion" }, { type: "dismissProposals" }, { type: "acceptProposal", id: "p2", version: 3 });
 });
 
-it("asks an assistant's change under an approved row, and A answers it", async () => {
+it("asks an assistant's change under an approved row, which A leaves alone", async () => {
   rows[0] = { ...rows[0]!, approved: true, change_id: "p1" };
   review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: "Corner Market", categoryPath: "Home: Insurance", reason: "The receipt says so", stale: null, version: 2, origin: { name: "Assistant", model: "m1" } }] as unknown as Review["proposals"];
   await open();
@@ -303,7 +303,25 @@ it("asks an assistant's change under an approved row, and A answers it", async (
   press("j");
   press("k");
   press("a");
-  await sent({ type: "acceptProposal" }, { type: "dismissProposals" }, { type: "approve", id: "t1", changeId: "p1" });
+  await sent({ type: "acceptProposal" }, { type: "dismissProposals" });
+});
+
+it("takes a waiting row's change with A", async () => {
+  rows[0] = { ...rows[0]!, approved: false, change_id: "p1" };
+  review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: "Corner Market", categoryPath: null, parts: null, memo: null, reason: null, stale: null, version: 2, origin: { name: "Assistant", model: null } }] as unknown as Review["proposals"];
+  await open();
+  press("j");
+  press("k");
+  press("a");
+  await sent({ type: "approve", id: "t1", changeId: "p1" });
+});
+
+it("words a suggested memo and split under the row", async () => {
+  rows[0] = { ...rows[0]!, approved: true, change_id: "p1" };
+  const part = (categoryPath: string, amount: number) => ({ categoryId: categoryPath, categoryPath, amount, memo: null });
+  review.proposals = [{ id: "p1", kind: "change", transactionId: "t1", name: null, categoryPath: null, parts: [part("Food", -3000), part("Home", -1600)], memo: { from: null, to: "for the party" }, reason: null, stale: null, version: 2, origin: { name: "Assistant", model: null } }] as unknown as Review["proposals"];
+  await open();
+  expect(screen.getByText("Set the memo to “for the party” and split into Food −$30.00, Home −$16.00?")).toBeTruthy();
 });
 
 it("asks what to do about a bank change to a reconciled row", async () => {
