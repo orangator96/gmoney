@@ -584,3 +584,28 @@ describe("starting balances, worked out once", () => {
     expect(L.latestSeq()).toBe(since);
   });
 });
+
+describe("a suggestion over gmoney's own guess", () => {
+  it("lists the guess it replaced, files the row without approving it, and undo gives back the suggestion", () => {
+    const s = setup();
+    const { L, cat, checking } = s;
+    const first = s.imported(checking, "CORNER MARKET", "2026-03-01", -1500);
+    s.run({ type: "categorize", id: first, version: s.tx(first).version as number, categoryId: cat("Groceries") });
+    s.approve(first);
+    s.imported(checking, "CORNER MARKET", "2026-04-01", -1600, "file:csv:b");
+    const id = q.get(L.db, "SELECT id FROM transactions WHERE amount = -1600")!.id as string;
+    expect(s.tx(id)).toMatchObject({ category_id: cat("Groceries"), category_source: "history", approved: 0 });
+    s.suggest({ kind: "category", transactionId: id, categoryId: cat("Dining Out"), ...why });
+    expect(L.assistantSuggestions().suggestions).toMatchObject([{ from: { categoryId: cat("Groceries") }, to: { categoryId: cat("Dining Out") }, stale: null }]);
+    // gmoney's own refresh doesn't take the row back while it waits.
+    L.refreshWaiting();
+    expect(s.apply("one")).toMatchObject({ applied: 1, leftOut: [] });
+    expect(s.tx(id)).toMatchObject({ category_id: cat("Dining Out"), category_source: "user", approved: 0 });
+    s.run({ type: "undoAction", actionId: "one" });
+    expect(s.tx(id)).toMatchObject({ category_id: cat("Dining Out"), category_source: "model", approved: 0 });
+    expect(s.items()).toHaveLength(1);
+    // Dismissed, the row is guessed again.
+    s.run({ type: "dismissProposals", ids: s.items().map((x) => x.id) });
+    expect(s.tx(id)).toMatchObject({ category_id: cat("Groceries"), category_source: "history", approved: 0 });
+  });
+});

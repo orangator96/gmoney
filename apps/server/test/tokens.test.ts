@@ -305,7 +305,10 @@ describe("applying what assistants suggested", () => {
     expect(res.status).toBe(200);
     const listed = (await res.json()) as any;
     expect(listed.suggestions).toMatchObject([{ kind: "add", stale: null }]);
-    expect(listed.outcome.accounts).toMatchObject([{ accountId: cash.id, now: { total: 0 }, after: { total: -500 } }]);
+    expect(listed).not.toHaveProperty("outcome");
+    const figures = await h.req("/suggestions/outcome", command({}));
+    expect(((await figures.json()) as any).accounts).toMatchObject([{ accountId: cash.id, now: { total: 0 }, after: { total: -500 } }]);
+    expect((await h.as(read.token, "/suggestions/outcome", command({}))).status).toBe(403);
     expect((await (await h.req(`/suggestions?account=${cash.id}`)).json() as any).suggestions).toHaveLength(1);
     expect((await h.req("/suggestions?account=nope")).status).toBe(404);
     const without = await h.req("/suggestions/outcome", command({ leaveOut: [listed.suggestions[0].id] }));

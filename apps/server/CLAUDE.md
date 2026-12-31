@@ -18,8 +18,9 @@ people's scripts depend on it.
   `/api/auth` route is session-only automatically. Scopes are `read` < `suggest` < `write`; only hashes are stored.
 - `GET /api/categories/changes?leaveOut=` reads the suggested category changes and writes nothing.
 - `deleteAccount`, `applyFixes`, `applyCategoryChanges`, `applySuggestions` and `unlockTransaction` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`, and `addTransaction` with `approved`.
-- `GET /api/suggestions?account=` lists what assistants suggested with the outcome of applying it (every role, a read token too);
-  `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }` gives the outcome alone and writes nothing.
+- `GET /api/suggestions?account=` lists what assistants suggested (every role, a read token too). What applying would come to is
+  only `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`, which writes nothing: it is a dry run, too slow to
+  sit in the list's way.
 - A new server needs a claim code only if `GMONEY_CLAIM_CODE` is set or the first visit comes from a public address.
 - Passwords (Argon2id through Node's `crypto`) have no strength rule, only advice under the field: it's the user's own data. Plain HTTP at a private or
   Tailscale address is fine for a password. At a public address the app first shows how to secure it.

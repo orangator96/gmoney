@@ -75,8 +75,8 @@ Reports count the row as uncategorized. Applying means the person agrees with th
 
 - **Undo** gives back the guess and reopens the suggestion.
 - **Approving the row in To review first** accepts the suggestion, as now, and it leaves this screen.
-- **A row that already has gmoney's own guess:** suggesting over it is a separate job (see "Alongside other work"). Whatever it settles, applying relies only on
-  the three steps above.
+- **A row that had gmoney's own guess** may have been suggested over (see "Alongside other work"). The list shows that guess as the old category, and applying is the
+  three steps above.
 - **A split** is the same with `split`: the parts are saved, `category_source` is `user`, `approved` stays 0.
 - **A payee or memo** on a waiting row changes that field only.
 
@@ -143,8 +143,10 @@ it works out paths and stale reasons.
 
 ## Server
 
-- `GET /api/suggestions?account=`: the list, with the outcome of everything that can be applied. Every role.
-- `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`: the outcome alone. Writes nothing. A POST because the list of ids can be long, so it needs member.
+- `GET /api/suggestions?account=`: the list alone. Every role.
+- `POST /api/suggestions/outcome` `{ leaveOut, leaveOutSteps, account? }`: the figures, which come from here only. Writes nothing. A POST because the list of ids can be
+  long, so it needs member. The screen asks as soon as it has the list, naming in `leaveOutSteps` the steps the list says have a problem, and again after ticks. Kept
+  apart so that the list shows without waiting for the dry run (both together took about 3 s for 5,000).
 - `applySuggestions` joins `SESSION_ONLY_COMMANDS`: no token can apply, a write token included. `reguessLater` treats its `categorizedPayees` like `applyChanges`'.
 
 ## MCP
@@ -199,7 +201,7 @@ Read the merged code when each step starts; nothing here depends on how these en
 | Reconcile against a statement (PR 163) | Touches `ReconcilePanel` and the core's reconcile files. Start step 1 after it merges. Its adjustment is the person's own, not a suggestion |
 | Bulk transfers and unlocking rows | Touches the same commands. `link` and `unlink` go on calling the one-row commands. Unlocking can't be suggested: a reconciled row stays locked until the person unlocks it |
 | The category review screen and its shared list (`ReviewList.tsx`) | It ships as planned. Step 3 reuses the list, extending it instead of copying it, and then moves the category review here |
-| Suggestions that replace gmoney's own guesses in bulk | Settles what a suggestion on such a row does and what undo restores. Step 2 calls it for waiting rows. If it isn't merged, those rows come back `has_category`, as now |
+| [Suggestions that replace gmoney's own guesses](../2026-12-31-assistant-replaces-guesses/spec.md) (merged) | Such a suggestion's old value is the guess it replaced. Applying files the row as the person's choice, unapproved; undo gives back the suggestion; dismissing guesses the row again |
 
 ## Later step: a category that is only suggested
 

@@ -24,8 +24,8 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [x] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
 - [x] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
 - [x] `startingBalancesOnce` in `starting-balance.ts`, used by `runEach` and `refusalOf` (spec, "Applying"). Tests first: the same cents as one by one.
-- [ ] Measure again (criterion 13) and put the figures in the pull request. Measured: all within the limits but the
-  list: `GET /api/suggestions` with 5,000 open takes 2.7 to 3.3 s against 2, since it works the outcome out too.
+- [x] Measure again (criterion 13) and put the figures in the pull request. With 5,000 open: list 0.8 to 1.1 s, slowest call of 500
+  1.7 s, Apply 2.9 s, figures after one untick 2.2 s. With 500 open: figures 0.95 s.
 - [x] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
 
 ## 2. MCP

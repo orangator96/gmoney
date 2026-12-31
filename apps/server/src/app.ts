@@ -171,14 +171,10 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     return c.json(ledger.categoryChanges(leaveOut));
   });
 
-  // What assistants suggested (`account` for one account's), with what applying all that can be applied would come to.
-  api.get("/suggestions", (c) => {
-    const accountId = c.req.query("account") || undefined;
-    const listed = ledger.assistantSuggestions(accountId);
-    const leaveOutSteps = listed.categories?.steps.filter((s) => s.problem).map((s) => s.n) ?? [];
-    return c.json({ ...listed, outcome: ledger.suggestionsOutcome({ accountId, leaveOutSteps }) });
-  });
-  // The figures alone, as boxes are unticked. It writes nothing; a POST because the ids can be many.
+  // What assistants suggested (`account` for one account's).
+  api.get("/suggestions", (c) => c.json(ledger.assistantSuggestions(c.req.query("account") || undefined)));
+  // What applying them would come to. Apart from the list, which shouldn't wait for this dry run. It writes nothing; a
+  // POST because the ids to leave out can be many.
   api.post("/suggestions/outcome", async (c) => {
     const b = (await c.req.json().catch(() => null)) as { leaveOut?: unknown; leaveOutSteps?: unknown; account?: unknown } | null;
     const { leaveOut = [], leaveOutSteps = [], account } = b ?? {};
