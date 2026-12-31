@@ -1,6 +1,6 @@
 # One place to apply what an assistant suggests
 
-Status: **step 1a built (the new kinds); the rest designed, not built.** The screen's drawing is approved.
+Status: **steps 1a and 1b built (the new kinds; reading and applying, core and server); the rest designed, not built.** The screen's drawing is approved.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Builds on [suggested fixes](../2026-12-29-assistant-fixes/spec.md) and
@@ -96,8 +96,11 @@ Reports count the row as uncategorized. Applying means the person agrees with th
 - `reviewCounts` gains `assistant`: the category set's steps plus the others.
 
 **What it comes to.** `ledger.suggestionsOutcome({ leaveOut, leaveOutSteps, accountId? })`: for each account touched, its difference from the bank now and after, and To distribute
-when the category set changes it. In a dry run, and only for kinds that can change these (`duplicate`, `delete`, `add`, `cleared`, `categories`), so unticking stays quick. It
-also gives the refusals met on the way.
+when a category set is listed. In a dry run that starts from the kinds that can change these (`duplicate`, `delete`, `add`, `cleared`, `categories`, and beside a
+set whatever refiles an approved row: `link`, `unlink`, a `change` with a category or split), then takes every other ticked suggestion that shares a row with one of them,
+directly or through others, whatever its kind, and runs them all in Apply's order. So the figures are what Apply gives: a `link` that puts a removal out of date
+does it here too. The rest isn't run, so unticking stays quick. What is out of date isn't ticked and isn't run. `toDistribute.now` is read before anything is
+applied. It also gives the refusals met on the way.
 
 **Applying.**
 
@@ -111,7 +114,7 @@ also gives the refusals met on the way.
 One action, in this order:
 
 1. Read every item and compare versions **before writing anything**. Later steps raise the versions of other suggestions, and that isn't someone else's change.
-2. `unlink`, `link`, `cleared`.
+2. `cleared`, `unlink`, `link`. `cleared` is first: its stale check compares a row's transfer side, which the other two change.
 3. `change`, `category`, `split`.
 4. `add`, `duplicate`, `delete`.
 5. The category set, last. If "Coffee shops" merges into "Coffee", rows suggested for either are filed first and then move with the merge.

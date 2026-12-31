@@ -609,3 +609,116 @@ describe("a suggestion over gmoney's own guess", () => {
     expect(s.tx(id)).toMatchObject({ category_id: cat("Groceries"), category_source: "history", approved: 0 });
   });
 });
+
+describe("figures that match what Apply does", () => {
+  const totals = (L: Ledger, outcome: ReturnType<Ledger["suggestionsOutcome"]>) => outcome.accounts.map((a) => [a.accountId, L.listAccounts().find((x) => x.id === a.accountId)!.posted_balance]);
+  const promised = (outcome: ReturnType<Ledger["suggestionsOutcome"]>) => outcome.accounts.map((a) => [a.accountId, a.after.total]);
+  /** The budget began on the real day, so the clock goes back to it; rows dated today count. */
+  const budgeting = (s: S) => {
+    s.L.now = () => new Date().toISOString();
+    const day = s.L.now().slice(0, 10);
+    return {
+      day,
+      envelope: (name: string) => s.L.listCategories().find((c) => c.id === s.cat(name))!.parent_id!,
+      toDistribute: () => s.L.budgetView({ today: day, from: `${day.slice(0, 7)}-01`, to: `${day.slice(0, 7)}-31` }).toDistribute.amount,
+    };
+  };
+
+  it("says To distribute as it is before anything, beside a suggestion that moves money and a category set", () => {
+    const s = setup();
+    const b = budgeting(s);
+    const id = s.typed(s.checking, b.day, -700, "Market");
+    s.run({ type: "distribute", amounts: [{ to: { categoryId: b.envelope("Groceries") }, amount: 1000 }], date: b.day, lastMoveId: null });
+    s.suggest({ kind: "delete", transactionId: id, ...why }, { kind: "categories", changes: [{ action: "hide", category: b.envelope("Groceries") }] });
+    const before = b.toDistribute();
+    const outcome = s.L.suggestionsOutcome({});
+    expect(outcome.toDistribute!.now).toBe(before);
+    s.apply(undefined, s.items(), s.setOf());
+    expect(outcome.toDistribute!.after).toBe(b.toDistribute());
+  });
+
+  it("counts a refiled approved row in To distribute, beside a category set", () => {
+    const s = setup();
+    const b = budgeting(s);
+    const id = s.typed(s.checking, b.day, -700, "Market");
+    s.run({ type: "distribute", amounts: [{ to: { categoryId: b.envelope("Groceries") }, amount: 1000 }], date: b.day, lastMoveId: null });
+    s.suggest({ kind: "change", transactionId: id, categoryId: s.cat("Groceries"), ...why }, { kind: "categories", changes: [{ action: "hide", category: b.envelope("Entertainment") }] });
+    const before = b.toDistribute();
+    const outcome = s.L.suggestionsOutcome({});
+    s.apply(undefined, s.items(), s.setOf());
+    expect(b.toDistribute()).not.toBe(before);
+    expect(outcome.toDistribute).toEqual({ now: before, after: b.toDistribute() });
+  });
+
+  it("runs a link that gets in a removal's way, as Apply does", () => {
+    const s = setup();
+    const keep = s.imported(s.checking, "HARDWARE BARN", "2026-03-01", -5000);
+    const drop = s.imported(s.checking, "SOMETHING ELSE ENTIRELY", "2026-03-03", -5000, "file:csv:b");
+    const other = s.imported(s.card, "PAYMENT RECEIVED", "2026-03-20", 5000);
+    s.suggest({ kind: "duplicate", keepId: keep, removeId: drop, ...why }, { kind: "link", transactionId: keep, otherId: other, ...why });
+    const outcome = s.L.suggestionsOutcome({});
+    const done = s.apply();
+    expect(done.leftOut).toHaveLength(1);
+    expect(outcome.refused).toEqual(done.leftOut);
+    expect(promised(outcome)).toEqual(totals(s.L, outcome));
+  });
+
+  it("matches Apply for any mix, ticked or not", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      let x = seed;
+      const random = (n: number) => (x = (x * 48271) % 2147483647) % n;
+      const s = setup();
+      const b = budgeting(s);
+      const { L, checking, card, cat } = s;
+      const ids: string[] = [];
+      for (let i = 0; i < 14; i++) {
+        const accountId = random(2) ? checking : card;
+        const id = s.typed(accountId, b.day, (random(3) ? -1 : 1) * (random(3) + 1) * 500, `Shop ${i}`);
+        if (random(3) === 0) L.db.prepare("UPDATE transactions SET approved = 0 WHERE id = ?").run(id);
+        ids.push(id);
+      }
+      for (let i = 0; i < 3; i++) {
+        const out = s.typed(checking, b.day, -9000 - i, `Out ${i}`);
+        const into = s.typed(card, b.day, 9000 + i, `In ${i}`);
+        s.run({ type: "linkTransfer", id: out, otherId: into });
+        ids.push(out, into);
+      }
+      s.run({ type: "distribute", amounts: [{ to: { categoryId: b.envelope("Groceries") }, amount: 1000 }], date: b.day, lastMoveId: null });
+      const any = () => ids[random(ids.length)]!;
+      const opposite = (id: string) => ids.filter((y) => s.tx(y).amount === -(s.tx(id).amount as number) && s.tx(y).account_id !== s.tx(id).account_id)[0] ?? any();
+      const twin = (id: string) => ids.filter((y) => y !== id && s.tx(y).amount === s.tx(id).amount && s.tx(y).account_id === s.tx(id).account_id)[random(3)] ?? any();
+      for (let i = 0; i < 40; i++) {
+        const id = any();
+        const item = (
+          [
+            () => ({ kind: "delete", transactionId: id }),
+            () => ({ kind: "duplicate", keepId: id, removeId: twin(id) }),
+            () => ({ kind: "cleared", transactionId: id, to: s.tx(id).cleared === "cleared" ? "uncleared" : "cleared" }),
+            () => ({ kind: "link", transactionId: id, otherId: opposite(id) }),
+            () => ({ kind: "unlink", transactionId: id }),
+            () => ({ kind: "change", transactionId: id, memo: `note ${i}` }),
+            () => ({ kind: "change", transactionId: id, categoryId: cat(random(2) ? "Groceries" : "Dining Out") }),
+            () => ({ kind: "category", transactionId: id, categoryId: cat("Groceries") }),
+            () => ({ kind: "add", accountId: checking, date: b.day, amount: -12345 - i, payee: "Water" }),
+          ] as const
+        )[random(9)]!();
+        proposer(L)(ORIGIN, [{ ...item, ...why } as ProposalItem]);
+      }
+      if (random(2)) proposer(L)(ORIGIN, [{ kind: "categories", changes: [{ action: "hide", category: b.envelope("Groceries") }] }]);
+      const listed = L.assistantSuggestions();
+      const set = listed.categories;
+      const leaveOut = listed.suggestions.filter((y) => y.stale || random(5) === 0).map((y) => y.id);
+      const ticked = s.items().filter((y) => !leaveOut.includes(y.id));
+      const outcome = L.suggestionsOutcome({ leaveOut });
+      const before = b.toDistribute();
+      if (!ticked.length && !set) continue;
+      const done = s.apply(undefined, ticked, set ? s.setOf() : undefined);
+      expect([seed, totals(L, outcome)]).toEqual([seed, promised(outcome)]);
+      // What was tried and refused is what Apply left out; what shares no row with a change of money isn't tried.
+      expect([seed, done.leftOut]).toEqual([seed, expect.arrayContaining(outcome.refused)]);
+      const money = listed.suggestions.filter((y) => ["cleared", "add", "duplicate", "delete"].includes(y.kind)).map((y) => y.id);
+      expect([seed, done.leftOut.filter((y) => money.includes(y.id))]).toEqual([seed, outcome.refused.filter((y) => money.includes(y.id))]);
+      if (outcome.toDistribute) expect([seed, outcome.toDistribute]).toEqual([seed, { now: before, after: b.toDistribute() }]);
+    }
+  });
+});

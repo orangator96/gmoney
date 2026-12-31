@@ -66,8 +66,12 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 **Applying what assistants suggested** (`assistant-suggestions.ts`, `docs/specs/2026-12-31-assistant-suggestions/`)
 - `assistantSuggestions` lists the open ones from MCP clients and Ask Glen (not rule ideas, not gmoney's own guesses);
-  `suggestionsOutcome` says what applying them comes to, from a dry run of the kinds that change figures (`cleared`, `add`,
-  `duplicate`, `delete`, the category set); `applySuggestions` applies them in one undoable action.
+  `applySuggestions` applies them in one undoable action.
+- `suggestionsOutcome` says what applying comes to, from a dry run of the kinds that change figures (`cleared`, `add`,
+  `duplicate`, `delete`, the category set, and beside a set what refiles an approved row) plus every ticked suggestion that
+  shares a row with one of them, directly or through others, in Apply's order. Running the money kinds alone promised figures
+  Apply didn't give: a `link` on the copy being kept runs first and puts the removal out of date. A new kind that changes
+  figures or refiles approved rows goes into `MONEY` or `refiles`.
 - **Applying never approves.** Agreeing with a suggestion doesn't say the person is done with the row, so a waiting row gets
   its category by `categorize`, never `acceptProposal` or `approve`, and an added row waits (`addTransaction`'s
   `approved: false`, refused over HTTP). The one exception is a merge whose removed copy was approved: that approval was

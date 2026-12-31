@@ -5,7 +5,7 @@ import { categoryPaths } from "./categories.ts";
 import { basisOf, budgeted, openCategorySet, parseSetParts, type CategorySetView } from "./category-changes.ts";
 import { applyChange, parseChangeParts, type SplitPart } from "./changes.ts";
 import { q, type Db, type Row } from "./db.ts";
-import { accountState, fixAccounts, parseFixParts, runFix, staleFix, type AccountOutcome } from "./fixes.ts";
+import { accountState, fixAccounts, parseFixParts, runFix, type AccountOutcome } from "./fixes.ts";
 import type { Ledger } from "./ledger.ts";
 import { ANSWERABLE, refuseUnfilled, staleReason } from "./proposals.ts";
 import { startingBalancesOnce } from "./starting-balance.ts";
@@ -19,7 +19,7 @@ type Run = (cmd: Command) => unknown;
  * after the last removal (`startingBalancesOnce`).
  */
 const ORDER = ["cleared", "unlink", "link", "change", "category", "split", "add", "duplicate", "delete"];
-/** The kinds that can change an account's figures; only these are tried when working out what applying comes to. */
+/** The kinds that can change an account's figures. Working out what applying comes to starts from these. */
 const MONEY = new Set(["cleared", "add", "duplicate", "delete"]);
 
 /** An open suggestion left by an assistant (an MCP client or Ask Glen) that this list answers. */
@@ -306,11 +306,36 @@ function runSet(ledger: Ledger, id: string, leaveOut: number[], run: Run): { app
   }
 }
 
+/** The rows a suggestion names, the other sides of their transfers among them. */
+function rowsOf(p: Row): string[] {
+  const seen = isFixKind(p.kind) ? parseFixParts(p.parts).rows.flatMap((r) => [r.id, r.peer]) : [];
+  return [p.transaction_id, p.other_transaction_id, ...seen].filter((id): id is string => typeof id === "string");
+}
+
+/** Whether it can move To distribute: it changes what an approved row is filed under. */
+const refiles = (p: Row) => p.kind === "link" || p.kind === "unlink" || (p.kind === "change" && (!!p.category_id || !!parseChangeParts(p.parts).split));
+
+/**
+ * The suggestions that move money (with `budget`, To distribute too) and every other one tied to them by a shared row,
+ * directly or through others. Apply runs those in the same pass, so one of them can put a removal or a mark out of date.
+ */
+function tiedToMoney(ticked: Row[], budget: boolean): Row[] {
+  const named = new Map<string, Row[]>();
+  for (const p of ticked) for (const id of rowsOf(p)) named.set(id, [...(named.get(id) ?? []), p]);
+  const tied = new Set(ticked.filter((p) => MONEY.has(p.kind as string) || (budget && refiles(p))));
+  // A set is walked as it grows, so what is added is followed too.
+  for (const p of tied) for (const id of rowsOf(p)) for (const other of named.get(id)!) tied.add(other);
+  return ticked.filter((p) => tied.has(p));
+}
+
 /** What applying comes to: the accounts' figures and To distribute, from doing it in a dry run. */
 export function suggestionsOutcome(ledger: Ledger, opts: SuggestionsChoice, run: Run): SuggestionsOutcome {
   const db = ledger.db;
   const leaveOut = new Set(opts.leaveOut ?? []);
-  const money = listed(db, opts.accountId).filter(({ p }) => MONEY.has(p.kind as string) && !(isFixKind(p.kind) && staleFix(db, p)));
+  // What can be ticked: Apply isn't sent what is out of date.
+  const usable = listed(db, opts.accountId).filter(({ p }) => !staleReason(ledger, p));
+  const money = usable.filter(({ p }) => MONEY.has(p.kind as string));
+  const ticked = usable.map((x) => x.p).filter((p) => !leaveOut.has(p.id as string));
   const set = opts.accountId ? undefined : openCategorySet(db);
   const steps = parseSetParts(set?.parts).steps.length;
   const leaveOutSteps = opts.leaveOutSteps ?? [];
@@ -323,9 +348,11 @@ export function suggestionsOutcome(ledger: Ledger, opts: SuggestionsChoice, run:
   let refused: SuggestionsOutcome["refused"] = [];
   ledger.transaction(
     () => {
-      refused = runEach(ledger, money.map((x) => x.p).filter((p) => !leaveOut.has(p.id as string)), run).leftOut;
+      // Before anything is applied.
+      const before = set ? budgeted(db, today) : null;
+      // To distribute is only said with a set, and only when something is budgeted.
+      refused = runEach(ledger, tiedToMoney(ticked, before !== null), run).leftOut;
       if (set) {
-        const before = budgeted(db, today);
         if (new Set(leaveOutSteps.filter((n) => Number.isInteger(n) && n >= 1 && n <= steps)).size < steps) {
           const done = runSet(ledger, set.id as string, leaveOutSteps, run);
           if ("reason" in done) refused.push({ id: set.id as string, reason: done.reason });
