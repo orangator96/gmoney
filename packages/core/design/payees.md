@@ -29,6 +29,10 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    waits for a count on real data. A CSV's extra columns aren't read, only its description.
    A name read from a description stops where a spelled-out ACH entry's labels begin.
 
+- A name read from a description leaves out a leading "AplPay" (how the card was read), and Apple's own
+   `APPLE.COM/BILL` charges are named "Apple": what follows the label is a phone number or Apple's town. Only the name
+   changes; the description key keeps both, so fingerprints and learned names still match.
+
 - A description that is only a bank's name (some banks and files say no more than that) covers bills, card
    payments and transfers alike. It counts as one when the whole cleaned description is an account's institution, or
    stands as whole words in an account's name; no list of banks. A rename learned for it reaches only a row like one a

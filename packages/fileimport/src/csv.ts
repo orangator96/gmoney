@@ -403,6 +403,8 @@ function pickDescription(cols: Col[], exclude: Col[]): number[] {
   const score = (c: Col) => {
     let s = 0;
     if (/original description|original statement|bank description|full description/.test(c.h)) s += 6;
+    // "Extended details" sits beside the description and pads it with receipt lines, ids and categories.
+    else if (/(extended|additional) details/.test(c.h)) s += 3;
     else if (/description|desc|narrative|details/.test(c.h)) s += 5;
     else if (/payee|merchant|^name$|counterparty|beneficiary|transaction$/.test(c.h)) s += 4;
     else if (/memo/.test(c.h)) s += 1;

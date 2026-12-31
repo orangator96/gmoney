@@ -90,7 +90,10 @@ export const CITY_STARTS = new Set(["SAN", "SANTA", "LOS", "LAS", "NEW", "ST", "
  * changes here; the description key (fingerprints, aliases, transfer patterns) stays as it is.
  */
 export function payeeNameFromDescription(full: string): string {
-  const description = beforeAchLabels(full);
+  // "AplPay" says how the card was read, not who was paid.
+  const description = beforeAchLabels(full).replace(/^\s*APLPAY\s+/i, "");
+  // After Apple's own billing label comes a phone number or Apple's town ("... CUPERTINO CA"), never a shop.
+  if (/^\s*APPLE\.COM\/BILL\b/i.test(description)) return "Apple";
   const words = descriptionKey(description).split(" ");
   // The key drops a trailing state and one city word; "SAN FRANCISCO CA" leaves "SAN" behind ("STUBHUB SAN").
   const original = (description || "").toUpperCase().trim().split(/\s+/);
