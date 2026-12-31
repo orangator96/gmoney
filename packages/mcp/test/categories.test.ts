@@ -48,6 +48,13 @@ describe("suggest_category_changes", () => {
     expect(toolSpecs({ kind: "feature", feature: "ask" }, "write").map((t) => t.name)).not.toContain("suggest_category_changes");
   });
 
+  it("gives gmoney's own features no usage", () => {
+    const { ctx } = setup();
+    const r = callTool("list_categories", { usage: true }, ctx("read", "feature")) as any;
+    expect(r.value.length).toBeGreaterThan(0);
+    expect(r.value[0]).not.toHaveProperty("transactions");
+  });
+
   it("adds what uses each category only when asked", () => {
     const { coffee, call } = setup();
     expect(call("list_categories", {}).value.find((c: any) => c.id === coffee)).not.toHaveProperty("transactions");

@@ -18,15 +18,22 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
   const [open, setOpen] = useState(false);
   const [unticked, setUnticked] = useState<ReadonlySet<number>>(new Set());
   const [answer, setAnswer] = useState<{ view: CategorySetView | null; unticked: ReadonlySet<number> } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
     let stale = false;
     api.categoryChanges([...unticked]).then(
-      (view) => !stale && setAnswer({ view, unticked }),
-      (e) => !stale && setError((e as Error).message),
+      (view) => {
+        if (stale) return;
+        setAnswer({ view, unticked });
+        setLoadError(null);
+        // Gone (dismissed or applied elsewhere): a later set waits for Review to be pressed.
+        if (!view) setOpen(false);
+      },
+      (e) => !stale && setLoadError((e as Error).message),
     );
     return () => {
       stale = true;
@@ -38,20 +45,27 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
   useEffect(() => {
     setUnticked((was) => (was.size ? new Set() : was));
   }, [view?.id]);
-  if (!view) return null;
+  if (!view)
+    return loadError ? (
+      <p role="alert" className="tw:m-0 tw:border-b tw:border-border tw:px-3 tw:py-2 tw:text-sm tw:text-destructive">
+        Couldn't load the suggested changes: {loadError}
+      </p>
+    ) : null;
 
   const pending = answer!.unticked !== unticked || busy;
   const ticked = view.steps.filter((s) => isTicked(s, unticked));
-  const toggle = (n: number) =>
+  const toggle = (n: number) => {
+    setApplyError(null);
     setUnticked((was) => {
       const next = new Set(was);
       if (!next.delete(n)) next.add(n);
       return next;
     });
+  };
 
   const send = async (cmd: Record<string, unknown>, done: string) => {
     setBusy(true);
-    setError(null);
+    setApplyError(null);
     try {
       const r = await sendUndoable(cmd, done);
       setOpen(false);
@@ -59,7 +73,7 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
       await reload();
       notify(done, "done", r.undoable ? r.actionId : undefined);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? "Your categories changed. Check the list again." : (e as Error).message);
+      setApplyError(e instanceof ApiError && e.status === 409 ? "Your categories changed. Check the list again." : (e as Error).message);
       setAgain((n) => n + 1);
     } finally {
       setBusy(false);
@@ -87,7 +101,7 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
         <ReviewList
           title="Category changes"
           summary={view.summary}
-          error={error}
+          error={applyError ?? loadError}
           sections={grouped(view.steps).map((g) => ({
             title: g.title,
             rows: g.steps.map((s) => ({
@@ -114,7 +128,10 @@ export function CategoryChanges({ seq, notify, reload }: { seq: number; notify: 
           }
           apply={{ label: `Apply ${changeWord(ticked.length)}`, disabled: pending || !ticked.length, onClick: apply }}
           dismiss={{ disabled: busy, onClick: () => send({ type: "dismissProposals", ids: [view.id] }, "Dismissed the changes") }}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setApplyError(null);
+            setOpen(false);
+          }}
         />
       )}
     </>

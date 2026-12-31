@@ -255,8 +255,9 @@ const READ_TOOLS: readonly ToolDef[] = [
     shares: "category names and how they nest; with usage, how many transactions and rules use each, the day it was last used, and whether it is budgeted or has a goal",
     dataClasses: ["categories", "dates"],
     inputSchema: { usage: z.boolean().optional().describe("Add what uses each category. Makes the answer much longer") },
-    handler: ({ ledger }, { usage }) => {
-      const uses = usage ? new Map(ledger.categoryUses().map((u) => [u.id, u])) : null;
+    handler: ({ ledger, caller }, { usage }) => {
+      // gmoney's own features don't suggest category changes, so their models aren't sent what uses each category.
+      const uses = usage && caller?.kind !== "feature" ? new Map(ledger.categoryUses().map((u) => [u.id, u])) : null;
       return ledger.listCategories().map((c) => ({ ...projectCategory(c), ...(uses ? projectCategoryUse(c, uses.get(c.id)) : {}) }));
     },
   }),

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CategorySetView, CategoryStepView } from "../src/api.ts";
+import { RoleContext } from "../src/access.ts";
 import { CategoryChanges } from "../src/CategoryChanges.tsx";
 import { grouped, stepFlags, stepWords } from "../src/categoryChanges.ts";
 
@@ -38,17 +39,22 @@ const view = (leaveOut: number[]): CategorySetView => ({
 let sent: unknown[];
 let asked: string[];
 let waiting: boolean;
+let setId: string;
+let down: boolean;
 let stale: boolean;
 beforeEach(() => {
   sent = [];
   asked = [];
   waiting = true;
+  setId = "p1";
+  down = false;
   stale = false;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const at = new URL(url, "http://x");
     if (at.pathname === "/api/categories/changes") {
       asked.push(at.search);
-      return Response.json(waiting ? view(at.searchParams.get("leaveOut")?.split(",").map(Number) ?? []) : null);
+      if (down) return Response.json({ error: "the server is busy" }, { status: 500 });
+      return Response.json(waiting ? { ...view(at.searchParams.get("leaveOut")?.split(",").map(Number) ?? []), id: setId } : null);
     }
     sent.push(JSON.parse(init!.body as string));
     if (stale) return Response.json({ error: "stale" }, { status: 409 });
@@ -93,5 +99,49 @@ describe("reviewing suggested category changes", () => {
     const { dialog } = await open();
     fireEvent.click(dialog.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(sent[0]).toMatchObject({ type: "dismissProposals", ids: ["p1"] }));
+  });
+  it("shows someone who can only view the list with no boxes or buttons", async () => {
+    render(
+      <RoleContext.Provider value="view-only">
+        <CategoryChanges seq={1} notify={() => {}} reload={async () => {}} />
+      </RoleContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Category changes" }));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(dialog.queryByRole("button", { name: /Apply|Dismiss/ })).toBeNull();
+  });
+  it("starts a newer set with everything ticked, also after a 409 brought it", async () => {
+    const { dialog } = await open();
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Bills" }));
+    stale = true;
+    setId = "p2";
+    fireEvent.click(await dialog.findByRole("button", { name: "Apply 1 change" }));
+    await waitFor(() => expect((dialog.getByRole("checkbox", { name: "Bills" }) as HTMLInputElement).checked).toBe(true));
+    stale = false;
+    fireEvent.click(await dialog.findByRole("button", { name: "Apply 2 changes" }));
+    await waitFor(() => expect(sent[1]).toMatchObject({ id: "p2", leaveOut: [3] }));
+  });
+  it("doesn't open by itself for a set that comes after the open one went away", async () => {
+    const at = (seq: number) => <CategoryChanges seq={seq} notify={() => {}} reload={async () => {}} />;
+    const r = render(at(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    waiting = false;
+    r.rerender(at(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    waiting = true;
+    r.rerender(at(3));
+    await screen.findByRole("button", { name: "Review" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("says when the list can't be loaded, and stops saying so once it can", async () => {
+    down = true;
+    const at = (seq: number) => <CategoryChanges seq={seq} notify={() => {}} reload={async () => {}} />;
+    const r = render(at(1));
+    await screen.findByText("Couldn't load the suggested changes: the server is busy");
+    down = false;
+    r.rerender(at(2));
+    await screen.findByRole("button", { name: "Review" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

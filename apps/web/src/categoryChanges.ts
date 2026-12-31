@@ -4,8 +4,8 @@ import { num } from "./api.ts";
 
 export const GROUPS = [
   ["create", "New"],
-  ["rename", "Rename"],
   ["move", "Move"],
+  ["rename", "Rename"],
   ["merge", "Merge"],
   ["delete", "Delete"],
   ["hide", "Hide"],
