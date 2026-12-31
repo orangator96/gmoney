@@ -2,7 +2,7 @@
 // testing the guessers: it writes nothing and calls no model. docs/specs/2026-12-22-compare-guessers
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { merchantHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow } from "./categorize.ts";
+import { merchantHistory, incomeHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
 import { descriptionKey } from "./payee.ts";
@@ -59,9 +59,12 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   };
 
   add("rule", picked(rule ? ruleCategory(db, rule) : null, "no_match"));
-  addIfAny("inflow", picked(inflowCategory(db, t.amount, t.account_id), "no_match"));
+  const inflow = inflowCategory(db, t.amount, t.account_id);
+  addIfAny("inflow", picked(inflow, "no_match"));
   const mixed = mixedRow(db, input);
-  add("history", mixed ? { categoryId: null, why: "mixed_store" } : picked(merchantHistory(db, input, ids, id)?.categoryId ?? null, "no_history"));
+  // For money coming in, what `categorize` reads is the payee's past income.
+  const past = (inflow ? incomeHistory(db, input, ids, id) : null) ?? merchantHistory(db, input, ids, id);
+  add("history", mixed ? { categoryId: null, why: "mixed_store" } : picked(past?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
   add("similar", mixed ? { categoryId: null, why: "mixed_store" } : similarAnswer(ledger, id, similarInput(input, ids)));
   add("model", picked(suggestion(db, id, "!="), wasAsked(db, id) ? "no_guess" : "not_asked"));

@@ -136,6 +136,20 @@ describe("in_and_out", () => {
     expect(r.moneyOut.categories).toEqual([{ id: child.id, category: `${parent.name} > ${child.name}`, total: 700, totalText: "$7.00" }]);
   });
 
+  it("lists an income category under money in, with no tile", () => {
+    const rta = L.listCategories().find((c) => c.role === "ready_to_assign")!;
+    const salary = (L.execute({ type: "createCategory", name: "Salary", parentId: rta.id } as Command).result as any).id as string;
+    add(acct, "2026-12-02", 500000, "Employer");
+    const id = (L.pageTransactions({ search: "Employer" } as any, {}).rows[0] as any).id;
+    L.execute({ type: "categorize", id, version: 1, categoryId: salary } as any);
+    L.execute({ type: "approve", id, version: 2 } as any);
+    expect(ok("list_categories").find((c: any) => c.id === salary)).toMatchObject({ isIncome: true, isReadyToAssign: false });
+    const r = ok("in_and_out", { categoryId: salary }, feature);
+    expect(r.totals).toMatchObject({ in: 500000, out: 0 });
+    expect(JSON.stringify(r.moneyIn)).toContain("Salary");
+    expect(r).not.toHaveProperty("forUser");
+  });
+
   it("draws no tile for Ready to Assign, whose money is all in", () => {
     const income = L.listCategories().find((c) => c.role === "ready_to_assign")!;
     add(acct, "2026-12-02", 500000, "Employer");

@@ -1,5 +1,5 @@
 import { q, type Db, type Row } from "./db.ts";
-import { categoryVisible, readyToAssignId } from "./categories.ts";
+import { categoryVisible, incomeIds, readyToAssignId } from "./categories.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
 import { payeeChosenByUser, payeeWasLearned } from "./undo.ts";
@@ -10,12 +10,12 @@ import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
 import { namesBank, nearAmount, PayeeLookup, renamedSince } from "./payee-split.ts";
 import { PayeeNames } from "./payee-names.ts";
-import { CASH_TYPES, trainingFilter } from "./training.ts";
+import { CASH_TYPES, incomeFilter, trainingFilter } from "./training.ts";
 import { mixedStore } from "./retail-stores.ts";
 
 export interface CategoryGuess {
   categoryId: string | null;
-  /** rule: the user's rule; inflow: money into an on-budget cash account, which goes to Ready to Assign; history: the payee's default; imported: what the row's source called it, mapped by the user (import-categories.ts); similar: a statistical guess from the user's own approved rows (similar.ts); model: an assistant's proposal (proposals.ts), never produced by `categorize` itself */
+  /** rule: the user's rule; inflow: money into an on-budget cash account, which goes to Ready to Assign; history: the payee's default (for money coming in, the income category the payee's past gives); imported: what the row's source called it, mapped by the user (import-categories.ts); similar: a statistical guess from the user's own approved rows (similar.ts); model: an assistant's proposal (proposals.ts), never produced by `categorize` itself */
   source: "rule" | "inflow" | "history" | "imported" | "similar" | "model" | null;
   confidence: number | null;
   /** source "similar": how many approved rows like this one back the guess */
@@ -27,8 +27,8 @@ export interface CategoryGuess {
 }
 
 /**
- * Guess in a fixed order: the user's rules, then Ready to Assign for an inflow to an on-budget cash account,
- * then the payee's default category (see `payeeDefault`), then the source's own category when the user mapped it
+ * Guess in a fixed order: the user's rules; for an inflow to an on-budget cash account, the payee's past income
+ * category, the source's own category when it maps to an income one, else Ready to Assign; for any other row, the payee's default category (see `payeeDefault`), then the source's own category when the user mapped it
  * (`imported`), then a guess from similar approved rows (`similar.ts`). A tracking-only account gets a rule's payee
  * and never a category.
  */
@@ -49,7 +49,13 @@ export function categorize(
   if (tracking) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
   const rta = inflowCategory(db, input.amount, input.accountId);
-  if (rta) return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
+  if (rta) {
+    const past = incomeHistory(db, input, merchantIds(db, input, memo?.names), undefined, memo?.history);
+    if (past) return { categoryId: past.categoryId, source: "history", confidence: past.confidence, similarCount: null, payee: null, ruleId: null };
+    const own = input.imported && importedCategory(db, input.imported.key, input.imported.text);
+    if (own && own !== rta && incomeIds(db).has(own)) return { categoryId: own, source: "imported", confidence: 0.5, similarCount: null, payee: null, ruleId: null };
+    return { categoryId: rta, source: "inflow", confidence: 1, similarCount: null, payee: null, ruleId: null };
+  }
 
   // A charge from a store that sells all sorts says nothing about its category: neither its past nor rows like it do.
   const mixed = mixedRow(db, input);
@@ -137,11 +143,11 @@ export const categorizeMemo = (db: Db): CategorizeMemo => ({ names: new PayeeNam
  * The payees' rows that a guess may read. A payee named after a store that sells all sorts is left out: its past says
  * nothing about the next charge, and nothing about a row that isn't one of those (gas filed under the store's name).
  */
-function historyRows(db: Db, payeeIds: string[], exceptId?: string): Counted[] {
+function historyRows(db: Db, payeeIds: string[], exceptId?: string, filter = trainingFilter): Counted[] {
   const ids = payeeIds.filter((id) => !mixedStore(payeeName(db, id) ?? ""));
   if (!ids.length) return [];
   const where = `t.payee_id IN (${ids.map(() => "?").join(", ")})${exceptId ? " AND t.id != ?" : ""}`;
-  return countedHistory(db, where, exceptId ? [...ids, exceptId] : ids);
+  return countedHistory(db, where, exceptId ? [...ids, exceptId] : ids, filter);
 }
 
 /** The rows of some payees' past, and the default they give on their own. */
@@ -166,12 +172,29 @@ function categoryFor(db: Db, { rows, usual: all }: History, input: { amount: num
 }
 
 /** History for a row: the bank's own payee's when it has one (`stated`), else that of every payee in `ids`. */
-export function merchantHistory(db: Db, input: { payeeId: string | null; stated?: boolean; amount: number; accountId?: string | null }, ids: string[], exceptId?: string, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+export function merchantHistory(db: Db, input: PastInput, ids: string[], exceptId?: string, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+  return pastCategory(db, input, ids, exceptId, memo, trainingFilter);
+}
+
+/**
+ * The income category the payees' past gives money coming in, by the rules of `merchantHistory`. Null when that is Ready
+ * to Assign, which is what such a row gets anyway, and for a store that sells all sorts (its money back says nothing).
+ */
+export function incomeHistory(db: Db, input: PastInput & { description: string; key: string }, ids: string[], exceptId?: string, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+  if (mixedRow(db, input)) return null;
+  const d = pastCategory(db, input, ids, exceptId, memo, incomeFilter);
+  return d && d.categoryId !== readyToAssignId(db) ? d : null;
+}
+
+type PastInput = { payeeId: string | null; stated?: boolean; amount: number; accountId?: string | null };
+
+function pastCategory(db: Db, input: PastInput, ids: string[], exceptId: string | undefined, memo: HistoryMemo | undefined, filter: typeof trainingFilter): { categoryId: string; confidence: number } | null {
   const of = (payeeIds: string[]) => {
-    const key = payeeIds.join(",");
+    // Spending and income are two pasts of one payee; one memo holds both, so clearing it clears both.
+    const key = (filter === incomeFilter ? "in:" : "") + payeeIds.join(",");
     let past = exceptId ? undefined : memo?.get(key);
     if (!past) {
-      const rows = historyRows(db, payeeIds, exceptId);
+      const rows = historyRows(db, payeeIds, exceptId, filter);
       past = { rows, usual: defaultOf(rows.map((r) => r.category_id)) };
       if (!exceptId) memo?.set(key, past);
     }
@@ -230,8 +253,8 @@ interface Counted {
 }
 
 /** The rows that count toward a payee's default (see `payeeDefault`), oldest first. */
-function countedHistory(db: Db, where: string, params: string[]): Counted[] {
-  return q.all(db, `SELECT t.payee_id, t.category_id, t.account_id, t.amount ${trainingFilter(where)} ORDER BY t.date, t.created_at, t.rowid`, ...params, ...CASH_TYPES) as unknown as Counted[];
+function countedHistory(db: Db, where: string, params: string[], filter = trainingFilter): Counted[] {
+  return q.all(db, `SELECT t.payee_id, t.category_id, t.account_id, t.amount ${filter(where)} ORDER BY t.date, t.created_at, t.rowid`, ...params, ...CASH_TYPES) as unknown as Counted[];
 }
 
 /** The 2-of-3 walk over one payee's categories, oldest first. */

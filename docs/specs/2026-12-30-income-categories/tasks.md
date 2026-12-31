@@ -16,14 +16,14 @@ Two pull requests, in order (the last two groups go together). Sonnet builds. Bo
 
 ## 2. Guesses, imports and assistants
 
-- [ ] Failing tests for criteria 8 to 10
-- [ ] `training.ts` and `categorize.ts`: the income history query, `incomeHistory`, the three steps, the memo's prefix
-- [ ] `compare-guesses.ts`: the same functions
-- [ ] `import-categories.ts`: `reguessImported` takes `inflow` rows
-- [ ] `ynab-service.ts`: matching by name alone skips income, and creating a YNAB group never uses an income category as the parent (Ready to Assign renamed to a group's name)
-- [ ] `packages/mcp`: `isIncome`, the no-tile test, the two descriptions
-- [ ] Docs: `design/categories.md` (guess order), `packages/mcp/CLAUDE.md` (the no-tile note), `packages/fileimport/DESIGN.md` if it describes YNAB name matching
-- [ ] Checks as in 1, and `gmoney ai eval --feature categorize`
+- [x] Failing tests for criteria 8 to 10
+- [x] `training.ts` and `categorize.ts`: the income history query, `incomeHistory`, the three steps, the memo's prefix
+- [x] `compare-guesses.ts`: the same functions
+- [x] `import-categories.ts`: `reguessImported` takes `inflow` rows
+- [x] `ynab-service.ts`: matching by name alone skips income, and creating a YNAB group never uses an income category as the parent (Ready to Assign renamed to a group's name)
+- [x] `packages/mcp`: `isIncome`, the no-tile test, the two descriptions
+- [x] Docs: `design/categories.md` (guess order), `packages/mcp/CLAUDE.md` (the no-tile note), `packages/fileimport/DESIGN.md` if it describes YNAB name matching
+- [x] Checks as in 1, and `gmoney ai eval --feature categorize`
 
 ## 3. Web
 

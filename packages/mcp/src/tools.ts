@@ -1,4 +1,4 @@
-import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, READY_TO_ASSIGN, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
+import { AGAINST_CHOICES, BY_CHOICES, type ChangeReason, type WhatChanged, CommandError, DATE_PRESETS, DUPLICATE_PAGE, type FixItem, normalizeTransactionQuery, parseReportSettings, scopeAtLeast, type MoneyReport, type ProposalItem, type ProposalOrigin, type ProposalResult, type ReportLine, type ReportSettings, type TokenScope, TRACKING_NO_CATEGORY } from "@gmoney/core";
 import { z } from "zod";
 import { maskNumbers, projectAccount, projectBank, projectBudget, projectCategory, projectDuplicates, projectFixAccount, projectHistory, projectPayee, projectProposal, projectReconcile, projectRecord, projectRow, projectSeries, projectStatement, money } from "./project.ts";
 import type { ReadLedger } from "./read.ts";
@@ -303,7 +303,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "spending_summary",
     title: "Spending summary",
     description:
-      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. In is money under Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so a category's out can be below zero). Split transactions count by their split categories. Starting balances are left out, and so are transfers between accounts, including rows that look like one side of a transfer whose other side isn't linked yet, unless includeTransfers is true. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them; their purchases and sales never count. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
+      "Exact totals of money out and in over a date range, grouped by category, payee, account or month, with the same filters as list_transactions. In is money under Ready to Assign and the categories inside it (isIncome in list_categories) plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so a category's out can be below zero). Split transactions count by their split categories. Starting balances are left out, and so are transfers between accounts, including rows that look like one side of a transfer whose other side isn't linked yet, unless includeTransfers is true. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Tracking-only accounts (investments, loans) are left out unless accountId or accountIds names them; their purchases and sales never count. Amounts are integer cents. Use this, not list_transactions, whenever you need a total or a count.",
     shares: "totals of money in and out by category, payee, account or month, how many transactions each covers, and how much is not approved",
     dataClasses: ["amounts", "dates", "categories", "payees", "accounts"],
     inputSchema: { ...FILTERS, groupBy: z.enum(["category", "payee", "account", "month"]).optional().describe("Default category"), includeTransfers: z.boolean().optional(), limit: z.number().int().optional().describe(`Default ${GROUP_DEFAULT}, at most ${GROUP_MAX} groups, biggest first`) },
@@ -324,7 +324,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     name: "in_and_out",
     title: "Money in and out",
     description:
-      "The In and out report: money in, money out and the difference over a date range, by category, and by week, month or year when `by` is given. Use it for totals, for one category's spending and for how spending changed over time. Money in is Ready to Assign plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so it can be below zero). Starting balances, transfers between accounts and rows that look like one side of a transfer are left out. A category's total includes the categories under it, so don't add a parent to its children. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. Accounts are the ones on budget unless `accounts` or `accountIds` says otherwise. Amounts are integer cents.",
+      "The In and out report: money in, money out and the difference over a date range, by category, and by week, month or year when `by` is given. Use it for totals, for one category's spending and for how spending changed over time. Money in is Ready to Assign and the categories inside it (isIncome in list_categories) plus uncategorized money into accounts other than cards and loans; everything else is out, net of refunds (so it can be below zero). Starting balances, transfers between accounts and rows that look like one side of a transfer are left out. A category's total includes the categories under it, so don't add a parent to its children. A transaction not yet approved counts as uncategorized, whatever category it shows; when notApproved isn't zero, say how much is waiting. Dates are a preset (`dates`) or `dateFrom` and `dateTo`; this month when neither is given. Accounts are the ones on budget unless `accounts` or `accountIds` says otherwise. Amounts are integer cents.",
     shares: "totals of money in and out by category and by period, tracking account names with their totals, and how many transactions are counted, not approved or left out",
     dataClasses: ["amounts", "dates", "categories", "accounts"],
     inputSchema: {
@@ -352,8 +352,8 @@ const READ_TOOLS: readonly ToolDef[] = [
       const tile: ReportTileRef = { report: "in-and-out", settings, days: { from: report.from, to: report.to }, visual: by && by !== "auto" ? "over-time" : "bars" };
       const tree = ctx.ledger.listCategories();
       const only = categoryId ? categoryAndUnder(tree, categoryId) : null;
-      // A category's tile draws money out, so one holding Ready to Assign (money in) would read wrong: no tile.
-      const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.role === READY_TO_ASSIGN);
+      // A category's tile draws money out, so one holding income categories (money in) would read wrong: no tile.
+      const moneyIn = !!only && tree.some((c) => only.has(c.id) && c.income);
       return { ...projectReport(report, !!by, tree, only), ...(ctx.caller?.kind === "feature" && !moneyIn ? { forUser: tile } : {}) };
     },
   }),

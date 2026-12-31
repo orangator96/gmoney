@@ -116,3 +116,30 @@ describe("bringing the waiting rows up to date", () => {
     expect(rows().map((t) => t.category_id === cat("Household"))).toEqual([false, true, true]);
   });
 });
+
+describe("money coming in, with income categories", () => {
+  const under = (name: string) => (run({ type: "createCategory", name, parentId: rta() }).result as { id: string }).id;
+  const paid = (amount = 200000) => guess("ACME", amount, chk);
+
+  it("follows the payee's past income: one paycheck for a new payee, two after a past in Ready to Assign", () => {
+    const salary = under("Salary");
+    expect(paid()).toMatchObject({ categoryId: rta(), source: "inflow" });
+    add(chk, "Acme", salary, 200000);
+    expect(paid()).toMatchObject({ categoryId: salary, source: "history" });
+    add(chk, "Widgets", rta(), 5000);
+    add(chk, "Widgets", salary, 5000);
+    expect(guess("WIDGETS", 5000, chk)).toMatchObject({ categoryId: rta(), source: "inflow" });
+    add(chk, "Widgets", salary, 5000);
+    expect(guess("WIDGETS", 5000, chk)).toMatchObject({ categoryId: salary, source: "history" });
+  });
+
+  it("isn't moved by inflows filed as spending, and skips a hidden income category", () => {
+    const salary = under("Salary");
+    add(chk, "Acme", cat("Groceries"), 200000);
+    expect(paid()).toMatchObject({ categoryId: rta(), source: "inflow" });
+    add(chk, "Acme", salary, 200000);
+    const node = L.listCategories().find((c) => c.id === salary)!;
+    run({ type: "setCategoryHidden", id: salary, version: node.version, hidden: true });
+    expect(paid()).toMatchObject({ categoryId: rta(), source: "inflow" });
+  });
+});
