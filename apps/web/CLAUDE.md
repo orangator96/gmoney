@@ -71,7 +71,8 @@ Moving, renaming or adding something people use? Update its help topic in `packa
   the whole range, so a category keeps its place and color in every bar.
   Money flow is `flow.ts` (which streams there are and where they go, plain functions) and `FlowChart.tsx` (SVG, no chart
   library). With All levels, `allFlow` and `layoutTree` give each branch its own band and column, and the chart draws every
-  ribbon before any name. It asks the In and out endpoint with `detail`, without "By" (there is no time axis). Every stream's amount is
+  ribbon before any name. A stream with `refunded` is thicker than its own figure by the refunds under it, which
+  stand on the left. It asks the In and out endpoint with `detail`, without "By" (there is no time axis). Every stream's amount is
   above zero: a line below zero crosses to the other side. A still chart, and `RunningChart`'s, takes no clicks
   (`tw:pointer-events-none`): a tile's link covers it, and anything positioned would otherwise sit above the link.
 - `src/orders/` is the list of imported store orders (`/orders`), filtered in the browser. A row names its

@@ -121,11 +121,11 @@ export function MoneyFlow(p: {
   const trimmed = played && cutTo(played, count);
   const structure = trimmed ? playStreams(trimmed, { side, chosen: !!category, levels, payees: withPayees, room: Math.floor(height / PAYEE_LINE) }) : null;
   const top = structure ? frameAt(structure, largest(structure, count, player.mode), player.mode) : undefined;
-  const hasLeft = !phone || !!category;
+  const hasLeft = !phone;
   const chartWidth = width || 800;
   const peak = top && (top.tree ? treePicture(top, top.tree, top.payees, chartWidth, height, hasLeft) : flowPicture(top, top.payees, chartWidth, height, hasLeft, false));
-  // A phone draws no left side, so what only stands there is said in words.
-  const unsaid = phone && !category ? ((top ?? flow)?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key === "refunded" || s.key.endsWith(":refunded")) : [];
+  // A phone draws no left side, so what only stands there is said in words: inside a category too, with every level.
+  const unsaid = phone ? ((top ?? flow)?.left ?? []).flatMap((s) => s.members ?? [s]).filter((s) => s.kind === "gap" || s.key === "refunded" || s.key.endsWith(":refunded")) : [];
   paint.current = (position, mode) => {
     const el = root.current;
     if (!el || !played || !structure || !peak) return;

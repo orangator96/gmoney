@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from "react";
 import { dollars, money } from "../api.ts";
 import { cn } from "../ui/cn.ts";
 import { figure, glide } from "./glide.ts";
-import { isUncategorized, layout, layoutTree, type Branch, type Flow, type Stream } from "./flow.ts";
+import { isUncategorized, layout, layoutTree, spoken, type Branch, type Flow, type Stream } from "./flow.ts";
 import { pointing } from "./Ring.tsx";
 
 /** A bar's width, and a character of a label (px). */
@@ -178,11 +178,11 @@ export function FlowChart(p: {
       <g
         key={s.key}
         data-stream={s.key}
-        data-title={`${s.label}, ${money(s.cents)}`}
+        data-title={spoken(s)}
         role={button ? "button" : undefined}
         tabIndex={button ? 0 : undefined}
-        aria-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
-        data-label={button ? `${s.label}, ${money(s.cents)}` : undefined}
+        aria-label={button ? spoken(s) : undefined}
+        data-label={button ? spoken(s) : undefined}
         aria-expanded={button && s.members ? !!p.opened?.has(s.key) : undefined}
         className={cn(button && "tw:cursor-pointer tw:outline-none tw:focus-visible:[&>rect]:stroke-ring tw:focus-visible:[&>rect]:stroke-2")}
         onClick={button ? () => (setOver(null), p.onChoose!(s)) : undefined}
@@ -197,7 +197,7 @@ export function FlowChart(p: {
         }
         {...(p.still ? {} : pointing(s.key, setOver))}
       >
-        <title>{`${s.label}, ${money(s.cents)}`}</title>
+        <title>{spoken(s)}</title>
         {withRibbon && ribbonOf(d)}
         <rect x={d.bar.x} y={d.bar.y} width={BAR} height={d.bar.h} {...moving(`bar:${s.key}`, { x: String(d.bar.x), y: String(d.bar.y), height: String(d.bar.h) }, { x: String(d.bar.x), y: String(d.bar.y), height: "0" })} rx="2" fill={color(s)} opacity={dim(s) ? 0.3 : 1} />
         {text(d.label.x, d.bar.y + d.bar.h / 2, s, d.label.room, d.label.anchor)}

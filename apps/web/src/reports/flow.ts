@@ -3,7 +3,7 @@
  * (docs/specs/2026-12-23-reports/money-flow.md). Plain functions: amounts are whole cents, and every stream's is above
  * zero, since a line below zero crosses to the other side.
  */
-import type { MoneyReport } from "../api.ts";
+import { money, type MoneyReport } from "../api.ts";
 import { levelItems, payeePieces, type Filter, type Item, type Piece, type Side, type Slice } from "./ring.ts";
 
 export interface Stream {
@@ -20,6 +20,8 @@ export interface Stream {
   parent?: string;
   /** On a category: whose payees it has. */
   payeesOf?: Item["payeesOf"];
+  /** With every level, what refunds under it add to `cents`: the report's own figure is `cents` less this. */
+  refunded?: number;
   /** Its amount in each interval, for playing; signed as the report has it. */
   periods?: number[];
 }
@@ -255,32 +257,63 @@ export interface Branch {
   children: Branch[];
 }
 
+/** A name and amount as read out or shown on hover. A parent drawn with its refunds put back says both figures. */
+export const spoken = (s: Stream, cents = s.cents) =>
+  s.refunded && cents === s.cents ? `${s.label}: spent ${money(cents)}, refunded ${money(s.refunded)}, net ${money(cents - s.refunded)}` : `${s.label}, ${money(cents)}`;
+
+/** A line below zero among a category's parts, as a stream in from the left. */
+function refund(s: Stream): Stream {
+  const label = s.key.endsWith(":own") ? `${s.label} refunds` : `${s.label}, refunded`;
+  return { key: `${s.key}:refunded`, label, cents: -s.cents, kind: "in", list: s.list ?? { categoryIds: [s.categoryId!], counted: "out" } };
+}
+
 /**
- * A stream and everything under it, the largest first. One with a line below zero directly in it can't be split into
- * streams and stops there: going inside it lists the lines.
+ * The streams of a category's parts. In money out, one below zero is left out of them and added to `refunds`, not
+ * opened further. While playing all are kept: which are below zero depends on the moment (playFlow.ts).
  */
-export function branch(report: MoneyReport, side: Side, stream: Stream, playing = false): Branch {
+function parts(report: MoneyReport, side: Side, lines: Stream[], parent: string | undefined, playing: boolean, refunds: Stream[]): Branch[] {
+  const crosses = (l: Stream) => !playing && side === "out" && l.cents < 0;
+  refunds.push(...lines.filter(crosses).map(refund));
+  return lines.filter((l) => !crosses(l)).map((l) => branch(report, side, parent ? { ...l, parent } : l, playing, refunds));
+}
+
+/**
+ * A stream and everything under it, the largest first. With a refund under it, it is as thick as the parts drawn, and
+ * `refunded` says by how much that is over its own figure. Money in with a line below zero directly in it stops there.
+ */
+export function branch(report: MoneyReport, side: Side, stream: Stream, playing = false, refunds: Stream[] = []): Branch {
   const id = stream.categoryId;
   if (!id || !report[side].categories.some((c) => c.parentId === id)) return { stream, children: [] };
-  const { flow } = insideFlow({ ...report, categoryId: id }, side, Infinity, playing);
-  return { stream, children: (flow?.right ?? []).map((s) => branch(report, side, { ...s, parent: stream.key }, playing)) };
+  const { lines } = insideFlow({ ...report, categoryId: id }, side, Infinity, playing);
+  if (!playing && side === "in" && lines.some((l) => l.cents < 0)) return { stream, children: [] };
+  const children = parts(report, side, lines, stream.key, playing, refunds);
+  if (playing) return { stream, children };
+  children.sort((a, b) => bySize(a.stream, b.stream));
+  const drawn = total(children.map((c) => c.stream));
+  return { stream: drawn === stream.cents ? stream : { ...stream, cents: drawn, refunded: drawn - stream.cents }, children };
 }
 
 /**
  * Every level at once: the whole report, or what is inside the chosen category. No category is grouped into "Other".
- * Null where there are no streams to draw (a line below zero directly in the chosen category).
+ * Refunds under a category come in on the left. Null where there are no streams to draw: the chosen category is below
+ * zero itself, or it is money in with a line below zero directly in it.
  */
 export function allFlow(report: MoneyReport, side: Side, chosen: boolean): { left: Stream[]; tree: Branch[] } | null {
+  const refunds: Stream[] = [];
   if (chosen) {
-    const { flow } = insideFlow(report, side, Infinity);
-    return flow && { left: [], tree: flow.right.map((s) => branch(report, side, s)) };
+    const { lines } = insideFlow(report, side, Infinity);
+    if (lines.some((l) => l.cents < 0) && (side === "in" || total(lines) <= 0)) return null;
+    const tree = parts(report, side, lines, undefined, false, refunds);
+    return { left: refunds, tree: tree.sort((a, b) => bySize(a.stream, b.stream)) };
   }
   const { left } = topFlow(report);
   const { right } = topFlow(report, { payers: MOST.payers, categories: Infinity });
   // The top flow still groups the small ones: open it up again.
-  const all = right.flatMap((s) => s.members ?? [s]);
+  const tree = right.flatMap((s) => s.members ?? [s]).map((s) => branch(report, side, s, false, refunds));
   const rank = (s: Stream) => (s.kind === "spare" ? 0 : isUncategorized(s) ? 2 : 1);
-  return { left, tree: all.sort((a, b) => rank(a) - rank(b) || bySize(a, b)).map((s) => branch(report, side, s)) };
+  tree.sort((a, b) => rank(a.stream) - rank(b.stream) || bySize(a.stream, b.stream));
+  const gap = left.filter((s) => s.kind === "gap");
+  return { left: [...left.filter((s) => s.kind !== "gap"), ...refunds, ...gap], tree };
 }
 
 /** Every category's stream, parents before their children. */

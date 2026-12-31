@@ -3572,6 +3572,27 @@ describe("the In and out report", () => {
     expect(Object.fromEntries(listQuery())).toMatchObject(query);
   });
 
+  it.each([true, false])("leads back to the report from a list opened there, on a phone: %s", async (phone) => {
+    if (phone) windowWidth(390);
+    history.replaceState(null, "", "/reports/money-flow?dates=last-month");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByText("In this report");
+    expect(location.pathname).toBe("/transactions/all");
+    fireEvent.click(screen.getByRole("button", { name: "Back to Money flow" }));
+    await waitFor(() => expect(location.pathname + location.search).toBe("/reports/money-flow?dates=last-month"));
+    expect(await screen.findByRole("button", { name: "2 not approved, $45" })).toBeTruthy();
+  });
+
+  it("drops the way back once the list is left, and has none on a list opened from the sidebar", async () => {
+    history.replaceState(null, "", "/reports/money-flow");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 not approved, $45" }));
+    await screen.findByRole("button", { name: "Back to Money flow" });
+    fireEvent.click(sidebar().getByRole("link", { name: /^Transactions/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull());
+  });
+
   it("lists what waits for a category from inside it, and says nothing at zero", async () => {
     state = { ...full, categories: [category("food", "Food")] };
     report = { ...REPORT, categoryId: "food", out: side(5162, [line("food", "Food", 5162)]) };
