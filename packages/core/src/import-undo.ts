@@ -4,7 +4,7 @@ import type { Ledger } from "./ledger.ts";
 import { deletedByPerson } from "./delete.ts";
 import { heldByHistory, changeStands } from "./row-holds.ts";
 import { notUndone } from "./history-records.ts";
-import { payeeNameFromDescription } from "./payee.ts";
+import { payeeNameFromDescription, readsLikeTransfer } from "./payee.ts";
 import { releaseTransaction, restoreReleased } from "./retail-settle.ts";
 import { recomputeStartingBalance } from "./starting-balance.ts";
 import { amountChanged, restorePair, resting, retireLinks, type Left } from "./transfers.ts";
@@ -244,7 +244,8 @@ function restoreText(ledger: Ledger, id: string) {
   );
   const text = standing[0]?.description as string | undefined;
   if (!text || standing.some((r) => r.description === t.bank_description)) return;
-  const patch: Row = { bank_description: text };
+  const type = q.get(db, "SELECT type FROM accounts WHERE id = ?", t.account_id)?.type as string | undefined;
+  const patch: Row = { bank_description: text, transfer_like: readsLikeTransfer(text, t.amount as number, type) ? 1 : 0 };
   const payee = t.payee_id ? q.get(db, "SELECT name FROM payees WHERE id = ?", t.payee_id)?.name : null;
   if (!t.user_touched && !t.approved && !heldByHistory(db, id) && payee?.toUpperCase() === payeeNameFromDescription(t.bank_description).toUpperCase())
     patch.payee_id = ledger.ensurePayee(payeeNameFromDescription(text));

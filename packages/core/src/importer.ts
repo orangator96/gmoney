@@ -1029,8 +1029,7 @@ function applyBankUpdate(ctx: Ctx, tx: Row, row: ImportTx, matchedManual = false
   if (tx.amount !== row.amount) patch.amount = row.amount;
   const takes =
     tx.bank_description !== row.description &&
-    (ctx.reread ||
-      takesText(ctx.ledger.db, { transactionId: tx.id, held: tx.bank_description, said: row.description, from: text.from ?? exportOf(ctx.source, row.raw), earlier: text.earlier, amount: row.amount, accountType: accountType(ctx, tx.account_id) }));
+    takesText(ctx.ledger.db, { transactionId: tx.id, held: tx.bank_description, said: row.description, from: text.from ?? exportOf(ctx.source, row.raw), earlier: text.earlier, amount: row.amount, accountType: accountType(ctx, tx.account_id) });
   if (takes) patch.bank_description = row.description;
   if (!!tx.pending !== row.pending) patch.pending = row.pending ? 1 : 0;
   // A posted bank row that matches a hand-entered one clears it, even when nothing else changes.
@@ -1199,7 +1198,7 @@ function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: st
   const wanted = withoutAplPay(description) === description ? key : descriptionKey(withoutAplPay(description));
   if (wanted.split(" ").filter(Boolean).length >= 2) {
     let best = ctx.memo.names.alike(wanted);
-    if (best && best.id === replaced && best.upper.length > wanted.length && best.upper.startsWith(wanted)) best = undefined;
+    if (best && best.id === replaced && best.upper.startsWith(`${wanted} `)) best = undefined;
     // A payee named the older way, straight from this cleaned description, gives way to one already carrying
     // today's readable name ("Luna Taqueria 88" -> "Luna Taqueria"); a longer name found by prefix still wins.
     if (best && best.upper === wanted) {

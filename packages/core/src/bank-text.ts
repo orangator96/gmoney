@@ -57,8 +57,9 @@ export function takesText(db: Db, t: TextChange): boolean {
   if (t.earlier === held || saidHeld.some((r) => exportOf(r.source, r.raw) === t.from)) return true;
   // Nobody's words: typed by hand, or another app's.
   if (t.earlier !== held && !saidHeld.length) return true;
-  const nobody = (text: string) => namesNobody(text) || namesBank(db, descriptionKey(text));
   const transfer = (text: string) => readsLikeTransfer(text, t.amount, t.accountType);
+  // Card payment wording says something too, though only on a card.
+  const nobody = (text: string) => !transfer(text) && (namesNobody(text) || namesBank(db, descriptionKey(text)));
   if (nobody(said) || (transfer(held) && !transfer(said))) return false;
   if (nobody(held)) return true;
   return cutOff(words(held), words(said)) || padded(words(held), words(said));

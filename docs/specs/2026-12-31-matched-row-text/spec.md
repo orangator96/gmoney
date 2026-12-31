@@ -32,8 +32,8 @@ Failing case (one account, all 2026-03-05, -12.00):
 
 | Import | Id | Description | Today | Wanted |
 | --- | --- | --- | --- | --- |
-| `file:ofx` | `f1` | `LNTRN NDL 0042 DAYTON OH` | created | created |
-| `file:csv`, layout `a` | `r1` | `LNTRN NDL 0042 DAYTON OH 5550100 RESTAURANT DINE IN REF 88121` | joins | joins, text kept |
+| `file:ofx` | `f1` | `LNTRN NDL 0042 RIVERTON WY` | created | created |
+| `file:csv`, layout `a` | `r1` | `LNTRN NDL 0042 RIVERTON WY 5550100 RESTAURANT DINE IN REF 88121` | joins | joins, text kept |
 | `file:csv`, layout `b` | none | `Lantern Noodle House` | second row, no question | second row, one question |
 
 ## The design
@@ -47,7 +47,7 @@ no layout, so for them it is just the source. `exportOf(source, raw)` answers it
 
 1. **Its own words: take.** A record of the same export on this transaction said the held text (in `refreshRecord`,
    the record's description before this update). Covers pending to posted, a feed restating its row, new ids and a corrected column
-   mapping (`ctx.reread` always takes).
+   mapping. A re-read has no bypass: it updates the rows that show the file's own text and leaves better text alone.
 2. **Nobody's words: take.** Held is empty, or no standing bank record says it (typed by hand, imported history).
 3. **Said is weaker: keep.** Said names nobody, or held reads like a transfer (`readsLikeTransfer`) and said doesn't.
 4. **Held names nobody: take.**

@@ -1,3 +1,4 @@
+import { readsLikeTransfer } from "./payee.ts";
 import { exportOf, takesText } from "./bank-text.ts";
 import { q, type Row } from "./db.ts";
 import { bankRecordCount, hasHistoryRecord } from "./history-records.ts";
@@ -74,6 +75,7 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
   }
   if (takeFacts) {
     const facts: Row = { date: drop.date, amount: drop.amount, bank_description: takesDropText ? drop.bank_description : keep.bank_description, pending: drop.pending };
+    if (takesDropText) facts.transfer_like = readsLikeTransfer(drop.bank_description, drop.amount, ledger.getAccount(keep.account_id)?.type) ? 1 : 0;
     if (keep.cleared === "reconciled") {
       // Reconciled facts stay. A different amount is asked about, as when the bank changes such a row.
       const proposed = Object.fromEntries(Object.entries(facts).filter(([c, v]) => keep[c] !== v));

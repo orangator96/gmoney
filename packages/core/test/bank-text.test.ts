@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { Ledger, openDb, q, type ImportTx } from "../src/index.ts";
+import { Ledger, openDb, q, reapplyRecords, type ImportTx } from "../src/index.ts";
 import { takesText } from "../src/bank-text.ts";
 
 let L: Ledger;
@@ -25,14 +25,14 @@ const shown = () => [only().bank_description, q.get(L.db, "SELECT name FROM paye
 
 describe("takesText", () => {
   it.each([
-    ["LNTRN NDL 0042 DAYTON OH", "LNTRN NDL 0042 DAYTON OH 5550100 RESTAURANT DINE IN REF 88121", false],
+    ["LNTRN NDL 0042 RIVERTON WY", "LNTRN NDL 0042 RIVERTON WY 5550100 RESTAURANT DINE IN REF 88121", false],
     ["NORTHWIND FUNDS TRANSFER DB", "NORTHWIND", false],
     ["NORTHWIND", "NORTHWIND FUNDS TRANSFER DB", true],
     ["CHECK 1204", "PURCHASE", false],
     ["PURCHASE", "CHECK 1204", true],
     ["CARD PAYMENT TO SAVINGS TRANSFER", "CORNER MARKET", false],
     ["LANTERN NOODLE HO", "LANTERN NOODLE HOUSE", true],
-    ["LANTERN NOODLE HO", "LANTERN NOODLE HOUSE DAYTON OH 42", true],
+    ["LANTERN NOODLE HO", "LANTERN NOODLE HOUSE RIVERTON WY 42", true],
     ["LANTERN NOODLE HO", "LANTERN NOODLE HOUSE AND FOUR MORE WORDS", false],
     ["LANTERN NOODLE HOUSE", "LANTERN NOODLE HO", false],
     ["CORNER MARKET RIVERTON WY STORE 42 GROCERY", "CORNER MARKET", true],
@@ -72,8 +72,10 @@ describe("a matched row's text", () => {
   it("leaves an approved row's payee when its text changes", () => {
     feed("LANTERN NOODLE HOUSE");
     L.execute({ type: "approve", id: only().id, version: only().version }, "user");
+    const before = only().category_id;
     feed("FUEL STOP");
     expect(shown()).toEqual(["FUEL STOP", "Lantern Noodle House"]);
+    expect(only().category_id).toBe(before);
   });
 
   it("still completes a feed's cut-off row under a new id", () => {
@@ -95,8 +97,58 @@ describe("a matched row's text", () => {
     feed("LANTERN NOODLE HOUSE");
     L.execute({ type: "undoBatch", batchId: first.batchId }, "user");
     expect(shown()).toEqual(["LANTERN NOODLE HOUSE", "Lantern Noodle House"]);
-    const later = csv("LANTERN NOODLE HOUSE DAYTON");
+    const later = csv("LANTERN NOODLE HOUSE RIVERTON");
     L.execute({ type: "undoBatch", batchId: later.batchId }, "user");
     expect(shown()).toEqual(["LANTERN NOODLE HOUSE", "Lantern Noodle House"]);
+  });
+
+  it("keeps the payee when a feed restates its row cut off", () => {
+    feed("LANTERN NOODLE HOUSE", { pending: true });
+    feed("LANTERN NOODLE HO");
+    expect(shown()).toEqual(["LANTERN NOODLE HO", "Lantern Noodle House"]);
+  });
+
+  const accept = (first: string, second: string) => {
+    imp(CSV, row(first, { raw: { layout: "a" } }));
+    imp(FEED, row(second, { externalId: "far", date: "2026-03-20" }));
+    const [a, b] = [first, second].map((d) => L.listTransactions({ accountId: acct }).find((t) => t.bank_description === d)!);
+    L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES ('s1', 'duplicate', ?, ?, 0.9, '[]', 'open', '2026-03-21')").run(b!.id, a!.id);
+    L.execute({ type: "acceptSuggestion", suggestionId: "s1" }, "user");
+    return only();
+  };
+
+  it("keeps the good text when a duplicate with a worse one is accepted", () => {
+    expect(accept("LANTERN NOODLE HOUSE", "NORTHWIND").bank_description).toBe("LANTERN NOODLE HOUSE");
+  });
+
+  it("takes a better text from an accepted duplicate, with its transfer wording", () => {
+    expect(accept("NORTHWIND", "NORTHWIND FUNDS TRANSFER DB")).toMatchObject({ bank_description: "NORTHWIND FUNDS TRANSFER DB", transfer_like: true });
+  });
+
+  it("takes the standing record's text when the import whose text stood is undone", () => {
+    const first = feed("NORTHWIND FUNDS TRANSFER DB");
+    csv("NORTHWIND");
+    expect(only()).toMatchObject({ bank_description: "NORTHWIND FUNDS TRANSFER DB", transfer_like: true });
+    L.execute({ type: "undoBatch", batchId: first.batchId }, "user");
+    expect(only()).toMatchObject({ bank_description: "NORTHWIND", transfer_like: false });
+  });
+
+  const reread = (description: string, date: string) => {
+    const record = q.get(L.db, "SELECT id FROM imported_records WHERE source = ?", CSV)!;
+    reapplyRecords(L, CSV, [{ recordId: record.id as string, row: row(description, { date, raw: { layout: "a" } }) }]);
+  };
+
+  it("updates a row showing a file's own text when the file is re-read", () => {
+    csv("LANTERN NOODLE HOUSE");
+    reread("FUEL STOP", "2026-03-05");
+    expect(only().bank_description).toBe("FUEL STOP");
+  });
+
+  it("leaves better text alone when a file is re-read", () => {
+    const padded = "LANTERN NOODLE HOUSE RIVERTON WY 5550100 RESTAURANT DINE IN REF 88121";
+    feed("LANTERN NOODLE HOUSE RIVERTON WY");
+    csv(padded);
+    reread(padded, "2026-03-06");
+    expect(only()).toMatchObject({ bank_description: "LANTERN NOODLE HOUSE RIVERTON WY", date: "2026-03-06" });
   });
 });
