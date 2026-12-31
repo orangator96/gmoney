@@ -9,7 +9,7 @@ import { categoryVisible } from "./categories.ts";
 import { bankPayee, bankPayeeOf, categorize } from "./categorize.ts";
 import { importedHint, type ImportHint } from "./import-hints.ts";
 import { similarModel, type SimilarModel } from "./similar.ts";
-import { descriptionKey } from "./payee.ts";
+import { descriptionKey, isBlankCheck } from "./payee.ts";
 import type { Ledger } from "./ledger.ts";
 import { CommandError, ConflictError, type Command } from "./types.ts";
 import { PayeeLookup } from "./payee-split.ts";
@@ -146,7 +146,7 @@ export function reguessTransaction(ledger: Ledger, t: Row, similar?: SimilarMode
   const alias = payees.find({ id: t.id, accountId: t.account_id, description: t.bank_description, date: t.date, amount: t.amount });
   const named = payeeChosenByUser(ledger, t.id);
   const stated = alias || t.manual ? null : bankPayeeOf(db, t.id, t.amount);
-  const payee = alias?.split && named ? t.payee_id : stated ? (named ? t.payee_id : bankPayee(db, stated).id) : (alias?.id ?? null);
+  const payee = named && (alias?.split || isBlankCheck(t.bank_description)) ? t.payee_id : stated ? (named ? t.payee_id : bankPayee(db, stated).id) : (alias?.id ?? null);
   const guess = categorize(
     ledger,
     { id: t.id, description: t.bank_description, key: descriptionKey(t.bank_description), payeeId: payee, amount: t.amount, accountId: t.account_id, imported: hint === undefined ? importedHint(db, t.id) : hint, onePayee: alias?.split, stated: !!stated },

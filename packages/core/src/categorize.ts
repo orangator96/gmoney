@@ -50,15 +50,13 @@ export function categorize(
 
   if (tracking) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
-  // Nothing but "Check" from the bank: the payee "Check" stands for every such row, so its past says nothing.
   const blank = !input.stated && isBlankCheck(input.description);
-  const checked = blank ? sameCheck(ledger, "category_id", input) : null;
-  const sameAmount = checked && categoryVisible(db, checked) ? { categoryId: checked, confidence: 1 } : null;
+  const checked = blank ? checkPast(ledger, input, memo?.history) : null;
 
   const rta = inflowCategory(db, input.amount, input.accountId);
   if (rta) {
     const past = blank
-      ? sameAmount && incomeIds(db).has(sameAmount.categoryId) && sameAmount.categoryId !== rta ? sameAmount : null
+      ? checked && checked.categoryId !== rta && incomeIds(db).has(checked.categoryId) ? checked : null
       : incomeHistory(db, input, merchantIds(db, input, memo?.names), undefined, memo?.history);
     if (past) return { categoryId: past.categoryId, source: "history", confidence: past.confidence, similarCount: null, payee: null, ruleId: null };
     const own = input.imported && importedCategory(db, input.imported.key, input.imported.text);
@@ -69,7 +67,7 @@ export function categorize(
   // A charge from a store that sells all sorts says nothing about its category: neither its past nor rows like it do.
   const mixed = mixedRow(db, input);
   const ids = merchantIds(db, input, memo?.names);
-  const d = blank ? sameAmount : mixed ? null : merchantHistory(db, input, ids, undefined, memo?.history);
+  const d = blank ? checked : mixed ? null : merchantHistory(db, input, ids, undefined, memo?.history);
   if (d) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
   // Then what the row's source called it, when the user mapped that name to a category.
@@ -85,6 +83,20 @@ export function categorize(
   const g = model.guess(similarInput(input, ids), (id) => categoryVisible(db, id));
   if (g) return { categoryId: g.categoryId, source: "similar", confidence: g.confidence, similarCount: g.similarCount, payee: null, ruleId: null };
   return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
+}
+
+/**
+ * What the past says about a check the bank says nothing about. "Check" stands for every such row, so its past says
+ * nothing: checks of this amount speak (`sameCheck`), else the past of the payee the row was given, and only that one.
+ */
+export function checkPast(ledger: Ledger, input: PastInput & { id?: string }, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+  const db = ledger.db;
+  const same = sameCheck(ledger, "category_id", input);
+  if (same && categoryVisible(db, same)) return { categoryId: same, confidence: 1 };
+  const name = input.payeeId ? payeeName(db, input.payeeId) : undefined;
+  if (!name || isBlankCheck(name)) return null;
+  const filter = input.amount > 0 && input.accountId && inflowIsIncome(db, input.accountId) ? incomeFilter : trainingFilter;
+  return pastCategory(db, input, [input.payeeId!], input.id, memo, filter);
 }
 
 // One function for each way of guessing, shared by `categorize` and `compareGuesses` (compare-guesses.ts).

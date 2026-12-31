@@ -23,8 +23,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    for some banks is only a terminal number and a town. Each row is judged by what it holds, with no list of banks. A
    person's rename of the description and a rule win. A rename also teaches the bank's payee (a `bank:` key in
    `payee_aliases`), so other descriptions follow. Cash from an ATM is one payee, "ATM Withdrawal", however it is said
-   (payee, memo, OFX's TRNTYPE or the description): one field naming an ATM and a withdrawal, in any order, since banks
-   word it many ways. Money in, fees, rebates, deposits and transfers don't count. ATM rows still waiting are
+   (payee, memo, OFX's TRNTYPE or the description): the usual phrases at the start of a field, or an ATM and a
+   withdrawal side by side in either order with only numbers and small words between. Looser than that takes billers and
+   stores for cash, where a bank calls every debit a withdrawal. Money in, fees, rebates, deposits and transfers don't count. ATM rows still waiting are
    renamed after the next import, outside its batch (so undoing that import can't strip the category from a row approved
    since). Other rows stored earlier keep their names: a bad name on thousands of rows would be hard to reverse, so that
    waits for a count on real data. A CSV's extra columns aren't read, only its description.
@@ -46,13 +47,14 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    named for a store makes that store's name count too, so a rename of it reaches near amounts only.
 
 - A paper check the bank says nothing about ("Check #1042", a padded number, "SHARE DRAFT 12": `isBlankCheck`) says
-   nothing about who it was for, and the payee "Check" stands for all of them. So naming one learns nothing for the
-   description, and no past of "Check" or similar rows gives it a category. Only the amount speaks (`sameCheck`): the
+   nothing about who it was for, and the payee "Check" stands for all of them. So naming one (a deposited check too)
+   learns nothing for the description, and no past of "Check" or similar rows gives it a category. A payee given to the
+   row still brings its own past. Otherwise only the amount speaks (`sameCheck`): the
    last reviewed checks of the same account with exactly that amount, at least two, all agreeing, give the payee, and by
    the same test the category. A rule still applies, and so does a payee the bank states (SimpleFIN's). A name or
    category an earlier version spread is taken back from waiting rows by the refresh at start, and no model is asked
-   about a check nobody has named. It goes by the description's wording: a check whose text names someone is read like
-   any other row.
+   about a check nobody has named. It goes by the description's wording, not the file's type field: a check whose text
+   names someone is read like any other row.
 
 - When a row's bank text changes, its payee is derived again only if the row isn't touched, approved or from history
    (design/matching.md). On a card account named after its store, the store's name counts as a bank's name, so a padded

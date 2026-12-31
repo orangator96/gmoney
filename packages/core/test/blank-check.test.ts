@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
+import { compareGuesses } from "../src/compare-guesses.ts";
+import { rowsForModel } from "../src/rows-for-model.ts";
 import { isBlankCheck } from "../src/payee.ts";
 
 let L: Ledger;
@@ -24,7 +26,7 @@ beforeEach(() => {
 
 describe("what counts as a check the bank says nothing about", () => {
   it("is the word and a number, however padded", () => {
-    for (const d of ["Check", "CHECK 1042", "Check # Xxxxxx7289", "CHK#001042", "CHECK1042", "CHECK PAID #88", "SHARE DRAFT 12", "MOBILE CHECK DEPOSIT"]) expect(isBlankCheck(d), d).toBe(true);
+    for (const d of ["Check", "CHECK 1042", "Check # Xxxxxx7289", "CHK#001042", "CHECK1042", "CHECK PAID #88", "SHARE DRAFT 12", "CHECK 1042 REF 99812AB", "INCLEARING CHECK 1042", "DDA CHECK 1042", "CHECK CLEARED 1042", "REGULAR CHECK 1042", "CHECK SERIAL 1042", "CHECKS 1042", "CK 1042", "CK#1042", "MOBILE CHECK DEPOSIT"]) expect(isBlankCheck(d), d).toBe(true);
     for (const d of ["CHECK 1042 CITY WATER", "CHECKCARD 0305 LUNA TAQUERIA", "CHECK CARD PURCHASE", "CHECK ORDER FEE", "DEPOSIT", "TRANSFER TO CHECKING"]) expect(isBlankCheck(d), d).toBe(false);
   });
 });
@@ -66,6 +68,25 @@ describe("blank checks", () => {
     }
     sync([check(107, -80000)]);
     expect(row(107).payee).toBe("Check");
+  });
+
+  it("gives a check a person named that payee's category, and keeps it through a refresh", () => {
+    name(101, "City Water");
+    file(101, "Electric");
+    approve(101);
+    name(102, "City Water");
+    L.refreshWaiting();
+    expect(row(102)).toMatchObject({ payee: "City Water", category_id: cat("Electric") });
+    L.reguessPayees([q.get(L.db, "SELECT id FROM payees WHERE name = 'City Water'")!.id as string]);
+    expect(row(102)).toMatchObject({ category_id: cat("Electric") });
+    expect(compareGuesses(L, row(102).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: cat("Electric") });
+    expect(row(103)).toMatchObject({ payee: "Check", category_id: null });
+  });
+
+  it("asks no model about a check nobody named, and gives an unnamed one no history", () => {
+    name(101, "City Water");
+    expect(rowsForModel(L).map((r) => r.id)).toEqual([row(101).id]);
+    expect(compareGuesses(L, row(102).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: null });
   });
 
   it("takes back a name and category an earlier version spread", () => {

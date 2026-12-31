@@ -133,11 +133,18 @@ export function plainPayeeName(full: string): string {
 }
 
 export const ATM_PAYEE = "ATM Withdrawal";
-/** A field that speaks of an ATM and of taking money out, in whatever order a bank puts them and what else it adds. */
-const ATM_MACHINE = /\bATM(?![A-Z])/i;
-const TAKEN_OUT = /\b(WITHDRAW(N|AL)?|WITHDRWL|WITHDRAWL|WDRWL|WDRL|WDL|WD|W\/D)(?![A-Z])/i;
-const NOT_A_WITHDRAWAL = /\b(DEPOSIT|DEP|TRANSFER|XFER)\b/i;
-const saysAtmCash = (v: string) => ATM_MACHINE.test(v) && TAKEN_OUT.test(v) && !NOT_A_WITHDRAWAL.test(v);
+/** The usual wordings, at the start of whichever field says it: taken whatever follows. */
+const ATM_WITHDRAWAL = /^\s*(NON[- ]?\S+\s+)?(ATM (CASH )?(WITHDRAWAL|W\/D)|CASH WITHDRAWAL ((AT|FROM) )?(AN )?ATM)\b/i;
+/**
+ * Other wordings: an ATM and a withdrawal side by side, in either order, with only numbers and a few small words
+ * between them. Some banks call every debit a withdrawal, so anything else between them is someone's name.
+ */
+const TAKEN = "(?:WITHDRAW(?:N|AL)?|WITHDRWL|WITHDRAWL|WDRWL|WDRL|WDL|WD(?!-?\\d)|W\\/D)(?![A-Z])";
+const BETWEEN = "(?:[\\s#*:.-]|\\d[A-Z0-9]*|(?:CASH|DEBIT|AT|FROM|AN)(?![A-Z]))*";
+const ATM_SIDE_BY_SIDE = new RegExp(`\\bATM(?![A-Z])${BETWEEN}${TAKEN}|\\b${TAKEN}${BETWEEN}ATM(?![A-Z])`, "i");
+/** A company that deals in ATMs, or a payment that isn't cash. */
+const NOT_A_MACHINE = /\b(ACH|LLC|INC|CORP|SERVICES?|LEASING|INVOICE|DEPOSIT|DEP|TRANSFER|XFER)\b/i;
+const saysAtmCash = (v: string) => ATM_WITHDRAWAL.test(v) || (ATM_SIDE_BY_SIDE.test(v) && !NOT_A_MACHINE.test(v));
 /** Words that make a row about an ATM something else than cash taken out. */
 export const ATM_NOT_CASH = /\b(FEES?|REBATE|REFUND|REIMB(URSE(D|MENT)?)?|SURCHARGE|SURCHG|CHARGE|CHRG|CHG|REVERSAL)\b/i;
 
@@ -151,15 +158,16 @@ export function namesNobody(description: string): boolean {
   return plainWords(description).every((w) => GENERIC_PAYEE.has(w));
 }
 
-const CHECK_WORDS = new Set(["CHECK", "CHK", "CHEQUE", "DRAFT"]);
+const CHECK_WORDS = new Set(["CHECK", "CHECKS", "CHK", "CK", "CHEQUE", "DRAFT"]);
 /** What a bank adds around them without saying who a check was for. No card, fee or transfer words. */
-const AROUND_A_CHECK = new Set("SHARE PAPER PAID NO NUM NUMBER IMAGE CASHED PROCESSED SUBSTITUTE PAYMENT DEBIT CREDIT WITHDRAWAL DEPOSIT MOBILE REMOTE ONLINE ELECTRONIC".split(" "));
+const AROUND_A_CHECK = new Set("SHARE PAPER PAID NO NUM NUMBER NBR SERIAL INCLEARING CLEARING CLEARED DDA REGULAR POSTED IMAGE CASHED PROCESSED SUBSTITUTE PAYMENT DEBIT CREDIT WITHDRAWAL DEPOSIT MOBILE REMOTE ONLINE ELECTRONIC".split(" "));
 
 /** A paper check the bank says nothing about: "Check #1042", "CHK PAID", "Check # XXXXXX7289". */
 export function isBlankCheck(description: string): boolean {
   const s = (description || "")
     .toUpperCase()
-    .replace(/\b(CHECK|CHK|CHEQUE)(?=\d)/g, "$1 ")
+    .replace(/\b(CHECK|CHK|CK|CHEQUE)(?=\d)/g, "$1 ")
+    .replace(/\bREF(ERENCE)?\b[\s#:.]*[A-Z]*\d[A-Z0-9]*/g, " ") // the bank's own code
     .replace(/(^|[\s#])[X*]{2,}\d*(?=\s|$)/g, "$1");
   const words = plainWords(s);
   return !isTransferLike(s) && words.some((w) => CHECK_WORDS.has(w)) && words.every((w) => CHECK_WORDS.has(w) || AROUND_A_CHECK.has(w));

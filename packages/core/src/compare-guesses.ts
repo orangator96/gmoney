@@ -2,12 +2,12 @@
 // testing the guessers: it writes nothing and calls no model. docs/specs/2026-12-22-compare-guessers
 import { q, type Db, type Row } from "./db.ts";
 import { categoryVisible } from "./categories.ts";
-import { merchantHistory, incomeHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow } from "./categorize.ts";
+import { merchantHistory, incomeHistory, inflowCategory, matchingRule, merchantIds, ruleCategory, similarInput, bankPayeeOf, mixedRow, checkPast } from "./categorize.ts";
 import { importedCategory, importedHint } from "./import-hints.ts";
 import { similarModelWithout, type SimilarInput } from "./similar.ts";
 import { descriptionKey, isBlankCheck } from "./payee.ts";
 import { isTracking } from "./txquery.ts";
-import { PayeeLookup, sameCheck } from "./payee-split.ts";
+import { PayeeLookup } from "./payee-split.ts";
 import { payeeChosenByUser } from "./undo.ts";
 import type { Ledger } from "./ledger.ts";
 
@@ -64,9 +64,8 @@ export function compareGuesses(ledger: Ledger, id: string): WayResult[] | undefi
   const mixed = mixedRow(db, input);
   // For money coming in, what `categorize` reads is the payee's past income.
   const blank = !stated && isBlankCheck(description);
-  const checked = blank ? sameCheck(ledger, "category_id", { id, accountId: t.account_id, amount: t.amount }) : null;
   const past = blank
-    ? checked && categoryVisible(db, checked) ? { categoryId: checked } : null
+    ? checkPast(ledger, { id, accountId: t.account_id, amount: t.amount, payeeId })
     : (inflow ? incomeHistory(db, input, ids, id) : null) ?? merchantHistory(db, input, ids, id);
   add("history", mixed ? { categoryId: null, why: "mixed_store" } : picked(past?.categoryId ?? null, "no_history"));
   addIfAny("imported", picked(hint ? importedCategory(db, hint.key, hint.text) : null, "no_match"));
