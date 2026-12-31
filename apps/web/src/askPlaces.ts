@@ -14,6 +14,7 @@ const PLACES = new Map<string, Route>([
   ["Reports", { kind: "report", settings: {} }],
   ["In and out", { kind: "report", settings: {} }],
   ["Store orders", { kind: "orders", tab: "all" }],
+  ["Suggestions", { kind: "suggestions" }],
   ["Settings", { kind: "settings", section: "banks" }],
   ...SETTINGS_SECTIONS.map((s): [string, Route] => [s.label, { kind: "settings", section: s.id }]),
 ]);

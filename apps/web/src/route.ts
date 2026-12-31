@@ -13,6 +13,8 @@ const TABS: readonly TxList[] = ["review", "all", "uncategorized", "transfers"];
 
 export type Route =
   | { kind: "today" }
+  /** What assistants suggested, to apply; `accountId` for one account's. */
+  | { kind: "suggestions"; accountId?: string }
   | { kind: "budget"; /** Opens Cover on this once: `c:` a category, `a:` a card. Not part of the address. */ cover?: `c:${string}` | `a:${string}` }
   | { kind: "transactions"; accountId?: string; tab: TxList }
   | { kind: "orders"; tab: "all" | "prices" | "unmatched" }
@@ -94,6 +96,7 @@ const defaultTab = (accountId?: string): TxList => (accountId ? "all" : "review"
 export function formatRoute(r: Route): string {
   if (r.kind === "today") return "/";
   if (r.kind === "budget") return "/budget";
+  if (r.kind === "suggestions") return r.accountId ? `/suggestions/${encodeURIComponent(r.accountId)}` : "/suggestions";
   if (r.kind === "report") {
     // Commas and dots stay readable.
     const params = reportParams(r.settings);
@@ -118,6 +121,10 @@ export function parseRoute(address: string): Route {
   const [pathname = "", search = ""] = address.split("?");
   const [first, second, third] = pathname.split("/").filter(Boolean);
   if (first === "budget") return { kind: "budget" };
+  if (first === "suggestions") {
+    const accountId = second ? decoded(second) : null;
+    return accountId ? { kind: "suggestions", accountId } : { kind: "suggestions" };
+  }
   if (first === "reports") {
     const settings = parseReport(search);
     if (second === "money-flow") return { kind: "report", report: "money-flow", settings };

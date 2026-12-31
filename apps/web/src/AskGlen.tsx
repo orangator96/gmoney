@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { accountLabel } from "./accountLabel.ts";
 import { showDate } from "./dates.ts";
-import { fixWord } from "./fixWords.ts";
+import { suggestionWord } from "./suggestions.ts";
 import { api, money, type Account, type AiFeature, type BulkResult, type Category, type ClosedAccount, type PreviewRow, type ReportName, type ReportSettings, type TileVisual, type Tx } from "./api.ts";
 import {
   askQuestion,
@@ -268,8 +268,8 @@ export function AskGlen(p: {
   closedAccounts: ClosedAccount[];
   categories: Category[];
   navigate: Navigate;
-  /** Opens an account's Reconcile panel, where the fixes Glen suggested wait. */
-  reviewFixes: (accountId: string) => void;
+  /** Opens an account's suggestions, where the fixes Glen suggested wait. */
+  reviewSuggestions: (accountId: string) => void;
   /** Left out until the person's tiles are known. */
   onPin?: (settings: ReportSettings, visual: TileVisual, report: ReportName) => void;
 }) {
@@ -402,9 +402,9 @@ export function AskGlen(p: {
               {t.answer.fixes?.map((f) => {
                 // As many as wait now, not as when Glen answered: once they're applied or dismissed the button goes.
                 const account = p.accounts.find((a) => a.id === f.accountId);
-                return account?.fixes ? (
-                  <button key={f.accountId} type="button" className="ask-review" onClick={() => (followed(), p.reviewFixes(account.id))}>
-                    Review {fixWord(account.fixes)} in {accountLabel(account).name}
+                return account?.suggestions ? (
+                  <button key={f.accountId} type="button" className="ask-review" onClick={() => (followed(), p.reviewSuggestions(account.id))}>
+                    Review {suggestionWord(account.suggestions)} in {accountLabel(account).name}
                   </button>
                 ) : null;
               })}

@@ -85,7 +85,8 @@ describe("web types match the core's", () => {
     fits<core.MovePreview, web.MovePreview>();
     fits<NonNullable<web.Account["bank_check"]>, core.BankCheck>();
     fits<web.AccountOutcome, core.AccountOutcome>();
-    type Rows = "remove" | "keep" | "row" | "removeOther" | "keepOther";
-    fits<Omit<web.FixView, Rows>, Omit<core.FixView, Rows>>();
+    fits<web.AssistantSuggestions, core.AssistantSuggestions>();
+    fits<web.SuggestionsOutcome, core.SuggestionsOutcome>();
+    fits<web.ApplySuggestionsResult, Omit<core.ApplySuggestionsResult, "categorizedPayees">>();
   });
 });

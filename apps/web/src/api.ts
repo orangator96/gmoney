@@ -17,8 +17,8 @@ export interface Account {
   /** Whether it agrees with the bank; null when the bank can't vouch for it (no balance, or an investment). */
   bank_check: { agrees: boolean; through: string | null; difference: number } | null;
   unapproved: number;
-  /** Fixes an assistant suggested that wait in this account's Reconcile. */
-  fixes?: number;
+  /** What assistants suggested that touches this account and waits to be applied. */
+  suggestions?: number;
   /** 1 when a bank connection (SimpleFIN) keeps the account up to date */
   synced: number;
   /** When its bank connection last synced (a date or a moment), for a synced account */
@@ -1283,27 +1283,64 @@ export interface StatementCheck {
   adjustment: { date: string; amount: number } | null;
 }
 
-export interface Brought {
-  label: string;
-  at: string;
+/** A transaction as a suggestion shows it. */
+export interface SuggestionRow {
+  id: string;
+  accountId: string;
+  account: string;
+  date: string;
+  amount: number;
+  payee: string | null;
+  bankDescription: string | null;
+  memo: string | null;
+  categoryId: string | null;
+  categoryPath: string | null;
+  cleared: string;
+  pending: boolean;
+  approved: boolean;
 }
-export interface FixView {
+/** The old or the new side of a suggestion; only what it would change is there. */
+export interface SuggestionValues {
+  payee?: string | null;
+  categoryId?: string | null;
+  categoryPath?: string | null;
+  memo?: string | null;
+  split?: { categoryId: string; categoryPath: string | null; amount: number; memo: string | null }[];
+  cleared?: string;
+}
+export interface AssistantSuggestion {
   id: string;
   version: number;
-  kind: "duplicate" | "cleared" | "add";
-  /** The assistant's words; fixes are grouped by it. */
-  reason: string;
+  kind: string;
+  reason: string | null;
   origin: { kind: string; name: string; model: string | null };
   /** Why it can't be applied, or null. */
   stale: string | null;
-  remove: Tx | null;
-  keep: Tx | null;
-  row: Tx | null;
-  removeOther: Tx | null;
-  keepOther: Tx | null;
-  brought: { remove: Brought[]; keep: Brought[] } | null;
-  add: { accountId: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
   accountIds: string[];
+  /** The row acted on (for a duplicate, the one removed); null for an add. */
+  row: SuggestionRow | null;
+  /** duplicate: the row that stays. link and unlink: the other side. delete: the transfer's other side, which stays. */
+  other: SuggestionRow | null;
+  /** A duplicate linked pair's other sides, removed with `row` and staying with `other`. */
+  rowPeer: SuggestionRow | null;
+  otherPeer: SuggestionRow | null;
+  add: { accountId: string; account: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
+  from: SuggestionValues;
+  to: SuggestionValues;
+}
+export interface AssistantSuggestions {
+  suggestions: AssistantSuggestion[];
+  /** The open set of category changes; null when one account is asked about. */
+  categories: CategorySetView | null;
+}
+export interface SuggestionsOutcome {
+  accounts: AccountOutcome[];
+  toDistribute: { now: number; after: number } | null;
+  refused: { id: string; reason: string }[];
+}
+export interface ApplySuggestionsResult {
+  applied: number;
+  leftOut: { id: string; reason: string }[];
 }
 export interface AccountOutcome {
   accountId: string;
@@ -1311,11 +1348,6 @@ export interface AccountOutcome {
   now: { total: number; check: Account["bank_check"] };
   after: { total: number; check: Account["bank_check"] };
 }
-export interface Fixes {
-  fixes: FixView[];
-  accounts: AccountOutcome[];
-}
-
 export interface ReconcileReport {
   balance: number;
   balanceDate: string | null;
@@ -1478,8 +1510,10 @@ export interface BudgetSettings {
 export const api = {
   /** The category changes an assistant suggested, as they would go with some left out; null when none wait. */
   categoryChanges: (leaveOut: number[]) => call<CategorySetView | null>(`/categories/changes${leaveOut.length ? `?leaveOut=${leaveOut.join(",")}` : ""}`),
-  /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
-  fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
+  /** What assistants suggested; one account's when named. */
+  suggestions: (accountId?: string) => call<AssistantSuggestions>(`/suggestions${accountId ? `?account=${encodeURIComponent(accountId)}` : ""}`),
+  /** What applying them would come to, leaving these out. It writes nothing. */
+  suggestionsOutcome: (body: { leaveOut: string[]; leaveOutSteps: number[]; account?: string }) => call<SuggestionsOutcome>("/suggestions/outcome", { method: "POST", body: JSON.stringify(body) }),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
   statementCheck: (accountId: string, date: string, balance: number, notCounted?: string[]) =>
     call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}${notCounted ? `&notCounted=${notCounted.join(",")}` : ""}`),

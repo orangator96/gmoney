@@ -64,7 +64,7 @@ export function SettingsPage({ state, notify, reload, pickFile, section, setSect
       {/* Payees uses the whole width, for its details beside the list; the rest read better narrower. */}
       <div className={cn("tw:flex tw:max-w-[880px] tw:flex-col tw:gap-6", section === "payees" && "tw:hidden")}>
         {section === "banks" && <BanksSection state={state} notify={notify} reload={reload} pickFile={pickFile} onAccountDetails={onAccountDetails} />}
-        {section === "categories" && <Categories seq={state.seq} notify={notify} reload={reload} highlight={id} />}
+        {section === "categories" && <Categories seq={state.seq} notify={notify} reload={reload} highlight={id} suggested={state.reviewCounts.categoryChanges} />}
         {section === "ai" && <AiSettings notify={notify} manageTokens={() => setSection("access")} showGlen={!state.sources.some((s) => s.last_error) && state.sources.length + state.fileAccounts.length > 0} />}
         {section === "access" && (
           <>

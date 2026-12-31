@@ -722,3 +722,19 @@ describe("figures that match what Apply does", () => {
     }
   });
 });
+
+describe("what the screen needs", () => {
+  it("counts each account's suggestions, and names the other side of a transfer a delete would leave", () => {
+    const s = setup();
+    const out = s.typed(s.checking, "2026-03-05", -5000, "Card payment");
+    const into = s.typed(s.card, "2026-03-05", 5000, "Payment received");
+    s.run({ type: "linkTransfer", id: out, otherId: into });
+    const memo = s.typed(s.card, "2026-03-06", -700, "Shop");
+    s.suggest({ kind: "delete", transactionId: out, ...why }, { kind: "change", transactionId: memo, memo: "a note", ...why });
+    const counts = () => Object.fromEntries(s.L.listAccounts().map((a) => [a.id, a.suggestions]));
+    expect(counts()).toEqual({ [s.checking]: 1, [s.card]: 1 });
+    for (const id of [s.checking, s.card]) expect(s.L.assistantSuggestions(id).suggestions).toHaveLength(counts()[id] as number);
+    const deleted = s.L.assistantSuggestions().suggestions.find((x) => x.kind === "delete")!;
+    expect(deleted.other?.id).toBe(into);
+  });
+});

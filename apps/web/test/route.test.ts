@@ -13,6 +13,8 @@ describe("addresses", () => {
     ["/accounts/a%2Fb%23c", { kind: "transactions", accountId: "a/b#c", tab: "all" }],
     ["/settings", { kind: "settings", section: "banks" }],
     ["/settings/households", { kind: "settings", section: "households" }],
+    ["/suggestions", { kind: "suggestions" }],
+    ["/suggestions/a-1", { kind: "suggestions", accountId: "a-1" }],
   ])("%s is one page, both ways", (path, route) => {
     expect(parseRoute(path)).toEqual(route);
     expect(formatRoute(route)).toBe(path);

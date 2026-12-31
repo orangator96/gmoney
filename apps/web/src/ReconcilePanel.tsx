@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useCanEdit } from "./access.ts";
 import { accountLabel } from "./accountLabel.ts";
-import { api, money, num, type Account, type Category, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
+import { api, money, num, type Account, type AssistantSuggestion, type Category, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
-import { FixBar, FixList, rowsInFixes, rowsSettled, useFixes } from "./ReconcileFixes.tsx";
 import { Heading, Line } from "./reconcileParts.tsx";
 import { StatementCheck } from "./StatementCheck.tsx";
+import { suggestionWord } from "./suggestions.ts";
+import { SuggestionsLine } from "./SuggestionsLine.tsx";
 import type { Batch, Run } from "./transactions/index.ts";
 import { Button } from "./ui/button.tsx";
 import { Modal } from "./ui/modal.tsx";
@@ -15,18 +16,30 @@ const plural = (n: number) => `${num(n)} ${n === 1 ? "transaction" : "transactio
 /**
  * Reconcile one account (docs/mockups/Reconcile.dc.html): one click when gmoney agrees with the bank, and when it
  * doesn't, when it went off and the most likely causes. The server says which; this only shows it and acts on it.
- * A statement can be checked here too, and reconciled that way too.
+ * A statement can be checked here too, and reconciled that way too. What assistants suggested for the account is
+ * applied on its own screen; here it only links there, and leaves out the causes a suggestion already covers.
  */
-export function ReconcilePanel(p: { account: Account; categories: Category[]; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void }) {
+export function ReconcilePanel(p: { account: Account; categories: Category[]; run: Run; batch: Batch; open: (id: string) => void; review: () => void; onClose: () => void }) {
   const [report, setReport] = useState<ReconcileReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const bank = !!p.account.bank_check;
-  // An investment's value moves with the market, so it is only ever here for the fixes waiting in it.
-  const name = bank || p.account.type !== "investment" ? "Reconcile" : "Check a statement";
   const [checking, setChecking] = useState(false);
   const canEdit = useCanEdit();
-  const { fixes, error: fixesError } = useFixes(p.account);
+  const waiting = p.account.suggestions ?? 0;
+  const [suggested, setSuggested] = useState<AssistantSuggestion[]>([]);
+  useEffect(() => {
+    if (!waiting) return setSuggested([]);
+    let stale = false;
+    // Without it the causes are all shown, which the line above them still explains.
+    api.suggestions(p.account.id).then(
+      (r) => !stale && setSuggested(r.suggestions),
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [p.account, waiting]);
   // Every reload of the accounts hands over a new object, so a sync or an undo refreshes the panel too.
   useEffect(() => {
     if (!bank) return;
@@ -46,14 +59,20 @@ export function ReconcilePanel(p: { account: Account; categories: Category[]; ru
     setBusy(false);
   };
 
-  const list = fixes && <FixList fixes={fixes} canEdit={canEdit} open={p.open} />;
-  const body = { ...p, canEdit, busy, act, fixes: list, fixed: rowsInFixes(fixes), settled: rowsSettled(fixes) };
+  const list = waiting > 0 && <SuggestionsLine words={suggestionWord(waiting)} to={{ kind: "suggestions", accountId: p.account.id }} onReview={p.review} />;
+  const usable = suggested.filter((x) => !x.stale && (x.kind === "duplicate" || x.kind === "cleared" || x.kind === "delete"));
+  const ids = (rows: AssistantSuggestion["row"][]) => new Set(rows.flatMap((t) => (t ? [t.id] : [])));
+  // A cause about one of these rows is said by the suggestion already.
+  const fixed = ids(usable.flatMap((x) => (x.kind === "duplicate" ? [x.row, x.other, x.rowPeer, x.otherPeer] : [x.row])));
+  // Rows a suggestion marks cleared or removes aren't waiting for the bank.
+  const settled = ids(usable.flatMap((x) => [x.row, x.rowPeer]));
+  const body = { ...p, canEdit, busy, act, fixes: list, fixed, settled };
   return (
-    <Modal label={`${name === "Reconcile" ? name : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
+    <Modal label={`Reconcile ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
         <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
           <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">
-            {name} · {accountLabel(p.account).name}
+            Reconcile · {accountLabel(p.account).name}
           </div>
           <Button variant="ghost" size="inline" onClick={p.onClose}>
             Close
@@ -61,7 +80,6 @@ export function ReconcilePanel(p: { account: Account; categories: Category[]; ru
         </div>
         {bank && error && <p className="error-text tw:m-0">{error}</p>}
         {bank && !report && !error && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>}
-        {fixesError && <p className="error-text tw:m-0">{fixesError}</p>}
         {!bank && list}
         {bank && report && (report.check.agrees ? <Agrees r={report} {...body} /> : <Off r={report} {...body} />)}
         {!bank || checking ? (
@@ -71,7 +89,6 @@ export function ReconcilePanel(p: { account: Account; categories: Category[]; ru
             Check a statement
           </Button>
         )}
-        {fixes && canEdit && <FixBar fixes={fixes} run={p.run} busy={busy} act={act} />}
       </div>
     </Modal>
   );
@@ -139,7 +156,7 @@ function Agrees({ r, account, run, open, onClose, busy, act, fixes, fixed, canEd
 
 function Off({ r, run, batch, open, busy, act, fixes, fixed, settled, canEdit }: Body) {
   const causes = r.causes.filter((c) => !rowsOf(c).some((t) => fixed.has(t.id)));
-  // A row a ticked fix marks cleared or removes isn't waiting for the bank.
+  // A row a suggestion marks cleared or removes isn't waiting for the bank.
   const unmarked = r.waiting.filter((t) => !settled.has(t.id));
   // The posted total matches, and only rows not marked cleared are in the way.
   const markOnly = r.check.difference === 0;

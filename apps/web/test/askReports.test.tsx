@@ -55,7 +55,7 @@ const open = async (answer: AnswerReport) => {
   await askQuestion("How are we doing?", () => "");
   const props = { onPin: vi.fn(), navigate: vi.fn() };
   const categories = [{ id: "food", name: "Groceries" } as Category];
-  render(<AskGlen onClose={() => {}} openTransaction={() => {}} reviewFixes={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={categories} {...props} />);
+  render(<AskGlen onClose={() => {}} openTransaction={() => {}} reviewSuggestions={() => {}} settings={() => {}} seq={0} accounts={[]} closedAccounts={[]} categories={categories} {...props} />);
   return props;
 };
 const march = { from: "2026-03-01", to: "2026-03-31" };
@@ -91,19 +91,19 @@ describe("the report under one of Glen's answers", () => {
 });
 
 describe("fixes Glen left", () => {
-  const acct = (fixes: number) => ({ id: "chk", name: "Everyday Checking", type: "checking", fixes }) as Account;
+  const acct = (suggestions: number) => ({ id: "chk", name: "Everyday Checking", type: "checking", suggestions }) as Account;
   const panel = (accounts: Account[], reviewFixes: (id: string) => void) => (
-    <AskGlen onClose={() => {}} openTransaction={() => {}} reviewFixes={reviewFixes} settings={() => {}} seq={0} accounts={accounts} closedAccounts={[]} categories={[]} navigate={() => {}} />
+    <AskGlen onClose={() => {}} openTransaction={() => {}} reviewSuggestions={reviewFixes} settings={() => {}} seq={0} accounts={accounts} closedAccounts={[]} categories={[]} navigate={() => {}} />
   );
 
-  it("have a button to their account's Reconcile, which counts what waits now and goes once nothing does", async () => {
+  it("have a button to their account's suggestions, which counts what waits now and goes once nothing does", async () => {
     fixes = [{ accountId: "chk", count: 6 }];
     reports = [];
     setConversationHousehold("home");
     await askQuestion("Why is checking off?", () => "");
     const reviewFixes = vi.fn();
     const drawn = render(panel([acct(5)], reviewFixes));
-    fireEvent.click(screen.getByRole("button", { name: "Review 5 fixes in Everyday Checking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 5 suggestions in Everyday Checking" }));
     expect(reviewFixes).toHaveBeenCalledWith("chk");
     drawn.rerender(panel([acct(0)], reviewFixes));
     expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();

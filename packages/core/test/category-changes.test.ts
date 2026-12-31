@@ -154,7 +154,7 @@ describe("category changes", () => {
     expect(suggest(L, [{ action: "hide", category: s.water }], { kind: "mcp", name: "Other" })).toMatchObject({ code: "already_proposed" });
     expect(suggest(L, [{ action: "hide", category: s.water }])).toMatchObject({ status: "created" });
     const open = L.listProposals().find((p) => p.kind === "categories")!;
-    expect(() => L.execute({ type: "acceptProposal", id: open.id, version: open.version } as Command)).toThrow(/Settings/);
+    expect(() => L.execute({ type: "acceptProposal", id: open.id, version: open.version } as Command)).toThrow(/Suggestions screen/);
     L.execute({ type: "dismissProposals", ids: [open.id] } as Command);
     expect(L.categoryChanges()).toBeNull();
     expect(suggest(L, [{ action: "hide", category: s.water }])).toMatchObject({ code: "dismissed_before" });

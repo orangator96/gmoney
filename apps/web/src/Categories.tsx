@@ -1,13 +1,14 @@
 import { useCanEdit } from "./access.ts";
-import { CategoryChanges } from "./CategoryChanges.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, categoryLabel, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
+import { ApiError, api, categoryLabel, num, type Category, type CategoryScheme, type SchemeNode } from "./api.ts";
 import { isUntouchedSeed } from "./categoryPaths.ts";
 import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icons.tsx";
 import { PHONE, useMedia } from "./layout.ts";
+import { go } from "./route.ts";
 import { Block } from "./settings/Block.tsx";
 import { Shortcuts, type ShortcutList, type ShortcutsHandle } from "./table/Shortcuts.tsx";
+import { SuggestionsLine } from "./SuggestionsLine.tsx";
 import { Button } from "./ui/button.tsx";
 import { Modal } from "./ui/modal.tsx";
 import { labelFor, sendUndoable } from "./undo.ts";
@@ -38,7 +39,7 @@ type Menu = string | null;
  * Settings → Categories: the tree, any depth, driven from the keyboard (see docs/mockups/Categories.dc.html).
  * Every write is one undoable action; a stale row (409) reloads and says so inline.
  */
-export function Categories({ seq, notify, reload, highlight }: { seq: number; notify: Notify; reload: () => Promise<void>; /** A category to show: opened up to, scrolled to and selected. */ highlight?: string }) {
+export function Categories({ seq, notify, reload, highlight, suggested = 0 }: { seq: number; notify: Notify; reload: () => Promise<void>; /** Category changes an assistant suggested that wait. */ suggested?: number; /** A category to show: opened up to, scrolled to and selected. */ highlight?: string }) {
   const [list, setList] = useState<Category[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -397,7 +398,7 @@ export function Categories({ seq, notify, reload, highlight }: { seq: number; no
         }
       >
         <div className="cat-card">
-          <CategoryChanges seq={seq} notify={notify} reload={async () => (await refresh(), await reload())} />
+          {suggested > 0 && <SuggestionsLine className="tw:rounded-none tw:border-0 tw:border-b" words={`${num(suggested)} category ${suggested === 1 ? "change" : "changes"} suggested`} to={{ kind: "suggestions" }} onReview={() => go({ kind: "suggestions" })} />}
           {canEdit && nudge && (
             <p className="hint cat-nudge">
               These are the starting categories. Want a different shape?{" "}

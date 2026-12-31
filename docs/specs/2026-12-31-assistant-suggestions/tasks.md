@@ -39,17 +39,17 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 3. The screen (web)
 
-- [ ] `docs/mockups/AssistantSuggestions.dc.html` from the approved drawing, with a phone, out of date, view only and empty; its row in the README there and `canvas.json`.
-- [ ] `api.ts` types and calls, `test/web-types.test.ts`, the route, the label in `undo.ts`.
-- [ ] Grouping, counting and words as plain functions, with tests.
-- [ ] The screen, on the category review's shared list. Ask for the outcome a short pause after the last tick, one request at a time, and drop an answer
+- [x] `docs/mockups/AssistantSuggestions.dc.html` from the approved drawing, with a phone, out of date, view only and empty; its row in the README there and `canvas.json`.
+- [x] `api.ts` types and calls, `test/web-types.test.ts`, the route, the label in `undo.ts`.
+- [x] Grouping, counting and words as plain functions, with tests.
+- [x] The screen, on the category review's shared list. Ask for the outcome a short pause after the last tick, one request at a time, and drop an answer
   that is no longer for the ticks shown.
-- [ ] The four ways in.
-- [ ] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`, and the wording in
+- [x] The four ways in.
+- [x] An approved row with a `change` leaves To review: `TO_REVIEW`, `APPROVABLE`, `rowState.ts`, `reviewCounts`, and the wording in
   `help.ts` and `README.md`. Here and not earlier: until the screen exists, nothing else leads the person to those rows.
-- [ ] Reconcile's list of fixes and the category review move here. Then remove what nothing uses: `applyFixes`, `GET /accounts/:id/fixes`, the review modal, and the filter from 1a.
-- [ ] `screens.test.tsx`; screenshots with sample data at 1440 and 390px, light and dark, and by keyboard.
-- [ ] Docs: `packages/mcp/src/help.ts` (reconcile and categories topics, and a new one), `README.md`, `apps/web/CLAUDE.md`, the boards of the two old reviews.
+- [x] Reconcile's list of fixes and the category review move here. Then remove what nothing uses: `applyFixes`, `GET /accounts/:id/fixes`, the review modal, and the filter from 1a.
+- [x] `screens.test.tsx`; screenshots with sample data at 1440 and 390px, light and dark, and by keyboard.
+- [x] Docs: `packages/mcp/src/help.ts` (reconcile and categories topics, and a new one), `README.md`, `apps/web/CLAUDE.md`, the boards of the two old reviews.
 
 ## 4. A category that is only suggested (core, server, MCP)
 

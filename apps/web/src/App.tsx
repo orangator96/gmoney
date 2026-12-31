@@ -29,6 +29,9 @@ import { AddAccountDialog } from "./AddAccountDialog.tsx";
 import { AccountDetailsDialog } from "./AccountDetailsDialog.tsx";
 import { ReconcilePanel } from "./ReconcilePanel.tsx";
 import { Today } from "./Today.tsx";
+import { SuggestionsPage } from "./SuggestionsPage.tsx";
+import { SuggestionsLine } from "./SuggestionsLine.tsx";
+import { suggestionWord } from "./suggestions.ts";
 import { BudgetPage } from "./budget/BudgetPage.tsx";
 import { InAndOut, type ReportList } from "./reports/InAndOut.tsx";
 import { MoneyFlow } from "./reports/MoneyFlow.tsx";
@@ -68,6 +71,7 @@ function pageTitle(view: Route, state: State | null) {
     : view.kind === "settings" ? `${SETTINGS_SECTIONS.find((t) => t.id === view.section)!.label} · Settings`
     : view.kind === "orders" ? "Store orders"
     : view.kind === "budget" ? "Budget"
+    : view.kind === "suggestions" ? "Suggestions"
     : view.kind === "report" ? (view.report === "year" ? "Year in review" : REPORTS[view.report ?? "in-and-out"].name)
     : !view.accountId ? "Transactions"
     : account && accountLabel(account).name;
@@ -289,6 +293,10 @@ export function App({ joined }: { /** The household just joined by invite, said 
     if (state && view.kind === "transactions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "transactions", tab: "all" }, { replace: true });
     // A tracking account's own list has no Uncategorized tab.
     if (state && view.kind === "transactions" && view.tab === "uncategorized" && state.accounts.some((a) => a.id === view.accountId && a.on_budget === 0)) navigate({ ...view, tab: "all" }, { replace: true });
+  }, [state, view, navigate]);
+
+  useEffect(() => {
+    if (state && view.kind === "suggestions" && view.accountId && !state.accounts.some((a) => a.id === view.accountId)) navigate({ kind: "suggestions" }, { replace: true });
   }, [state, view, navigate]);
 
   // The Account column goes away on an account's page, so its filter does too, however the page was reached.
@@ -815,6 +823,13 @@ export function App({ joined }: { /** The household just joined by invite, said 
   };
 
   const place = view.kind === "today" ? "today" : view.kind === "settings" ? "settings" : view.kind === "orders" ? "orders" : view.kind === "report" ? "reports" : view.kind === "budget" ? "budget" : view.accountId ? { account: view.accountId } : "transactions";
+  const openSuggestions = (accountId?: string) => navigate({ kind: "suggestions", accountId });
+  /** The line above the Transactions list: one account's on its page. */
+  const suggestionsAbove = () => {
+    if (view.kind !== "transactions") return null;
+    const n = view.accountId ? (state.accounts.find((a) => a.id === view.accountId)?.suggestions ?? 0) : (state.reviewCounts.assistant ?? 0);
+    return n ? <SuggestionsLine words={suggestionWord(n)} to={{ kind: "suggestions", accountId: view.accountId }} onReview={() => openSuggestions(view.accountId)} /> : null;
+  };
   const openSignIn = () => {
     setMenuOpen(false);
     navigate({ kind: "settings", section: "access" });
@@ -850,7 +865,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   };
   // The loaded list is another account's or tab's until this one's arrives: none of it may show under this one's name.
   const otherList = view.kind === "transactions" && !(list.query && sameList(list.query, view));
-  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : view.kind === "budget" ? "Budget" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
+  const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : view.kind === "budget" ? "Budget" : view.kind === "suggestions" ? "Suggestions" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
     <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,.pdf,text/csv,application/zip,application/pdf" onChange={(e) => {
         addFiles(e.target.files);
@@ -907,7 +922,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
           onClose={() => setAskOpen(false)}
           settings={() => navigate({ kind: "settings", section: "ai" })}
           openTransaction={openTransaction}
-          reviewFixes={setReconciling}
+          reviewSuggestions={openSuggestions}
           seq={state.seq}
           accounts={state.accounts}
           closedAccounts={state.closedAccounts ?? []}
@@ -961,6 +976,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
             batch={batch}
             onAccountDetails={setAccountDetails}
             onReconcile={setReconciling}
+            suggestions={suggestionsAbove()}
             closedAccounts={state.closedAccounts}
             openTx={openTx}
             onOpened={() => setOpenTx(null)}
@@ -1013,6 +1029,16 @@ export function App({ joined }: { /** The household just joined by invite, said 
                 />
               )
             }
+          />
+        )}
+        {view.kind === "suggestions" && (
+          <SuggestionsPage
+            key={view.accountId ?? "all"}
+            accountId={view.accountId}
+            accounts={state.accounts}
+            seq={state.seq}
+            run={run}
+            batch={batch}
           />
         )}
         {view.kind === "budget" && <BudgetPage seq={state.seq} run={run} navigate={navigate} openList={openReportList} categories={state.categories} cover={view.cover} onPin={reports.tiles && !reports.tiles.some((t) => t.report === "budget") ? reports.pinBudget : undefined} />}
@@ -1092,6 +1118,11 @@ export function App({ joined }: { /** The household just joined by invite, said 
           categories={state.categories}
           run={run}
           batch={batch}
+          review={() => {
+            const id = reconciling!;
+            setReconciling(null);
+            openSuggestions(id);
+          }}
           open={(id) => {
             setReconciling(null);
             api.transactionDetail(id).then((d) => openTransaction(d.transaction), (e) => notify((e as Error).message, "trouble"));

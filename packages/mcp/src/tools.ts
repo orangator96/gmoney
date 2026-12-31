@@ -566,7 +566,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     needs: "suggest",
     description:
       SUGGEST_NOTE +
-      "Suggest fixes for an account that doesn't match its bank. The user sees them in that account's Reconcile panel and applies them together. " +
+      "Suggest fixes for an account that doesn't match its bank. The user sees them on the Suggestions screen and applies them together. " +
       "duplicate: keepId is the transaction that stays, removeId the copy to remove; when both are linked transfers the two other sides are removed and kept with them. " +
       "cleared: mark one transaction cleared. add: add a missing transaction, or a plain row for an unexplained difference (amount in whole cents, negative is money out; take it from check_statement, after the duplicates you also suggest). " +
       "Check with check_account and find_duplicates first, and suggest only what they back up. A transaction with no copy can't be removed: tell the user. " +
@@ -595,7 +595,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
       // For the app's button under the answer: how many wait in each account this call left fixes on.
       const forUser = { fixes: [...touched].map((accountId) => ({ accountId, count: open.fixes.filter((f) => f.accountIds.includes(accountId)).length })) };
       return {
-        note: "Nothing changed for the user yet: each fix waits for them in Reconcile.",
+        note: "Nothing changed for the user yet: each fix waits for them on the Suggestions screen.",
         results,
         accounts: open.accounts.filter((a) => touched.has(a.accountId)).map(projectFixAccount),
         ...(ctx.caller?.kind === "feature" && touched.size ? { forUser } : {}),
@@ -610,7 +610,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
       SUGGEST_NOTE +
       "Suggest another payee or category for up to 50 transactions the user already approved, with or without a category now. " +
       "On a transaction still waiting for review only a payee can be suggested here: use suggest_categories for its category. " +
-      "The user sees each one under its transaction, with Change and Keep. Only the transactions listed are renamed. " +
+      "The user sees each one on the Suggestions screen and under its transaction, with Change and Keep. Only the transactions listed are renamed. " +
       "Returns one result per item: created, already_suggested or skipped with a reason.",
     shares: "only ids and statuses: whether each suggestion was kept, already there, or skipped and why (the suggestion itself waits for the user in gmoney)",
     dataClasses: [],
@@ -630,7 +630,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
     needs: "suggest",
     description:
       SUGGEST_NOTE +
-      `Tidy up the category tree: create, rename, move, merge, delete, hide or show categories, ${CHANGES_MAX} changes at most, run in the order given. The person sees them together in Settings, Categories, unticks what they don't want and applies the rest with one undo. ` +
+      `Tidy up the category tree: create, rename, move, merge, delete, hide or show categories, ${CHANGES_MAX} changes at most, run in the order given. The person sees them together on the Suggestions screen, unticks what they don't want and applies the rest with one undo. ` +
       "Call list_categories with usage first. Send the whole set at once: it replaces your last one. A category is named by its id, or by the ref (starting new:) of an earlier create in the same set; a parent of null is the top level. " +
       "Merging moves a category's transactions, splits and rules into another, and takes the categories inside it along, so move out first any that should stay. Delete only works on an unused one. A group is just a category with others under it. " +
       "Categories the set creates can't be used by other tools until the person applies it, so suggest transaction categories after that. If any change can't be made, nothing is suggested and every problem is listed.",
@@ -662,7 +662,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
         return { note: "Nothing was suggested.", status: result!.status, code: result!.code, message: result!.message, ...(result!.problems ? { problems: result!.problems.map((p) => ({ change: p.change, message: maskNumbers(p.message) })) } : {}) };
       }
       const set = ctx.ledger.categoryChanges();
-      return { note: "Nothing changed for the user yet: the set waits for their review in Settings, Categories.", status: result!.status, ...(set ? projectCategorySet(set) : {}) };
+      return { note: "Nothing changed for the user yet: the set waits for their review on the Suggestions screen.", status: result!.status, ...(set ? projectCategorySet(set) : {}) };
     },
   }),
   tool({

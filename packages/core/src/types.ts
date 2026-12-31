@@ -188,11 +188,6 @@ export type Command =
    * are taken or left out on their own, and applying approves nothing.
    */
   | { type: "applySuggestions"; items: { id: string; version: number }[]; categories?: { id: string; version: number; basis: string; leaveOut: number[] } }
-  /**
-   * The person applies fixes (fixes.ts): all or nothing, one action. `expected` is each touched account's posted total
-   * as the panel showed it; anything out of date, refused or different writes nothing and throws ConflictError.
-   */
-  | { type: "applyFixes"; fixes: { id: string; version: number }[]; expected: { accountId: string; total: number }[] }
   /** "Not this order" (retail-settle.ts): takes a store order's charge off its transaction and never pairs the two again. */
   | { type: "dismissOrderMatch"; chargeId: string; version: number }
   /** Attach the order offered for a row the user had already decided (retail-settle.ts): accepts it, leaves the row alone. */
@@ -323,7 +318,7 @@ export type FixItem =
 export const FIX_KINDS = ["duplicate", "cleared", "add", "delete", "link", "unlink"] as const;
 export type FixKind = (typeof FIX_KINDS)[number];
 export const isFixKind = (kind: unknown): kind is FixKind => (FIX_KINDS as readonly unknown[]).includes(kind);
-/** Kinds answered somewhere of their own (Reconcile, Settings → Categories), never in To review. */
+/** Kinds answered on the Suggestions screen only, never in To review. */
 export const waitsElsewhere = (kind: unknown) => isFixKind(kind) || kind === "categories";
 
 export type ProposalSkipCode =

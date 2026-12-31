@@ -349,9 +349,16 @@ that isn't on the statement, then **Reconcile** to lock the rest. If it's off, *
 the difference, dated the statement's day, before you add it. Undo takes either step back.
 
 A connected assistant can suggest fixes for an account that doesn't match: remove a duplicate, mark a row cleared, add a
-missing one. A ✦ with their count shows beside the account's **Reconcile** link and on Today. The panel lists them by
-reason, all ticked, and shows what every account they touch would come to. Untick any you don't want, then **Apply** (one
-Undo takes it all back) or **Dismiss**. Nothing changes until you apply them.
+missing one. They wait on the Suggestions screen with everything else an assistant suggested (below), and the panel shows
+how many and a **Review** button.
+
+## Apply what an assistant suggested
+
+What a connected assistant or Ask Glen suggests waits on one screen. Today, Transactions, an account's Reconcile panel and
+Settings → Categories show how many there are, with **Review**. They are grouped by what they would do, all ticked, and the
+top shows what applying the ticked ones comes to: each account's balance and whether it then agrees with the bank, and how
+many approved transactions change. Untick any you don't want, then **Apply** (one Undo takes it all back) or **Dismiss**.
+Nothing changes until you apply, and applying approves nothing: a row waiting in To review still waits there.
 
 ## Merge a duplicate
 
@@ -928,7 +935,7 @@ kinds of data went to the model, and which model answered and where it runs. Lin
 The conversation lives in that browser tab only.
 
 Ask why an account doesn't match its bank and Glen can suggest fixes (not for someone who can only view). A **Review …
-fixes** button under the answer opens that account's Reconcile, where nothing changes until you apply them.
+suggestions** button under the answer opens the Suggestions screen, where nothing changes until you apply them.
 
 **How well does my model do?** Under Settings → AI each feature shows how well the chosen model suits it: Good, Okay or
 Not recommended, from your own run of the built-in test, else a published benchmark for that model, else for models its
@@ -962,7 +969,7 @@ install; the Claude desktop app doesn't add it. `--scope user` makes the connect
 claude mcp add --transport http --scope user gmoney https://<host>/mcp --header "Authorization: Bearer <token>"
 ```
 
-The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` proposes removing duplicates, marking rows cleared or adding a missing one; those wait with the account's Reconcile, not in To review. `suggest_category_changes` waits in Settings → Categories. `suggest_changes` asks for another payee or category on a transaction you already approved: the row joins To review with a ✦ question, **Change** (or A, or Approve on several) and **Keep**, and nothing is written until you answer. It renames only the rows it lists. Another household: add `?household=<id or name>` to the address
+The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` (removing duplicates, marking rows cleared, adding a missing one), `suggest_category_changes` and `suggest_changes` (another payee, category, memo or split for a transaction) wait on the Suggestions screen until you apply or dismiss them. A change suggested for a row still in To review also shows under that row, with **Change** (or A, or Approve on several) and **Keep**. It renames only the rows it lists. Another household: add `?household=<id or name>` to the address
 (or send an `x-gmoney-household` header); a token made for one household only reaches that one.
 
 The older shared `GMONEY_MCP_TOKEN` (24 or more characters, for example from `openssl rand -base64 32`) still works as
@@ -994,7 +1001,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `find_duplicates` | pairs of look-alike transactions in one account, with their transfer's other side and which import brought each |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
-| `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together in Settings → Categories; not offered to Ask Glen |
+| `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together on the Suggestions screen; not offered to Ask Glen |
 | `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 500 transactions (also in place of a guess gmoney made, never of your choice or a rule), or a split for one; each comes back created, already there or skipped with a reason |
 

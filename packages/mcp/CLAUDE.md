@@ -38,7 +38,7 @@ What this module is and why: [DESIGN.md](DESIGN.md).
 - Every tool declares its name, description, zod input, a plain-language `shares` list, `dataClasses` ids and `needs` (`read` by default,
   `suggest` or `write`). `callTool` is the one place that checks access, and `tools/list` leaves out what a token can't use.
 - **A new tool joins `test/readonly.test.ts`,** which runs every listed tool and checks nothing changed.
-- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess. Three differ: fixes (`suggest_fixes`) wait in the account's Reconcile, a set of category changes (`suggest_category_changes`) waits in Settings, Categories and is one per household, and `suggest_changes` is a question under the row with nothing written on it.
+- Suggest tools never write a user-owned field. What they propose waits in To review as Glen's guess. Three differ: fixes (`suggest_fixes`), a set of category changes (`suggest_category_changes`, one per household) and changes (`suggest_changes`, nothing written on the row) wait on the Suggestions screen; a change on a row still in To review is also a question under it.
 - A feature of gmoney's own only reads, apart from the suggest tools `FEATURE_SUGGESTS` names for it (`ask`:
   `suggest_fixes`). `toolsFor` and `callTool` both check the list; the host still has to hand over `propose`.
 - In-app features never get `list_households`. `propose_changes` is for gmoney's own features only: an outside client has no

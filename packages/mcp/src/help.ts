@@ -54,11 +54,19 @@ export const HELP_TOPICS = {
       "Open the account in the sidebar and press **Reconcile**. It shows for every account except investments. These steps are for one whose bank or file reports a balance.",
       "When gmoney agrees with the bank, press **Reconcile** to lock the cleared transactions: their amount and date can't change and they can't be deleted. Undo takes it back.",
       "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the totals differ. When they match and only some transactions aren't marked cleared, just the Reconcile panel says so.",
-      "An assistant you connected, or Glen, can suggest fixes for an account: remove a duplicate, mark a row cleared, add a missing one. A ✦ with a count beside the account's **Reconcile** link, and on **Today**, says they wait. In the panel, untick any you don't want, check what each account would come to under **After these fixes**, then press **Apply** (or **Dismiss** the ticked ones). Undo takes it back. Nothing changes until you apply.",
-      "An assistant you connected can also suggest another payee or category for a transaction you already approved. It waits under that row, which joins To review, as a ✦ question: **Change** takes it (so does **A**) and **Keep** turns it down. Only that row is renamed.",
+      "An assistant you connected, or Glen, can suggest fixes for an account: remove a duplicate, mark a row cleared, add a missing one. A ✦ line with **Review** in that account's Reconcile panel opens them on **Suggestions**. Nothing changes until you apply.",
+      "An assistant you connected can also suggest another payee or category for a transaction you already approved. It waits on **Suggestions**, and under that row as a ✦ question: **Change** takes it and **Keep** turns it down. The row doesn't join To review. Only that row is renamed.",
       "To change a locked transaction, open its details and press **Unlock** next to **Reconciled**. It goes back to cleared, so no total moves, and **Reconcile** locks it again. One at a time; a starting balance stays locked.",
       "To check a paper or PDF statement, press **Check a statement** at the bottom of the Reconcile panel, type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it. You can then untick any uncleared transaction that isn't on it and press **Reconcile** to lock the rest, or add a shown adjustment; both are offered only while the account would still agree with the bank.",
       "An account with no bank balance, such as one kept by hand, is reconciled from a statement: press **Reconcile**, type the statement's date and balance, press **Check**, untick any uncleared transaction that isn't on it, then press **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for the difference before you add it. Undo takes either step back.",
+    ],
+  },
+  suggestions: {
+    title: "Apply what an assistant suggested",
+    text: [
+      "An assistant you connected, or Glen, can only suggest changes. They wait on **Suggestions**: press **Review** on the ✦ line on **Today**, above the list on **Transactions**, in an account's **Reconcile** panel (that account's) or above the tree in **Settings** → **Categories**.",
+      "Untick what you don't want; a group's box takes all of it. A bar at the bottom says what the ticked ones change in an account's difference from its bank and in To distribute. **Apply** takes the ticked ones in one step that **Undo** takes back. **Dismiss** drops everything listed, ticked or not.",
+      "Applying never approves a transaction: one waiting in **To review** gets the change and goes on waiting. One that changed since it was suggested is dimmed, says why and is left out.",
     ],
   },
   "find-transactions": {
@@ -90,7 +98,7 @@ export const HELP_TOPICS = {
       "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
       "For income categories such as Salary or Interest, use **New inside** on Ready to Assign, which you can rename (to \"Money in\", say). What is filed there counts as money in and still goes to **To distribute**; it takes no budget. Money typed in by hand starts as Ready to Assign, so pick the category. After two paychecks from a payee are filed in one, the next is guessed there (after one, for a new payee).",
       "Moving a category that has transactions into or out of Ready to Assign changes past reports, so gmoney asks first.",
-      "An assistant you connected can suggest changes to the tree: new categories, renames, moves, merges, deletes, hiding and showing. Nothing changes until you press **Review** above the tree, untick what you don't want and apply the rest. **Undo** takes them all back, and **Dismiss** drops the whole list.",
+      "An assistant you connected can suggest changes to the tree: new categories, renames, moves, merges, deletes, hiding and showing. Nothing changes until you press **Review** above the tree, which opens **Suggestions**, untick what you don't want and apply the rest. **Undo** takes them all back, and **Dismiss** drops them.",
     ],
   },
   payees: {
@@ -199,7 +207,7 @@ export const HELP_TOPICS = {
     title: "Set up AI and Ask Glen",
     text: [
       "AI is optional. In **Settings** → **AI**, press **Add a model**, then a household owner chooses which model **Ask Glen** uses and switches it on. A model can run on your own computer or network, or in the cloud (which asks for your consent). If an update makes a feature send more than you allowed, it pauses until you press **Allow** on its row under **Features**. Category guesses, under the same **Features**, starts on the model Ask Glen uses and suggests categories for transactions that gmoney couldn't categorize (those already waiting, then new ones), and for new items on linked store orders, from their names; the guesses wait for your review. **Test results** shows how well each model does, and **Use** puts one on the feature. In a transaction's **Compare guesses**, **Ask** asks the model about that one row.",
-      "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself. Asked why an account doesn't match its bank, Glen can suggest fixes: press the button under the answer to see them in that account's Reconcile.",
+      "Open Glen with **Ask Glen** in the top bar (in the menu on a phone) or the G key. Glen only suggests: you apply any change yourself. Asked why an account doesn't match its bank, Glen can suggest fixes: press the button under the answer to see them on **Suggestions**.",
       "Ask about money in or out, or one category's spending, and a small chart of the report shows under the answer. Press it to open the report, or **Pin to Today** to keep it.",
       "Ask why you spent more or less than before, and Glen names what changed: the categories and payees, and whether each was new, more often, costlier or a refund.",
     ],
