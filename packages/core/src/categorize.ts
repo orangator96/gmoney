@@ -6,10 +6,10 @@ import { payeeChosenByUser, payeeWasLearned } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
 import { hasAssistantSuggestion, keepsSuggestion, supersedeGuess } from "./guess-rank.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
-import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, plainPayeeName } from "./payee.ts";
+import { ATM_PAYEE, bankPayeeName, descriptionKey, isBlankCheck, payeeNameFromDescription, plainPayeeName } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
 import { isTracking } from "./txquery.ts";
-import { namesBank, nearAmount, PayeeLookup, renamedSince } from "./payee-split.ts";
+import { namesBank, nearAmount, PayeeLookup, renamedSince, sameCheck } from "./payee-split.ts";
 import { PayeeNames } from "./payee-names.ts";
 import { CASH_TYPES, incomeFilter, trainingFilter } from "./training.ts";
 import { mixedStore } from "./retail-stores.ts";
@@ -30,12 +30,13 @@ export interface CategoryGuess {
 /**
  * Guess in a fixed order: the user's rules; for an inflow to an on-budget cash account, the payee's past income
  * category, the source's own category when it maps to an income one, else Ready to Assign; for any other row, the payee's default category (see `payeeDefault`), then the source's own category when the user mapped it
- * (`imported`), then a guess from similar approved rows (`similar.ts`). A tracking-only account gets a rule's payee
+ * (`imported`), then a guess from similar approved rows (`similar.ts`). A blank check (`isBlankCheck`) has no payee's
+ * past and no similar rows: only checks of its amount (`sameCheck`) speak for it. A tracking-only account gets a rule's payee
  * and never a category.
  */
 export function categorize(
   ledger: Ledger,
-  input: { description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean; /** `payeeId` is the bank's own payee for the row: its history comes first */ stated?: boolean },
+  input: { /** the row being guessed, so it is never its own evidence */ id?: string; description: string; key: string; payeeId: string | null; amount: number; accountId?: string | null; imported?: { key: string; text: string } | null; /** the description covers several payees: only this row's own has history */ onePayee?: boolean; /** `payeeId` is the bank's own payee for the row: its history comes first */ stated?: boolean },
   similar?: SimilarModel,
   memo?: CategorizeMemo,
 ): CategoryGuess {
@@ -49,9 +50,14 @@ export function categorize(
 
   if (tracking) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
+  const blank = !input.stated && isBlankCheck(input.description);
+  const checked = blank ? checkPast(ledger, input, memo?.history) : null;
+
   const rta = inflowCategory(db, input.amount, input.accountId);
   if (rta) {
-    const past = incomeHistory(db, input, merchantIds(db, input, memo?.names), undefined, memo?.history);
+    const past = blank
+      ? checked && checked.categoryId !== rta && incomeIds(db).has(checked.categoryId) ? checked : null
+      : incomeHistory(db, input, merchantIds(db, input, memo?.names), undefined, memo?.history);
     if (past) return { categoryId: past.categoryId, source: "history", confidence: past.confidence, similarCount: null, payee: null, ruleId: null };
     const own = input.imported && importedCategory(db, input.imported.key, input.imported.text);
     if (own && own !== rta && incomeIds(db).has(own)) return { categoryId: own, source: "imported", confidence: 0.5, similarCount: null, payee: null, ruleId: null };
@@ -61,7 +67,7 @@ export function categorize(
   // A charge from a store that sells all sorts says nothing about its category: neither its past nor rows like it do.
   const mixed = mixedRow(db, input);
   const ids = merchantIds(db, input, memo?.names);
-  const d = mixed ? null : merchantHistory(db, input, ids, undefined, memo?.history);
+  const d = blank ? checked : mixed ? null : merchantHistory(db, input, ids, undefined, memo?.history);
   if (d) return { categoryId: d.categoryId, source: "history", confidence: d.confidence, similarCount: null, payee: null, ruleId: null };
 
   // Then what the row's source called it, when the user mapped that name to a category.
@@ -70,13 +76,27 @@ export function categorize(
     if (id) return { categoryId: id, source: "imported", confidence: 0.5, similarCount: null, payee: null, ruleId: null };
   }
 
-  if (mixed) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
+  if (mixed || blank) return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
 
   // Then rows like this one the user approved (naive Bayes over the description's words, payee, account and amount).
   const model = similar ?? similarModel(ledger);
   const g = model.guess(similarInput(input, ids), (id) => categoryVisible(db, id));
   if (g) return { categoryId: g.categoryId, source: "similar", confidence: g.confidence, similarCount: g.similarCount, payee: null, ruleId: null };
   return { categoryId: null, source: null, confidence: null, similarCount: null, payee: null, ruleId: null };
+}
+
+/**
+ * What the past says about a check the bank says nothing about. "Check" stands for every such row, so its past says
+ * nothing: checks of this amount speak (`sameCheck`), else the past of the payee the row was given, and only that one.
+ */
+export function checkPast(ledger: Ledger, input: PastInput & { id?: string }, memo?: HistoryMemo): { categoryId: string; confidence: number } | null {
+  const db = ledger.db;
+  const same = sameCheck(ledger, "category_id", input);
+  if (same && categoryVisible(db, same)) return { categoryId: same, confidence: 1 };
+  const name = input.payeeId ? payeeName(db, input.payeeId) : undefined;
+  if (!name || isBlankCheck(name)) return null;
+  const filter = input.amount > 0 && input.accountId && inflowIsIncome(db, input.accountId) ? incomeFilter : trainingFilter;
+  return pastCategory(db, input, [input.payeeId!], input.id, memo, filter);
 }
 
 // One function for each way of guessing, shared by `categorize` and `compareGuesses` (compare-guesses.ts).
@@ -395,7 +415,7 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const stated = read && followsBank(db, t.id, read) ? read : null;
     const bank = stated && !named ? bankPayee(db, stated) : null;
     const payee = keeps ? t.payee_id : bank ? bank.id : (alias?.id ?? (unlearn ? null : t.payee_id) ?? null);
-    const guess = categorize(ledger, { description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split, stated: !!stated }, similar, memo);
+    const guess = categorize(ledger, { id: t.id, description: t.bank_description, key, payeeId: payee, amount: t.amount, accountId: t.account_id, imported: importedHint(db, t.id), onePayee: alias?.split, stated: !!stated }, similar, memo);
     const patch: Record<string, unknown> = {};
     const extra: Record<string, unknown> = {};
 

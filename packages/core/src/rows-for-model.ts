@@ -1,5 +1,5 @@
 import { mixedRow, payeeDefaults } from "./categorize.ts";
-import { descriptionKey } from "./payee.ts";
+import { descriptionKey, isBlankCheck } from "./payee.ts";
 import { categoryVisible } from "./categories.ts";
 import { q } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
@@ -42,6 +42,8 @@ export function rowsForModel(ledger: Ledger, opts: RowsForModel = {}): ModelRow[
     if (opts.limit != null && out.length >= opts.limit) break;
     // Nothing about a store charge that could be anything tells a model more than it told gmoney.
     if (!takesCategorySuggestion(ledger, t) || mixedRow(ledger.db, { description: t.bank_description as string, key: descriptionKey(t.bank_description as string), payeeId: (t.payee_id as string | null) ?? null })) continue;
+    // Nor about a check nobody has named: a number and an amount.
+    if (isBlankCheck(t.bank_description as string) && isBlankCheck((t.payee_name as string | null) ?? "Check")) continue;
     out.push({ id: t.id as string, payeeId: (t.payee_id as string | null) ?? null, payee: (t.payee_name as string | null) ?? null, description: t.bank_description as string, amount: t.amount as number });
   }
   return out;

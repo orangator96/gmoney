@@ -68,6 +68,9 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   top-level parent ("Reimbursement › Acme" makes both; so does typing that path when Reimbursement doesn't exist yet).
   The category is created and applied in one action, so one undo takes both back.
 
+A paper check the bank describes only by its number gets no category from the payee "Check" or from similar rows
+([payees.md](payees.md), `checkPast`).
+
 ## Rules and traps
 
 **One history per refresh.** `reguessWaiting` reads each payee's history once and keeps it for its whole run

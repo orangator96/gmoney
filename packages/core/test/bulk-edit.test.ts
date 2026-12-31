@@ -28,19 +28,27 @@ describe("applyChanges", () => {
     expect(q.all(L.db, "SELECT * FROM payee_aliases WHERE key = 'CHECK'")).toHaveLength(0);
   });
 
-  const learnedName = () => q.get(L.db, "SELECT p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = 'CHECK'")?.name;
+  const learnedName = (key = "OAK DINER") => q.get(L.db, "SELECT p.name FROM payee_aliases a JOIN payees p ON p.id = a.payee_id WHERE a.key = ?", key)?.name;
+  const diner = ["OAK DINER #1", "OAK DINER #2", "OAK DINER #3"];
+  const named = (descriptions: string[]) => apply(descriptions.map(byDesc).map((t) => ({ id: t.id, payee: { from: t.payee, to: "The Oak" } })));
 
   it("one name for every row with a description still learns it", () => {
-    apply(["Check # 23997", "Check # 23998", "Check # 23999"].map(byDesc).map((t) => ({ id: t.id, payee: { from: t.payee, to: "Paper checks" } })));
-    expect(learnedName()).toBe("Paper checks");
+    sync(...diner.map((d) => tx(d)));
+    named(diner);
+    expect(learnedName()).toBe("The Oak");
   });
 
   it("renames no row outside its list, and learns nothing when one has another name", () => {
-    const [a, b] = ["Check # 23997", "Check # 23998"].map(byDesc);
-    const other = byDesc("Check # 23999").payee;
-    apply([a, b].map((t) => ({ id: t.id, payee: { from: t.payee, to: "Paper checks" } })));
-    expect(byDesc("Check # 23999").payee).toBe(other);
+    sync(...diner.map((d) => tx(d)));
+    const other = byDesc(diner[2]).payee;
+    named(diner.slice(0, 2));
+    expect(byDesc(diner[2]).payee).toBe(other);
     expect(learnedName()).toBeUndefined();
+  });
+
+  it("learns nothing for checks, even when every one gets the same name", () => {
+    named(["Check # 23997", "Check # 23998", "Check # 23999"]);
+    expect(learnedName("CHECK")).toBeUndefined();
   });
 
   it("is one action: one undo puts every row back", () => {
