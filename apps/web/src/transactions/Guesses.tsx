@@ -4,6 +4,7 @@ import { useCanEdit } from "../access.ts";
 import { Button } from "../ui/button.tsx";
 import { StatusWord } from "../ui/status-word.tsx";
 import { SourceMark } from "./SourceMark.tsx";
+import type { Run } from "./types.ts";
 
 const WAYS: Record<GuessWay, { name: string; mark: string }> = {
   rule: { name: "Rule", mark: "rule" },
@@ -31,10 +32,10 @@ const percent = (share = 0) => `${Math.round(share * 100)}%`;
 
 /**
  * "Compare guesses" (docs/mockups/GuessCompare.dc.html): what each way of guessing picks for this row and which one
- * was used. Closed until asked for, and it changes nothing. The panel gives it the row's id as its key, so another
- * row starts closed.
+ * was used. Closed until asked for, and only Use changes anything: it files the row under that pick, as choosing it in
+ * the picker does. The panel gives it the row's id as its key, so another row starts closed.
  */
-export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
+export function Guesses({ t, categories, run }: { t: Tx; categories: Category[]; run: Run }) {
   const [open, setOpen] = useState(false);
   const [guesses, setGuesses] = useState<WayResult[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -43,6 +44,12 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
   // What the model answered to Ask, or why it couldn't. Not kept: a changed row asks afresh.
   const [answer, setAnswer] = useState<{ version: number; busy?: boolean; categoryId?: string | null; model?: string; error?: string } | null>(null);
   const asked = answer?.version === t.version ? answer : null;
+  // A second tap before the row's new version arrives would be refused as stale.
+  const [used, setUsed] = useState<number | null>(null);
+  const use = async (categoryId: string) => {
+    setUsed(t.version);
+    if ((await run({ type: "categorize", id: t.id, version: t.version, categoryId })) === undefined) setUsed(null);
+  };
   const ask = async () => {
     const version = t.version;
     setAnswer({ version, busy: true });
@@ -107,6 +114,9 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
           const was = g.used && g.categoryId !== t.category_id ? `Was ${label(t.category_id)}` : null;
           const mine = g.way === "model" ? asked : null;
           const answered = mine && mine.categoryId !== undefined ? mine : null;
+          // What the line shows, offered when the row could take it: a split row is changed in the split editor.
+          const offer = category(answered ? answered.categoryId : g.categoryId);
+          const usable = canEdit && !t.splits?.length && offer && offer.id !== t.category_id ? offer : null;
           return (
             <div key={g.way} data-way={g.way} className="tw:flex tw:min-h-7 tw:items-center tw:gap-2">
               <SourceMark source={WAYS[g.way].mark} label={WAYS[g.way].name} />
@@ -131,6 +141,11 @@ export function Guesses({ t, categories }: { t: Tx; categories: Category[] }) {
               {g.way === "model" && canAsk && canEdit && !answered && (
                 <Button variant="outline" size="inline" disabled={asked?.busy} onClick={ask}>
                   {asked?.busy ? "Asking…" : "Ask"}
+                </Button>
+              )}
+              {usable && (
+                <Button variant="outline" size="inline" aria-label={`Use ${shortCategoryLabel(usable)} from ${WAYS[g.way].name}`} disabled={used === t.version} onClick={() => use(usable.id)}>
+                  Use
                 </Button>
               )}
             </div>

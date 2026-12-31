@@ -14,7 +14,8 @@ const categories = [
   { id: "dining", path: ["Food", "Dining out"] },
   { id: "groceries", path: ["Food", "Groceries"] },
 ] as unknown as Category[];
-const t = { id: "t1", version: 1, category_id: "groceries" } as Tx;
+const t = { id: "t1", version: 1, category_id: "groceries", splits: [] } as unknown as Tx;
+const run = async () => ({});
 
 function answer(guesses: WayResult[] | null) {
   const fetch = vi.fn(async (_url: string) => (guesses ? new Response(JSON.stringify({ guesses })) : new Response("{}", { status: 500 })));
@@ -31,7 +32,7 @@ it("asks for nothing until opened, then shows each way's answer, and hides again
     { way: "similar", categoryId: null, used: false, why: "not_sure", detail: { categoryId: "dining", confidence: 0.62, need: 0.8 } },
     { way: "model", categoryId: null, used: false, why: "no_suggestion" },
   ]);
-  render(<Guesses t={t} categories={categories} />);
+  render(<Guesses t={t} categories={categories} run={run} />);
   expect(fetch).not.toHaveBeenCalled();
   open();
   expect(screen.getByText("Loading…")).toBeTruthy();
@@ -44,12 +45,56 @@ it("asks for nothing until opened, then shows each way's answer, and hides again
   expect(screen.queryByText("No match")).toBeNull();
 });
 
+const picks: WayResult[] = [
+  { way: "history", categoryId: "dining", used: false },
+  { way: "similar", categoryId: "groceries", used: true, confidence: 0.94, similarCount: 12 },
+  { way: "model", categoryId: null, used: false, why: "no_suggestion" },
+];
+
+it("files the row under a pick it doesn't have yet, once", async () => {
+  answer(picks);
+  const sent = vi.fn(async (_cmd: Record<string, unknown>) => ({}));
+  render(<Guesses t={t} categories={categories} run={sent} />);
+  open();
+  const use = await screen.findByRole("button", { name: "Use Food › Dining out from Last time" });
+  // The row's own category and a way with no pick offer nothing.
+  expect(screen.getAllByRole("button", { name: /^Use / })).toEqual([use]);
+  fireEvent.click(use);
+  fireEvent.click(use);
+  expect(sent.mock.calls).toEqual([[{ type: "categorize", id: "t1", version: 1, categoryId: "dining" }]]);
+});
+
+it("can be tried again when the change is refused", async () => {
+  answer(picks);
+  render(<Guesses t={t} categories={categories} run={async () => undefined} />);
+  open();
+  const use = await screen.findByRole("button", { name: /^Use / });
+  fireEvent.click(use);
+  await vi.waitFor(() => expect((use as HTMLButtonElement).disabled).toBe(false));
+});
+
+it.each([
+  ["someone who can only view", "view-only" as const, t],
+  ["a split row", "owner" as const, { ...t, splits: [{}, {}] } as unknown as Tx],
+])("offers no Use to %s", async (_, role, over) => {
+  answer(picks);
+  render(
+    <RoleContext.Provider value={role}>
+      <Guesses t={over} categories={categories} run={run} />
+    </RoleContext.Provider>,
+  );
+  open();
+  await screen.findByRole("button", { name: "Hide guesses" });
+  await screen.findAllByText("Used");
+  expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+});
+
 it("shows the numbers the server sent", async () => {
   answer([
     { way: "similar", categoryId: "groceries", used: true, confidence: 0.94, similarCount: 12 },
     { way: "order", categoryId: null, used: false, why: "too_few_rows", detail: { have: 18, need: 30 } },
   ]);
-  render(<Guesses t={t} categories={categories} />);
+  render(<Guesses t={t} categories={categories} run={run} />);
   open();
   await screen.findByText("94%, 12 rows");
   expect(screen.getByText("18 of 30")).toBeTruthy();
@@ -57,7 +102,7 @@ it("shows the numbers the server sent", async () => {
 
 it("keeps the second line in a title when a used similar guess has moved on", async () => {
   answer([{ way: "similar", categoryId: "dining", used: true, confidence: 0.9, similarCount: 4 }]);
-  render(<Guesses t={t} categories={categories} />);
+  render(<Guesses t={t} categories={categories} run={run} />);
   open();
   await screen.findByText("Was Food › Groceries");
   expect(screen.queryByText("90%, 4 rows")).toBeNull();
@@ -66,11 +111,11 @@ it("keeps the second line in a title when a used similar guess has moved on", as
 
 it("fetches again when the row changes, and says when it can't", async () => {
   const fetch = answer([{ way: "rule", categoryId: null, used: false, why: "no_match" }]);
-  const view = render(<Guesses t={t} categories={categories} />);
+  const view = render(<Guesses t={t} categories={categories} run={run} />);
   open();
   await screen.findByText("No match");
   answer(null);
-  view.rerender(<Guesses t={{ ...t, version: 2 }} categories={categories} />);
+  view.rerender(<Guesses t={{ ...t, version: 2 }} categories={categories} run={run} />);
   await screen.findByText("Couldn't load the guesses");
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -110,12 +155,13 @@ it("offers Ask on Glen's line when category guesses are on, and shows the answer
       : new Response(JSON.stringify({ guesses: [{ way: "model", categoryId: null, used: false, why: "not_asked" }], ask: true, url })),
   );
   vi.stubGlobal("fetch", fetch);
-  render(<Guesses t={t} categories={categories} />);
+  render(<Guesses t={t} categories={categories} run={run} />);
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Ask" }));
   await screen.findByText("tiny-model");
   expect(line("model")).toContain("Food › Dining outtiny-model");
   expect(fetch.mock.calls[1]![0]).toContain("/transactions/t1/ask-guess");
+  expect(screen.getByRole("button", { name: "Use Food › Dining out from Glen" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
 });
 
@@ -123,7 +169,7 @@ it("shows no Ask to someone who can only view", async () => {
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ guesses: [{ way: "model", categoryId: null, used: false, why: "not_asked" }], ask: true })));
   render(
     <RoleContext.Provider value="view-only">
-      <Guesses t={t} categories={categories} />
+      <Guesses t={t} categories={categories} run={run} />
     </RoleContext.Provider>,
   );
   open();

@@ -3,7 +3,7 @@
 ## Goal
 
 From a transaction's details, see what each way of guessing picks for that row and which one was used. It is a tool for testing and
-debugging the guessers, so it stays closed until asked for. Opening it changes nothing.
+debugging the guessers, so it stays closed until asked for. Opening it changes nothing; **Use** on a line files the row under that pick.
 
 Board: `docs/mockups/GuessCompare.dc.html`. **Build the screen only after the owner approves it.**
 
@@ -98,7 +98,9 @@ In the details panel, after History:
   it takes the place of the second line, which moves to the `title`.
 - Loading: "Loading…". A failure: "Couldn't load the guesses", and the rest of the panel stays.
 - On a phone it's the same box in the full-screen details, with 44px targets.
-- No keyboard shortcut and no setting. Nothing on it changes the row.
+- A line whose pick isn't the row's category has a **Use** button (also after **Ask**). It's the picker's `categorize` command with the row's
+  version, so it approves nothing and Undo takes it back. None for a view-only member or a split row.
+- No keyboard shortcut and no setting.
 
 The board's Ask button is for later: it needs a model that guesses categories, which is phase D of `docs/specs/2026-12-17-ai-features`. Don't
 build it or a placeholder. Until then Glen's line shows an assistant's suggestion or "No suggestion".
@@ -114,7 +116,6 @@ It crosses three modules, so it's two pull requests:
 ## Decided against
 
 - **Storing every way's answer when a row is imported.** It would need a table and go stale; asking again is quick and needs none.
-- **Applying a pick from the list.** The category picker already does that, and this would become a second way to categorize.
 - **Replaying the ledger as it was on the day of the guess.** The eval (`gmoney ai eval --feature categorize`) already measures history and similar rows over time.
 
 ## Tests
