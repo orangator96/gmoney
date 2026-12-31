@@ -257,14 +257,14 @@ describe("categories when rows go back", () => {
     acct = (L.execute({ type: "createAccount", name: "Card", accountType: "credit" } as Command).result as any).id;
     run({ type: "addTransaction", accountId: acct, date: "2026-09-01", amount: -100, payee: EXPENSES, categoryId: cats.fun });
     sync(tx("2026-11-02", -500), tx("2026-11-03", -600), tx("2026-11-04", -700), tx("2026-11-05", -800), tx("2026-11-06", -900));
-    run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Claude", model: "m", aiCallId: null }, items: [{ kind: "category", transactionId: on("2026-11-02").id, categoryId: cats.dining }] } as Command);
+    run({ type: "proposeSuggestions", origin: { kind: "feature", name: "categorize", model: "m", aiCallId: null }, items: [{ kind: "category", transactionId: on("2026-11-02").id, categoryId: cats.dining }] } as Command);
     name("2026-11-05", EXPENSES);
     // Named by hand since, by a bulk change, which leaves the other rows alone.
     const bonus = on("2026-11-04");
     run({ type: "applyChanges", changes: [{ id: bonus.id, payee: { from: bonus.payee, to: "Bonus" } }] } as Command);
   });
 
-  it("puts guesses back and reopens the assistant's", () => {
+  it("puts guesses back and reopens the model's", () => {
     expect(row("2026-11-02")).toMatchObject({ category_id: cats.fun });
     expect(open("2026-11-02")).toEqual([]);
     expect(name("2026-11-06", PAY)).toMatchObject({ split: true });
@@ -273,6 +273,15 @@ describe("categories when rows go back", () => {
     expect(open("2026-11-02")).toEqual([{ category_id: cats.dining }]);
     expect(row("2026-11-03")).toMatchObject({ category_id: null });
     expect(on("2026-11-04").payee).toBe("Bonus");
+  });
+
+  it("leaves an assistant's category where it is when the rows go back", () => {
+    const [r] = run({ type: "proposeSuggestions", origin: { kind: "mcp", name: "Claude", model: "m", aiCallId: null }, items: [{ kind: "category", transactionId: on("2026-11-02").id, categoryId: cats.home }] } as Command).result as { status: string }[];
+    expect(r!.status).toBe("created");
+    name("2026-11-06", PAY);
+    expect(on("2026-11-02").payee).toBe(PAY);
+    expect(row("2026-11-02")).toMatchObject({ category_id: cats.home, category_source: "model" });
+    expect(open("2026-11-02")).toEqual([{ category_id: cats.home }]);
   });
 
   it("keeps a category a person set since", () => {

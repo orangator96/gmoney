@@ -4,6 +4,7 @@ import { importedCategory, importedHint } from "./import-hints.ts";
 import type { Ledger } from "./ledger.ts";
 import { payeeChosenByUser, payeeWasLearned } from "./undo.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
+import { keepsSuggestion, supersedeGuess } from "./guess-rank.ts";
 import { similarModel, type SimilarInput, type SimilarModel } from "./similar.ts";
 import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, plainPayeeName } from "./payee.ts";
 import { isHistorySource, notUndone } from "./history-records.ts";
@@ -413,13 +414,9 @@ export function reguessWaiting(ledger: Ledger, opts: { onlyKey?: string; onlyPay
     const category = t.transfer_like && guess.source !== "rule" ? null : guess.categoryId;
     // A similar-rows or imported guess never takes the place of an assistant's.
     const keepsModel = (guess.source === "similar" || guess.source === "imported") && t.category_source === "model";
-    if (guessOnly && category && !keepsModel && (category !== t.category_id || guess.source !== t.category_source)) {
-      // A rule or history guess takes the place of an assistant's: its open proposal is superseded.
-      if (t.category_source === "model") {
-        for (const p of q.all(db, "SELECT id FROM proposals WHERE transaction_id = ? AND kind = 'category' AND status = 'open'", t.id)) {
-          ledger.updateRow("proposals", p.id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "guess" } });
-        }
-      }
+    if (guessOnly && category && !keepsModel && (category !== t.category_id || guess.source !== t.category_source) && !keepsSuggestion(db, t, guess.source)) {
+      // A rule takes the place of an assistant's suggestion, and any new guess that of gmoney's own model.
+      if (t.category_source === "model") supersedeGuess(ledger, t.id);
       patch.category_id = category;
       patch.category_source = guess.source;
       patch.category_confidence = guess.confidence;

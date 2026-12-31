@@ -93,12 +93,15 @@ interface change.
 ## Rules and traps
 
 **Writes, events, undo**
+- Whatever writes a guess on a waiting row asks `keepsSuggestion` (`guess-rank.ts`) first: an assistant's open suggestion
+  gives way only to a rule.
 - Every write in a command path uses `insertRow`, `updateRow` or `deleteRow`; raw SQL can't be undone. A table with a `version` column
   belongs in `VERSIONED` (`ledger.ts`), so `updateRow` raises it; a stale save is accepted silently otherwise.
 - A reader that treats an event as a lasting fact uses `eventStands` (`undo.ts`), since the action may have been undone.
 - History comes only from events (`history.ts`). A new event type or proposal kind needs a mapping there, or a place on
   the hidden lists in `test/boundaries.test.ts` (in the repo's root) with the reason. New event data keys need debug-bundle scrubbing rules.
 - History entries carry ids (`userId`, `startedBy`), never names: names live in `users.db`, and the server adds them.
+- In the importer, "this source already has it" means the export (`exportOf`: a CSV's columns are part of it), not `source`.
 - Actors are `user:<id>` or `user:<id>/token:<tid>`. Use `isPersonActor`, never `=== "user"`.
 
 **Dry runs**

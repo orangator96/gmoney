@@ -82,6 +82,7 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   there has the steps.
 - `scrub.ts` scrubs a register by column (`Scrubber.ynabCell`), and the debug bundle uses the same on the lines kept in a record's `raw`.
 - File rows use the source `file:<format>:<accountId>`. In `import_profiles` the account key is a hash, never an account number.
+- A CSV row's `raw.layout` is read by matching: rows of another layout count as another source's.
 - A CSV's own Category column is found by its header (`CsvMapping.category`) and kept on the record. It is only ever a guess: map or
   ignore is asked once per source (`packages/core/design/categories.md`).
 - **Every column of every table needs a rule in `RULES`** (`bundle.ts`). One without a rule stops the bundle, so a migration that adds a column

@@ -492,7 +492,7 @@ transactions from the bank's website and drop the file anywhere in gmoney, or us
   payees, categories, splits and approvals stay.
 - **Empower and other multi-account exports.** One transactions export from Empower (formerly Personal Capital) can stand in
   for one file per bank: each of its accounts goes to the matching gmoney account, next to rows SimpleFIN or other files
-  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. If Empower changes a row
+  already brought in. Export again every so often; overlapping exports are fine and nothing is doubled. When two files word a purchase too differently to be sure, gmoney asks whether they are the same. If Empower changes a row
   between exports (a tip added, a pending charge posting on a new date), the changed row comes in as a possible duplicate of the
   old one for you to confirm, never merged on its own. A row Empower no longer lists stays in gmoney as it was. Rows wait in
   To review like any other. If the file has its own categories, gmoney asks once whether to use them as guesses (matched to
@@ -981,7 +981,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `list_accounts` | open accounts: name, type, balances (all rows, cleared, posted), rows awaiting approval, how it connects, last sync, the bank's reported balance and whether gmoney agrees with it |
 | `list_categories` | the category tree with each full path |
 | `find_payees` | payee names with how many transactions each has |
-| `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
+| `list_transactions` | transactions newest first, filtered like the Transactions screen (dates, accounts, payees, categories, amounts, search, status, how a waiting category was guessed), 100 per page with a cursor: date, amount, account, payee, category, splits, memo, the bank's description, pending, cleared, approved |
 | `get_transaction` | one transaction with what each bank record said and its history |
 | `spending_summary` | exact totals of money out and in, grouped by category, payee, account or month, and how much is not approved (counted as uncategorized) |
 | `in_and_out` | the In and out report: money in, out and the difference by category, and by day, week, month, quarter or year (replaces `net_change`) |
@@ -996,7 +996,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
 | `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together in Settings → Categories; not offered to Ask Glen |
 | `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
-| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
+| `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 500 transactions (also in place of a guess gmoney made, never of your choice or a rule), or a split for one; each comes back created, already there or skipped with a reason |
 
 Amounts come as whole cents plus a display text. Never returned: bank access URLs or any stored credential, account
 numbers (`last4`), the bank's own ids, the raw records, or internal ids of records and versions. Any run of six or more

@@ -5,6 +5,7 @@ import type { Ledger } from "./ledger.ts";
 import { descriptionKey } from "./payee.ts";
 import { reopenProposal } from "./proposals.ts";
 import { hasOrderSuggestion } from "./retail-settle.ts";
+import { hasAssistantSuggestion } from "./guess-rank.ts";
 import { isTracking } from "./txquery.ts";
 import { payeeChosenByUser, payeeSetByUser, standingEvents } from "./undo.ts";
 
@@ -131,7 +132,7 @@ export function putBack(ledger: Ledger, back: ChangeBack, key: string, renamedId
     }
     const guess = before(events, "category_id");
     const guessOnly = t.category_source !== "user" && t.category_source !== "system" && !t.transfer_peer_id && t.transfer_state !== "before_history" && !isTracking(db, t.account_id) && !q.get(db, "SELECT 1 FROM splits WHERE transaction_id = ? LIMIT 1", id) && !hasOrderSuggestion(db, id);
-    if (guess && guessOnly) {
+    if (guess && guessOnly && !hasAssistantSuggestion(db, t)) {
       const usable = guess.category_id && categoryVisible(db, guess.category_id) && (guess.category_source !== "model" || reopenGuess(ledger, id, back.actions));
       const to = usable
         ? { category_id: guess.category_id, category_source: guess.category_source, category_confidence: guess.category_confidence ?? null }
