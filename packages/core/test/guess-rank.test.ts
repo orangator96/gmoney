@@ -217,4 +217,15 @@ describe("replacing gmoney's own guess", () => {
     expect(open()).toHaveLength(1);
     expect(code(suggest(id, "Groceries"))).toBe("already_suggested");
   });
+
+  it("doesn't reopen a suggestion on a row approved before the import is undone", () => {
+    const id = guessed();
+    suggest(id, "Groceries");
+    run({ type: "createRule", pattern: "PLAZA", categoryId: cat("Coffee") });
+    const { batchId } = load(tx("new", "2026-11-05", "CORNER CAFE PLAZA"));
+    run({ type: "approve", id, version: get(id).version });
+    run({ type: "undoBatch", batchId }, "user");
+    expect(get(id).approved).toBe(true);
+    expect(open()).toHaveLength(0);
+  });
 });

@@ -228,11 +228,11 @@ export function undoImport(ledger: Ledger, batchId: string, events: Row[]): { re
     if (q.get(db, "SELECT 1 FROM match_suggestions WHERE status = 'open' AND kind = 'transfer' AND ? IN (transaction_id, other_transaction_id)", id)) continue;
     ledger.updateRow("transactions", id, resting(db, t), "transfer.state_reset");
   }
-  // A row that was kept, or changed since, may not carry the category again: that suggestion stays closed.
+  // A row approved since, kept or changed may not take the suggestion again: it stays closed.
   for (const id of reopened) {
     const p = q.get(db, "SELECT * FROM proposals WHERE id = ? AND status = 'open' AND kind = 'category' AND origin_kind != 'order'", id);
     const t = p && row(p.transaction_id as string);
-    if (!t || t.deleted || (t.category_source === "model" && t.category_id === p!.category_id)) continue;
+    if (!t || t.deleted || (!t.approved && t.category_source === "model" && t.category_id === p!.category_id)) continue;
     ledger.updateRow("proposals", id, { status: "superseded", resolved_at: ledger.now() }, "proposal.superseded", { extra: { by: "guess" } });
   }
   return { reverted, kept: kept.size };
