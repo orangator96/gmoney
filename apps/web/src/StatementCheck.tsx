@@ -189,7 +189,7 @@ export function StatementCheck(p: {
             </span>
             <b className="tw:flex-none tw:tabular-nums">{money(answer.adjustment.amount)}</b>
           </p>
-          {p.account.on_budget && (
+          {!!p.account.on_budget && (
             <div className="field">
               Category
               <span className="cat-wrap tw:relative tw:block">

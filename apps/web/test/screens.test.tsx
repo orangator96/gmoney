@@ -1457,6 +1457,7 @@ describe("main screens", () => {
     fireEvent.click(offer);
     expect(panel.getByRole("button", { name: "Add" })).toBeTruthy();
     expect(panel.queryByRole("button", { name: "Category" })).toBeNull();
+    expect(panel.queryByText("0")).toBeNull();
   });
 
   it("keeps Reconcile off until the answer to a tick arrives", async () => {
@@ -1480,16 +1481,26 @@ describe("main screens", () => {
     const offer = await panel.findByRole("button", { name: "Add an adjustment" });
     await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(offer);
+    fireEvent.click(panel.getByRole("button", { name: "Category" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Category" }), { target: { value: "Bank fees" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Enter" });
+    // The picker asks where it goes, and Enter takes the top level.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Under" }), { key: "Enter" });
+    expect(panel.getByRole("button", { name: "Category" }).textContent).toContain("Bank fees");
     const plain = globalThis.fetch;
+    // The category is made; only the adjustment after it is refused.
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
-      url.startsWith("/api/commands") ? new Response(JSON.stringify({ code: "changed", error: "The transactions changed since you looked." }), { status: 400 }) : plain(url, init),
+      String(init?.body).includes("adjustToStatement") ? new Response(JSON.stringify({ code: "changed", error: "The transactions changed since you looked." }), { status: 400 }) : plain(url, init),
     );
     const times = () => asked.filter((a) => a.includes("statement-check")).length;
     const before = times();
     fireEvent.click(panel.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(times()).toBeGreaterThan(before));
     expect(panel.queryByRole("button", { name: "Add" })).toBeNull();
-    expect(panel.getByRole("button", { name: "Add an adjustment" })).toBeTruthy();
+    const again = panel.getByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(again);
+    expect(panel.getByRole("button", { name: "Category" }).textContent).toBe("Uncategorized");
   });
 
   it("only checks a statement inside the Reconcile panel of an account with a bank balance, and lists what it didn't count", async () => {
