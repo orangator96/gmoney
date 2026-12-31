@@ -58,6 +58,7 @@ to? }`: what the assistant saw, the removed or cleared row first, then the one t
 writes nothing on a transaction. Applying (`runFix`) runs the user's own commands (`mergeTransactions`,
 `deleteTransactions`, `setCleared`, `addTransaction`, `linkTransfer`, `unlinkTransfer`), so their refusals and undo hold.
 `applyFixes` is all or nothing and checks each touched account's posted total against what the person was shown.
+`applySuggestions` ([suggestions.md](suggestions.md)) runs the same `runFix`, item by item.
 
 - A row that an open `duplicate` or `delete` would remove takes no other fix, and otherwise a row has at most one open fix
   of each kind (`inAnotherFix`). Why: removing the row and changing it can't both be meant.

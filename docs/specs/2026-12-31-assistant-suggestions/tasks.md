@@ -17,14 +17,15 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 1b. Core and server: reading and applying
 
-- [ ] The savepoint helper on `Ledger`, with its hidden payee test (criterion 6).
-- [ ] `addTransaction`'s `approved: false`, refused over HTTP.
-- [ ] `applyChanges`: don't read every row when `learn` is false. Its other tests pass untouched.
-- [ ] `assistant-suggestions.ts`: the list, the outcome and `applySuggestions`, taking `run` instead of importing `commands.ts`. Criterion 1 first.
-- [ ] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
-- [ ] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
-- [ ] Measure (criterion 13) and put the figures in the pull request.
-- [ ] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
+- [x] The savepoint helper on `Ledger`, with its hidden payee test (criterion 6).
+- [x] `addTransaction`'s `approved: false`, refused over HTTP.
+- [x] `applyChanges`: don't read every row when `learn` is false. Its other tests pass untouched.
+- [x] `assistant-suggestions.ts`: the list, the outcome and `applySuggestions`, taking `run` instead of importing `commands.ts`. Criterion 1 first.
+- [x] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
+- [x] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
+- [ ] Measure (criterion 13) and put the figures in the pull request. Measured: over the limits because of the starting balance
+  worked out per removed row. Waits for an Opus decision.
+- [x] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
 
 ## 2. MCP
 

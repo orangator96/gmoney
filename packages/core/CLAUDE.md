@@ -13,7 +13,7 @@ works and its own traps); [DESIGN.md](DESIGN.md) is the overview.
 | `payee*.ts`, `score.ts`, `set-payee.ts`, `lookalike.ts` | [design/payees.md](design/payees.md) |
 | `categories.ts`, `categorize.ts`, `similar.ts`, `training.ts`, `category-schemes.ts`, `import-categories.ts`, `import-hints.ts`, `compare-guesses.ts`, `rows-for-model.ts` | [design/categories.md](design/categories.md) |
 | `categorize.ts` naming a payee (`bankPayee`) | [design/payees.md](design/payees.md) |
-| `proposals.ts`, `changes.ts`, `bulk-edit.ts`, assistants' writes | [design/suggestions.md](design/suggestions.md) |
+| `proposals.ts`, `changes.ts`, `bulk-edit.ts`, `assistant-suggestions.ts`, assistants' writes | [design/suggestions.md](design/suggestions.md) |
 | `undo.ts` | [design/history-and-undo.md](design/history-and-undo.md), [design/accounts.md](design/accounts.md), [design/import-undo.md](design/import-undo.md), [design/retail-orders.md](design/retail-orders.md) |
 | `history.ts`, events | [design/history-and-undo.md](design/history-and-undo.md) |
 | `import-undo.ts`, `row-holds.ts` | [design/import-undo.md](design/import-undo.md) |
@@ -64,6 +64,11 @@ interface change.
   `linkTransfers` takes its pairs and plans them again first.
 - **Fixes** (`fixes.ts`): `ledger.fixRefusal(item)` and `ledger.fixesFor(accountId, ids?)` change nothing (they roll back a
   dry run); the command `applyFixes` is the only way they are applied. `fixesFor` lists only the kinds Reconcile shows.
+- **Assistant suggestions** (`assistant-suggestions.ts`): `ledger.assistantSuggestions(accountId?)` and
+  `ledger.suggestionsOutcome({ leaveOut, leaveOutSteps, accountId? })` change nothing; the command `applySuggestions` takes each
+  item with its version and, optionally, the category set. It approves no row.
+- `Ledger.attempt(fn)` is a savepoint inside the open transaction; use it, not a bare `SAVEPOINT`, around writes that may be
+  taken back while the transaction goes on, since the ledger remembers some of what it wrote.
 - **Category changes** (`category-changes.ts`): `ledger.categorySetRefusal(item)`, `ledger.categoryChanges(leaveOut?)` and
   `ledger.categoryUses()` change nothing; the command `applyCategoryChanges` is the only way a suggested set is applied. A
   change that calls `keepingEnvelopes` many times over goes inside `envelopesOnce`.
