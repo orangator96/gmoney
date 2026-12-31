@@ -6,6 +6,8 @@ Parses OFX and CSV files, keeps import profiles, scrubs data and builds debug bu
 
 ## How it works
 
+- A CSV status column decides which rows count: pending and scheduled ones are skipped until they post, and declined
+  charges are skipped for good, since no money moved.
 - An aggregator export (one file, many accounts, a name for each) says nothing about what kind each account is, so the
    preview guesses it for a new account (`packages/fileimport/src/account-type.ts`): words most banks use in the name
    first ("Visa", "Card", "401k", "Savings", "Loan"; "Debit", "Checking" and "Savings" win over "Card", and "Credit Union" is a bank, not a card; a name that could go either

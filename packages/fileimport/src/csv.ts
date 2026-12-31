@@ -348,9 +348,9 @@ export function detectCsv(text: string, fileName = ""): CsvDetection {
 
   const accountCol = cols.find((c) => /^account( name| number)?$|^acct|account$/.test(c.h) && !/type/.test(c.h) && c.distinct >= 1 && c.distinct <= 30);
   const idCol = cols.find((c) => /transaction id|^id$|fitid|reference (no|number|#)|^ref(erence)?( no| number| #)?$/.test(c.h) && c.filled.length === judged.length && c.distinct === judged.length);
-  const statusCol = cols.find((c) => /status|pending/.test(c.h) && c.filled.some((v) => NOT_POSTED.test(v)));
+  const statusCol = cols.find((c) => /status|pending/.test(c.h) && c.filled.some((v) => NOT_POSTED.test(v) || DECLINED.test(v)));
   if (accountCol) explain.push(`Account: ${accountCol.header} (${accountCol.distinct} account${accountCol.distinct === 1 ? "" : "s"})`);
-  if (statusCol) explain.push(`Pending and scheduled rows are skipped (${statusCol.header}); they come in once they post`);
+  if (statusCol) explain.push(`Pending, scheduled and declined rows are skipped (${statusCol.header}); pending and scheduled ones come in once they post`);
   if (quantityCol && quantityCol !== signedCol) explain.push(`Rows with a quantity in ${quantityCol.header} are trades inside the account and are left out until holdings are imported`);
 
   // The source's own category column, by its header alone (no bank special case); Tags and the like are not categories.
@@ -427,6 +427,8 @@ const DIRECTION_WORDS = /^(debit|credit|dr|cr|d|c|withdrawal|deposit|out|in|af|b
 const DEBIT_WORDS = /^(debit|dr|d|withdrawal|out|af|s|soll|d[ée]bit|cargo)$/i;
 /** A status that says the row hasn't posted: pending, or a scheduled payment that hasn't happened yet. */
 const NOT_POSTED = /pending|scheduled/i;
+/** A status that says the card refused the charge: no money moved, and none will. */
+const DECLINED = /\bdeclined\b/i;
 
 const GENERIC_DESCRIPTION = /^(withdrawal|deposit|pos|ach|debit|credit|transfer|purchase|payment|check|atm|fee|point of sale|card)\b/i;
 
@@ -479,9 +481,10 @@ export function applyCsvMapping(rows: string[][], m: CsvMapping, last4?: string,
     const date = parseDateAs(r[m.date.column] ?? "", m.date.format);
     const amount = amountOf(r, m);
     const pending = m.status != null && NOT_POSTED.test(r[m.status] ?? "") ? "pending and scheduled rows (they come in once they post)" : null;
-    if (!date || amount == null) return void unread.push({ acct, why: pending ?? "rows without a readable date or amount" });
+    const declined = m.status != null && DECLINED.test(r[m.status] ?? "") ? "declined charges" : null;
+    if (!date || amount == null) return void unread.push({ acct, why: declined ?? pending ?? "rows without a readable date or amount" });
     const g = groupOf(acct);
-    if (pending) return skip(g, pending);
+    if (declined ?? pending) return skip(g, (declined ?? pending)!);
     if (amount === 0) return skip(g, "zero amounts");
     if (isTrade(r, m)) return skip(g, "trades inside the account (cash for shares; holdings aren't imported yet)");
     const category = categoryOf(r, m, layout);

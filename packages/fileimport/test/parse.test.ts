@@ -305,6 +305,15 @@ describe("CSV detection", () => {
     expect(parsed.statements[0].skipped[0]).toMatchObject({ count: 2 });
   });
 
+  it("leaves out declined charges, also in a file with nothing pending", () => {
+    const text = ["Date,Amount,Status,Merchant", "2026-03-01,12.50,Posted,Corner Grocer", "2026-03-02,40.00,Declined,Corner Grocer", "2026-03-03,8.00,Posted,Riverside Coffee"].join("\n");
+    const d = detectCsv(text);
+    expect(d.mapping.status).toBe(2);
+    const parsed = applyCsvMapping(parseCsvRows(text, d.mapping.delimiter).slice(1), d.mapping);
+    expect(parsed.statements[0].transactions.map((t) => Math.abs(t.amount))).toEqual([1250, 800]);
+    expect(parsed.statements[0].skipped).toEqual([{ reason: "declined charges", count: 1 }]);
+  });
+
   it("gives the same layout the same fingerprint, and a different one another", () => {
     const a = detectCsv(fixture("checking-signed-posting-date.csv")).fingerprint;
     const b = detectCsv(fixture("checking-signed-posting-date.csv").split("\r\n").slice(0, 3).join("\n")).fingerprint;
