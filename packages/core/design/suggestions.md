@@ -46,7 +46,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 
 **Sets of category changes** (`category-changes.ts`, kind `categories`, `docs/specs/2026-12-30-assistant-category-changes/`)
 - A whole set is one `proposals` row, its steps in order in `parts`, because later steps depend on earlier ones. One is open
-  per household. No step writes on a category until the person runs `applyCategoryChanges`, which runs the usual commands.
+  per household. Undoing an apply or a dismissal reopens that set and supersedes any suggested since, because the newer
+  one was made against what the undo takes back; redo brings it back (`keepOneCategorySet` in `undo.ts`). No step writes on a category until the person runs `applyCategoryChanges`, which runs the usual commands.
 - Whether a step still works is found by running it, never stored and never worked out from a graph of what needs what. So a
   step left out turns off exactly those that no longer work.
 - The dry runs are `proposer`'s (`categorySetRefusal`, outside `execute`) and `categoryChanges`'.
