@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useCanEdit } from "./access.ts";
 import { accountLabel } from "./accountLabel.ts";
-import { api, money, num, type Account, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
+import { api, money, num, type Account, type Category, type ReconcileCause, type ReconcileReport, type ReconcileRow, type TypedPair } from "./api.ts";
 import { showDate } from "./dates.ts";
 import { FixBar, FixList, rowsInFixes, rowsSettled, useFixes } from "./ReconcileFixes.tsx";
 import { Heading, Line } from "./reconcileParts.tsx";
@@ -15,13 +15,15 @@ const plural = (n: number) => `${num(n)} ${n === 1 ? "transaction" : "transactio
 /**
  * Reconcile one account (docs/mockups/Reconcile.dc.html): one click when gmoney agrees with the bank, and when it
  * doesn't, when it went off and the most likely causes. The server says which; this only shows it and acts on it.
- * A statement can be checked here too, and that is all the panel does for an account with no bank balance to compare.
+ * A statement can be checked here too, and an account with no bank balance is reconciled that way.
  */
-export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void }) {
+export function ReconcilePanel(p: { account: Account; categories: Category[]; run: Run; batch: Batch; open: (id: string) => void; onClose: () => void }) {
   const [report, setReport] = useState<ReconcileReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const bank = !!p.account.bank_check;
+  // An investment's value moves with the market, so it is only ever here for the fixes waiting in it.
+  const name = bank || p.account.type !== "investment" ? "Reconcile" : "Check a statement";
   const [checking, setChecking] = useState(false);
   const canEdit = useCanEdit();
   const { fixes, error: fixesError } = useFixes(p.account);
@@ -47,11 +49,11 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
   const list = fixes && <FixList fixes={fixes} canEdit={canEdit} open={p.open} />;
   const body = { ...p, canEdit, busy, act, fixes: list, fixed: rowsInFixes(fixes), settled: rowsSettled(fixes) };
   return (
-    <Modal label={`${bank ? "Reconcile" : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
+    <Modal label={`${name === "Reconcile" ? name : "Check a statement for"} ${p.account.name}`} className="side-panel" onClose={p.onClose}>
       <div className="side-panel-box tw:flex tw:flex-col tw:gap-4 tw:p-6">
         <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
           <div className="tw:min-w-0 tw:text-sm tw:text-muted-foreground">
-            {bank ? "Reconcile" : "Check a statement"} · {accountLabel(p.account).name}
+            {name} · {accountLabel(p.account).name}
           </div>
           <Button variant="ghost" size="inline" onClick={p.onClose}>
             Close
@@ -63,7 +65,7 @@ export function ReconcilePanel(p: { account: Account; run: Run; batch: Batch; op
         {!bank && list}
         {bank && report && (report.check.agrees ? <Agrees r={report} {...body} /> : <Off r={report} {...body} />)}
         {!bank || checking ? (
-          <StatementCheck account={p.account} open={p.open} heading={bank} />
+          <StatementCheck account={p.account} categories={p.categories} run={p.run} batch={p.batch} busy={busy} act={act} canEdit={canEdit} open={p.open} heading={bank} />
         ) : (
           <Button variant="outline" size="control" onClick={() => setChecking(true)}>
             Check a statement

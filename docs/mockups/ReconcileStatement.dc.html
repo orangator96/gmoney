@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmoney: Reconcile against a statement</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9e3d4;color:#1c2622;font:14px/20px Inter,system-ui,sans-serif}
+.cap{font-size:12px;line-height:16px;font-weight:600;color:#4c5a54;margin-bottom:8px}
+.panel{width:480px;height:620px;background:#f6f2e7;border:1px solid #e4dccb;padding:24px;display:flex;flex-direction:column;gap:16px;overflow:hidden;position:relative}
+.line{display:flex;justify-content:space-between;gap:12px}.m{color:#5f6b66}.b{font-weight:600}
+.n{font-variant-numeric:tabular-nums;white-space:nowrap}h1{font-size:20px;line-height:28px;margin:0;font-weight:700}
+.h{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:#5f6b66;margin-bottom:8px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:16px;font-weight:600;color:#4c5a54}
+.in{height:32px;line-height:30px;border:1px solid #b9ae93;border-radius:6px;background:#fffdf8;padding:0 8px;font-size:14px;font-weight:400;color:#1c2622}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:#fffdf8;border:1px solid #e4dccb;border-radius:12px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid #e4dccb}.row:first-child{border-top:0}
+.row .line{flex:1;min-width:0}
+.box{flex:none;width:16px;height:16px;border-radius:4px;border:1px solid #b9ae93;background:#fff}
+.box.on{background:#1f4d3f;border-color:#1f4d3f;color:#fff;font:700 12px/14px Inter,sans-serif;text-align:center}
+.off{opacity:.6}
+.btn{display:inline-block;height:32px;line-height:30px;border:1px solid #b9ae93;border-radius:8px;padding:0 14px;font-weight:600;background:#fffdf8;white-space:nowrap}
+.pri{background:#1f4d3f;border-color:#1f4d3f;color:#fff}.ghost{border-color:transparent;background:transparent;color:#4c5a54}
+.toast{position:absolute;left:24px;bottom:24px;background:#1c2622;color:#fffdf8;border-radius:8px;padding:10px 14px;display:flex;gap:16px;font-weight:600}.toast u{color:#e3b341;text-decoration:none}
+.phone{width:390px;height:844px;padding:16px}.phone .btn{height:44px;line-height:42px}.phone .in{height:44px;line-height:42px;font-size:16px}.phone .row{min-height:44px}.phone .wide{display:block;text-align:center}
+</style>
+</helmet>
+<div style="width:2052px;height:1584px;padding:24px;display:flex;flex-direction:column;gap:24px;overflow:hidden">
+<div style="display:flex;gap:28px;align-items:flex-start">
+
+<div><div class="cap">1. An account with no bank balance</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="two"><div class="f">Statement date<div class="in n">11/30/2026</div></div><div class="f">Ending balance<div class="in n">4,310.00</div></div></div>
+<div><span class="btn pri">Check</span></div>
+</div></div>
+
+<div><div class="cap">2. Adds up</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="two"><div class="f">Statement date<div class="in n">11/30/2026</div></div><div class="f">Ending balance<div class="in n">4,310.00</div></div></div>
+<div><span class="btn">Check</span></div>
+<h1>Adds up through 11/30/2026.</h1>
+<div><span class="btn pri">Reconcile 14 transactions</span></div>
+<div><div class="h">On the statement?</div><div class="card">
+<div class="row off"><div class="box"></div><div class="line"><span class="b">City Water <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">−$64.20</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Interest <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">$3.10</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Birthday money <span class="m n" style="font-weight:400">· 11/21/2026</span></span><span class="n">$200.00</span></div></div>
+</div></div>
+</div></div>
+
+<div><div class="cap">3. Off, with an adjustment offered</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="two"><div class="f">Statement date<div class="in n">11/30/2026</div></div><div class="f">Ending balance<div class="in n">4,319.00</div></div></div>
+<div><span class="btn">Check</span></div>
+<div><h1>Off by $9.00.</h1><div class="m">gmoney adds up to $4,310.00.</div></div>
+<div><span class="btn">Add an adjustment</span></div>
+<div><div class="h">On the statement?</div><div class="card">
+<div class="row off"><div class="box"></div><div class="line"><span class="b">City Water <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">−$64.20</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Interest <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">$3.10</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Birthday money <span class="m n" style="font-weight:400">· 11/21/2026</span></span><span class="n">$200.00</span></div></div>
+</div></div>
+</div></div>
+
+<div><div class="cap">4. About to add it</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="two"><div class="f">Statement date<div class="in n">11/30/2026</div></div><div class="f">Ending balance<div class="in n">4,319.00</div></div></div>
+<div><span class="btn">Check</span></div>
+<div><h1>Off by $9.00.</h1><div class="m">gmoney adds up to $4,310.00.</div></div>
+<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:12px">
+<div class="line"><span class="b">Balance adjustment <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n b">$9.00</span></div>
+<div class="f">Category<div class="in m">Uncategorized</div></div>
+<div style="display:flex;gap:8px"><span class="btn pri">Add</span><span class="btn ghost">Cancel</span></div>
+</div>
+<div><div class="h">On the statement?</div><div class="card">
+<div class="row off"><div class="box"></div><div class="line"><span class="b">City Water <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">−$64.20</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Interest <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">$3.10</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Birthday money <span class="m n" style="font-weight:400">· 11/21/2026</span></span><span class="n">$200.00</span></div></div>
+</div></div>
+</div></div>
+
+</div>
+<div style="display:flex;gap:28px;align-items:flex-start">
+
+<div><div class="cap">5. Reconciled</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="two"><div class="f">Statement date<div class="in n">11/30/2026</div></div><div class="f">Ending balance<div class="in n">4,310.00</div></div></div>
+<div><span class="btn">Check</span></div>
+<div style="display:flex;gap:12px;align-items:center"><h1 style="flex:1">Reconciled through 11/30/2026.</h1><img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="" style="width:56px;height:70px;object-fit:contain"></div>
+<div><div class="h">On the statement?</div><div class="card">
+<div class="row off"><div class="box"></div><div class="line"><span class="b">City Water <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">−$64.20</span></div></div>
+</div></div>
+<div class="toast"><span>Reconciled 14 transactions</span><u>Undo</u></div>
+</div></div>
+
+<div><div class="cap">6. Second step: a past statement, with a bank balance that agrees today</div><div class="panel">
+<div class="line"><span class="m">Reconcile · Northwind Checking</span><span class="m b">Close</span></div>
+<div style="display:flex;gap:12px;margin-top:-4px"><div style="flex:1"><h1>Agrees with the bank</h1><div class="m" style="margin-top:4px">Bank says $6,120.00 as of 12/26/2026</div></div><img src="/_blob/71512361cd57790b5fdefe5c3360b31a" alt="" style="width:56px;height:70px;object-fit:contain"></div>
+<div><span class="btn pri">Reconcile</span></div>
+<div><div class="h">Check a statement</div><div class="two"><div class="f">Statement date<div class="in n">10/31/2026</div></div><div class="f">Ending balance<div class="in n">5,480.00</div></div></div></div>
+<div><span class="btn">Check</span></div>
+<div><div class="b">Off by $12.00. gmoney adds up to $5,492.00.</div><div class="m">The bank's balance agrees now, so an adjustment would put it off.</div></div>
+</div></div>
+
+<div><div class="cap">On a phone</div><div class="panel phone">
+<div class="line"><span class="m">Reconcile · Riverbend Savings</span><span class="m b">Close</span></div>
+<div class="f">Statement date<div class="in n">11/30/2026</div></div>
+<div class="f">Ending balance<div class="in n">4,319.00</div></div>
+<span class="btn wide">Check</span>
+<div><h1>Off by $9.00.</h1><div class="m">gmoney adds up to $4,310.00.</div></div>
+<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:12px">
+<div class="line"><span class="b">Balance adjustment <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n b">$9.00</span></div>
+<div class="f">Category<div class="in m">Uncategorized</div></div>
+<div style="display:flex;gap:8px"><span class="btn pri">Add</span><span class="btn ghost">Cancel</span></div>
+</div>
+<div><div class="h">On the statement?</div><div class="card">
+<div class="row off"><div class="box"></div><div class="line"><span class="b">City Water <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">−$64.20</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Interest <span class="m n" style="font-weight:400">· 11/30/2026</span></span><span class="n">$3.10</span></div></div>
+<div class="row"><div class="box on">✓</div><div class="line"><span class="b">Birthday money <span class="m n" style="font-weight:400">· 11/21/2026</span></span><span class="n">$200.00</span></div></div>
+</div></div>
+</div></div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2052,"height":1584}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

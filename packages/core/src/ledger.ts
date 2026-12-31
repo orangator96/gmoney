@@ -433,8 +433,8 @@ export class Ledger {
   }
 
   /** Whether an account's transactions add up to a statement's ending balance (see reconcile.ts). Read only. */
-  statementCheck(accountId: string, date: string, balance: number) {
-    return statementCheck(this.db, accountId, date, balance);
+  statementCheck(accountId: string, date: string, balance: number, notCounted?: string[]) {
+    return statementCheck(this.db, accountId, date, balance, notCounted);
   }
 
   /** Pairs in one account that may be one transaction twice (see duplicates.ts). Read only. */

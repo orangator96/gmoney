@@ -29,6 +29,11 @@ starting balance included. If all of them don't match, it tries without the uncl
 removed rows never count. A date before the starting balance (or before the first row, with none) is `too_early`, not
 off. Investments are refused. The balance is in the ledger's sign, so money owed is below zero.
 
+An account with no `bank_balance` is locked from it (`docs/specs/2026-12-30-reconcile-statement`). Each uncleared row
+through the date is ticked or not; `reconcileStatement` locks the cleared rows and the ticked ones in one action.
+`adjustToStatement` adds an ordinary cleared row, "Balance adjustment", for the difference and locks nothing. Both take
+the ticked rows with their versions and work the total out again, so a stale screen or a second tab is refused.
+
 ### Look-alike rows
 
 `findDuplicates` (`duplicates.ts`) lists pairs in one account with the same amount, at most 3 days apart, for an
@@ -65,12 +70,18 @@ writes nothing on a transaction. Applying (`runFix`) runs the user's own command
 - A statement check only reads. The question is whether it adds up, and it works for accounts with no bank balance.
 - It tries two totals because rows typed by hand start uncleared (a hand-kept account would never match on cleared rows
   alone), while a check the bank hasn't seen yet mustn't spoil a match.
+- Locking from a statement has its own command, so `reconcile` keeps its bank guard.
+- Uncleared rows are ticked one by one: with an outstanding payment and a real difference together, an all-or-nothing
+  choice would make the adjustment wrong by the payment, and then lock it.
+- Adding the adjustment and reconciling are two presses, so the row can be edited before it is locked. It gets no
+  guessed category.
 
 ## Decided against
 
 | Idea | Why not |
 |---|---|
-| Lock an older month from a typed balance | It means loosening `reconcile`, which refuses any total but the bank's. |
+| Loosen `reconcile` to take a typed balance | It refuses any total but the bank's, and that guard stays. |
+| Add the adjustment and lock in one press | The row couldn't be checked or edited first. |
 | Allow rows a few days either side of the date | It could call a wrong total right. |
 | Unlock a selection, or a starting balance | The lock is there to make a change deliberate; Undo already takes back a whole Reconcile just after it. |
 | A confirmation before unlocking | It is one row, and Undo locks it again. |
