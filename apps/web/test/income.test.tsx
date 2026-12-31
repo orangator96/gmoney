@@ -61,7 +61,7 @@ describe("money in by category", () => {
     const lines = [line("rta", "Ready to Assign", 2300, null, 300), line("salary", "Salary", 2000, "rta")];
     render(<ReportTable report={report(lines, { ...line("", "Uncategorized", 200, null), id: null })} totals={totals} openList={() => {}} />);
     const rows = screen.getAllByRole("rowheader").map((r) => r.textContent);
-    expect(rows.slice(0, 4)).toEqual(["Money in", "Salary", "Ready to Assign, other", "Uncategorized"]);
+    expect(rows.slice(0, 5)).toEqual(["Money in", "Salary", "Ready to Assign, other", "Uncategorized", "Money out"]);
   });
 
   it("stays as it was with no income categories", () => {

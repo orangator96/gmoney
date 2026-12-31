@@ -181,7 +181,8 @@ export function ReportTable({ report, totals, openList, inside, marked }: { repo
             report.in.uncategorized &&
             row("in:uncategorized", name("Uncategorized"), "Uncategorized money in", report.in.uncategorized, { categoryIds: ["uncategorized"], counted: "in" }, { depth: 1 })}
           {tracking("in")}
-          {(!totals || report.out.tracking.length > 0) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
+          {/* With income categories listed above, the heading is what tells the spending lines apart. */}
+          {(!totals || report.out.tracking.length > 0 || byIncome) && row("out", "Money out", "Money out", report.out, { counted: "out" }, { strong: true })}
           {uncategorized &&
             row(
               "uncategorized",
