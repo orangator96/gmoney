@@ -355,9 +355,9 @@ how many and a **Review** button.
 ## Apply what an assistant suggested
 
 What a connected assistant or Ask Glen suggests waits on one screen. Today, Transactions, an account's Reconcile panel and
-Settings → Categories show how many there are, with **Review**. They are grouped by what they would do, all ticked, and the
-top shows what applying the ticked ones comes to: each account's balance and whether it then agrees with the bank, and how
-many approved transactions change. Untick any you don't want, then **Apply** (one Undo takes it all back) or **Dismiss**.
+Settings → Categories show how many there are, with **Review**. They are grouped by what they would do and all ticked. A
+bar at the bottom says what the ticked ones change in an account's difference from its bank and in To distribute. Untick
+any you don't want, then **Apply** (one Undo takes it all back). **Dismiss** drops everything listed, ticked or not.
 Nothing changes until you apply, and applying approves nothing: a row waiting in To review still waits there.
 
 ## Merge a duplicate

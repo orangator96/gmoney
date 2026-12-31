@@ -490,7 +490,7 @@ const READ_TOOLS: readonly ToolDef[] = [
     title: "List suggestions",
     description: "Suggestions waiting for the user (or settled), with what was suggested, for which transaction, by whom, and whether they are out of date. Read only.",
     shares: "each suggestion's kind, the transaction ids, the suggested payee names, memos, category names, cleared marks, category changes and amounts, the reason given, who suggested it, and its status",
-    dataClasses: ["categories", "amounts"],
+    dataClasses: ["categories", "amounts", "payees", "memos", "dates"],
     inputSchema: { status: z.enum(["open", "accepted", "dismissed", "superseded", "all"]).optional().describe("Default open"), limit: z.number().int().optional().describe("Default 50, at most 200") },
     handler: ({ ledger }, { status, limit }) => ledger.listProposals({ status: status ?? "open", limit: clamp(limit, 50, 200) }).map(projectProposal),
   }),
