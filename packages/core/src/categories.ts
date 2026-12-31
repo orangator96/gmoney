@@ -24,12 +24,18 @@ export interface CategoryNode {
   /** No children (for display only). */
   leaf: boolean;
   role: string | null;
+  /** Ready to Assign or anywhere under it: what is filed here is money in, and it is never an envelope. */
+  income: boolean;
   version: number;
 }
 
 export const READY_TO_ASSIGN = "ready_to_assign";
 const READY_MESSAGE = "Ready to Assign is needed for starting balances";
 export const MAX_NAME = 60;
+
+/** SQL for the ids of the income categories: Ready to Assign and everything under it. */
+export const INCOME_IDS = `WITH RECURSIVE income(id) AS (SELECT id FROM categories WHERE role = '${READY_TO_ASSIGN}'
+  UNION SELECT c.id FROM categories c JOIN income ON c.parent_id = income.id) SELECT id FROM income`;
 
 /** Every column that points at a category, and the event written when a merge moves it. */
 export const CATEGORY_REFS = [
@@ -59,12 +65,13 @@ export function listCategories(db: Db): CategoryNode[] {
   }
   const out: CategoryNode[] = [];
   const seen = new Set<string>();
-  const walk = (parent: string | null, path: string[], parentVisible: boolean) => {
+  const walk = (parent: string | null, path: string[], parentVisible: boolean, parentIncome: boolean) => {
     for (const r of (kids.get(parent) ?? []).sort(byOrder)) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       const p = [...path, r.name as string];
       const visible = parentVisible && !r.hidden;
+      const income = parentIncome || r.role === READY_TO_ASSIGN;
       out.push({
         id: r.id,
         name: r.name,
@@ -76,12 +83,13 @@ export function listCategories(db: Db): CategoryNode[] {
         path: p,
         leaf: !kids.has(r.id),
         role: r.role ?? null,
+        income,
         version: r.version,
       });
-      walk(r.id, p, visible);
+      walk(r.id, p, visible, income);
     }
   };
-  walk(null, [], true);
+  walk(null, [], true, false);
   return out;
 }
 
@@ -116,6 +124,10 @@ export function categoryVisible(db: Db, id: string | null | undefined): boolean 
 
 export function readyToAssignId(db: Db): string | null {
   return (q.get(db, "SELECT id FROM categories WHERE role = ? ORDER BY id LIMIT 1", READY_TO_ASSIGN)?.id as string | undefined) ?? null;
+}
+
+export function incomeIds(db: Db): Set<string> {
+  return new Set(q.all(db, INCOME_IDS).map((r) => r.id as string));
 }
 
 export function categoryUsage(db: Db): Map<string, { transactions: number; splits: number; rules: number }> {
@@ -164,9 +176,7 @@ function checkSiblingName(db: Db, parentId: string | null, name: string, except?
 
 function checkParent(db: Db, parentId: string | null, movingId?: string) {
   if (!parentId) return;
-  const p = q.get(db, "SELECT id, role FROM categories WHERE id = ?", parentId);
-  if (!p) throw new CommandError("Parent category not found", "not_found");
-  if (p.role === READY_TO_ASSIGN) throw new CommandError("Ready to Assign can't have categories inside it");
+  if (!q.get(db, "SELECT 1 FROM categories WHERE id = ?", parentId)) throw new CommandError("Parent category not found", "not_found");
   if (movingId && subtreeIds(db, movingId).includes(parentId)) throw new CommandError("A category can't go inside itself");
 }
 
@@ -356,8 +366,15 @@ export function applyCategoryScheme(ledger: Ledger, cmd: { schemeId: string; mod
   } else {
     for (const c of listCategories(db)) ids.set(key(c.path), c.id);
     const rta = readyToAssignId(db);
+    const income = incomeIds(db);
     for (const e of entries) {
       if (ids.has(key(e.path))) continue;
+      // Ready to Assign renamed to a template group's name: that group's categories aren't income, so leave them out.
+      const under = e.path.length > 1 ? ids.get(key(e.path.slice(0, -1))) : undefined;
+      if (under && income.has(under) && e.role !== READY_TO_ASSIGN) {
+        ids.set(key(e.path), under);
+        continue;
+      }
       if (e.role === READY_TO_ASSIGN && rta) {
         // Already there under another path; don't make a second one.
         ids.set(key(e.path), rta);

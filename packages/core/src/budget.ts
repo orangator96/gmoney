@@ -4,7 +4,7 @@
  * the category tree. To distribute is what the others leave: cash less what every envelope and card has. The day-by-day
  * arithmetic is budget-walk.ts; this file reads the rows for it and puts the answer together. Read only.
  */
-import { listCategories, READY_TO_ASSIGN, type CategoryNode } from "./categories.ts";
+import { listCategories, type CategoryNode } from "./categories.ts";
 import { q, type Db, type Row } from "./db.ts";
 import { walk, type CardFlow, type CardStep, type EnvelopeStep, type Spending, type Walked, type WalkMove } from "./budget-walk.ts";
 import type { Goal } from "./budget-goals.ts";
@@ -137,7 +137,7 @@ const end = (category: unknown, account: unknown): MoveEnd => (category ? { cate
 /** The envelope a category's rows fall in: the first category down its path that isn't split, itself if all are. */
 export function envelopeOf(f: Pick<BudgetFacts, "byId" | "settings">, categoryId: string): string | null {
   const own = f.byId.get(categoryId);
-  if (!own || own.role === READY_TO_ASSIGN) return null;
+  if (!own || own.income) return null;
   const path: string[] = [];
   for (let c: CategoryNode | undefined = own; c; c = c.parent_id ? f.byId.get(c.parent_id) : undefined) path.unshift(c.id);
   return path.find((id) => !f.settings.get(id)?.split) ?? categoryId;
@@ -147,7 +147,7 @@ export function envelopeOf(f: Pick<BudgetFacts, "byId" | "settings">, categoryId
 export function atLevel(f: Pick<BudgetFacts, "byId" | "settings">, categoryId: string): boolean {
   const c = f.byId.get(categoryId);
   for (let p = c?.parent_id; p; p = f.byId.get(p)?.parent_id) if (!f.settings.get(p)?.split) return false;
-  return !!c && c.role !== READY_TO_ASSIGN;
+  return !!c && !c.income;
 }
 
 export function categoryBudgets(db: Db): Map<string, CategoryBudget> {
@@ -786,11 +786,11 @@ const addAmounts = (list: BudgetAmounts[]): BudgetAmounts => {
 function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<string, LineGoal>): BudgetLine[] {
   const out: BudgetLine[] = [];
   const base = (c: CategoryNode, depth: number) => ({ categoryId: c.id, name: c.name, depth, hidden: !c.visible, version: f.settings.get(c.id)?.version ?? 0 });
-  const kids = (id: string | null) => (f.children.get(id) ?? []).filter((c) => c.role !== READY_TO_ASSIGN);
+  const kids = (id: string | null) => (f.children.get(id) ?? []).filter((c) => !c.income);
   const isSplit = (id: string) => !!f.settings.get(id)?.split && kids(id).length > 0;
   /** A hidden category is listed while money or a shortfall is left in it. */
   const hasBalance = (id: string): boolean => (inUseSince(f, id) !== null && envelopeLeft(w, id) !== 0) || (isSplit(id) && kids(id).some((c) => hasBalance(c.id)));
-  /** Ready to Assign is money to distribute, so what only holds it isn't listed. */
+  /** Income is money to distribute, so what only holds it isn't listed. */
   const onlyIncome = (c: CategoryNode) => (f.children.get(c.id) ?? []).length > 0 && kids(c.id).length === 0 && !f.spends.has(c.id) && !inUseSince(f, c.id);
   const envelope = (c: CategoryNode, depth: number, win: ReturnType<typeof envelopeWindow>, other: boolean): BudgetLine => {
     const habit = habits(f, c.id);
@@ -832,7 +832,7 @@ function lines(f: BudgetFacts, w: Walked, from: string, to: string, goals: Map<s
 
   /** Lists a category and what is under it, and gives back the lines of its envelopes. */
   const list = (c: CategoryNode, depth: number): BudgetLine[] => {
-    if (c.role === READY_TO_ASSIGN || onlyIncome(c) || (!c.visible && !hasBalance(c.id))) return [];
+    if (c.income || onlyIncome(c) || (!c.visible && !hasBalance(c.id))) return [];
     if (!isSplit(c.id)) {
       const win = envelopeWindow(f, w, c.id, from, to);
       const line = envelope(c, depth, win, false);

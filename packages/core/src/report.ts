@@ -4,7 +4,7 @@
  * and `summarize` (summary.ts) both add up what it gives. Which rows count is SQL beside `TRACKING` in txquery.ts.
  * Read only.
  */
-import { listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
+import { incomeIds, listCategories, READY_TO_ASSIGN, subtreeIds } from "./categories.ts";
 import { q, type Db } from "./db.ts";
 import { AGAINST_CHOICES, BY_CHOICES, DATE_PRESETS, chooseInterval, intervalsIn, periodBefore, presetRange, type Against, type AgainstId, type DatePresetId, type DayRange, type IntervalChoice, type IntervalId, type ReportBy } from "./report-dates.ts";
 import { CommandError, type TransactionQuery } from "./types.ts";
@@ -38,11 +38,11 @@ export interface ReportRow {
 }
 
 /**
- * Money in is Ready to Assign, and uncategorized money into an account that isn't a card or a loan (into those it
+ * Money in is what is filed in an income category (Ready to Assign and those under it), and uncategorized money into an account that isn't a card or a loan (into those it
  * lowers money out). Everything else is out, net, so a refund lowers its category. `moneyIn` in txquery.ts is the SQL twin.
  */
-const sideOf = (categoryId: string | null, amount: number, owed: boolean, readyToAssign: Set<string>): Side =>
-  (categoryId !== null && readyToAssign.has(categoryId)) || (categoryId === null && amount > 0 && !owed) ? "in" : "out";
+const sideOf = (categoryId: string | null, amount: number, owed: boolean, income: Set<string>): Side =>
+  (categoryId !== null && income.has(categoryId)) || (categoryId === null && amount > 0 && !owed) ? "in" : "out";
 
 /**
  * The rows a query holds that a report can take in (no starting balances, no purchases or sales in a tracking-only
@@ -65,7 +65,7 @@ export function walkRows(db: Db, query: TransactionQuery, extra: string[] = []):
     list.push({ category_id: s.category_id as string | null, amount: s.amount as number });
     splits.set(s.transaction_id as string, list);
   }
-  const readyToAssign = new Set(q.all(db, "SELECT id FROM categories WHERE role = ?", READY_TO_ASSIGN).map((r) => r.id as string));
+  const income = incomeIds(db);
   return rows.map((r) => {
     const tracking = !r.on_budget;
     const owed = r.type === "credit" || r.type === "loan";
@@ -74,7 +74,7 @@ export function walkRows(db: Db, query: TransactionQuery, extra: string[] = []):
     const part = (categoryId: string | null, cents: number): ReportPart => ({
       categoryId,
       amount: cents,
-      side: kind === "counted" ? sideOf(categoryId, cents, owed, readyToAssign) : cents > 0 ? "in" : "out",
+      side: kind === "counted" ? sideOf(categoryId, cents, owed, income) : cents > 0 ? "in" : "out",
     });
     let stored: ReportRow["stored"];
     const own = tracking ? undefined : splits.get(r.id as string);
@@ -415,12 +415,13 @@ export function moneyReport(db: Db, settings: ReportSettings, opts: { today: str
         add(side.uncategorized, column, period, cents);
       } else {
         if (opts.detail) add(payeeLine(side.payees, r), column, period, cents);
-        // Money out rolls up into each category above; money in has only Ready to Assign, which stands alone.
-        for (let id: string | null = p.categoryId, depth = 0; id && depth < 50; id = p.side === "out" ? (nodes.get(id)?.parent_id ?? null) : null, depth++) {
+        // Rolls up into each category above; money in stops at Ready to Assign, wherever that sits.
+        const above = (id: string) => (nodes.get(id)!.role === READY_TO_ASSIGN ? null : nodes.get(id)!.parent_id);
+        for (let id: string | null = p.categoryId, depth = 0; id && depth < 50; id = above(id), depth++) {
           let line = side.categories.get(id);
           if (!line) {
             const node = nodes.get(id)!;
-            side.categories.set(id, (line = { ...newLine(id, node.name, p.side === "out" ? node.parent_id : null), own: sum(), below: false, byPayee: new Map() }));
+            side.categories.set(id, (line = { ...newLine(id, node.name, above(id)), own: sum(), below: false, byPayee: new Map() }));
           }
           add(line, column, period, cents);
           if (id === p.categoryId) {

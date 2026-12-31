@@ -128,12 +128,11 @@ describe("refusals", () => {
     expect(() => run({ type: "deleteCategory", id: a.id, version: a.version })).toThrow(ConflictError);
   });
 
-  it("protects Ready to Assign: rename and move are fine, delete, hide and children are not", () => {
+  it("protects Ready to Assign: rename and move are fine, delete and hide are not", () => {
     const r = find("Ready to Assign");
     expect(() => run({ type: "setCategoryHidden", id: r.id, version: r.version, hidden: true })).toThrow(/needed for starting balances/);
     expect(() => run({ type: "deleteCategory", id: r.id, version: r.version })).toThrow(/needed for starting balances/);
     expect(() => run({ type: "deleteCategory", id: r.parent_id!, version: find("Income").version })).toThrow(/needed for starting balances/);
-    expect(() => create("Kid", r)).toThrow(/can't have/);
     run({ type: "renameCategory", id: r.id, version: r.version, name: "To budget" });
     run({ type: "moveCategory", id: r.id, version: ver("To budget"), parentId: find("Fun").id, index: 0 });
     expect(find("To budget").role).toBe("ready_to_assign");

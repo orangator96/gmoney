@@ -13,7 +13,8 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
   row approved after a change of level behaves like one that arrived late. The screen says how much is waiting.
 - **One ledger, two views.** Accounts say where money is and envelopes say what it's for; both are sums over the same rows.
 - **No period in the ledger.** Envelope balances run on and never reset. The period picked on the budget screen is only a window for looking. Plan is the one style that needs one.
-- **Envelopes are the category tree.** In each branch the person picks the level that is an envelope. Everything below is grouped into it, at any depth, and levels above only add up. Rows filed above the envelopes have an "other" line.
+- **Envelopes are the category tree.** In each branch the person picks the level that is an envelope. Everything below is grouped into it, at any depth, and levels above only add up. Rows filed above the envelopes have an "other" line. Income categories
+  (design/categories.md) are never part of this: ask `income`, and what is filed there is money in To distribute.
 - **Going over** on a card becomes debt on that card; from a bank account it leaves the category negative. **Credit cards** are envelopes that spending fills and payments empty, and debt is what is owed less that, never stored.
 - **Code:** `budget-walk.ts` is the arithmetic: envelopes and cards walked together, a day at a time, with no database.
   `budget.ts` reads the rows once, hands them to the walk and puts the view together. `budget-commands.ts` holds the

@@ -13,6 +13,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   total can differ by cents from averaging the money report's totals. When there is nothing to compare with, it gives the
   total for now and no categories.
 
+- Money in is what is filed in an income category (design/categories.md), and uncategorized money into an account that
+  isn't owed on. Money in lines roll up as money out ones do, but stop at Ready to Assign wherever it sits.
 - Which rows count is SQL beside `TRACKING` in `txquery.ts`, so the list behind a number (`counted`, `exactCategory`) holds
   the rows that make it. The side is decided twice, `sideOf` (report.ts) and `moneyIn` (txquery.ts): change both, with the
   test that compares each number with its list. The same goes for a row's parts (`somePart`): a split that no longer adds up

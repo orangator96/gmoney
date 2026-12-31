@@ -498,3 +498,55 @@ it("counts the person's last evening of a month after a merge the server dated i
   add(chk, -3000, food);
   expect(line(food).available).toBe(18000);
 });
+
+describe("random days with categories becoming income and back", () => {
+  const random = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const shown = () => ({ td: td(), lines: view().lines.map((l) => [l.name, l.available]), cards: view().cards.map((c) => [c.available, c.setAside]) });
+
+  it.each([3, 11, 57, 123, 2024, 9001])("keeps To distribute adding up, and undo puts a move back (seed %i)", (seed) => {
+    const r = random(seed);
+    const pick = <T>(list: T[]) => list[Math.floor(r() * list.length)]!;
+    const chk = account("Everyday Checking", "checking", 500000);
+    const visa = account("Summit Card", "credit", -5000);
+    const food = cat("Test Food");
+    const part = cat("Test Part", food);
+    const side = cat("Test Side");
+    move(null, env(food), 20000);
+    move(null, env(side), 5000);
+    const log: string[] = [];
+    for (let i = 0; i < 80; i++) {
+      if (r() < 0.5) nextDay();
+      const amount = 100 * (1 + Math.floor(r() * 80));
+      const c = pick([food, part, side]);
+      const kind = pick(["buy", "bank", "refund", "put", "become", "become"]);
+      log.push(`${day} ${kind} ${amount} ${L.listCategories().find((x) => x.id === c)!.path.join(" › ")}`);
+      try {
+        if (kind === "buy") add(visa, -amount, c);
+        else if (kind === "bank") add(chk, -amount, c);
+        else if (kind === "refund") add(pick([chk, visa]), amount, c);
+        else if (kind === "put") move(null, env(c), amount);
+        else {
+          const node = L.listCategories().find((x) => x.id === c)!;
+          const home = c === part ? food : null;
+          const to = node.income ? home : rta();
+          // A part under an income category is income wherever it goes back to.
+          if (to === node.parent_id) continue;
+          const before = shown();
+          const { actionId } = run({ type: "moveCategory", id: c, version: node.version, parentId: to, index: 0 });
+          const after = shown();
+          const undone = undo(actionId);
+          expect(shown(), log.join("\n")).toEqual(before);
+          undo(undone);
+          expect(shown(), log.join("\n")).toEqual(after);
+        }
+      } catch (e) {
+        if (!/doesn't have|Unknown envelope|more than the card owes/.test((e as Error).message)) throw e;
+        continue;
+      }
+      const v = view();
+      const cash = L.listAccounts().find((a) => a.id === chk)!.balance;
+      const inEnvelopes = v.lines.filter((l) => l.kind === "envelope" && l.inUse).reduce((n, l) => n + Math.max(l.available!, 0), 0);
+      expect(v.toDistribute.amount, log.join("\n")).toBe(cash - inEnvelopes - v.cards.reduce((n, x) => n + x.setAside, 0));
+    }
+  });
+});
