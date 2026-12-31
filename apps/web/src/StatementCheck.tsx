@@ -88,6 +88,9 @@ export function StatementCheck(p: {
   // Whatever was refused, what the person was shown may be out of date.
   const afterRefusal = () => {
     setAdjusting(false);
+    // A category made on the way to a refused adjustment exists now, so it mustn't be made again.
+    setCategory(UNCATEGORIZED);
+    setPicking(false);
     setAgain((n) => n + 1);
   };
   const reconcile = () =>

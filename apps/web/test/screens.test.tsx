@@ -1374,11 +1374,13 @@ describe("main screens", () => {
     });
   });
 
-  const openStatement = async (type: string, answer: object) => {
-    state = { ...full, accounts: [account("chk", "Everyday Checking", { type, on_budget: 1 })] };
+  const openStatement = async (type: string, answer: object, onBudget = 1) => {
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { type, on_budget: onBudget })] };
     statement = { accountId: "chk", date: "2026-11-30", balance: 0, total: 0, difference: 0, notCounted: [], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01", ...answer };
     await open();
-    fireEvent.click(sidebar().getByText("Everyday Checking"));
+    // Tracking-only groups start closed.
+    if (!onBudget) fireEvent.click(await sidebar().findByText("Other"));
+    fireEvent.click(await sidebar().findByText("Everyday Checking"));
     fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
     return within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
   };
@@ -1430,6 +1432,51 @@ describe("main screens", () => {
     expect(commands).toEqual([]);
     fireEvent.click(panel.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(commands).toContainEqual({ type: "adjustToStatement", accountId: "chk", date: "2026-11-30", balance: 100, amount: 900, counted: [], categoryId: null }));
+  });
+
+  const offBy = { balance: 100, status: "off", difference: -900, total: -800, adjustment: { date: "2026-11-30", amount: 900 } };
+
+  it("asks for no category on a tracking account's adjustment", async () => {
+    const panel = await openStatement("other", offBy, 0);
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    expect(panel.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Category" })).toBeNull();
+  });
+
+  it("keeps Reconcile off until the answer to a tick arrives", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "adds_up", counted: [uncleared], toLock: 14, canReconcile: true });
+    check(panel);
+    const lock = (await panel.findByRole("button", { name: "Reconcile 14 transactions" })) as HTMLButtonElement;
+    await waitFor(() => expect(lock.disabled).toBe(false));
+    let arrive = () => {};
+    const held = new Promise<void>((r) => (arrive = r));
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("statement-check") && (await held), plain(url, init)));
+    fireEvent.click(panel.getByRole("checkbox", { name: /On the statement: Kiosk/ }));
+    await waitFor(() => expect(lock.disabled).toBe(true));
+    arrive();
+    await waitFor(() => expect(lock.disabled).toBe(false));
+  });
+
+  it("asks again and closes the adjustment when it is refused", async () => {
+    const panel = await openStatement("savings", offBy);
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      url.startsWith("/api/commands") ? new Response(JSON.stringify({ code: "changed", error: "The transactions changed since you looked." }), { status: 400 }) : plain(url, init),
+    );
+    const times = () => asked.filter((a) => a.includes("statement-check")).length;
+    const before = times();
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(times()).toBeGreaterThan(before));
+    expect(panel.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(panel.getByRole("button", { name: "Add an adjustment" })).toBeTruthy();
   });
 
   it("only checks a statement inside the Reconcile panel of an account with a bank balance, and lists what it didn't count", async () => {

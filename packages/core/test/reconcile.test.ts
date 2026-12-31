@@ -438,8 +438,10 @@ describe("reconciling against a statement, with no bank balance", () => {
     const done = lock(99500);
     expect([get(seen).cleared, get(typed).cleared]).toEqual(["reconciled", "reconciled"]);
     expect(ask(99500)).toMatchObject({ canReconcile: true, toLock: 0 });
-    run({ type: "undoAction", actionId: done.actionId });
+    const undone = run({ type: "undoAction", actionId: done.actionId });
     expect([get(seen).cleared, get(typed).cleared]).toEqual(["cleared", "uncleared"]);
+    run({ type: "undoAction", actionId: undone.actionId });
+    expect([get(seen).cleared, get(typed).cleared]).toEqual(["reconciled", "reconciled"]);
   });
 
   it("leaves unticked, later and other accounts' rows alone", () => {
@@ -447,12 +449,17 @@ describe("reconciling against a statement, with no bank balance", () => {
     const outstanding = add("2026-11-29", -6420);
     const later = add("2026-12-01", -100, { cleared: "cleared" });
     const before = get(outstanding).version;
+    L.importBatch({ source: "ofx:x", accounts: [{ accountId: cash, transactions: [row("2026-11-28", -75, "HELD", true)] }] });
+    const pending = L.listTransactions({ accountId: cash }).find((t) => t.pending)!;
+    const elsewhere = rows().map((t) => [t.id, t.cleared, t.version]);
     const answer = ask(99000);
     expect(answer.notCounted.map((t) => t.id)).toEqual([outstanding]);
     lock(99000);
     expect(get(outstanding)).toMatchObject({ cleared: "uncleared", version: before });
     expect(get(later).cleared).toBe("cleared");
-    expect(rows().every((t) => t.cleared !== "reconciled" || t.date <= "2026-12-02")).toBe(true);
+    expect(rows().map((t) => [t.id, t.cleared, t.version])).toEqual(elsewhere);
+    expect(get(pending.id)).toMatchObject({ cleared: pending.cleared, version: pending.version });
+    expect(() => lock(99000, [{ id: pending.id, version: pending.version }])).toThrow(/changed since/);
   });
 
   it("works out the adjustment without an outstanding row that is unticked", () => {

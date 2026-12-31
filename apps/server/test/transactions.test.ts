@@ -58,7 +58,16 @@ describe("statement check", () => {
   });
 
   it("lets gmoney choose the uncleared rows unless notCounted is given, and takes at most 200", async () => {
-    for (const query of ["", "&notCounted=", "&notCounted=t01,t02"]) expect((await ask(`date=2026-12-31&balance=1${query}`)).status, query).toBe(200);
+    const send = (command: object) => api.request("/commands", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) });
+    const made = await send({ type: "createAccount", name: "Kept", accountType: "savings", startingBalance: 1000, startingDate: "2026-12-01" });
+    const kept = ((await made.json()) as { result: { id: string } }).result.id;
+    const added = await send({ type: "addTransaction", accountId: kept, date: "2026-12-02", amount: -100, payee: "Kiosk" });
+    const row = ((await added.json()) as { result: { id: string } }).result.id;
+    const answer = async (query: string) => (await (await ask(`date=2026-12-31&balance=1000${query}`, kept)).json()) as { total: number; counted: { id: string }[]; notCounted: { id: string }[] };
+    // Only without the typed row does it add up, so that is what gmoney picks.
+    expect(await answer("")).toMatchObject({ total: 1000, counted: [], notCounted: [{ id: row }] });
+    expect(await answer("&notCounted=")).toMatchObject({ total: 900, counted: [{ id: row }], notCounted: [] });
+    expect(await answer(`&notCounted=${row}`)).toMatchObject({ total: 1000, counted: [], notCounted: [{ id: row }] });
     const many = Array.from({ length: 201 }, (_, i) => `id${i}`).join(",");
     expect((await ask(`date=2026-12-31&balance=1&notCounted=${many}`)).status).toBe(400);
   });
