@@ -70,6 +70,13 @@ Specified in `docs/specs/2026-12-24-envelopes/`. An older architecture review, `
 - Every change that can move what an envelope counts goes through `keepingEnvelopes`, which writes `adjust` moves in the
   same action, all stamped with one moment. The walk cuts that day there: what was recorded before, then the `adjust`,
   then the rest. Undo reverses them and works nothing out.
+- A set of category changes (`category-changes.ts`) is the one place that runs many such changes, inside `envelopesOnce`:
+  the budget is read once, each change follows the amounts through the tree with the same `follow`, and the `adjust` moves
+  are written once, after the last. Why: reading it at every step took 47 s for 100 steps on 20,000 rows. Only category
+  commands may run in it, since an account command changes what cards count, which the amounts don't follow. Turned down:
+  comparing only the first and last tree (a move in and out again, or a hide after a merge, would come out wrong), reusing
+  one step's reading as the next one's (saves only about a third), and skipping steps that move nothing (no help to someone
+  who budgets everything).
 - An `adjust` on a card sets what is left and what it is over apart, unlike money put in by hand: to a card it adds to
   what is left, from a card it takes what is left and then puts it over, and **from a card to itself** it lowers what it
   is over.

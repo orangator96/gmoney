@@ -44,6 +44,18 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
 - Kept (dismissed) values are not suggested again for that row, field by field. Ask Glen doesn't get the tool, because
   `propose_changes` has its own preview.
 
+**Sets of category changes** (`category-changes.ts`, kind `categories`, `docs/specs/2026-12-30-assistant-category-changes/`)
+- A whole set is one `proposals` row, its steps in order in `parts`, because later steps depend on earlier ones. One is open
+  per household. Undoing an apply or a dismissal reopens that set and supersedes any suggested since, because the newer
+  one was made against what the undo takes back; redo brings it back (`keepOneCategorySet` in `undo.ts`). No step writes on a category until the person runs `applyCategoryChanges`, which runs the usual commands.
+- Whether a step still works is found by running it, never stored and never worked out from a graph of what needs what. So a
+  step left out turns off exactly those that no longer work.
+- The dry runs are `proposer`'s (`categorySetRefusal`, outside `execute`) and `categoryChanges`'.
+- The commands run inside `envelopesOnce` (`budget-commands.ts`): the budget is read once, the amounts are followed step by
+  step, and the `adjust` moves are written once at the end. Reading it for every step took 47 s for 100 steps on 20,000 rows;
+  this takes about 1.5 s. Envelopes, cards and To distribute come out as if the commands had run one by one
+  (`budget-rules.test.ts` holds that); only the number of `adjust` moves differs.
+
 **Suggestion caps** (`overLimit`, `PROPOSAL_LIMITS`): an assistant's are per origin, per household and per day. gmoney's own
 features (origin `feature`) have one larger cap on open ones, no daily cap, and don't count toward the household's, since
 a first run over waiting rows is large. Anything that lists open suggestions has to hold the sum of both caps.

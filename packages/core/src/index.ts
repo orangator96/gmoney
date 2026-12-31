@@ -58,3 +58,4 @@ export { hashPassword, verifyPassword, needsRehash, verifyAgainstDummy, checkPas
 export type { TransferCandidate, TransferSearch } from "./transfer-search.ts";
 export type { Goal, Suggestion, SuggestReason } from "./budget-goals.ts";
 export type { FillResult } from "./budget-fill.ts";
+export { planCategorySet, CHANGES_MAX, type CategorySetView, type CategoryStepView, type CategoryUse, type StepProblem } from "./category-changes.ts";

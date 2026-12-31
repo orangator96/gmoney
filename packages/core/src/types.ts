@@ -172,6 +172,8 @@ export type Command =
   /** "These two look alike but aren't the same": they aren't asked about again. */
   | { type: "keepPayeesApart"; id: string; otherId: string }
   | { type: "dismissProposals"; ids: string[] }
+  /** The person applies a suggested set of category changes (category-changes.ts), but for those left out: all or nothing. */
+  | { type: "applyCategoryChanges"; id: string; version: number; leaveOut: number[]; basis: string }
   /**
    * The person applies fixes (fixes.ts): all or nothing, one action. `expected` is each touched account's posted total
    * as the panel showed it; anything out of date, refused or different writes nothing and throws ConflictError.
@@ -284,7 +286,16 @@ export type ProposalItem =
   | { kind: "split"; transactionId: string; parts: { categoryId: string; amount: number; memo?: string | null }[]; reason?: string | null }
   | { kind: "rule"; pattern: string; matchType?: "contains" | "equals"; categoryId?: string | null; payee?: string | null; reason?: string | null }
   | { kind: "change"; transactionId: string; payee?: string | null; categoryId?: string | null; reason?: string | null }
+  | { kind: "categories"; changes: CategoryChange[]; summary?: string | null }
   | FixItem;
+
+/** One change to the category tree an assistant suggests (category-changes.ts). `ref` names a new one: `new:bills`. */
+export type CategoryChange =
+  | { action: "create"; ref: string; name: string; parent: string | null; reason?: string }
+  | { action: "rename"; category: string; name: string; reason?: string }
+  | { action: "move"; category: string; parent: string | null; reason?: string }
+  | { action: "merge"; category: string; into: string; reason?: string }
+  | { action: "delete" | "hide" | "show"; category: string; reason?: string };
 
 /** A fix an assistant suggests for an account that doesn't match its bank (fixes.ts). */
 export type FixItem =
@@ -295,6 +306,8 @@ export type FixItem =
 export const FIX_KINDS = ["duplicate", "cleared", "add"] as const;
 export type FixKind = (typeof FIX_KINDS)[number];
 export const isFixKind = (kind: unknown): kind is FixKind => (FIX_KINDS as readonly unknown[]).includes(kind);
+/** Kinds answered somewhere of their own (Reconcile, Settings → Categories), never in To review. */
+export const waitsElsewhere = (kind: unknown) => isFixKind(kind) || kind === "categories";
 
 export type ProposalSkipCode =
   | "limit_reached"
@@ -331,7 +344,7 @@ export type ProposalSkipCode =
 export type ProposalResult =
   | { status: "created"; id: string }
   | { status: "already_suggested"; id: string }
-  | { status: "skipped"; code: ProposalSkipCode; message: string };
+  | { status: "skipped"; code: ProposalSkipCode; message: string; problems?: { change: number; message: string }[] };
 
 export class CommandError extends Error {
   constructor(message: string, public code = "invalid") {

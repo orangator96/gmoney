@@ -81,6 +81,8 @@ agree on another category, and rows of a near amount in the same account can ove
 0.8. Each way is its own function in `categorize.ts`, shared with `compare-guesses.ts`, so a change to one reaches both; the
 similar limits are only in `SimilarModel.explain`. Check a change with `gmoney ai eval --feature categorize`.
 
+- An assistant suggests changes to the tree as a set that the person applies: [suggestions.md](suggestions.md).
+
 ## Decided against
 
 | Idea | Why not |
