@@ -75,6 +75,8 @@ dropped, at most 5 uploads of 6 files each, for 30 minutes.
   read never makes an account of its own.
   Columns are judged on whole rows only. A quote that is never closed is an ordinary character, and so is
   one whose cell would cross a line end without closing right before a separator, line end or the end of the file.
+- An "Extended details" column loses to a plain description: it repeats it with receipt lines and ids around it. A
+  mapping already saved for an account keeps its column until the person changes it in the preview.
 - **Never special-case one bank.** Fix the general rule and add the file to the corpus.
 - Every file in `test/fixtures` keeps importing as its test says. `pnpm gmoney scrub <file>` makes a real file safe to add; the README
   there has the steps.
