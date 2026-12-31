@@ -25,7 +25,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
    `payee_aliases`), so other descriptions follow. Cash from an ATM is one payee, "ATM Withdrawal", however it is said
    (payee, memo, OFX's TRNTYPE or the description): the usual phrases at the start of a field, or an ATM and a
    withdrawal side by side in either order with only numbers and small words between. Looser than that takes billers and
-   stores for cash, where a bank calls every debit a withdrawal. Money in, fees, rebates, deposits and transfers don't count. ATM rows still waiting are
+   stores for cash, where a bank calls every debit a withdrawal. Money in, fees, rebates, deposits and transfers don't count. Approved rows keep their old names, so while the row's own
+   payee has no past, a guess reads every approved row the bank's records show to be a withdrawal (`atmPast`). ATM rows still waiting are
    renamed after the next import, outside its batch (so undoing that import can't strip the category from a row approved
    since). Other rows stored earlier keep their names: a bad name on thousands of rows would be hard to reverse, so that
    waits for a count on real data. A CSV's extra columns aren't read, only its description.

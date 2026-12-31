@@ -1173,7 +1173,7 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
   const plain = !alias && batchPayeeLookup(ctx).heldBack(lookup) ? renamedSince(ctx.ledger.db, payeeNameFromDescription(row.description)) : null;
   const stated = alias ? null : bankPayeeName(row);
   const bank = stated ? bankPayee(ledger.db, stated) : null;
-  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated }, batchSimilar(ctx), ctx.memo);
+  const guess = categorize(ledger, { description: row.description, key, payeeId: alias?.id ?? bank?.id ?? null, amount: row.amount, accountId, imported: row.category ?? null, onePayee: alias?.split, stated: !!stated, atm: bankPayeeName(row) === ATM_PAYEE }, batchSimilar(ctx), ctx.memo);
   const resolved = alias ? null : resolvePayee(ctx, row.description, key, guess.payee ?? bank?.name ?? plain);
   const payeeId = alias?.id ?? resolved!.id;
   if (resolved?.created && !guess.payee && stated !== ATM_PAYEE) ctx.newPayees.set(payeeId, id);

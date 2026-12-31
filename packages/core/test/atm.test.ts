@@ -1,3 +1,4 @@
+import { compareGuesses } from "../src/compare-guesses.ts";
 import { ATM_PAYEE } from "../src/payee.ts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, openDb, q, type Command, type ImportTx } from "../src/index.ts";
@@ -183,4 +184,73 @@ it("reads a long reference number beside a withdrawal quickly", () => {
   const started = Date.now();
   expect(word(`POS WITHDRAWAL ${"1234567890".repeat(4)} CORNER MARKET ATM`)).toBeNull();
   expect(Date.now() - started).toBeLessThan(200);
+});
+
+// Approved rows keep the name an earlier version read from the description, one per machine.
+it("guesses the category approved on withdrawals still named after their machine", () => {
+  const L = new Ledger(openDb(":memory:"));
+  const run = (cmd: Command) => L.execute(cmd, "user");
+  const acct = (run({ type: "createAccount", name: "Checking" }).result as { id: string }).id;
+  let n = 0;
+  const tx = (description: string, amount: number): ImportTx => ({ externalId: `p${++n}`, date: `2026-03-0${n}`, amount, description, pending: false });
+  const sync = (...rows: ImportTx[]) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: rows }] });
+  const row = (amount: number) => L.listTransactions({ accountId: acct }).find((t) => t.amount === amount)!;
+  const cash = (run({ type: "createCategory", parentId: null, name: "Cash spending" }).result as { id: string }).id;
+  sync(tx("WITHDRAWAL ATM 0042 RIVERTON WY", -4000), tx("HARBOR ATM 1105 #000001234 WITHDRWL MAIN ST", -10000));
+  for (const amount of [-4000, -10000]) {
+    const old = L.ensurePayee(`Machine ${amount}`);
+    L.transaction(() => L.updateRow("transactions", row(amount).id, { payee_id: old, category_id: cash, category_source: "user", approved: 1 }, "transaction.payee_set"), { actor: "user" });
+  }
+  L.transaction(() => L.db.exec("DELETE FROM payees WHERE name = 'ATM Withdrawal'"), { actor: "user" });
+  sync(tx("ATM 0099 CASH WDL LAKEWOOD OH", -6000));
+  expect(row(-6000)).toMatchObject({ payee: ATM_PAYEE, category_id: cash, approved: false });
+});
+
+// Withdrawals approved under per-machine payees in one category, and a new ledger to add to.
+function machines(rows: { description: string; raw?: unknown }[]) {
+  const L = new Ledger(openDb(":memory:"));
+  const run = (cmd: Command) => L.execute(cmd, "user");
+  const acct = (run({ type: "createAccount", name: "Checking" }).result as { id: string }).id;
+  let n = 0;
+  const sync = (description: string, amount: number, raw?: unknown) => L.importBatch({ source: "test:bank", accounts: [{ accountId: acct, transactions: [{ externalId: `m${++n}`, date: `2026-03-0${n}`, amount, description, pending: false, raw }] }] });
+  const row = (amount: number) => L.listTransactions({ accountId: acct }).find((t) => t.amount === amount)!;
+  const category = (name: string) => (run({ type: "createCategory", parentId: null, name }).result as { id: string }).id;
+  const cash = category("Cash spending");
+  rows.forEach((r, i) => {
+    sync(r.description, -1000 * (i + 1), r.raw);
+    const old = L.ensurePayee(`Machine ${i}`);
+    L.transaction(() => L.updateRow("transactions", row(-1000 * (i + 1)).id, { payee_id: old, category_id: cash, category_source: "user", approved: 1 }, "transaction.payee_set"), { actor: "user" });
+  });
+  return { L, run, sync, row, category, cash };
+}
+
+it("puts a renamed payee's own past ahead of the older withdrawals", () => {
+  const { L, run, sync, row, category } = machines([{ description: "ATM WITHDRAWAL 0001 MAIN ST" }, { description: "ATM WITHDRAWAL 0002 OAK ST" }]);
+  sync("ATM WITHDRAWAL 0099 LAKEWOOD OH", -5000);
+  const gifts = category("Gifts");
+  run({ type: "setPayee", id: row(-5000).id, version: row(-5000).version, payee: "Pocket Money" });
+  run({ type: "categorize", id: row(-5000).id, version: row(-5000).version, categoryId: gifts });
+  run({ type: "approve", id: row(-5000).id, version: row(-5000).version });
+  sync("ATM WITHDRAWAL 0100 LAKEWOOD OH", -6000);
+  expect(row(-6000)).toMatchObject({ payee: "Pocket Money", category_id: gifts });
+  expect(compareGuesses(L, row(-6000).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: gifts });
+});
+
+it("knows a withdrawal the bank names only in its payee field", () => {
+  const raw = { payee: "ATM Withdrawal" };
+  const { L, sync, row, cash } = machines([{ description: "00012345 SPRINGFIELD IL", raw }, { description: "00067890 RIVERTON WY", raw }]);
+  sync("00024680 LAKEWOOD OH", -7000, raw);
+  expect(row(-7000)).toMatchObject({ payee: ATM_PAYEE, category_id: cash });
+  L.refreshWaiting();
+  expect(row(-7000)).toMatchObject({ category_id: cash });
+  expect(compareGuesses(L, row(-7000).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: cash });
+});
+
+it("knows one by the bank's memo when the description was renamed", () => {
+  const raw = { memo: "ATM WITHDRAWAL" };
+  const { run, sync, row, cash } = machines([{ description: "00012345 SPRINGFIELD IL", raw }, { description: "00067890 RIVERTON WY", raw }]);
+  sync("00024680 LAKEWOOD OH", -7000, raw);
+  run({ type: "setPayee", id: row(-7000).id, version: row(-7000).version, payee: "Pocket Money" });
+  sync("00024680 LAKEWOOD OH", -8000, raw);
+  expect(row(-8000)).toMatchObject({ payee: "Pocket Money", category_id: cash });
 });
