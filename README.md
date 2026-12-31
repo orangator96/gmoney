@@ -338,8 +338,12 @@ says how many it can link to their other side and how many it leaves (no match, 
 first), and links nothing until you press **Link**. One Undo takes them all back. Up to 500 rows at a time.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
-what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank
-gives no balance. It says whether your transactions up to that date add up to it, and changes nothing.
+what you owe) under **Check a statement**, at the bottom of the Reconcile panel. It says whether your transactions up to
+that date add up to it, and changes nothing.
+
+When the bank gives no balance, **Reconcile** works from the statement instead. Press **Check**, untick any uncleared row
+that isn't on the statement, then **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for
+the difference, dated the statement's day, before you add it. Undo takes either step back.
 
 A connected assistant can suggest fixes for an account that doesn't match: remove a duplicate, mark a row cleared, add a
 missing one. A ✦ with their count shows beside the account's **Reconcile** link and on Today. The panel lists them by
