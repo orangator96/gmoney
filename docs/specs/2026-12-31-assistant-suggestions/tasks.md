@@ -24,7 +24,7 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 - [x] Undo and redo of a mixed Apply. Run `combinations.test.ts` with 200 seeds.
 - [x] Server: the two routes, `SESSION_ONLY_COMMANDS`, `reguessLater`, token and role tests.
 - [x] `startingBalancesOnce` in `starting-balance.ts`, used by `runEach` and `refusalOf` (spec, "Applying"). Tests first: the same cents as one by one.
-- [ ] Measure again (criterion 13) and put the figures in the pull request. With 5,000 open: list 0.7 to 1.0 s, slowest call of 500
+- [x] Measure again (criterion 13) and put the figures in the pull request. With 5,000 open: list 0.7 to 1.0 s, slowest call of 500
   1.7 s, Apply 2.6 to 3.6 s, figures after one untick 2.4 to 4.1 s, usually under 3 (limit 5). With 500 open: figures 1.0 to 1.5 s
   (limit 2) with budgeting on, 0.8 to 1.0 with it off. Within the limits, which were relaxed: the figures follow the tick.
 - [x] Docs: why applying never approves, and why the category set runs last, in `suggestions.md`; the interface in both `CLAUDE.md` files.
