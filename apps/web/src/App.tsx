@@ -42,6 +42,7 @@ import { NO_FILTERS, buildQuery, type ColumnFilters } from "./Filters.tsx";
 import { clearRedo, clearStacks, labelFor, newActionId, putRedo, putUndo, recordAction, sendUndoable, setHousehold, takeRedo, takeUndo, type UndoEntry } from "./undo.ts";
 import { PASTED_TABLE_NAME, csvFromClipboard } from "./pasteTable.ts";
 import { PASTED_ORDERS_NAME, pasteCsv, readAmazonPage, type AmazonPage, type PasteResult } from "./orders/amazonPage.ts";
+import { pdfText } from "./orders/pdfText.ts";
 import { COSTCO_PROBLEMS, costcoCsv, PASTED_COSTCO_NAME, readCostcoPage, type CostcoCopy, type CostcoProblem } from "./orders/costcoPage.ts";
 import { PASTED_SAMS_NAME, readSamsPage, SAMS_PROBLEMS, samsCsv, type SamsCopy, type SamsProblem } from "./orders/samsPage.ts";
 import { OrderImportDialog } from "./orders/OrderImportDialog.tsx";
@@ -55,6 +56,8 @@ type TxListState = { rows: Tx[]; total: number; approvable: number; query: TxQue
 /** A screenshot or a saved receipt picture: nothing reads them, so say what to copy instead. */
 const isPicture = (file: File) => file.type.startsWith("image/");
 const NO_PICTURES = "gmoney can't read pictures. For a receipt, copy the order's page with its items open.";
+const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+const NOT_A_RECEIPT = "The only PDF gmoney reads is a Costco warehouse receipt.";
 
 /** The browser tab's title. An account goes by its sidebar name, without the bank and digits. */
 function pageTitle(view: Route, state: State | null) {
@@ -642,6 +645,15 @@ export function App({ joined }: { /** The household just joined by invite, said 
     try {
       if (isPicture(file)) throw new Error(NO_PICTURES);
       setWorking({ name: file.name, size: file.size, step: "reading" });
+      // Read here, as a pasted receipt is: the PDF itself never goes to the server.
+      if (isPdf(file)) {
+        const copy = readCostcoPage("", await pdfText(file));
+        if (!copy || ("problem" in copy && copy.problem === COSTCO_PROBLEMS.plain)) throw new Error(NOT_A_RECEIPT);
+        if ("problem" in copy) throw new Error(copy.problem);
+        await takeCostco(copy);
+        setWorking(null);
+        return nextFile();
+      }
       // A store's order files are told apart by what is in them. Ones dropped together make one import.
       let found: RetailPreview | null = /\.(zip|csv)$/i.test(file.name) && file.name !== PASTED_TABLE_NAME ? await api.uploadOrders(file) : null;
       if (found) {
@@ -679,7 +691,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       notify(`${file.name}: ${(e as Error).message}`, "trouble");
       return nextFile();
     }
-  }, [notify, reload, importOrders, notifyImport]);
+  }, [notify, reload, importOrders, notifyImport, takeCostco]);
 
   const addFiles = useCallback(
     (files: FileList | File[] | null) => {
@@ -839,7 +851,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
   const otherList = view.kind === "transactions" && !(list.query && sameList(list.query, view));
   const barName = view.kind === "today" ? "Today" : view.kind === "settings" ? "Settings" : view.kind === "orders" ? "Store orders" : view.kind === "report" ? "Reports" : view.kind === "budget" ? "Budget" : (state.accounts.find((a) => a.id === view.accountId)?.name ?? "Transactions");
   const hidden = (
-    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,text/csv,application/zip" onChange={(e) => {
+    <input ref={picker} type="file" hidden multiple accept=".ofx,.qfx,.qbo,.csv,.tsv,.txt,.zip,.pdf,text/csv,application/zip,application/pdf" onChange={(e) => {
         addFiles(e.target.files);
         e.target.value = "";
       }} />
@@ -1070,7 +1082,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       {dragging && (
         <div className="drop-overlay">
           <div>Drop to import</div>
-          <p>QFX, OFX, QBO or CSV files from any bank</p>
+          <p>QFX, OFX, QBO or CSV files from any bank, or a Costco receipt PDF</p>
         </div>
       )}
       {state.accounts.some((a) => a.id === reconciling) && (

@@ -156,6 +156,8 @@ Transactions add row, add form, filter popovers and picker still take their look
   it doesn't know among the payment, totals or above the items refuses the copy), and `costcoCsv`'s columns match
   `packages/fileimport`. One purchase that passed its checks is committed at once, in an upload of its own, so an open
   Amazon preview is left alone. `test/paste-costco.test.ts` (repo root) holds the made-up copies.
+- A dropped or chosen `.pdf` is only ever a Costco warehouse receipt, read in the browser (`orders/pdfText.ts`); it must
+  never be uploaded.
 - A pasted Sam's Club page or receipt text is read by `orders/samsPage.ts`, asked after Costco's and before Amazon's. It
   takes a copy only when it names the club and adds up to the cent, sends no address, card digits or link, and is
   committed at once like a Costco receipt. Purchase history and an order with its items closed only get a message.

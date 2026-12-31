@@ -44,6 +44,16 @@ A receipt that adds up is imported at once, with Undo and no preview. That diffe
 the preview when the order isn't here yet, because a Costco copy is complete by itself. Pasted while an Amazon preview is open,
 it is imported separately: an import holds one store.
 
+## A receipt as a PDF
+
+A receipt page saved or printed to PDF can be dropped on gmoney or chosen in Import orders. The browser takes the PDF's
+text, one line per row (`orders/pdfText.ts`), and reads it as a pasted copy, with the same checks. The file never reaches the
+server, since it holds the member number, barcode and card digits. The PDF library (pdf.js) is large, so it is loaded only
+when a PDF is first opened.
+
+Decided against: reading it on the server, which would send the private lines there. A scanned or photographed receipt has
+no text and isn't read, and neither is a PDF of a Costco.com order (its items are told by links) or of another store.
+
 ## A Costco.com order
 
 Built. Between the order's "Total" and the first item only a delivered shipment's progress lines may stand, so a Shop Card
