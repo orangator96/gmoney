@@ -26,10 +26,10 @@ Sonnet builds; Opus reviews each pull request. Steps 1 and 2 need no mockup. Ste
 
 Until step 4 is in, a suggested set has no screen. Don't release this step without step 4: merge it behind step 4, or right before it.
 
-- [ ] `list_categories { usage }` and its projection; the answer without `usage` is unchanged.
-- [ ] `suggest_category_changes`, its projection, and sets in `list_suggestions`.
-- [ ] `ReadLedger`, `readonly.test.ts`, and tests for a read token and gmoney's own features.
-- [ ] `packages/mcp/CLAUDE.md` (a third kind that doesn't wait in To review) and `DESIGN.md`.
+- [x] `list_categories { usage }` and its projection; the answer without `usage` is unchanged.
+- [x] `suggest_category_changes`, its projection, and sets in `list_suggestions`.
+- [x] `ReadLedger`, `readonly.test.ts`, and tests for a read token and gmoney's own features.
+- [x] `packages/mcp/CLAUDE.md` (a third kind that doesn't wait in To review) and `DESIGN.md`.
 
 ## 3. Mockup
 
