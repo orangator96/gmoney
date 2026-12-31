@@ -18,7 +18,7 @@ kept starts when it was added, so an older break can't be dated).
 A reconciled row's details have **Unlock** (`unlockTransaction`), one row at a time. The row becomes cleared, never
 uncleared: every total counts cleared and reconciled alike, so no figure moves and Reconcile locks it again. Only that
 side of a transfer is unlocked. A starting balance can't be (gmoney works its amount out), nor a row with a bank change
-waiting. Undoing an unlock is refused once the date or amount has changed, so a figure is never locked unseen. Signed-in
+waiting. Undoing an unlock is refused once the date, amount or account has changed, so nothing is locked unseen. Signed-in
 members only: no API token, MCP tool or fix.
 
 ### Checking against a statement

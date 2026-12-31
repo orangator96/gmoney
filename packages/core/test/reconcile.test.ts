@@ -449,6 +449,36 @@ describe("unlocking", () => {
     expect(() => run({ type: "undoAction", actionId: actionId! })).toThrow(/Reconcile again/);
   });
 
+  it("refuses a row with a bank change waiting", () => {
+    const t = locked();
+    L.db.prepare("UPDATE transactions SET needs_review = 'reconciled_changed' WHERE id = ?").run(t);
+    expect(() => unlock(t)).toThrow(/Resolve the bank change/);
+    expect(L.getTransaction(t)!.cleared).toBe("reconciled");
+  });
+
+  it("still holds a row that only the lock kept when its import was undone", () => {
+    const { batchId } = L.importBatch({ source: "file:ofx:x", accounts: [{ accountId: id, transactions: [row("2026-12-03", -900, "BAKERY")] }] });
+    const t = find(-900).id;
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(t);
+    run({ type: "undoBatch", batchId });
+    expect(L.getTransaction(t)).toMatchObject({ deleted: false, cleared: "reconciled" });
+    const { actionId } = unlock(t);
+    expect(L.getTransaction(t)).toMatchObject({ cleared: "cleared", user_touched: true });
+    const undone = run({ type: "undoAction", actionId: actionId! });
+    run({ type: "undoAction", actionId: undone.actionId! });
+    expect(L.getTransaction(t)).toMatchObject({ deleted: false, cleared: "cleared" });
+  });
+
+  it("won't lock a row again in an account it was moved to", () => {
+    L.importBatch({ source: "file:ofx:x", accounts: [{ accountId: id, transactions: [row("2026-12-03", -900, "BAKERY")] }] });
+    const t = find(-900).id;
+    L.db.prepare("UPDATE transactions SET cleared = 'reconciled' WHERE id = ?").run(t);
+    const other = (run({ type: "createAccount", name: "Cash Box" }).result as { id: string }).id;
+    const { actionId } = unlock(t);
+    run({ type: "moveTransactions", rows: [{ id: t, version: L.getTransaction(t)!.version }], accountId: other });
+    expect(() => run({ type: "undoAction", actionId: actionId! })).toThrow(/account changed since/);
+  });
+
   it("refuses a starting balance and a stale version", () => {
     reconcile();
     const start = L.listTransactions({ accountId: id }).find((t) => t.is_starting_balance)!;

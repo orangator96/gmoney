@@ -103,6 +103,28 @@ describe("planning transfers for a selection", () => {
     expect(reasons(plan(a, b))).toEqual(["look", "look"]);
   });
 
+  it("counts a row with a bank change waiting as a rival, so a farther one isn't taken for the only match", () => {
+    const out = add(checking, -5000);
+    const near = add(savings, 5000);
+    add(card, 5000, "2026-11-14");
+    L.db.prepare("UPDATE transactions SET needs_review = 'reconciled_changed' WHERE id = ?").run(near);
+    expect(reasons(plan(out))).toEqual(["several"]);
+  });
+
+  it("leaves a pair turned down, an unticked row called no transfer, and a row asked about another", () => {
+    const question = (id: string, a: string, b: string, status: string) =>
+      L.db.prepare("INSERT INTO match_suggestions (id, kind, transaction_id, other_transaction_id, score, reasons, status, created_at) VALUES (?, 'transfer', ?, ?, 1, '[]', ?, '2026-11-10')").run(id, a, b, status);
+    const [a, b] = [add(checking, -100), add(savings, 100)];
+    question("q1", a, b, "rejected");
+    const [c, d] = [add(checking, -200), add(savings, 200)];
+    L.db.prepare("UPDATE transactions SET transfer_state = 'declined' WHERE id = ?").run(d);
+    const [e, f] = [add(checking, -300), add(savings, 300)];
+    question("q2", e, add(card, 999), "open");
+    expect(reasons(plan(a, c, e))).toEqual(["look", "look", "look"]);
+    expect(paired(plan(c, d))).toEqual([[c, d]]);
+    expect(f).toBeTruthy();
+  });
+
   it("links a reconciled row without touching its lock", () => {
     const out = add(checking, -5000);
     add(savings, 5000);

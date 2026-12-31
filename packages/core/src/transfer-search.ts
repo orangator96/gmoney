@@ -22,6 +22,8 @@ export interface TransferSearch {
   /** How far apart the amounts may be, in cents. */
   within: number;
   accountId?: string;
+  /** Also rows with a bank change waiting. They can't be linked, but `planTransfers` has to count them as rivals. */
+  withWaitingChange?: boolean;
 }
 
 const LIMIT = 30;
@@ -34,7 +36,7 @@ export function transferCandidates(db: Db, id: string, opts: TransferSearch): Tr
     `SELECT c.*, a.name AS acct_name, a.last4 AS acct_last4, a.on_budget AS acct_on_budget, p.name AS payee
        FROM transactions c JOIN accounts a ON a.id = c.account_id LEFT JOIN payees p ON p.id = c.payee_id
       WHERE c.deleted = 0 AND c.is_starting_balance = 0 AND c.transfer_peer_id IS NULL AND c.account_id != ?
-        AND COALESCE(c.needs_review, '') != 'reconciled_changed' AND c.date BETWEEN ? AND ? AND c.amount BETWEEN ? AND ?
+        ${opts.withWaitingChange ? "" : " AND COALESCE(c.needs_review, '') != 'reconciled_changed'"} AND c.date BETWEEN ? AND ? AND c.amount BETWEEN ? AND ?
         AND (c.amount < 0) != (? < 0)${opts.accountId ? " AND c.account_id = ?" : ""}`,
     ...[t.account_id, shift(t.date, -opts.days), shift(t.date, opts.days), -t.amount - opts.within, -t.amount + opts.within, t.amount, ...(opts.accountId ? [opts.accountId] : [])],
   );

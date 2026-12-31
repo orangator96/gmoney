@@ -475,15 +475,15 @@ function checkDeletes(db: Db, events: { type: string; data: any }[]) {
 }
 
 /**
- * Taking an unlock back locks the row again, so its date and amount must still be what they were when it was locked:
- * a sync or an edit may have changed them while it was open.
+ * Taking an unlock back locks the row again, so its date, amount and account must still be what they were when it was
+ * locked: a sync, an edit or a move may have changed them while it was open.
  */
 function checkRelocked(db: Db, actionId: string, ownAction: string | null, events: { seq: number; type: string; data: any }[]) {
   for (const e of events) {
     const of = e.type === "undo.applied" ? e.data.of : e.type;
     const u = e.data?.undo;
     if (of !== "transaction.unlocked" || u?.before?.cleared !== "reconciled") continue;
-    if (changedSince(db, u.id, e.seq, [actionId, ownAction], "date, amount")) throw cantUndo("Its date or amount changed since. Reconcile again instead.");
+    if (changedSince(db, u.id, e.seq, [actionId, ownAction], "date, amount, account_id")) throw cantUndo("Its date, amount or account changed since. Reconcile again instead.");
   }
 }
 

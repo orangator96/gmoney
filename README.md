@@ -335,7 +335,7 @@ total moves, and **Reconcile** locks it again. A starting balance stays locked.
 
 To make many rows transfers at once, check them, press **Set category…** and pick **Transfer** (not on a phone). gmoney
 says how many it can link to their other side and how many it leaves (no match, several, or something to look at
-first), and links nothing until you press **Link**. One Undo takes them all back.
+first), and links nothing until you press **Link**. One Undo takes them all back. Up to 500 rows at a time.
 
 To check an account against a paper or PDF statement, type the statement's date and ending balance (for a card or loan,
 what you owe) under **Check a statement**: at the bottom of the Reconcile panel, or on the account's page when the bank

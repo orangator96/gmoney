@@ -14,7 +14,7 @@ const live = (db: Db, id: string) => q.get(db, "SELECT * FROM transactions WHERE
 
 /** The one row this could only be a transfer with, going by amount and date; "none" or "several" without one. */
 function closest(db: Db, t: Row): Row | "none" | "several" {
-  const found = transferCandidates(db, t.id, { days: MATCH.transferWindow, within: 0 });
+  const found = transferCandidates(db, t.id, { days: MATCH.transferWindow, within: 0, withWaitingChange: true });
   if (!found.length) return "none";
   if (found.length >= FULL || new Set(found.map((c) => c.accountId)).size > 1) return "several";
   const apart = found.map((c) => Math.abs(dayDiff(t.date, c.date)));
