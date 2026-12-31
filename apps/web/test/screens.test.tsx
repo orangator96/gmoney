@@ -3227,6 +3227,20 @@ describe("report tiles on Today", () => {
     expect(screen.queryByRole("group", { name: "Where the money came from and went" })).toBeNull();
   });
 
+  it.each(["", "&category=food"])("says a refunded subcategory on a phone, and both figures for what is drawn over it: all levels%s", async (inside) => {
+    windowWidth(390);
+    state = { ...full, categories: [category("food", "Food"), { ...category("milk", "Milk"), parent_id: "food" }, { ...category("eggs", "Eggs"), parent_id: "food" }] };
+    report = { ...REPORT, categoryId: inside ? "food" : null, out: side(4000, [line("food", "Food", 4000), { ...line("milk", "Milk", 5000), parentId: "food" }, { ...line("eggs", "Eggs", -1000), parentId: "food" }]) };
+    await flowAt(`?levels=1${inside}`);
+    expect(within(screen.getByRole("list", { name: "Also" })).getByRole("button", { name: /^Eggs, refunded/ })).toBeTruthy();
+    if (inside) return;
+    const spoken = "Food: spent $50.00, refunded $10.00, net $40.00";
+    const food = screen.getByRole("button", { name: spoken });
+    expect(food.querySelector("title")!.textContent).toBe(spoken);
+    const row = within(screen.getByRole("table", { name: "Money flow" })).getByRole("rowheader", { name: "Food" });
+    expect(row.parentElement!.textContent).toBe("Foodspent $50.00, refunded $10.00, net $40.00");
+  });
+
   it("draws Uncategorized in its own color on Money flow", async () => {
     insideFood();
     report = { ...report, out: { ...side(5262, [line("food", "Food", 5162)]), uncategorized: line(null, "Uncategorized", 100) } };

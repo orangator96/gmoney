@@ -257,9 +257,12 @@ export interface Branch {
   children: Branch[];
 }
 
-/** A name and amount as read out or shown on hover. A parent drawn with its refunds put back says both figures. */
-export const spoken = (s: Stream, cents = s.cents) =>
-  s.refunded && cents === s.cents ? `${s.label}: spent ${money(cents)}, refunded ${money(s.refunded)}, net ${money(cents - s.refunded)}` : `${s.label}, ${money(cents)}`;
+/** An amount as read out. A parent drawn with its refunds put back says all three figures. */
+export const spokenAmount = (s: Stream) =>
+  s.refunded ? `spent ${money(s.cents)}, refunded ${money(s.refunded)}, net ${money(s.cents - s.refunded)}` : money(s.cents);
+
+/** A name and amount as read out or shown on hover. */
+export const spoken = (s: Stream) => `${s.label}${s.refunded ? ":" : ","} ${spokenAmount(s)}`;
 
 /** A line below zero among a category's parts, as a stream in from the left. */
 function refund(s: Stream): Stream {

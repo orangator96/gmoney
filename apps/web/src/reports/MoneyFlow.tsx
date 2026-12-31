@@ -5,7 +5,7 @@ import type { Navigate, Route } from "../route.ts";
 import { Card } from "../ui/card.tsx";
 import { cn } from "../ui/cn.ts";
 import { Figure, LINK, Notes, ReportHeader, Stat, Switch, useCategory, WayBack } from "./common.tsx";
-import { total, allFlow, branchStreams, insideFlow, payeeColumn, topFlow, type Flow, type Stream } from "./flow.ts";
+import { total, allFlow, branchStreams, insideFlow, payeeColumn, spokenAmount, topFlow, type Flow, type Stream } from "./flow.ts";
 import { FlowChart, flowPicture, treePicture } from "./FlowChart.tsx";
 import { paintFigures, paintFlow, paintSaid } from "./paint.ts";
 import { begun, playBy, type PlayMode } from "./play.ts";
@@ -242,7 +242,7 @@ export function MoneyFlow(p: {
               {all.map((s) => (
                 <tr key={s.key}>
                   <th scope="row">{s.label}</th>
-                  <td>{money(s.cents)}</td>
+                  <td>{spokenAmount(s)}</td>
                 </tr>
               ))}
             </tbody>
