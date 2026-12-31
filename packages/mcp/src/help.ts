@@ -51,14 +51,14 @@ export const HELP_TOPICS = {
   reconcile: {
     title: "Reconcile an account with the bank",
     text: [
-      "Open the account in the sidebar and press **Reconcile**. It shows for an account whose bank or file reports a balance, except investments.",
+      "Open the account in the sidebar and press **Reconcile**. It shows for every account except investments. These steps are for one whose bank or file reports a balance.",
       "When gmoney agrees with the bank, press **Reconcile** to lock the cleared transactions: their amount and date can't change and they can't be deleted. Undo takes it back.",
       "When it doesn't, the panel shows when it went off and the most likely causes. ≠ bank under an account in the sidebar means the totals differ. When they match and only some transactions aren't marked cleared, just the Reconcile panel says so.",
       "An assistant you connected, or Glen, can suggest fixes for an account: remove a duplicate, mark a row cleared, add a missing one. A ✦ with a count beside the account's **Reconcile** link, and on **Today**, says they wait. In the panel, untick any you don't want, check what each account would come to under **After these fixes**, then press **Apply** (or **Dismiss** the ticked ones). Undo takes it back. Nothing changes until you apply.",
       "An assistant you connected can also suggest another payee or category for a transaction you already approved. It waits under that row, which joins To review, as a ✦ question: **Change** takes it (so does **A**) and **Keep** turns it down. Only that row is renamed.",
       "To change a locked transaction, open its details and press **Unlock** next to **Reconciled**. It goes back to cleared, so no total moves, and **Reconcile** locks it again. One at a time; a starting balance stays locked.",
-      "To check a paper or PDF statement, press **Check a statement** (at the bottom of the Reconcile panel, or on the account's page when there is no bank balance), type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
-      "An account kept by hand has no bank balance, so it can be checked against a statement but not reconciled (locked) yet.",
+      "To check a paper or PDF statement, press **Check a statement** at the bottom of the Reconcile panel, type the statement's date and ending balance (what you owe, for a card or loan) and press **Check**. It says whether your transactions up to that date add up to it, and changes nothing.",
+      "An account with no bank balance, such as one kept by hand, is reconciled from a statement: press **Reconcile**, type the statement's date and balance, press **Check**, untick any uncleared transaction that isn't on it, then press **Reconcile** to lock the rest. If it's off, **Add an adjustment** shows a transaction for the difference before you add it. Undo takes either step back.",
     ],
   },
   "find-transactions": {

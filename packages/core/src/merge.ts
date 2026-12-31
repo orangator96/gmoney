@@ -1,3 +1,5 @@
+import { readsLikeTransfer } from "./payee.ts";
+import { exportOf, takesText } from "./bank-text.ts";
 import { q, type Row } from "./db.ts";
 import { bankRecordCount, hasHistoryRecord } from "./history-records.ts";
 import type { Ledger } from "./ledger.ts";
@@ -62,11 +64,17 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
   const keepsCategory = holdsFiling(ledger, keep);
   // Read before the records move: a history record counts as the person naming the payee.
   const named = { keep: payeeChosenByUser(ledger, keep.id), drop: payeeChosenByUser(ledger, drop.id) };
+  // Asked before the records move: the dropped row's export is what says its text.
+  const said = takeFacts ? q.get(db, "SELECT source, raw FROM imported_records WHERE transaction_id = ? AND description = ? AND source NOT LIKE 'history:%' ORDER BY first_seen_at DESC, rowid DESC", drop.id, drop.bank_description) : undefined;
+  const takesDropText =
+    takeFacts &&
+    !!drop.bank_description &&
+    takesText(db, { transactionId: keep.id, held: keep.bank_description, said: drop.bank_description, from: said ? exportOf(said.source, said.raw) : "", amount: drop.amount, accountType: ledger.getAccount(keep.account_id)?.type ?? null });
   for (const r of q.all(db, "SELECT id FROM imported_records WHERE transaction_id = ?", drop.id)) {
     ledger.updateRow("imported_records", r.id, { transaction_id: keep.id, match_kind: "accepted" }, "record.relinked");
   }
   if (takeFacts) {
-    const facts: Row = { date: drop.date, amount: drop.amount, bank_description: drop.bank_description, pending: drop.pending };
+    const facts: Row = { date: drop.date, amount: drop.amount, bank_description: takesDropText ? drop.bank_description : keep.bank_description, pending: drop.pending };
     if (keep.cleared === "reconciled") {
       // Reconciled facts stay. A different amount is asked about, as when the bank changes such a row.
       const proposed = Object.fromEntries(Object.entries(facts).filter(([c, v]) => keep[c] !== v));
@@ -75,6 +83,8 @@ export function mergeRows(ledger: Ledger, keep: Row, drop: Row, takeFacts: boole
       }
     } else {
       if (!drop.pending && keep.cleared === "uncleared") facts.cleared = "cleared";
+      // Not part of a reconciled row's question above, which lists bank facts only.
+      if (takesDropText) facts.transfer_like = readsLikeTransfer(drop.bank_description, drop.amount, ledger.getAccount(keep.account_id)?.type) ? 1 : 0;
       // Splits that no longer add up are flagged, as for a bank's change.
       const splits = q.all(db, "SELECT amount FROM splits WHERE transaction_id = ?", keep.id);
       if (splits.length && splits.reduce((n, x) => n + x.amount, 0) !== drop.amount) {

@@ -23,6 +23,8 @@ again when that import is undone, unless another standing import has reported it
   open. A record belongs to the import that first brought it, so a second sync from the same source that only saw it
   again doesn't keep the row. The exception: a record left standing by an undone import (an edited row) passes to the
   next import that sees it (`claim`, `importer.ts`).
+- A row that stays never shows text only the undone import said: it takes a standing bank record's (posted before
+  pending), and a payee named from the old text follows unless the row is the person's (`restoreText`).
 - A file imported again whose row another source kept reattaches there, and changes the row only if the file now says
   something different.
 - An **undone record** (`gone` and its batch undone) counts for nothing else: not "already imported", not a bank record,

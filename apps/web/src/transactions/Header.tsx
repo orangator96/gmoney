@@ -53,7 +53,7 @@ export function Header(p: {
   // Someone who can only view gets the panel just for the fixes waiting in it, which they can read.
   const reconcile = p.account && p.onReconcile && (canEdit ? p.account.type !== "investment" || !!p.account.fixes : !!p.account.fixes) && (
     <Button variant="link" onClick={() => p.onReconcile!(p.account!.id)} title={p.account.bank_check ? "Check this account against the bank's balance" : "Check this account against a paper or PDF statement"}>
-      {p.account.bank_check ? "Reconcile" : "Check a statement"}
+      {p.account.type === "investment" && !p.account.bank_check ? "Check a statement" : "Reconcile"}
       {!!p.account.fixes && (
         <span className="tw:flex tw:items-center tw:gap-1">
           <SourceMark source="model" label={`${fixWord(p.account.fixes)} suggested`} />
