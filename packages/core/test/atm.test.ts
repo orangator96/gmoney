@@ -245,3 +245,12 @@ it("knows a withdrawal the bank names only in its payee field", () => {
   expect(row(-7000)).toMatchObject({ category_id: cash });
   expect(compareGuesses(L, row(-7000).id)!.find((w) => w.way === "history")).toMatchObject({ categoryId: cash });
 });
+
+it("knows one by the bank's memo when the description was renamed", () => {
+  const raw = { memo: "ATM WITHDRAWAL" };
+  const { run, sync, row, cash } = machines([{ description: "00012345 SPRINGFIELD IL", raw }, { description: "00067890 RIVERTON WY", raw }]);
+  sync("00024680 LAKEWOOD OH", -7000, raw);
+  run({ type: "setPayee", id: row(-7000).id, version: row(-7000).version, payee: "Pocket Money" });
+  sync("00024680 LAKEWOOD OH", -8000, raw);
+  expect(row(-8000)).toMatchObject({ payee: "Pocket Money", category_id: cash });
+});
