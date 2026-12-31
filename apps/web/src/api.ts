@@ -1275,6 +1275,10 @@ export interface StatementCheck {
   difference: number;
   notCounted: ReconcileRow[];
   startsOn: string | null;
+  counted: ReconcileRow[];
+  toLock: number;
+  canReconcile: boolean;
+  adjustment: { date: string; amount: number } | null;
 }
 
 export interface Brought {
@@ -1475,7 +1479,8 @@ export const api = {
   /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
   fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
-  statementCheck: (accountId: string, date: string, balance: number) => call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}`),
+  statementCheck: (accountId: string, date: string, balance: number, notCounted?: string[]) =>
+    call<StatementCheck>(`/accounts/${accountId}/statement-check?date=${date}&balance=${balance}${notCounted ? `&notCounted=${notCounted.join(",")}` : ""}`),
   backups: () => call<Backups>("/backups"),
   backupNow: () => call<{ id: string }>("/backups", { method: "POST" }),
   setBackupSettings: (patch: { every?: string; keep?: number }) => call<unknown>("/backups/settings", { method: "PATCH", body: JSON.stringify(patch) }),

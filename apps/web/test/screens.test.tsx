@@ -1387,23 +1387,25 @@ describe("main screens", () => {
     });
   });
 
-  const openStatement = async (type: string, answer: object) => {
-    state = { ...full, accounts: [account("chk", "Everyday Checking", { type })] };
-    statement = { accountId: "chk", date: "2026-11-30", total: 0, difference: 0, notCounted: [], startsOn: "2026-01-01", ...answer };
+  const openStatement = async (type: string, answer: object, onBudget = 1) => {
+    state = { ...full, accounts: [account("chk", "Everyday Checking", { type, on_budget: onBudget })] };
+    statement = { accountId: "chk", date: "2026-11-30", balance: 0, total: 0, difference: 0, notCounted: [], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01", ...answer };
     await open();
-    fireEvent.click(sidebar().getByText("Everyday Checking"));
-    fireEvent.click(await screen.findByRole("button", { name: "Check a statement" }));
-    return within(await screen.findByRole("dialog", { name: "Check a statement for Everyday Checking" }));
+    // Tracking-only groups start closed.
+    if (!onBudget) fireEvent.click(await sidebar().findByText("Other"));
+    fireEvent.click(await sidebar().findByText("Everyday Checking"));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    return within(await screen.findByRole("dialog", { name: "Reconcile Everyday Checking" }));
   };
   const fill = (panel: ReturnType<typeof within>, field: string, value: string) => fireEvent.change(panel.getByLabelText(field, { selector: "input" }), { target: { value } });
 
   it("checks a statement on an account with no bank balance, typing a card's debt without a minus", async () => {
     const panel = await openStatement("credit", { status: "off", total: -124100, difference: 900 });
-    expect(screen.queryByRole("button", { name: "Reconcile" })).toBeNull();
     fill(panel, "Statement date", "11/30/2026");
     fill(panel, "Amount owed", "1250.00");
     fireEvent.click(panel.getByRole("button", { name: "Check" }));
-    expect(await panel.findByText("Off by $9.00. gmoney adds up to $1,241.00.")).toBeTruthy();
+    expect(await panel.findByText("Off by $9.00.")).toBeTruthy();
+    expect(panel.getByText("gmoney adds up to $1,241.00.")).toBeTruthy();
     expect(asked).toContain("/api/accounts/chk/statement-check?date=2026-11-30&balance=-125000");
     expect(asked.some((a) => a.startsWith("/api/accounts/chk/reconcile"))).toBe(false);
     // An old answer never sits beside new numbers.
@@ -1412,20 +1414,107 @@ describe("main screens", () => {
     expect(commands).toEqual([]);
   });
 
-  it("opens the statement check inside the Reconcile panel, and lists what it didn't count", async () => {
-    const waiting = { ...line("h1", -450, "Kiosk"), cleared: "uncleared" };
-    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [waiting], startsOn: "2026-01-01" };
+  const uncleared = { ...line("h1", -450, "Kiosk"), cleared: "uncleared", version: 3 };
+  const check = (panel: ReturnType<typeof within>, balance = "1.00") => {
+    fill(panel, "Statement date", "11/30/2026");
+    fill(panel, "Ending balance", balance);
+    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+  };
+
+  it("reconciles the ticked rows of an account with no bank balance, asking again when one is unticked", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "adds_up", counted: [uncleared], toLock: 14, canReconcile: true });
+    check(panel);
+    const lock = await panel.findByRole("button", { name: "Reconcile 14 transactions" });
+    await waitFor(() => expect((lock as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(lock);
+    await waitFor(() => expect(commands).toContainEqual({ type: "reconcileStatement", accountId: "chk", date: "2026-11-30", balance: 100, counted: [{ id: "h1", version: 3 }] }));
+    fireEvent.click(panel.getByRole("checkbox", { name: /On the statement: Kiosk/ }));
+    await waitFor(() => expect(asked).toContain("/api/accounts/chk/statement-check?date=2026-11-30&balance=100&notCounted=h1"));
+    expect(asked.some((a) => a.startsWith("/api/accounts/chk/reconcile"))).toBe(false);
+  });
+
+  it("shows an adjustment's date and amount before adding it", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "off", difference: -900, total: -800, adjustment: { date: "2026-11-30", amount: 900 } });
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    expect(panel.getByText("Balance adjustment")).toBeTruthy();
+    expect(panel.getByText("$9.00")).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Category" })).toBeTruthy();
+    expect(commands).toEqual([]);
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(commands).toContainEqual({ type: "adjustToStatement", accountId: "chk", date: "2026-11-30", balance: 100, amount: 900, counted: [], categoryId: null }));
+  });
+
+  const offBy = { balance: 100, status: "off", difference: -900, total: -800, adjustment: { date: "2026-11-30", amount: 900 } };
+
+  it("asks for no category on a tracking account's adjustment", async () => {
+    const panel = await openStatement("other", offBy, 0);
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    expect(panel.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Category" })).toBeNull();
+    expect(panel.queryByText("0")).toBeNull();
+  });
+
+  it("keeps Reconcile off until the answer to a tick arrives", async () => {
+    const panel = await openStatement("savings", { balance: 100, status: "adds_up", counted: [uncleared], toLock: 14, canReconcile: true });
+    check(panel);
+    const lock = (await panel.findByRole("button", { name: "Reconcile 14 transactions" })) as HTMLButtonElement;
+    await waitFor(() => expect(lock.disabled).toBe(false));
+    let arrive = () => {};
+    const held = new Promise<void>((r) => (arrive = r));
+    const plain = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("statement-check") && (await held), plain(url, init)));
+    fireEvent.click(panel.getByRole("checkbox", { name: /On the statement: Kiosk/ }));
+    await waitFor(() => expect(lock.disabled).toBe(true));
+    arrive();
+    await waitFor(() => expect(lock.disabled).toBe(false));
+  });
+
+  it("asks again and closes the adjustment when it is refused", async () => {
+    const panel = await openStatement("savings", offBy);
+    check(panel);
+    const offer = await panel.findByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((offer as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(offer);
+    fireEvent.click(panel.getByRole("button", { name: "Category" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Category" }), { target: { value: "Bank fees" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Category" }), { key: "Enter" });
+    // The picker asks where it goes, and Enter takes the top level.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Under" }), { key: "Enter" });
+    expect(panel.getByRole("button", { name: "Category" }).textContent).toContain("Bank fees");
+    const plain = globalThis.fetch;
+    // The category is made; only the adjustment after it is refused.
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      String(init?.body).includes("adjustToStatement") ? new Response(JSON.stringify({ code: "changed", error: "The transactions changed since you looked." }), { status: 400 }) : plain(url, init),
+    );
+    const times = () => asked.filter((a) => a.includes("statement-check")).length;
+    const before = times();
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(times()).toBeGreaterThan(before));
+    expect(panel.queryByRole("button", { name: "Add" })).toBeNull();
+    const again = panel.getByRole("button", { name: "Add an adjustment" });
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(again);
+    expect(panel.getByRole("button", { name: "Category" }).textContent).toBe("Uncategorized");
+  });
+
+  it("only checks a statement inside the Reconcile panel of an account with a bank balance, and lists what it didn't count", async () => {
+    statement = { accountId: "chk", date: "2026-11-30", status: "adds_up", total: 100, difference: 0, notCounted: [uncleared], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
     const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});
     fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
-    fill(panel, "Statement date", "11/30/2026");
-    fill(panel, "Ending balance", "1");
-    fireEvent.click(panel.getByRole("button", { name: "Check" }));
+    check(panel);
     expect(await panel.findByText("Adds up through 11/30/2026.")).toBeTruthy();
     // Leaving the date box rewrites it, which isn't an edit.
     fireEvent.blur(panel.getByLabelText("Statement date", { selector: "input" }));
     expect(panel.getByText("Adds up through 11/30/2026.")).toBeTruthy();
     expect(panel.getByText("Not counted, still uncleared")).toBeTruthy();
     expect(panel.getByText(/Kiosk/)).toBeTruthy();
+    expect(panel.queryByRole("checkbox")).toBeNull();
   });
 
   it.each([

@@ -1089,6 +1089,7 @@ export function App({ joined }: { /** The household just joined by invite, said 
       {state.accounts.some((a) => a.id === reconciling) && (
         <ReconcilePanel
           account={state.accounts.find((a) => a.id === reconciling)!}
+          categories={state.categories}
           run={run}
           batch={batch}
           open={(id) => {

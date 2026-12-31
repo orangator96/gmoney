@@ -7,7 +7,8 @@ import { deletedByPerson, putBackRefusal } from "./delete.ts";
 import { dayDiff, shift } from "./match.ts";
 import { reportDay } from "./report.ts";
 import { inStartingBalance } from "./starting-balance.ts";
-import { CommandError } from "./types.ts";
+import type { Ledger } from "./ledger.ts";
+import { CommandError, ConflictError, type Command } from "./types.ts";
 
 export interface BankCheck {
   agrees: boolean;
@@ -241,15 +242,28 @@ export interface StatementCheck {
   total: number;
   /** total less balance; 0 unless it is off. */
   difference: number;
-  /** Uncleared rows through the date, when it adds up only without them. Otherwise empty. */
+  /** Uncleared rows through the date left out of `total`, newest first. */
   notCounted: ReconcileRow[];
+  /** Uncleared rows through the date that `total` includes, newest first. */
+  counted: ReconcileRow[];
+  /** How many rows reconciling would lock. */
+  toLock: number;
+  /** Whether `reconcileStatement` would take this answer. Can be true with `toLock` 0: already reconciled. */
+  canReconcile: boolean;
+  /** What would make it add up, when it is off and may be offered: `amount` is `balance` less `total`. */
+  adjustment: { date: string; amount: number } | null;
   /** The first day the account can answer for, or null with no posted rows. */
   startsOn: string | null;
 }
 
-/** Whether an account's transactions add up to a statement's ending balance on its ending date. Read only. */
-export function statementCheck(db: Db, accountId: string, date: string, balance: number): StatementCheck {
-  const a = q.get(db, "SELECT type FROM accounts WHERE id = ?", accountId);
+/**
+ * Whether an account's transactions add up to a statement's ending balance on its ending date. Read only.
+ *
+ * `notCounted` names the uncleared rows that aren't on the statement. Without it, all uncleared rows count, or none when
+ * only that adds up. Ids that aren't uncleared rows of this account through the date are ignored.
+ */
+export function statementCheck(db: Db, accountId: string, date: string, balance: number, notCounted?: string[]): StatementCheck {
+  const a = q.get(db, "SELECT type, bank_balance FROM accounts WHERE id = ?", accountId);
   if (!a) throw new CommandError("There's no account with that id.", "not_found");
   if (a.type === "investment") throw new CommandError("An investment account's value moves with the market, so it can't be checked against a statement.", "bad_query");
   reportDay(date, "date");
@@ -263,7 +277,7 @@ export function statementCheck(db: Db, accountId: string, date: string, balance:
     accountId,
     accountId,
   )!.d as string | null;
-  const answer = { accountId, date, balance, startsOn, difference: 0, notCounted: [] as ReconcileRow[] };
+  const answer = { accountId, date, balance, startsOn, difference: 0, notCounted: [] as ReconcileRow[], counted: [] as ReconcileRow[], toLock: 0, canReconcile: false, adjustment: null as StatementCheck["adjustment"] };
   if (!startsOn || startsOn > date) return { ...answer, status: "too_early", total: 0 };
 
   const posted = q
@@ -278,12 +292,67 @@ export function statementCheck(db: Db, accountId: string, date: string, balance:
     )
     .map((t) => ({ ...t }) as unknown as ReconcileRow);
   const sum = (rows: ReconcileRow[]) => rows.reduce((n, t) => n + t.amount, 0);
-  const total = sum(posted);
-  if (total === balance) return { ...answer, status: "adds_up", total };
+  const uncleared = posted.filter((t) => t.cleared === "uncleared");
   // What the statement's bank hasn't seen yet, such as a check just written, mustn't spoil a match.
-  const without = sum(posted.filter((t) => t.cleared !== "uncleared"));
-  if (without === balance) return { ...answer, status: "adds_up", total: without, notCounted: posted.filter((t) => t.cleared === "uncleared") };
-  return { ...answer, status: "off", total, difference: total - balance };
+  const without = sum(posted) - sum(uncleared);
+  const leftOut = notCounted
+    ? uncleared.filter((t) => notCounted.includes(t.id))
+    : sum(posted) !== balance && without === balance
+      ? uncleared
+      : [];
+  const counted = uncleared.filter((t) => !leftOut.includes(t));
+  const total = sum(posted) - sum(leftOut);
+  const addsUp = total === balance;
+  // An account with a bank balance is reconciled against that, not against a typed one.
+  const mayLock = a.bank_balance == null;
+  return {
+    ...answer,
+    status: addsUp ? "adds_up" : "off",
+    total,
+    difference: total - balance,
+    notCounted: leftOut,
+    counted,
+    toLock: posted.filter((t) => t.cleared === "cleared").length + counted.length,
+    canReconcile: mayLock && addsUp,
+    adjustment: mayLock && !addsUp ? { date, amount: balance - total } : null,
+  };
+}
+
+/** The words for a figure that moved between being shown and being acted on. */
+export const RECONCILE_CHANGED = "The transactions or the bank's balance changed since you looked. Check again.";
+
+type StatementCommand = Extract<Command, { type: "reconcileStatement" | "adjustToStatement" }>;
+
+/** What both statement commands make sure of before writing: the total as the person was shown it, row by row. */
+function checkStatement(ledger: Ledger, { accountId, date, balance, counted }: StatementCommand): number {
+  const db = ledger.db;
+  // Refuses an unknown or investment account, a date that isn't real and a balance that isn't cents.
+  const now = statementCheck(db, accountId, date, balance);
+  if (now.status === "too_early") throw new CommandError("This account's history starts after that date.");
+  if (!Array.isArray(counted) || counted.some((c) => typeof c?.id !== "string" || !Number.isInteger(c.version)) || new Set(counted.map((c) => c.id)).size !== counted.length)
+    throw new CommandError("counted must list each uncleared transaction once, with its version");
+  const uncleared = [...now.counted, ...now.notCounted];
+  for (const c of counted) if (!uncleared.some((t) => t.id === c.id && t.version === c.version)) throw new ConflictError(q.get(db, "SELECT * FROM transactions WHERE id = ?", c.id));
+  if (q.get(db, "SELECT bank_balance FROM accounts WHERE id = ?", accountId)!.bank_balance != null) throw new CommandError("This account has a bank balance. Reconcile it with that.");
+  const ids = new Set(counted.map((c) => c.id));
+  return statementCheck(db, accountId, date, balance, uncleared.filter((t) => !ids.has(t.id)).map((t) => t.id)).total;
+}
+
+/** Locks the cleared rows through a statement's date, and the uncleared ones the person says are on it. */
+export function reconcileStatement(ledger: Ledger, cmd: Extract<Command, { type: "reconcileStatement" }>): { reconciled: number } {
+  if (checkStatement(ledger, cmd) !== cmd.balance) throw new CommandError(RECONCILE_CHANGED, "changed");
+  const cleared = q.all(ledger.db, "SELECT id FROM transactions WHERE account_id = ? AND deleted = 0 AND pending = 0 AND cleared = 'cleared' AND date <= ?", cmd.accountId, cmd.date);
+  for (const r of cleared) ledger.updateRow("transactions", r.id as string, { cleared: "reconciled" }, "transaction.reconciled");
+  for (const c of cmd.counted) ledger.updateRow("transactions", c.id, { cleared: "reconciled" }, "transaction.reconciled", { expectedVersion: c.version });
+  return { reconciled: cleared.length + cmd.counted.length };
+}
+
+/** Adds the row that makes the account add up to the statement: an ordinary typed row, not locked. */
+export function adjustToStatement(ledger: Ledger, cmd: Extract<Command, { type: "adjustToStatement" }>, run: (c: Command) => unknown): unknown {
+  const total = checkStatement(ledger, cmd);
+  // Asked again, so a stale screen can't add the same adjustment twice.
+  if (!cmd.amount || cmd.amount !== cmd.balance - total) throw new CommandError(RECONCILE_CHANGED, "changed");
+  return run({ type: "addTransaction", accountId: cmd.accountId, date: cmd.date, amount: cmd.amount, payee: "Balance adjustment", cleared: "cleared", categoryId: cmd.categoryId ?? null });
 }
 
 /** Two amounts with two digits swapped. */
