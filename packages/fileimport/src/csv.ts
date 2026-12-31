@@ -410,7 +410,11 @@ function pickDescription(cols: Col[], exclude: Col[]): number[] {
     s += Math.min(c.distinct / Math.max(1, c.filled.length), 1) * 2 + Math.min(c.avgLen / 20, 1);
     return s;
   };
-  const ranked = [...text].sort((a, b) => score(b) - score(a));
+  // "Extended details" sits beside a description and pads it with receipt lines, ids and categories. Left out by rule:
+  // a score would let its longer, more varied text win over short descriptions that repeat.
+  const extended = (c: Col) => /extended details/.test(c.h);
+  const plain = text.some((c) => !extended(c) && /description|narrative/.test(c.h) && !skip.test(c.h));
+  const ranked = text.filter((c) => !(plain && extended(c))).sort((a, b) => score(b) - score(a));
   if (!ranked.length || score(ranked[0]) < 1) return ranked.length ? [ranked[0].index] : [];
   return [ranked[0].index];
 }
