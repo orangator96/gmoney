@@ -17,7 +17,7 @@ people's scripts depend on it.
 - A Bearer header means the token alone decides: cookies are never read, CSRF is skipped, and it never reaches `/api/auth/*`. So a new
   `/api/auth` route is session-only automatically. Scopes are `read` < `suggest` < `write`; only hashes are stored.
 - `GET /api/categories/changes?leaveOut=` reads the suggested category changes and writes nothing.
-- `deleteAccount`, `applyFixes` and `applyCategoryChanges` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`.
+- `deleteAccount`, `applyFixes`, `applyCategoryChanges` and `unlockTransaction` are refused to API tokens (`SESSION_ONLY_COMMANDS`); `/api/commands` refuses `proposeSuggestions`.
 - A new server needs a claim code only if `GMONEY_CLAIM_CODE` is set or the first visit comes from a public address.
 - Passwords (Argon2id through Node's `crypto`) have no strength rule, only advice under the field: it's the user's own data. Plain HTTP at a private or
   Tailscale address is fine for a password. At a public address the app first shows how to secure it.

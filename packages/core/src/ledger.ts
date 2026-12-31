@@ -16,6 +16,7 @@ import { applyCommand } from "./commands.ts";
 import { reguessWaiting } from "./categorize.ts";
 import { handUnsettled, matchRetail } from "./retail-match.ts";
 import { previewMove } from "./move.ts";
+import { planTransfers } from "./transfer-plan.ts";
 import { buildHistory, sourceLabel } from "./history.ts";
 import { categoryVisible, listCategories as listCategoryTree } from "./categories.ts";
 import { ENVELOPE_STARTER, categoryScheme, type SchemeNode } from "./category-schemes.ts";
@@ -390,6 +391,11 @@ export class Ledger {
   /** What `moveTransactions` would do, writing nothing: the same code, rolled back (move.ts). */
   previewMove(ids: string[], accountId: string | null): MovePreview {
     return this.transaction(() => previewMove(this, ids, accountId), { dryRun: true });
+  }
+
+  /** What `linkTransfers` would do for these rows. Read only. */
+  planTransfers(ids: string[]) {
+    return planTransfers(this.db, ids);
   }
 
   undoLastImport(): { batchId: string | null; reverted: number; kept: number } {

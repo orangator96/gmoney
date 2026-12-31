@@ -250,6 +250,7 @@ export type HistoryBody =
   | { kind: "transfer_expected" }
   | { kind: "transfer_before_history" }
   | { kind: "reconciled" }
+  | { kind: "unlocked" }
   | { kind: "split_off" }
   | { kind: "moved"; from: string; to: string }
   | { kind: "import_undone" }
@@ -514,6 +515,13 @@ export const MOVE_REFUSALS: Record<MoveRefusal, string> = {
   already_there: "Already in the other account",
   undone_there: "Its import there was undone",
 };
+
+/** What making a selection transfers would do: the core's `TransferPlan`. */
+export interface TransferPlan {
+  pairs: { id: string; version: number; otherId: string; otherVersion: number; bothPicked?: boolean }[];
+  linked: number;
+  left: { id: string; reason: "none" | "several" | "look" }[];
+}
 
 /** What moving rows to another account would do. */
 export interface MovePreview {
@@ -1105,6 +1113,32 @@ export interface AiSpeed {
   verdict: { level: "fast" | "slow" | "too_slow"; message: string } | null;
 }
 
+export interface CategoryStepView {
+  /** Counted from 1, as `leaveOut` takes it. */
+  n: number;
+  action: "create" | "rename" | "move" | "merge" | "delete" | "hide" | "show";
+  reason: string | null;
+  /** Names from the top; null for the side that isn't there. */
+  from: string[] | null;
+  to: string[] | null;
+  transactions: number;
+  inside: number;
+  goals: string[];
+  income: "in" | "out" | null;
+  /** Why it can't be applied with the others as they are, or null. */
+  problem: string | null;
+}
+
+export interface CategorySetView {
+  id: string;
+  version: number;
+  summary: string | null;
+  origin: { name: string; model: string | null };
+  basis: string;
+  steps: CategoryStepView[];
+  toDistribute: { now: number; after: number } | null;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: any) {
     super(message);
@@ -1436,6 +1470,8 @@ export interface BudgetSettings {
 }
 
 export const api = {
+  /** The category changes an assistant suggested, as they would go with some left out; null when none wait. */
+  categoryChanges: (leaveOut: number[]) => call<CategorySetView | null>(`/categories/changes${leaveOut.length ? `?leaveOut=${leaveOut.join(",")}` : ""}`),
   /** The fixes waiting for an account, and what applying those in `ids` (all without it) would do. */
   fixes: (accountId: string, ids?: string[]) => call<Fixes>(`/accounts/${accountId}/fixes${ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : ""}`),
   reconcileReport: (accountId: string) => call<ReconcileReport>(`/accounts/${accountId}/reconcile`),
@@ -1525,6 +1561,7 @@ export const api = {
   resolveSelection: (query: TxQuery, except: string[], expected?: number) =>
     call<{ rows: SelectionRow[] }>("/transactions/resolve", { method: "POST", body: JSON.stringify({ query, except, expected }) }),
   /** A read, though a POST: the ids can be many. */
+  transferPreview: (ids: string[]) => call<TransferPlan>("/transactions/transfer-preview", { method: "POST", body: JSON.stringify({ ids }) }),
   movePreview: (ids: string[], accountId: string | null) =>
     call<MovePreview>("/transactions/move-preview", { method: "POST", body: JSON.stringify({ ids, accountId }) }),
   /** `actionId` groups commands into one user action for undo (the x-gmoney-action header); `undoable` says there is something to undo. */

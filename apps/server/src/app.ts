@@ -18,7 +18,7 @@ import { reportSettingsRoutes, type ReportSettingsStore } from "./report-setting
 /** Commands only the MCP tools and in-app features reach, through the host's propose; never over HTTP. */
 const INTERNAL_COMMANDS = new Set(["proposeSuggestions"]);
 /** Too destructive for an API token, whatever its scope: only someone signed in to the app can run these. */
-const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges"]);
+const SESSION_ONLY_COMMANDS = new Set(["deleteAccount", "applyFixes", "applyCategoryChanges", "unlockTransaction"]);
 /** Routes only a household's owner reaches, every method (a member can't fetch a bundle or test results by id either). */
 export const OWNER_ONLY = [/^\/sources\/simplefin$/, /^\/ai\/(features|settings|evals)(\/|$)/, /^\/ai\/ollama\/pull$/, /^\/debug-bundle(\/|$)/, /^\/export\/file$/];
 /**
@@ -378,6 +378,13 @@ export function createApi(ledger: Ledger, secrets: Secrets, opts: { fetch?: Fetc
     const b = (await c.req.json().catch(() => null)) as { ids?: unknown; accountId?: unknown } | null;
     if (!b || !Array.isArray(b.ids)) return c.json({ error: "Send the transactions to move" }, 400);
     return c.json(ledger.previewMove(b.ids as string[], typeof b.accountId === "string" && b.accountId ? b.accountId : null));
+  });
+
+  // Which of the selected rows would link as transfers (the `linkTransfers` command). A POST for the same reason.
+  api.post("/transactions/transfer-preview", async (c) => {
+    const b = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
+    if (!b || !Array.isArray(b.ids)) return c.json({ error: "Send the transactions to link" }, 400);
+    return c.json(ledger.planTransfers(b.ids as string[]));
   });
 
   api.get("/changes", (c) => {

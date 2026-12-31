@@ -1,4 +1,4 @@
-import type { AccountOutcome, BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView } from "@gmoney/core";
+import type { AccountOutcome, BudgetLine, BudgetView, DuplicatePage, DuplicateSide, ReconcileCause, ReconcileReport, ReconcileRow, StatementCheck, TypedPair, ProposalView, BalancePoint, BalanceSeries, CategoryNode, DetailRecord, HistoryEntry, TransactionView, CategorySetView, CategoryUse } from "@gmoney/core";
 
 /** Replaces every run of 6 or more digits (an account number in a description or file name) with a mask. */
 export function maskNumbers(text: string): string {
@@ -45,6 +45,40 @@ export function projectCategory(c: CategoryNode) {
     hidden: !c.visible,
     isReadyToAssign: c.role === "ready_to_assign",
     isIncome: c.income,
+  };
+}
+
+/** What uses a category, for tidying the tree: `list_categories` with `usage`. */
+export function projectCategoryUse(c: CategoryNode, u: CategoryUse | undefined) {
+  return {
+    hiddenItself: c.hidden,
+    transactions: u?.transactions ?? 0,
+    rules: u?.rules ?? 0,
+    lastUsed: u?.lastUsed ?? null,
+    inBudget: u?.inBudget ?? false,
+    hasGoal: u?.goal ?? false,
+  };
+}
+
+/** A suggested set of category changes as it would go now, numbered as the person sees it. */
+export function projectCategorySet(v: CategorySetView) {
+  const path = (p: string[] | null) => (p ? maskNumbers(p.join(" > ")) : null);
+  return {
+    changes: v.steps.map((s) => ({
+      change: s.n,
+      action: s.action,
+      from: path(s.from),
+      to: path(s.to),
+      transactions: s.transactions,
+      rules: s.rules,
+      warnings: [
+        ...(s.income === "in" ? ["becomes money in"] : s.income === "out" ? ["no longer money in"] : []),
+        ...(s.goals.length ? [`removes the goal of ${s.goals.map(maskNumbers).join(", ")}`] : []),
+        ...(s.inside ? [`takes ${s.inside} categories inside it along`] : []),
+        ...(s.problem ? [`can't be applied now: ${maskNumbers(s.problem)}`] : []),
+      ],
+    })),
+    toDistribute: v.toDistribute ? { now: v.toDistribute.now, nowText: money(v.toDistribute.now), after: v.toDistribute.after, afterText: money(v.toDistribute.after) } : null,
   };
 }
 
@@ -143,6 +177,7 @@ export function projectProposal(p: ProposalView) {
     payee: maskOrNull(p.payee),
     otherPayee: maskOrNull(p.otherPayee),
     matchType: p.matchType,
+    ...(p.changes ? { changes: p.changes.map((c) => ({ change: maskNumbers(c.change), leftOut: c.leftOut })) } : {}),
     suggestedBy: { kind: p.origin.kind, name: maskNumbers(p.origin.name), model: maskOrNull(p.origin.model) },
     outOfDate: p.stale !== null,
     createdAt: p.createdAt,
