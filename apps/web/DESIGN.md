@@ -30,6 +30,7 @@ The screens. It talks to the server over HTTP and imports no other module. Scree
 | Charts are drawn by hand as SVG, without a chart library | The few shapes needed (bars, a ring, streams in fixed columns) are small functions that can be tested, follow the app's colors and add nothing to download. |
 | Charts move between states, but at rest every number is a real one | Movement shows what turned into what. A figure from halfway between two months would be made up. |
 | The sidebar and Today warn only when an account's total differs from the bank's, not when rows just aren't marked cleared | A "≠ bank" beside two identical amounts read as a mistake. Reconcile still says "Not marked cleared" and lists the rows. |
+| An account's header gives posted and pending apart, then the bank's figure | A total with pending in it beside the bank's figure never matches while anything is pending, and reads as a mistake. "Posted", not "cleared": the bank counts a posted row whether or not it is marked cleared. |
 
 ## Decided against
 
