@@ -91,4 +91,3 @@ similar limits are only in `SimilarModel.explain`. Check a change with `gmoney a
 | Guessing a store's charge once its past agrees often enough | A run of one kind of purchase is what spread one category over every charge. |
 | A "counts as income" setting on any category | A command, a control, and rules for a child that disagrees with its parent, where a place in the tree already says it. |
 | Counting what is in an "Income" group as income | That group is found only by its name, and what people already keep there would change their past figures without being asked. |
-| Applying a pick from the guess comparison | The category picker already does that; this would be a second way to categorize. |

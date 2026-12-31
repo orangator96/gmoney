@@ -285,7 +285,7 @@ export function TransactionDetail(p: {
           </section>
 
           {/* Nothing to guess for a transfer, a starting balance, a tracking account or a row the bank didn't describe. */}
-          {!starting && !t.transfer_peer_id && !t.tracking && !!description && <Guesses key={t.id} t={t} categories={p.categories} />}
+          {!starting && !t.transfer_peer_id && !t.tracking && !!description && <Guesses key={t.id} t={t} categories={p.categories} run={run} />}
 
           {canEdit && (
             <>

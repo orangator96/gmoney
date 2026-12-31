@@ -916,7 +916,7 @@ Switch on **Category guesses** under Settings → AI and a model suggests catego
 couldn't categorize: the ones already waiting for review, then new ones as they arrive. It starts on the model Ask Glen uses, and a cloud model asks for your consent first. Guesses wait in
 To review like any other. **Test models** compares models on your own approved transactions or on made-up ones, next to what
 similar rows alone would get, and **Use** puts one on the feature. A transaction's **Compare guesses** can ask the model about
-that one row.
+that one row, and **Use** on a line there gives the row that category.
 
 It also reads the item names of your linked store orders, for items you haven't categorized before and no rule covers,
 and its answers fill in the order's suggested category or split. For those it is sent the item names, up to 40 item
@@ -1102,8 +1102,8 @@ Key design points (see the design doc for the full reasoning):
   your version, editable in place (payee, category, memo), next to exactly what each source downloaded, and a history
   built only from the recorded events (`GET /api/transactions/:id/detail`). A click on a row only moves the cursor. On a window under 1400px wide the panel floats over the list unless you press
   **Pin**.
-  **Compare guesses** there shows what each way of guessing picks for the row and which one was used, without changing it
-  (`GET /api/transactions/:id/guesses`).
+  **Compare guesses** there shows what each way of guessing picks for the row and which one was used
+  (`GET /api/transactions/:id/guesses`). **Use** on a line gives the row that category, without approving it.
 - **Clients stay in sync** with `GET /api/changes?since=<seq>` plus server-sent events on `/api/stream`.
   Durable subscribers inside the server, such as transfer-pattern learning, catch up from their own position in the log.
 - **Undo and redo.** Every event of one user action shares an `action_id`; `undoAction` reverses it (and redo reverses the
