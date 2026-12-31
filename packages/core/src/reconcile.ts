@@ -323,8 +323,8 @@ export function statementCheck(db: Db, accountId: string, date: string, balance:
  * Whether the account would still agree with its bank (`bankCheck`) after these uncleared rows were cleared and, for an
  * adjustment, a cleared row added. Without a bank balance there is nothing to disagree with.
  *
- * An adjustment is held to more. It must be dated no later than the bank's balance, or that balance can't vouch for it.
- * And it is added before anything is locked, so alone it mustn't put off an account that agrees now.
+ * An adjustment is held to more: never while the account agrees, since the row could then only agree by switching
+ * between the two totals `bankCheck` accepts, and never dated after the bank's balance, which can't vouch for it.
  */
 function agreesAfter(db: Db, accountId: string) {
   const a = q.get(
@@ -347,7 +347,7 @@ function agreesAfter(db: Db, accountId: string) {
     if (a.bank_balance == null) return true;
     if (!added) return after(cleared);
     if (through !== null && added.date > through) return false;
-    return after([...cleared, added]) && (after([added]) || !after([]));
+    return !after([]) && after([...cleared, added]);
   };
 }
 

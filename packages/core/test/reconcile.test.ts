@@ -657,6 +657,16 @@ describe("a past statement on an account with a bank balance", () => {
     expect(ask("2026-12-05", 49100).adjustment).toBeNull();
   });
 
+  it("offers none on an agreeing account whose later row happens to equal the difference", () => {
+    // Pay on 11-30 and again on 12-05, after the date of the bank's balance.
+    type("2026-12-01", 900, "Pay", { cleared: "cleared" });
+    sync([], 50900, "2026-12-02");
+    type("2026-12-05", 900, "Pay", { cleared: "cleared" });
+    expect(check().agrees).toBe(true);
+    expect(ask("2026-12-01", 53000)).toMatchObject({ status: "off", adjustment: null });
+    expect(() => adjust("2026-12-01", 53000, -900)).toThrow(/off from the bank/);
+  });
+
   it("offers none that would be off on its own until the ticked rows are locked", () => {
     const typed = type("2026-12-01", -450, "Kiosk");
     expect(ask("2026-12-01", 53000, [])).toMatchObject({ status: "off", adjustment: null });

@@ -91,8 +91,7 @@ for an adjustment, this cleared row were added?", by adding their amounts to the
 `matched_to_date` for rows through `bank_balance_date`, `matched_last`, and `posted_balance` for the added row). `canReconcile` is
 `adds_up` and that answer; `adjustment` is set when `off` and that answer. The commands ask the same helper and refuse with "This would put
 the account off from the bank's balance."
-An adjustment is also refused when dated after the bank's balance, or when the row alone would put off an account that
-agrees now (it is added before the ticked rows are locked).
+An adjustment is never offered while the account agrees now, nor when dated after the bank's balance.
 
 ## Screen
 

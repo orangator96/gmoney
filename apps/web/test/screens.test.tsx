@@ -1519,6 +1519,15 @@ describe("main screens", () => {
     await waitFor(() => expect(commands).toContainEqual({ type: "reconcileStatement", accountId: "chk", date: "2026-11-30", balance: 100, counted: [{ id: "h1", version: 3 }] }));
   });
 
+  it("says why a statement that adds up can't be locked while that would leave the account off", async () => {
+    statement = { accountId: "chk", date: "2026-11-30", balance: 100, status: "adds_up", total: 100, difference: 0, notCounted: [], counted: [], toLock: 3, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
+    const panel = await openReconcile({ agrees: false, through: null, difference: 900 }, {});
+    fireEvent.click(await panel.findByRole("button", { name: "Check a statement" }));
+    check(panel);
+    expect(await panel.findByText("Locking this would leave the account off from the bank.")).toBeTruthy();
+    expect(panel.queryByRole("button", { name: /^Reconcile \d/ })).toBeNull();
+  });
+
   it("says why there is no adjustment while the bank's balance agrees", async () => {
     statement = { accountId: "chk", date: "2026-11-30", balance: 100, status: "off", total: -800, difference: -900, notCounted: [], counted: [], toLock: 0, canReconcile: false, adjustment: null, startsOn: "2026-01-01" };
     const panel = await openReconcile({ agrees: true, through: "2026-12-04", difference: 0 }, {});

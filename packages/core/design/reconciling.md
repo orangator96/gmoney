@@ -31,8 +31,9 @@ off. Investments are refused. The balance is in the ledger's sign, so money owed
 
 A statement also locks (`docs/specs/2026-12-30-reconcile-statement`). With a `bank_balance`, locking and adjusting are allowed
 only if `bankCheck` would agree afterwards (`agreesAfter`), so an older month locks without touching what the bank says.
-An adjustment must also be dated no later than the bank's balance, and must not on its own (before the lock) put off an
-account that agrees. Each uncleared row
+An adjustment is never allowed while the account agrees (it could only "still agree" by switching between the two totals
+`bankCheck` accepts, locking a false row), nor dated after the bank's balance. A lock of ticked rows may switch totals:
+the person says those rows are on the statement. Each uncleared row
 through the date is ticked or not; `reconcileStatement` locks the cleared rows and the ticked ones in one action.
 `adjustToStatement` adds an ordinary cleared row, "Balance adjustment", for the difference and locks nothing. Both take
 the ticked rows with their versions and work the total out again, so a stale screen or a second tab is refused.
