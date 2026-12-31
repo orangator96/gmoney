@@ -90,6 +90,7 @@ export const HELP_TOPICS = {
       "Shape the tree in **Settings** → **Categories**: **New category**, **Rename**, **Move up**, **Move down**, **Hide** and **Delete**, nested as deep as you like. Deleting one that is in use asks where to move its transactions. **Manage categories** at the end of a row's category picker goes there.",
       "For income categories such as Salary or Interest, use **New inside** on Ready to Assign, which you can rename (to \"Money in\", say). What is filed there counts as money in and still goes to **To distribute**; it takes no budget. Money typed in by hand starts as Ready to Assign, so pick the category. After two paychecks from a payee are filed in one, the next is guessed there (after one, for a new payee).",
       "Moving a category that has transactions into or out of Ready to Assign changes past reports, so gmoney asks first.",
+      "An assistant you connected can suggest changes to the tree: new categories, renames, moves, merges, deletes, hiding and showing. Nothing changes until you press **Review** above the tree, untick what you don't want and apply the rest. **Undo** takes them all back, and **Dismiss** drops the whole list.",
     ],
   },
   payees: {

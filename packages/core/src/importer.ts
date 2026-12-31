@@ -2,7 +2,7 @@ import { hasOrderSuggestion } from "./retail-settle.ts";
 import { createHash } from "node:crypto";
 import { q, type Db, type Row } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
-import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity } from "./payee.ts";
+import { ATM_PAYEE, bankPayeeName, descriptionKey, payeeNameFromDescription, readsLikeTransfer, similarity, withoutAplPay } from "./payee.ts";
 import { bankPayee, categorize, nameAtmWithdrawals, categorizeMemo, type CategorizeMemo } from "./categorize.ts";
 import { isTracking } from "./txquery.ts";
 import { reguessTransaction } from "./import-categories.ts";
@@ -1188,11 +1188,13 @@ function createTransaction(ctx: Ctx, accountId: string, row: ImportTx, key: stri
  */
 function resolvePayee(ctx: Ctx, description: string, key: string, givenPayee: string | null): { id: string; created: boolean } {
   if (givenPayee) return ensured(ctx, givenPayee);
-  if (key.split(" ").filter(Boolean).length >= 2) {
-    const best = ctx.memo.names.alike(key);
+  // Names are looked for without "AplPay", as they are made; `key` keeps it.
+  const wanted = withoutAplPay(description) === description ? key : descriptionKey(withoutAplPay(description));
+  if (wanted.split(" ").filter(Boolean).length >= 2) {
+    const best = ctx.memo.names.alike(wanted);
     // A payee named the older way, straight from this cleaned description, gives way to one already carrying
     // today's readable name ("Luna Taqueria 88" -> "Luna Taqueria"); a longer name found by prefix still wins.
-    if (best && best.upper === key) {
+    if (best && best.upper === wanted) {
       const clean = ctx.memo.names.id(payeeNameFromDescription(description));
       if (clean) return { id: clean, created: false };
     }

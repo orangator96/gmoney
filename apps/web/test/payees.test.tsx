@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
     const path = url.replace(/^\/api/, "").split("?")[0];
+    if (path === "/categories/changes") return new Response("null");
     let body = answer(path);
     if (path === "/commands") {
       const cmd = JSON.parse(String(init!.body));

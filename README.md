@@ -404,6 +404,10 @@ budgeted. A deposit stays in Ready to Assign unless the payee's past, or a file'
 after two paychecks filed as Salary from a payee the next is guessed there, after one for a new payee. Moving a category
 that has transactions into or out of Ready to Assign changes past reports, so gmoney asks first.
 
+A [connected assistant](#ask-an-ai-assistant-about-your-money) can suggest changes to the tree. They wait above it, with
+a line on Today: **Review** lists each one with how many transactions it touches, you untick what you don't want, and
+the rest apply as one change with one Undo. **Dismiss** drops the list. Nothing changes before you apply.
+
 ## Undo and redo
 
 Every change you make can be undone: pick a category, approve, a bulk action over a whole search, a hand-entered
@@ -951,7 +955,7 @@ install; the Claude desktop app doesn't add it. `--scope user` makes the connect
 claude mcp add --transport http --scope user gmoney https://<host>/mcp --header "Authorization: Bearer <token>"
 ```
 
-The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` proposes removing duplicates, marking rows cleared or adding a missing one; those wait with the account's Reconcile, not in To review. `suggest_changes` asks for another payee or category on a transaction you already approved: the row joins To review with a ✦ question, **Change** (or A, or Approve on several) and **Keep**, and nothing is written until you answer. It renames only the rows it lists. Another household: add `?household=<id or name>` to the address
+The read tools below only read, whatever the token's access. A "Read and suggest" token (Settings → API tokens) also gets the suggest tools, among them `suggest_categories` and `suggest_split`. What those two suggest shows up in To review as Glen's guesses: a dashed category with a gold ✦ mark (a suggested split shows as the split, and S opens it to adjust). Approving the row keeps the guess; picking another category or editing the split replaces it. Nothing changes otherwise. `suggest_fixes` proposes removing duplicates, marking rows cleared or adding a missing one; those wait with the account's Reconcile, not in To review. `suggest_category_changes` waits in Settings → Categories. `suggest_changes` asks for another payee or category on a transaction you already approved: the row joins To review with a ✦ question, **Change** (or A, or Approve on several) and **Keep**, and nothing is written until you answer. It renames only the rows it lists. Another household: add `?household=<id or name>` to the address
 (or send an `x-gmoney-household` header); a token made for one household only reaches that one.
 
 The older shared `GMONEY_MCP_TOKEN` (24 or more characters, for example from `openssl rand -base64 32`) still works as
@@ -983,6 +987,7 @@ claude mcp add --scope user gmoney -- docker exec -i <container> /nodejs/bin/nod
 | `find_duplicates` | pairs of look-alike transactions in one account, with their transfer's other side and which import brought each |
 | `list_suggestions` | suggestions assistants left for you (open by default): kind, category or split parts, who suggested it, whether it went stale |
 | `suggest_fixes` | with a "Read and suggest" token: propose removing a duplicate, marking a row cleared or adding a missing one; returns ids, statuses and each account's difference now and with the open fixes applied |
+| `suggest_category_changes` | with a "Read and suggest" token: propose creating, renaming, moving, merging, deleting, hiding or showing categories, reviewed and applied together in Settings → Categories; not offered to Ask Glen |
 | `suggest_changes` | with a "Read and suggest" token: ask for another payee or category on up to 50 transactions (a payee only on one still waiting for review); not offered to Ask Glen |
 | `suggest_categories`, `suggest_split` | with a "Read and suggest" token (or `gmoney mcp --suggest`): leave a category for up to 50 transactions, or a split for one; each comes back created, already there or skipped with a reason |
 

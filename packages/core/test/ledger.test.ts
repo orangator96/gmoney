@@ -26,6 +26,12 @@ describe("payee cleanup", () => {
   });
   it("leaves short store numbers and billing words out of payee names, but not the description key", () => {
     expect(payeeNameFromDescription("TST* LUNA TAQUERIA 88")).toBe("Luna Taqueria");
+    // How the phone paid isn't who was paid.
+    expect(payeeNameFromDescription("AplPay CORNER MARKET RIVERTON WY")).toBe("Corner Market");
+    expect(payeeNameFromDescription("APLPAY SQ *BLUE BOTTLE COFFEE")).toBe("Blue Bottle Coffee");
+    // Apple's own charges: what follows is Apple's town, not a shop.
+    expect(payeeNameFromDescription("APPLE.COM/BILL CUPERTINO CA")).toBe("Apple");
+    expect(payeeNameFromDescription("APPLE.COM/BILL 866-000-0000 CA")).toBe("Apple");
     expect(descriptionKey("TST* LUNA TAQUERIA 88")).toBe("LUNA TAQUERIA 88");
     expect(payeeNameFromDescription("FOREVER 21 #0331 PORTLAND OR")).toBe("Forever 21");
     expect(payeeNameFromDescription("CITY POWER AUTOPAY PPD ID: 99887766")).toBe("City Power");
