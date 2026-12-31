@@ -24,6 +24,8 @@ export interface CategoryStep {
   into?: Target;
   /** create, rename: the new name. */
   name?: string;
+  /** create: the assistant's own name for it, by which suggestions for rows can ask for it. */
+  ref?: string;
   reason?: string;
   /** As it was when suggested, at that point in the set. */
   was?: { name: string; parent: Target | null };
@@ -35,6 +37,8 @@ export interface CategoryStep {
 export interface CategorySetParts {
   steps: CategoryStep[];
   leftOut?: number[];
+  /** Once applied: the id each `create` made, by step number. */
+  made?: Record<string, string>;
 }
 
 export interface StepProblem {
@@ -103,7 +107,7 @@ export function planCategorySet(categories: CategoryNode[], changes: unknown): {
       const key = `made:${i}`;
       nodes.set(key, { target: { made: i }, name, parent: parent.key, hidden: false, gone: false });
       refs.set(ref, key);
-      return place({ type: action, category: { made: i }, parent: parent.target, name, ...extra });
+      return place({ type: action, category: { made: i }, parent: parent.target, name, ref, ...extra });
     }
     if (action !== "rename" && action !== "move" && action !== "merge" && action !== "delete" && action !== "hide" && action !== "show") {
       return bad("action is create, rename, move, merge, delete, hide or show.");
@@ -387,7 +391,7 @@ export interface CategorySetView {
 export function parseSetParts(s: unknown): CategorySetParts {
   try {
     const v = JSON.parse(String(s ?? "{}"));
-    return { steps: Array.isArray(v?.steps) ? v.steps : [], ...(Array.isArray(v?.leftOut) ? { leftOut: v.leftOut } : {}) };
+    return { steps: Array.isArray(v?.steps) ? v.steps : [], ...(Array.isArray(v?.leftOut) ? { leftOut: v.leftOut } : {}), ...(v?.made ? { made: v.made } : {}) };
   } catch {
     return { steps: [] };
   }
@@ -457,8 +461,9 @@ export function applyCategoryChanges(ledger: Ledger, cmd: Extract<Command, { typ
       if (!leftOut.includes(i + 1) && runStep(ledger, steps, i, made, run) !== null) throw new ConflictError(p);
     }),
   );
-  ledger.updateRow("proposals", p.id as string, { status: "accepted", resolved_at: ledger.now(), parts: JSON.stringify({ steps, leftOut }) }, "proposal.accepted");
-  return { applied: steps.length - leftOut.length };
+  const ids = Object.fromEntries([...made].map(([i, id]) => [i + 1, id]));
+  ledger.updateRow("proposals", p.id as string, { status: "accepted", resolved_at: ledger.now(), parts: JSON.stringify({ steps, leftOut, made: ids }) }, "proposal.accepted");
+  return { applied: steps.length - leftOut.length, made: ids };
 }
 
 /** A set in words, for a list of suggestions: the names are those it was suggested with. */
@@ -513,4 +518,40 @@ export function categoryUses(db: Db, today: string): CategoryUse[] {
     inBudget: used.has(c.id),
     goal: goals.has(c.id),
   }));
+}
+
+/** A category that a step of a set creates, which a suggestion for a row can ask for before it exists. */
+export interface MadeBy {
+  set: string;
+  /** Counted from 1. */
+  step: number;
+}
+
+/** The `create` of this ref in this assistant's open set, or null. */
+export function createByRef(db: Db, origin: { kind: string; name: string }, ref: string): MadeBy | null {
+  const p = openCategorySet(db);
+  if (!p || p.origin_kind !== origin.kind || p.origin_name !== origin.name) return null;
+  const i = parseSetParts(p.parts).steps.findIndex((s) => s.type === "create" && s.ref === ref);
+  return i < 0 ? null : { set: p.id as string, step: i + 1 };
+}
+
+const setRow = (db: Db, made: MadeBy) => q.get(db, "SELECT status, parts FROM proposals WHERE id = ? AND kind = 'categories'", made.set);
+
+/**
+ * Where the step stands: its set still waits, it made this category, or (null) the category won't come from it, being
+ * left out, dropped, replaced by a newer set or gone since.
+ */
+export function madeCategory(db: Db, made: MadeBy): { waiting: true } | { id: string } | null {
+  const p = setRow(db, made);
+  if (p?.status === "open") return { waiting: true };
+  const id = p?.status === "accepted" ? parseSetParts(p.parts).made?.[made.step] : undefined;
+  return id && categoryVisible(db, id) ? { id } : null;
+}
+
+/** The name the step gives the category, and its names from the top, joined as everywhere. */
+export function madeNames(db: Db, made: MadeBy): { name: string; path: string } {
+  const steps = parseSetParts(setRow(db, made)?.parts).steps;
+  const step = steps[made.step - 1];
+  if (!step?.name) return { name: "a new category", path: "a new category" };
+  return { name: step.name, path: [...pathOf(db, steps, new Map(), step.parent ?? null, "?"), step.name].join(" › ") };
 }

@@ -22,7 +22,7 @@ export const UNCATEGORIZED = "Uncategorized";
 export const leaf = (path: string | null | undefined) => path?.split(" › ").at(-1) ?? UNCATEGORIZED;
 /** A category suggestion's two sides as paths, and as they read; an added or removed row has none. */
 function categoryChange(s: AssistantSuggestion): { key: string; title: string } | null {
-  if (s.to.split || !s.to.categoryId || s.add) return null;
+  if (s.to.split || (!s.to.categoryId && !s.made) || s.add) return null;
   const [from, to] = [s.from.categoryPath ?? UNCATEGORIZED, s.to.categoryPath ?? UNCATEGORIZED];
   return { key: `${from} → ${to}`, title: leaf(from) === leaf(to) ? `${from} → ${to}` : `${leaf(from)} → ${leaf(to)}` };
 }
@@ -86,7 +86,7 @@ export function changes(s: AssistantSuggestion): Change[] {
   if (s.kind === "cleared") return [{ old: to.cleared === "cleared" ? "Uncleared" : "Cleared", new: to.cleared === "cleared" ? "Cleared" : "Uncleared" }];
   const out: Change[] = [];
   if (to.split) out.push({ label: "Split", old: from.categoryPath ? leaf(from.categoryPath) : undefined, new: splitWords(to.split) });
-  else if (to.categoryId) {
+  else if (to.categoryId || s.made) {
     const same = leaf(from.categoryPath) === leaf(to.categoryPath);
     const name = (path: string | null | undefined) => (same ? (path ?? UNCATEGORIZED) : leaf(path));
     out.push({ old: name(from.categoryPath), new: name(to.categoryPath), title: `${from.categoryPath ?? UNCATEGORIZED} → ${to.categoryPath ?? UNCATEGORIZED}` });

@@ -42,7 +42,8 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   re-guess of the payee can still change or clear a guessed category, as on any row waiting. Assistants can't do it.
 
 **Changes to a row** (`changes.ts`, kind `change`, the MCP tool `suggest_changes`)
-- A payee, category, memo or split for an approved row; on a row still waiting it is a payee or memo only, since a category
+- A payee, category, memo or split for an approved row; on a row still waiting it is a payee or memo only (or a category that
+  doesn't exist yet, below), since a category
   there is a guess written on the row and a split is kind `split`. Nothing is written until the person answers: `name` and
   `category_id` hold a new payee and category, `parts` what they would replace, beside the new `memo` (`from`, `to`) and
   `split`. A split excludes a category. On an approved row it isn't kind `split`, which shows in the category cell and is
@@ -81,8 +82,23 @@ How it works now. Overview of the module: [../DESIGN.md](../DESIGN.md).
   and named, so one changed row doesn't block hundreds. Nothing applied at all is a `ConflictError`.
 - Order: `cleared`, `unlink`, `link`, then `change`, `category`, `split`, then `add`, `duplicate`, `delete`. `cleared` is
   first because its stale check compares a row's transfer side, which `link` and `unlink` change.
-- The category set runs last: rows suggested for a category that the set merges away are filed first and then move with
-  the merge, and a set that deletes a category no longer finds those suggestions waiting on it.
+- The category set runs after all of those: rows suggested for a category that the set merges away are filed first and then
+  move with the merge, and a set that deletes a category no longer finds those suggestions waiting on it. Only rows waiting
+  for a category the set creates run after it.
+
+**A category that is only suggested**
+- A `change`, on a waiting row too, since there is no category to put on the row: `category_id` null and
+  `parts.made = { set, step }`, the step counted from 1. The assistant names it by the `ref` of a `create` in its own open
+  set, which the set keeps on the step. The same set sent with other refs replaces the open one.
+- The row never offers it (`CHANGE_ID` leaves it out), so `A` and **Change** can't take a category that isn't there.
+- Stale is in two halves. The row's (`CHANGE_LIVE`) is checked before the set runs, because a merge in the same Apply may
+  move the category the row is under now. The set's (`madeCategory`) is checked after: open waits, accepted gives the id
+  `applyCategoryChanges` kept in `parts.made`, and anything else is "Needs <name>". So a row left unticked can still be
+  applied once the category exists.
+- Applying files a waiting row by `categorize` (the person's pick, not approved) and an approved one as any change.
+- On a waiting row it is held to what a category suggestion is (rule, chosen category, dismissal, another assistant). The
+  assistant's own earlier category or split on the row is superseded and its guess guessed again, so that Apply doesn't
+  file the older one first and find the row changed. The guess job passes over a row that has such a change.
 - Each account's starting balance is worked out once, after the last item (`startingBalancesOnce`; see
   [accounts.md](accounts.md)). `add` stays before the removals, since its stale check reads dates, the starting balance's among them.
 

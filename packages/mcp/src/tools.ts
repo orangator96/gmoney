@@ -568,7 +568,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
       "Each item has a reason and is one of: a transactionId with any of categoryId, split, payee, memo, cleared, transferWith and unlinkTransfer (split excludes categoryId; a transfer takes neither); a transactionId with delete: true, or with duplicateOf, the copy that stays; or add, a missing transaction or a plain row for an unexplained difference (take it from check_statement, after the duplicates you also suggest). " +
       "Send one item per transaction with everything for it: a newer suggestion replaces your earlier one. " +
       "A category may replace one gmoney only guessed (guessedFrom in list_transactions), never one a person or one of their rules set on a transaction waiting for review. " +
-      "A category that only waits in suggest_category_changes can't be used until the user applies it. " +
+      "A category that doesn't exist yet can be used at once: call suggest_category_changes first, then give the ref of its create (new:pets) as categoryId. The user applies both together. " +
       "Before fixing an account that doesn't match its bank, check with check_account and find_duplicates, and suggest only what they back up. " +
       "Returns, for each item in order, what was created, already_suggested or skipped with a reason, and each affected account's difference from its bank now and with every open suggestion applied.",
     shares: "only ids and statuses (why a part was skipped or a memo cut), and each affected account's name, total and difference from its bank now and with the open suggestions applied",
@@ -630,7 +630,7 @@ export const SUGGEST_TOOLS: readonly ToolDef[] = [
       `Tidy up the category tree: create, rename, move, merge, delete, hide or show categories, ${CHANGES_MAX} changes at most, run in the order given. The person sees them together on the Suggestions screen, unticks what they don't want and applies the rest with one undo. ` +
       "Call list_categories with usage first. Send the whole set at once: it replaces your last one. A category is named by its id, or by the ref (starting new:) of an earlier create in the same set; a parent of null is the top level. " +
       "Merging moves a category's transactions, splits and rules into another, and takes the categories inside it along, so move out first any that should stay. Delete only works on an unused one. A group is just a category with others under it. " +
-      "Categories the set creates can't be used by other tools until the person applies it, so suggest transaction categories after that. If any change can't be made, nothing is suggested and every problem is listed.",
+      "To file transactions in a category the set creates, then call suggest_changes with the create's ref as categoryId. If any change can't be made, nothing is suggested and every problem is listed.",
     shares: "each change with the category paths, how many transactions and rules it touches, its warnings, and what is left to distribute now and after",
     dataClasses: ["categories", "amounts"],
     inputSchema: {

@@ -135,9 +135,11 @@ export function SuggestionsPage({ accountId, accounts = [], seq, run, batch }: {
   const { steps, current: stepsCurrent, error: stepsError } = useSteps(set, rev, unticked);
 
   const list = data?.suggestions ?? [];
-  const chosen = list.filter((s) => !s.stale && !unticked.has(s.id));
   const chosenSteps = steps.filter((s) => !s.problem && !unticked.has(stepKey(set!.id, s.n)));
-  const leaveOut = list.filter((s) => !s.stale && unticked.has(s.id)).map((s) => s.id);
+  /** A row for a new category can't go without the step that creates it. */
+  const needs = (s: AssistantSuggestion) => (s.made && !(s.made.setId === set?.id && chosenSteps.some((x) => x.n === s.made!.step)) ? `Needs ${s.made.name}` : null);
+  const chosen = list.filter((s) => !s.stale && !needs(s) && !unticked.has(s.id));
+  const leaveOut = list.filter((s) => !s.stale && (needs(s) || unticked.has(s.id))).map((s) => s.id);
   const leaveOutSteps = steps.filter((s) => s.problem || unticked.has(stepKey(set!.id, s.n))).map((s) => s.n);
   const total = list.length + steps.length;
   const picked = chosen.length + chosenSteps.length;
@@ -176,8 +178,8 @@ export function SuggestionsPage({ accountId, accounts = [], seq, run, batch }: {
     id: s.id,
     label: `${subject(s)}${s.row ? `, ${showDate(s.row.date)}, ${money(s.row.amount)}` : ""}`,
     ticked: !unticked.has(s.id),
-    unusable: !!s.stale,
-    content: <Suggestion s={s} wide={wide} refused={refused.get(s.id)} nameOf={nameOf} />,
+    unusable: !!(s.stale || needs(s)),
+    content: <Suggestion s={s} wide={wide} blocked={s.stale ?? needs(s)} refused={refused.get(s.id)} nameOf={nameOf} />,
   });
   const stepRow = (s: CategoryStepView): ReviewRow => ({
     id: stepKey(set!.id, s.n),
@@ -312,7 +314,7 @@ function Step({ step: s, wide }: { step: CategoryStepView; wide: boolean }) {
 }
 
 /** A suggestion: the row it is about, what changes, and why. A duplicate or transfer shows both rows. */
-function Suggestion({ s, wide, refused, nameOf }: { s: AssistantSuggestion; wide: boolean; refused?: string; nameOf: NameOf }) {
+function Suggestion({ s, wide, blocked, refused, nameOf }: { s: AssistantSuggestion; wide: boolean; blocked: string | null; refused?: string; nameOf: NameOf }) {
   const short = (t: SuggestionRow | null) => t && { ...t, account: nameOf(t.accountId, t.account) };
   const first = s.add ? { date: s.add.date, payee: s.add.payee, bankDescription: null, account: nameOf(s.add.accountId, s.add.account), amount: s.add.amount } : short(s.row);
   const change = (
@@ -331,8 +333,8 @@ function Suggestion({ s, wide, refused, nameOf }: { s: AssistantSuggestion; wide
   const why = (
     <span className="tw:flex tw:min-w-0 tw:flex-col">
       {s.reason && <span className={`tw:break-words ${QUIET}`}>{s.reason}</span>}
-      {s.stale && <span className={WARN}>{capital(s.stale)}</span>}
-      {!s.stale && refused && <span className={WARN}>{capital(refused)}</span>}
+      {blocked && <span className={WARN}>{capital(blocked)}</span>}
+      {!blocked && refused && <span className={WARN}>{capital(refused)}</span>}
     </span>
   );
   const pair = s.kind === "duplicate" || s.kind === "link" || s.kind === "unlink" ? short(s.other) : null;

@@ -53,12 +53,12 @@ Before step 1: PR 163 (reconcile against a statement) and the bulk transfers and
 
 ## 4. A category that is only suggested (core, server, MCP)
 
-- [ ] `parts.made` on `change`, its stale check, and the ids from `applyCategoryChanges`.
-- [ ] Those rows run after the set; the screen says "Needs Pets" when its step is unticked.
-- [ ] `suggest_changes` takes a `ref`; its description no longer asks for two rounds.
+- [x] `parts.made` on `change`, its stale check, and the ids from `applyCategoryChanges`.
+- [x] Those rows run after the set; the screen says "Needs Pets" when its step is unticked.
+- [x] `suggest_changes` takes a `ref`; its description no longer asks for two rounds.
 
 ## 5. Finish
 
-- [ ] `BACKLOG.md`: this feature. `docs/agents/not-built-yet.md`: the line on MCP write tools now says they were turned down, and points here.
-- [ ] Each pull request: `pnpm typecheck` and `pnpm test:affected` while coding; before the merge the full suite and `pnpm eval --every 1`, `2`, `3` and `5`.
+- [x] `BACKLOG.md`: this feature. `docs/agents/not-built-yet.md`: the line on MCP write tools now says they were turned down, and points here.
+- [x] Each pull request: `pnpm typecheck` and `pnpm test:affected` while coding; before the merge the full suite and `pnpm eval --every 1`, `2`, `3` and `5`.
 - [x] Through a real MCP client on sample data: suggest every kind, untick some, apply, undo.

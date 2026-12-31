@@ -11,7 +11,7 @@ import { reguessWaiting } from "./categorize.ts";
 import { REPLACEABLE_GUESSES } from "./guess-rank.ts";
 import { fixKey, inAnotherFix, NOT_FIX_SQL, parseFixParts, planFix, planRow, staleFix } from "./fixes.ts";
 import { eventStands } from "./undo.ts";
-import { describeSet, openCategorySet, parseSetParts, planCategorySet } from "./category-changes.ts";
+import { createByRef, describeSet, madeNames, openCategorySet, parseSetParts, planCategorySet } from "./category-changes.ts";
 import { mergePayees } from "./payee-merge.ts";
 import { CommandError, ConflictError, PROPOSAL_LIMITS, isFixKind, waitsElsewhere, type Command, type FixItem, type ProposalItem, type ProposalOrigin, type ProposalResult, type ProposalSkipCode } from "./types.ts";
 
@@ -202,9 +202,11 @@ function proposeCategorySet(ledger: Ledger, origin: CleanOrigin, item: Extract<P
   const db = ledger.db;
   const { steps, problems } = planCategorySet(listCategories(db), item.changes);
   if (problems.length) return { status: "skipped", code: "invalid", message: "Nothing was suggested: some changes can't be made.", problems };
-  const key = createHash("sha256").update(JSON.stringify(["categories", steps.map(({ reason: _, ...s }) => s)])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify(["categories", steps.map(({ reason: _, ref: _r, ...s }) => s)])).digest("hex");
   const open = openCategorySet(db);
-  if (open && open.dedupe_key === key) return { status: "already_suggested", id: open.id as string };
+  // Rows are suggested by ref, so the same changes under other refs take the old set's place.
+  const refs = (list: typeof steps) => JSON.stringify(list.map((s) => s.ref ?? null));
+  if (open && open.dedupe_key === key && refs(parseSetParts(open.parts).steps) === refs(steps)) return { status: "already_suggested", id: open.id as string };
   if (q.get(db, "SELECT 1 FROM proposals WHERE dedupe_key = ? AND status = 'dismissed' LIMIT 1", key)) return skip("dismissed_before", "The user dismissed these changes.");
   if (open && (open.origin_kind !== origin.kind || open.origin_name !== origin.name)) return skip("already_proposed", "Another assistant's category changes are waiting.");
   if (overLimit(ledger, origin, !!open)) return skip("limit_reached", LIMIT_MESSAGE);
@@ -227,21 +229,54 @@ function proposeChange(ledger: Ledger, origin: CleanOrigin, item: ChangeItem): P
   const db = ledger.db;
   const split = item.split ? readSplit(db, item.split) : null;
   if (split && !Array.isArray(split)) return split;
+  let made: (NonNullable<ReturnType<typeof createByRef>> & { path: string }) | undefined;
+  if (typeof item.categoryId === "string" && item.categoryId.startsWith("new:")) {
+    const found = createByRef(db, origin, item.categoryId);
+    if (!found) return skip("bad_category", `Your open category changes create nothing called "${cleanProposalText(item.categoryId, 80)}". Suggest the category set first.`);
+    made = { ...found, path: madeNames(db, found).path };
+  }
   const planned = planChange(db, item, {
     payee: cleanProposalText(item.payee, PROPOSAL_LIMITS.payeeMax) || null,
     memo: typeof item.memo === "string" ? cleanProposalText(item.memo, PROPOSAL_LIMITS.memoMax) : undefined,
     split,
+    made,
   });
   if ("code" in planned) return skip(planned.code, planned.message);
   const key = changeKey(planned);
   const open = q.all(db, "SELECT * FROM proposals WHERE kind = 'change' AND transaction_id = ? AND status = 'open'", planned.transactionId);
-  const live = open.filter((p) => changeLive(db, p.id));
+  const live = open.filter((p) => !staleChange(db, p));
   const same = live.find((p) => p.dedupe_key === key);
   if (same) return { status: "already_suggested", id: same.id as string };
   if (live.some((p) => p.origin_kind !== origin.kind || p.origin_name !== origin.name)) return skip("already_proposed", "Another assistant already suggested a change to this transaction.");
-  if (overLimit(ledger, origin, live.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
+  // A new category on a waiting row is held to what a category suggestion for it is.
+  const waiting = planned.made ? q.get(db, "SELECT * FROM transactions WHERE id = ? AND approved = 0", planned.transactionId) : undefined;
+  const filing = waiting ? q.all(db, "SELECT * FROM proposals WHERE transaction_id = ? AND status = 'open' AND kind IN ('category', 'split')", waiting.id) : [];
+  const own = filing.filter((p) => p.origin_kind === origin.kind && p.origin_name === origin.name);
+  if (planned.made && q.get(db, "SELECT 1 FROM proposals WHERE kind = 'change' AND status = 'dismissed' AND dedupe_key = ? LIMIT 1", key)) {
+    return skip("dismissed_before", "The user kept this transaction as it is.");
+  }
+  if (waiting) {
+    const never = closedToSuggestions(db, waiting);
+    if (never) return never;
+    if (onPurposeUncategorized(ledger, waiting.id)) return skip("uncategorized_on_purpose", "The user chose to leave this uncategorized.");
+    if (waiting.category_source === "rule") return skip("set_by_rule", "One of the user's rules set this category. Tell them if the rule looks wrong.");
+    const guessed = waiting.category_source === "model" && filing.some((p) => p.kind === "category");
+    if (waiting.category_id && !REPLACEABLE_GUESSES.has(waiting.category_source) && !guessed) return skip("has_category", "This transaction already has a category.");
+    if (dismissedBefore(db, waiting.id, "category")) return skip("dismissed_before", "The user dismissed this kind of suggestion for this transaction.");
+    // gmoney's own model gives way, as to any assistant's category; another assistant or a store order doesn't.
+    if (filing.some((p) => !own.includes(p) && p.origin_kind !== "feature")) return skip("already_proposed", "Another suggestion for this transaction's category is waiting.");
+  }
+  if (overLimit(ledger, origin, live.length > 0 || own.length > 0)) return skip("limit_reached", LIMIT_MESSAGE);
 
   const now = ledger.now();
+  // This assistant's own earlier category or split gives way, and the guess it put on the row goes with it.
+  for (const old of own) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
+  const guess = own.find((p) => p.kind === "category" && p.category_id === waiting!.category_id && waiting!.category_source === "model");
+  if (guess) {
+    ledger.updateRow("transactions", waiting!.id, { category_id: null, category_source: null, category_confidence: null }, "transaction.guess_cleared", { extra: { proposal_id: guess.id } });
+    reguessWaiting(ledger, { onlyIds: new Set([waiting!.id as string]) });
+    planned.was.category_id = (q.get(db, "SELECT category_id FROM transactions WHERE id = ?", waiting!.id)!.category_id as string | null) ?? null;
+  }
   // A newer one takes the place of this assistant's own, and of one the row has moved past.
   for (const old of open) ledger.updateRow("proposals", old.id, { status: "superseded", resolved_at: now }, "proposal.superseded", { extra: { by: "newer" } });
   const id = ledger.id();
@@ -255,7 +290,7 @@ function proposeChange(ledger: Ledger, origin: CleanOrigin, item: ChangeItem): P
       transaction_id: planned.transactionId,
       name: planned.name,
       category_id: planned.categoryId,
-      parts: JSON.stringify({ ...planned.was, ...(planned.memo ? { memo: planned.memo } : {}), ...(planned.split ? { split: planned.split } : {}) }),
+      parts: JSON.stringify({ ...planned.was, ...(planned.memo ? { memo: planned.memo } : {}), ...(planned.split ? { split: planned.split } : {}), ...(planned.made ? { made: { set: planned.made.set, step: planned.made.step } } : {}) }),
       reason: cleanProposalText(item.reason, PROPOSAL_LIMITS.reasonMax) || null,
       dedupe_key: key,
       ...stamp,
@@ -293,7 +328,7 @@ export function takesCategorySuggestion(ledger: Ledger, t: Row): boolean {
     !t.category_id &&
     !closedToSuggestions(db, t) &&
     !onPurposeUncategorized(ledger, t.id) &&
-    !q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND status = 'open' AND kind IN ('category', 'split') LIMIT 1", t.id) &&
+    !q.get(db, "SELECT 1 FROM proposals WHERE transaction_id = ? AND status = 'open' AND (kind IN ('category', 'split') OR (kind = 'change' AND json_type(parts, '$.made') IS NOT NULL)) LIMIT 1", t.id) &&
     !dismissedBefore(db, t.id, "category")
   );
 }
@@ -693,6 +728,11 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
   const views = (list: { category_id: string | null; amount: number; memo: string | null }[]) =>
     list.map((x) => ({ categoryId: x.category_id, categoryPath: x.category_id ? (paths.get(x.category_id) ?? null) : null, amount: x.amount, memo: x.memo ?? null }));
   const own = (p: Row) => (p.kind === "change" ? parseChangeParts(p.parts).split : waitsElsewhere(p.kind) || !p.parts ? undefined : parseParts(p.parts));
+  /** A change may name a category that a set still has to create. */
+  const madePath = (p: Row) => {
+    const { made } = p.kind === "change" ? parseChangeParts(p.parts) : { made: undefined };
+    return made ? madeNames(db, made).path : null;
+  };
   return rows.map((p) => ({
     id: p.id,
     version: p.version,
@@ -700,7 +740,7 @@ export function listProposals(ledger: Ledger, opts: { status?: string; limit?: n
     status: p.status,
     transactionId: p.transaction_id ?? null,
     categoryId: p.category_id ?? null,
-    categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : null,
+    categoryPath: p.category_id ? (paths.get(p.category_id) ?? null) : madePath(p),
     otherTransactionId: p.other_transaction_id ?? null,
     add: p.kind === "add" ? (parseFixParts(p.parts).add ?? null) : null,
     cleared: p.kind === "cleared" ? (parseFixParts(p.parts).to ?? "cleared") : null,

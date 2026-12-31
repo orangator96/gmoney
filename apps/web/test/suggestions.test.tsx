@@ -11,7 +11,7 @@ const row = (id: string, payee: string, amount: number): SuggestionRow => ({
 });
 const item = (id: string, kind: string, extra: Partial<AssistantSuggestion> = {}): AssistantSuggestion => ({
   id, version: 1, kind, reason: "Said the receipt", origin: { kind: "mcp", name: "Claude", model: null }, stale: null, accountIds: ["chk"],
-  row: row(`t${id}`, `Shop ${id}`, -500), other: null, rowPeer: null, otherPeer: null, add: null, from: {}, to: {}, ...extra,
+  row: row(`t${id}`, `Shop ${id}`, -500), other: null, rowPeer: null, otherPeer: null, add: null, from: {}, to: {}, made: null, ...extra,
 });
 const recategorized = (id: string, extra: Partial<AssistantSuggestion> = {}) =>
   item(id, "change", { from: { categoryId: "d", categoryPath: "Dining out" }, to: { categoryId: "g", categoryPath: "Groceries" }, ...extra });
@@ -232,5 +232,36 @@ describe("the suggestions screen", () => {
     data = { suggestions: [], categories: null };
     render(page());
     expect(await screen.findByRole("heading", { name: "No suggestions" })).toBeTruthy();
+  });
+});
+
+describe("a category that is only suggested", () => {
+  const toPets = () => item("1", "change", { from: { categoryId: null, categoryPath: null }, to: { categoryId: null, categoryPath: "Pets" }, made: { setId: "set", step: 1, name: "Pets" } });
+
+  it("groups under its new name", () => {
+    expect(grouped([toPets()], [])[0]!.groups![0]!.title).toBe("Uncategorized → Pets");
+    expect(changes(toPets())).toMatchObject([{ old: "Uncategorized", new: "Pets" }]);
+  });
+
+  it("says it needs the category while its step is unticked, and isn't applied then", async () => {
+    data = { suggestions: [toPets(), recategorized("2")], categories: set([step(1, {})]) };
+    render(page());
+    await screen.findByRole("heading", { name: /3 suggestions/ });
+    await ready();
+    expect(box(/^Shop 1/).checked).toBe(true);
+    fireEvent.click(box("New category Pets"));
+    expect(screen.getByText("Needs Pets")).toBeTruthy();
+    expect([box(/^Shop 1/).checked, box(/^Shop 1/).disabled]).toEqual([false, true]);
+    await ready();
+    expect(outcomes.at(-1)).toEqual({ leaveOut: ["1"], leaveOutSteps: [1] });
+    fireEvent.click(button(/^Apply 1/));
+    await waitFor(() => expect(ran).toEqual([{ type: "applySuggestions", items: [{ id: "2", version: 1 }] }]));
+  });
+
+  it("can't be applied where the set isn't listed", async () => {
+    data = { suggestions: [toPets()], categories: null };
+    render(page());
+    expect(await screen.findByText("Needs Pets")).toBeTruthy();
+    expect(box(/^Shop 1/).disabled).toBe(true);
   });
 });

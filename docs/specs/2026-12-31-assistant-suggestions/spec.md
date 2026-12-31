@@ -1,6 +1,6 @@
 # One place to apply what an assistant suggests
 
-Status: **steps 1a to 3 built (the new kinds; reading and applying, core and server; the MCP tool; the screen); the rest designed, not built.** The screen's drawing is approved.
+Status: **built (steps 1a to 5).** The screen's drawing is approved.
 Designed-by: Claude Opus 5.6. Steps: [tasks.md](tasks.md).
 
 Builds on [suggested fixes](../2026-12-29-assistant-fixes/spec.md) and
@@ -206,9 +206,9 @@ Read the merged code when each step starts; nothing here depends on how these en
 | The category review screen and its shared list (`ReviewList.tsx`) | It ships as planned. Step 3 reuses the list, extending it instead of copying it, and then moves the category review here |
 | [Suggestions that replace gmoney's own guesses](../2026-12-31-assistant-replaces-guesses/spec.md) (merged) | Such a suggestion's old value is the guess it replaced. Applying files the row as the person's choice, unapproved; undo gives back the suggestion; dismissing guesses the row again |
 
-## Later step: a category that is only suggested
+## A category that is only suggested
 
-Until step 4, a new category has to be applied before rows can be suggested for it, and the tool says so. Then `categoryId` may also be the `ref` (`new:pets`) of a `create` in the
+`categoryId` may also be the `ref` (`new:pets`) of a `create` in the
 same assistant's open set:
 
 - Stored as a `change`, on a waiting row too, since there is no category to put on the row: `category_id` null, and `parts.made = { set, step }`.

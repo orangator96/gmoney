@@ -1327,6 +1327,8 @@ export interface AssistantSuggestion {
   add: { accountId: string; account: string; date: string; amount: number; payee: string; categoryId: string | null; categoryPath: string | null; memo: string | null } | null;
   from: SuggestionValues;
   to: SuggestionValues;
+  /** The new category waits on this step of the set, numbered from 1; null once it exists. */
+  made: { setId: string; step: number; name: string } | null;
 }
 export interface AssistantSuggestions {
   suggestions: AssistantSuggestion[];

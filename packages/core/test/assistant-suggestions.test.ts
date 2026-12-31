@@ -743,3 +743,108 @@ describe("what the screen needs", () => {
     expect(deleted.other?.id).toBe(into);
   });
 });
+
+describe("a category that is only suggested", () => {
+  const create = { action: "create" as const, ref: "new:pets", name: "Pets", parent: null };
+  const set = (s: S, ...changes: object[]) => s.suggest({ kind: "categories", changes: (changes.length ? changes : [create]) as never });
+  const toPets = (s: S, id: string) => s.suggest({ kind: "change", transactionId: id, categoryId: "new:pets", ...why });
+  const pets = (s: S) => s.L.listCategories().find((c) => c.name === "Pets")?.id;
+  const view = (s: S, id: string) => s.L.assistantSuggestions().suggestions.find((x) => x.id === id)!;
+  const both = (s: S) => {
+    const waiting = s.imported(s.checking, "PET SHOP", "2026-03-01", -1500);
+    const approved = s.imported(s.checking, "VET", "2026-03-02", -2500);
+    s.approve(approved);
+    set(s);
+    const [a] = toPets(s, waiting);
+    const [b] = toPets(s, approved);
+    return { waiting, approved, a: a!, b: b! };
+  };
+
+  it("is refused without a create of that ref in the same assistant's open set", () => {
+    const s = setup();
+    const id = s.imported(s.checking, "PET SHOP", "2026-03-01", -1500);
+    const item: ProposalItem = { kind: "change", transactionId: id, categoryId: "new:pets", ...why };
+    expect(proposer(s.L)(ORIGIN, [item])[0]).toMatchObject({ status: "skipped", code: "bad_category" });
+    set(s);
+    expect(proposer(s.L)({ kind: "mcp", name: "Other" }, [item])[0]).toMatchObject({ status: "skipped", code: "bad_category" });
+  });
+
+  it("is stored as a change on a waiting row and an approved one, writing nothing on either", () => {
+    const s = setup();
+    const { waiting, approved, a, b } = both(s);
+    for (const id of [waiting, approved]) expect(s.tx(id).category_id).toBeNull();
+    expect(s.tx(approved).approved).toBe(1);
+    for (const id of [a, b]) {
+      expect(view(s, id)).toMatchObject({ kind: "change", stale: null, made: { step: 1, name: "Pets" }, to: { categoryId: null, categoryPath: "Pets" } });
+      expect(s.L.listProposals({}).find((p) => p.id === id)).toMatchObject({ categoryPath: "Pets" });
+    }
+    // The question under the row can't offer a category that isn't there.
+    expect(s.L.getTransaction(approved)!.change_id).toBeNull();
+    expect(proposer(s.L)(ORIGIN, [{ kind: "change", transactionId: waiting, categoryId: "new:pets", ...why }])[0]).toMatchObject({ status: "already_suggested" });
+  });
+
+  it("runs after the set, approves nothing, and undoes and redoes with it", () => {
+    const s = setup();
+    const { waiting, approved } = both(s);
+    const then = state(s.L);
+    const outcome = s.L.suggestionsOutcome({});
+    expect(outcome.refused).toEqual([]);
+    expect(pets(s)).toBeUndefined();
+    expect(s.apply("one", s.items(), s.setOf())).toMatchObject({ applied: 3, leftOut: [] });
+    for (const id of [waiting, approved]) expect(s.tx(id)).toMatchObject({ category_id: pets(s), category_source: "user" });
+    expect(s.tx(waiting).approved).toBe(0);
+    expect(s.tx(approved).approved).toBe(1);
+    const applied = state(s.L);
+    const undone = s.L.execute({ type: "undoAction", actionId: "one" }, "user").actionId;
+    expect(state(s.L)).toBe(then);
+    s.run({ type: "undoAction", actionId: undone });
+    expect(state(s.L)).toBe(applied);
+  });
+
+  it("says it needs the category when its step is left out, and stays", () => {
+    const s = setup();
+    const { approved, a, b } = both(s);
+    set(s, create, { action: "create", ref: "new:boats", name: "Boats", parent: null });
+    // The new set took the place of the one the rows were suggested with.
+    expect(view(s, a).stale).toBe("Needs Pets");
+    for (const id of [a, b]) toPets(s, id === a ? (view(s, a).row!.id) : approved);
+    const chosen = s.items(s.L.assistantSuggestions().suggestions.filter((x) => !x.stale).map((x) => x.id));
+    expect(chosen).toHaveLength(2);
+    expect(s.L.suggestionsOutcome({ leaveOutSteps: [1] }).refused.map((r) => r.reason)).toEqual(["Needs Pets", "Needs Pets"]);
+    const done = s.apply("one", chosen, s.setOf([1]));
+    expect(done.applied).toBe(1);
+    expect(done.leftOut.map((x) => x.reason)).toEqual(["Needs Pets", "Needs Pets"]);
+    for (const x of s.L.assistantSuggestions().suggestions) expect(x.stale).toBe("Needs Pets");
+  });
+
+  it("can be applied later once the set has made it", () => {
+    const s = setup();
+    const { waiting, approved, a, b } = both(s);
+    s.apply(undefined, [], s.setOf());
+    expect(view(s, a)).toMatchObject({ stale: null, made: null, to: { categoryId: pets(s), categoryPath: "Pets" } });
+    expect(s.L.getTransaction(approved)!.change_id).toBeNull();
+    expect(s.apply(undefined, s.items([a, b]))).toMatchObject({ applied: 2, leftOut: [] });
+    expect(s.tx(waiting)).toMatchObject({ category_id: pets(s), approved: 0 });
+  });
+
+  it("files a row whose old category the same set merges away", () => {
+    const s = setup();
+    const id = s.imported(s.checking, "PET SHOP", "2026-03-01", -1500);
+    s.run({ type: "categorize", id, version: s.tx(id).version as number, categoryId: s.cat("Groceries") });
+    s.approve(id);
+    set(s, create, { action: "merge", category: s.cat("Groceries"), into: s.cat("Dining Out") });
+    toPets(s, id);
+    expect(s.apply(undefined, s.items(), s.setOf())).toMatchObject({ applied: 3, leftOut: [] });
+    expect(s.tx(id).category_id).toBe(pets(s));
+  });
+
+  it("takes the place of the assistant's own suggestion of another category", () => {
+    const s = setup();
+    const id = s.imported(s.checking, "PET SHOP", "2026-03-01", -1500);
+    s.suggest({ kind: "category", transactionId: id, categoryId: s.cat("Groceries"), ...why });
+    set(s);
+    toPets(s, id);
+    expect(s.L.assistantSuggestions().suggestions.map((x) => x.kind)).toEqual(["change"]);
+    expect(s.tx(id).category_id).toBeNull();
+  });
+});

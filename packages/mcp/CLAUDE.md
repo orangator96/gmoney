@@ -32,7 +32,7 @@ What this module is and why: [DESIGN.md](DESIGN.md).
   `category-changes.ts`. `list_categories` gives what uses each category only with `usage`, which makes it much longer.
 - `suggest_changes` is the one tool for changes to rows. `suggest-changes.ts` turns each item into what core stores, by
   whether the row is waiting (category and split go on as kind `category` or `split`) or approved (they wait as a
-  `change`). An item can be several suggestions, so `propose` is called in chunks of `itemsPerCall`. A second item in one
+  `change`). A `categoryId` starting `new:` is a `change` either way. An item can be several suggestions, so `propose` is called in chunks of `itemsPerCall`. A second item in one
   call doing the same to one row is skipped, because core would let it silently replace the first. A memo core will cut
   (`PROPOSAL_LIMITS.memoMax`) is said in the result.
 - It may replace a guess gmoney made itself (`guessedFrom` on a row, and as a `list_transactions` filter):
